@@ -65,6 +65,7 @@ import {
 } from '../../../domain/schema/ui/portalWidget';
 import { PORTAL_RECORDS_WINDOW } from '../../../domain/entities/Portal';
 import { RECORD_IMPORT_BATCH_SIZE, RECORD_IMPORT_MAX_ROWS } from '../../../domain/schema/recordImport';
+import { INSTALL_BATCH_MAX_PACKAGES } from '../../../domain/schema/plugin/installBatch';
 import { PERMISSION_RECORD_IMPORT_RUN } from '../../../domain/schema/access/kernelPermissions';
 import { ANNOTATE_ACTION, ATTACH_ACTION, TAG_ACTION } from '../../../domain/schema/access/permission';
 import {
@@ -550,6 +551,14 @@ ${input.kernelVersion}. What must be clean is everything outside \`examples/\`.
 Then import the \`.json\` from \`dist/\` on the **Extensions** screen. Every extension built here lands
 in that one folder — \`--out <dir>\` sends it elsewhere — and \`.gitignore\` keeps it out of version
 control.
+
+**From a pipeline, without the screen.** The installation's MCP endpoint has an \`install_extension\`
+tool: give it the \`dist/*.json\` files (up to ${INSTALL_BATCH_MAX_PACKAGES} per call) with an agent access
+that holds \`extensions.manage\`, and it does what the screen does — imports and installs, with the same
+refusals. Call it with \`plan: true\` first to see what would change. The packages are installed in the
+order of their declared dependencies, whatever order you send them in; a package identical to the
+installed copy is left alone; and everything it installs is a *private* extension, so code stays inert
+until an administrator trusts it and a backend still waits for \`microteia provision\`.
 
 \`--all\` works for \`check\` and \`build\` alike (\`npm run check:all\`, \`npm run build:all\`): it
 takes every \`plugin.ts\` in this directory, reports every extension that fails rather than stopping

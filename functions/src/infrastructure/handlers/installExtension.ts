@@ -1,28 +1,20 @@
-import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 import { getDI } from '../di/container';
-import { getDb } from '../firebase/initFirebase';
 import { requirePermission } from './shared/requirePermission';
 import { PERMISSION_AUTOMATION_MANAGE, PERMISSION_EXTENSIONS_MANAGE } from '../../domain/schema/access';
 import {
   INSTALL_EXTENSION_TIMEOUT_SECONDS,
   installExtension as runInstall,
-  type InstallExtensionDeps,
   type InstallExtensionInput,
 } from '../../domain/usecases/plugins/installExtension';
 import { DependencyRangeRefusal } from '../../domain/usecases/plugins/crossExtensionRefs';
 import { validatePluginPackage } from '../../sdk/validate';
-import { transpileScriptSource } from '../../domain/services/scriptSource';
 import { LocalizedError } from '../../domain/errors/LocalizedError';
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
 import { INSTALLED_EXTENSION_SOURCES, type InstalledExtensionSource } from '../../domain/entities/InstalledExtension';
-import { adminArtifactDeps } from '../../data/repositories/extensionInstall/AdminArtifactRepositories';
-import {
-  AdminExtensionHistoryRepository,
-  AdminExtensionMigrationRepository,
-  AdminInstalledExtensionRepository,
-} from '../../data/repositories/extensionInstall/AdminExtensionRecordRepositories';
-import { ScriptParamsRefusal, runTenantScript } from '../workflow/sandbox/runTenantScript';
+import { ScriptParamsRefusal } from '../workflow/sandbox/runTenantScript';
+import { extensionInstallDeps } from '../extensions/extensionInstallDeps';
 
 interface InstallExtensionRequest {
   tenantId?: unknown;
@@ -55,37 +47,6 @@ const inputOf = (raw: unknown): InstallExtensionInput => {
   };
 };
 
-const depsFor = (tenantId: string, request: CallableRequest<unknown>): InstallExtensionDeps => {
-  const db = getDb();
-  return {
-    artifacts: adminArtifactDeps(db),
-    installed: new AdminInstalledExtensionRepository(db),
-    history: new AdminExtensionHistoryRepository(db),
-    migrations: {
-      transpile: transpileScriptSource,
-      /**
-       * A migração é CÓDIGO que lê e grava como automação, e por isso pede o que a callable `runScript`
-       * sempre pediu à tela que a mandava: `automation.manage`. Cobrada na hora de rodar, e não na
-       * entrada, porque a imensa maioria das instalações não migra nada (GHSA-r7pr-g57x-rgcp).
-       */
-      run: async (compiledJs, providedParams) => {
-        const permissions = await requirePermission(tenantId, request.auth!, PERMISSION_AUTOMATION_MANAGE);
-        return runTenantScript({
-          tenantId,
-          userId: request.auth!.uid,
-          permissions,
-          compiledJs,
-          inputParams: [],
-          providedParams,
-        });
-      },
-      repository: new AdminExtensionMigrationRepository(db),
-    },
-    newRunId: () => crypto.randomUUID(),
-    now: () => new Date(),
-  };
-};
-
 /**
  * A porta do servidor para aplicar um pacote (#59): a mesma `installExtension` que a tela usava,
  * agora com repositórios do Admin SDK. Recusa como a tela recusava — a mesma mensagem, os mesmos
@@ -111,7 +72,9 @@ export const installExtension = onCall(
 
     const identity = await getDI().getUserProfileLookupService().resolveIdentity(request.auth.uid);
     try {
-      const record = await runInstall(depsFor(tenantId, request), {
+      const auth = request.auth;
+      const deps = extensionInstallDeps(tenantId, auth.uid, () => requirePermission(tenantId, auth, PERMISSION_AUTOMATION_MANAGE));
+      const record = await runInstall(deps, {
         tenantId,
         actor: { userId: request.auth.uid, name: identity.name },
         input,

@@ -6,6 +6,8 @@ import type {
   InstalledExtensionSource,
 } from '../../domain/entities/InstalledExtension';
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
+import type { TenantExtension } from '../../domain/entities/TenantExtension';
+import { isTenantExtensionOrigin, legacyOriginOf } from '../../domain/usecases/plugins/extensionOrigin';
 import type { ExtensionHistory, ExtensionHistoryEntry, ExtensionHistoryVersion } from '../../domain/entities/ExtensionHistory';
 import type { AppliedMigration, ExtensionMigrationState, MigrationFailure, MigrationLock } from '../../domain/entities/ExtensionMigration';
 import type { SeededLookupOptions } from '../../domain/schema/lookupSeed';
@@ -161,3 +163,19 @@ export const mapState = (id: string, tenantId: string, d: Record<string, unknown
   lock: mapLock(d.lock),
 });
 
+/** A extensão privada do escritório — montada aqui ou importada de um `.json`. */
+export const mapTenantExtension = (id: string, tenantId: string, d: Record<string, unknown>): TenantExtension => {
+  const pkg = (d.package as MarketplacePlugin) ?? { manifest: { id, version: '0.0.0', kernel: '*', name: id }, summary: '', workflows: [] };
+  return {
+  id,
+  tenantId,
+  active: Boolean(d.active),
+  package: pkg,
+  origin: isTenantExtensionOrigin(d.origin) ? d.origin : legacyOriginOf(pkg),
+  createdBy: (d.createdBy as string | undefined) ?? '',
+  createdByName: (d.createdByName as string | undefined) ?? undefined,
+  createdByPhotoURL: (d.createdByPhotoURL as string | null | undefined) ?? null,
+  createdAt: toDateValueOrNow(d.createdAt),
+  updatedAt: toDateValueOrNow(d.updatedAt),
+  };
+};

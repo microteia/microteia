@@ -12,27 +12,10 @@ import { db } from '../../infrastructure/firebase/config';
 import { pruneUndefined } from '../utils/pruneUndefined';
 import type { ITenantExtensionRepository } from '../../domain/repositories/ITenantExtensionRepository';
 import type { TenantExtension } from '../../domain/entities/TenantExtension';
-import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
-import { toDateValueOrNow as toDate } from '../utils/toDateValue';
-import { isTenantExtensionOrigin, legacyOriginOf } from '../../domain/usecases/plugins/extensionOrigin';
+import { mapTenantExtension as mapExtension } from '../mappers/extensionMappers';
 
 const extensionsRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'extensions');
 
-const mapExtension = (id: string, tenantId: string, d: Record<string, unknown>): TenantExtension => {
-  const pkg = (d.package as MarketplacePlugin) ?? { manifest: { id, version: '0.0.0', kernel: '*', name: id }, summary: '', workflows: [] };
-  return {
-  id,
-  tenantId,
-  active: Boolean(d.active),
-  package: pkg,
-  origin: isTenantExtensionOrigin(d.origin) ? d.origin : legacyOriginOf(pkg),
-  createdBy: (d.createdBy as string | undefined) ?? '',
-  createdByName: (d.createdByName as string | undefined) ?? undefined,
-  createdByPhotoURL: (d.createdByPhotoURL as string | null | undefined) ?? null,
-  createdAt: toDate(d.createdAt),
-  updatedAt: toDate(d.updatedAt),
-  };
-};
 
 export class FirebaseTenantExtensionRepository implements ITenantExtensionRepository {
   subscribe(tenantId: string, onChange: (items: TenantExtension[]) => void): () => void {

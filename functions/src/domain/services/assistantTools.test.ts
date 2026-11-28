@@ -3,12 +3,14 @@ import { AGENT_TOOLS, agentToolByName } from '../schema/agent/agentOps';
 import { assistantTools, toolNeedsApproval } from './assistantTools';
 
 const names = (tools: ReturnType<typeof assistantTools>) => tools.map((tool) => tool.name);
-const fixed = AGENT_TOOLS.filter((tool) => tool.permission.kind === 'fixed');
+const fixed = AGENT_TOOLS.filter((tool) => tool.permission.kind === 'fixed' && tool.mcpOnly !== true);
+/** `install_extension` é só do MCP (#59): o assistente do app nunca a recebe. */
+const viaAssistant = AGENT_TOOLS.filter((tool) => tool.mcpOnly !== true).map((tool) => tool.name);
 
 describe('assistantTools', () => {
   it('com o curinga e escrita ligada, oferece todas', () => {
-    expect(names(assistantTools(['*'], 'confirm'))).toEqual(AGENT_TOOLS.map((tool) => tool.name));
-    expect(names(assistantTools(['*'], 'auto'))).toEqual(AGENT_TOOLS.map((tool) => tool.name));
+    expect(names(assistantTools(['*'], 'confirm'))).toEqual(viaAssistant);
+    expect(names(assistantTools(['*'], 'auto'))).toEqual(viaAssistant);
   });
 
   it('com a escrita desligada, nenhuma ferramenta que grava chega ao modelo', () => {
@@ -39,5 +41,12 @@ describe('toolNeedsApproval', () => {
     expect(toolNeedsApproval(agentToolByName('search_records'), 'confirm')).toBe(false);
     expect(toolNeedsApproval(agentToolByName('create_record'), 'auto')).toBe(false);
     expect(toolNeedsApproval(null, 'confirm')).toBe(false);
+  });
+});
+
+describe('ferramenta só do MCP (#59)', () => {
+  it('install_extension nunca é oferecida ao assistente, nem com o curinga', () => {
+    expect(names(assistantTools(['*'], 'auto'))).not.toContain('install_extension');
+    expect(agentToolByName('install_extension')?.mcpOnly).toBe(true);
   });
 });

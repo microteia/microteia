@@ -2,7 +2,9 @@ import {
   PERMISSION_AUDIT_READ,
   PERMISSION_AUTOMATION_RUN,
   PERMISSION_DOCUMENT_TEMPLATES_MANAGE,
+  PERMISSION_EXTENSIONS_MANAGE,
 } from '../access/kernelPermissions';
+import { INSTALL_BATCH_MAX_PACKAGES } from '../plugin/installBatch';
 import {
   DOCUMENT_LINE_ENDINGS,
   DOCUMENT_OUTPUTS_BY_FORMAT,
@@ -62,6 +64,7 @@ export const AGENT_OPERATIONS = [
   'change_document_template',
   'preview_document',
   'render_document',
+  'install_extension',
 ] as const;
 
 export type AgentOperation = (typeof AGENT_OPERATIONS)[number];
@@ -108,6 +111,12 @@ export interface AgentToolDefinition {
   permission: AgentPermissionRule;
   /** Muda dado. É o que separa o acesso somente-leitura, e o que o aviso de `office/info` enumera. */
   writes: boolean;
+  /**
+   * Só pelo MCP, nunca oferecida ao assistente do app. `install_extension` (#59) recebe o pacote que um
+   * build produziu; numa conversa não há pacote a entregar, e um modelo instalando extensão a partir de
+   * texto que ele mesmo escreveu seria uma superfície que ninguém pediu.
+   */
+  mcpOnly?: true;
 }
 
 const object = (
@@ -1002,6 +1011,39 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     // Ver RECORD_OR_PAYLOAD_NOTE: quem cobra é o caso de uso, que sabe a origem e o destino.
     permission: { kind: 'delegated' },
     writes: true,
+  },
+  {
+    name: 'install_extension',
+    description:
+      'Install or update built extension packages (the dist/<id>.json files of microteia-plugin build) in this '
+      + 'organization, through the same door and with the same refusals as the Extensions screen — for CI pipelines. '
+      + `Up to ${INSTALL_BATCH_MAX_PACKAGES} packages per call. They are installed in the order of their declared dependencies, `
+      + 'not in the order given: a package that uses a step, workflow, script or event of another extension needs that '
+      + 'extension installed first, or in the same call; a package that only DECLARES a dependency installs and stays '
+      + 'inactive ("pending") until the dependency arrives. A package identical to the installed copy is left unchanged. '
+      + 'Packages are installed as private extensions: code (views, startup) stays inert until an administrator trusts it, '
+      + 'and a backend still waits for "microteia provision". A migration that runs code also needs automation.manage. '
+      + 'Returns one report per package: installed, updated, unchanged, would-install / would-update (plan), refused or '
+      + 'skipped, with the refusal message. Pass plan: true first to see what would change without writing.',
+    inputSchema: object(
+      {
+        packages: {
+          type: 'array',
+          items: { type: 'object', description: 'A built package: the whole JSON of dist/<id>.json.' },
+          description: 'The packages to install or update.',
+        },
+        plan: { type: 'boolean', description: 'Report what would happen to each package without writing anything.' },
+        acceptDependencyRanges: {
+          type: 'boolean',
+          description: 'Apply even when the change leaves an installed extension outside the version range it declares '
+            + '(it goes inactive until updated). Without it, such a package is refused and the report lists the affected ones.',
+        },
+      },
+      ['packages'],
+    ),
+    permission: { kind: 'fixed', id: PERMISSION_EXTENSIONS_MANAGE },
+    writes: true,
+    mcpOnly: true,
   },
 ];
 

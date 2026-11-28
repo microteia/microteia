@@ -10,7 +10,8 @@ import type { AssistantWriteMode } from '../schema/assistant/assistantConversati
  * a pessoa pode ou não, depende da coleção que o modelo escolher, e a recusa explica.
  */
 export const assistantTools = (permissions: string[], writeMode: AssistantWriteMode): AgentToolDefinition[] =>
-  AGENT_TOOLS.filter((tool) => !(tool.writes && writeMode === 'off'))
+  AGENT_TOOLS.filter((tool) => tool.mcpOnly !== true)
+    .filter((tool) => !(tool.writes && writeMode === 'off'))
     .filter((tool) => tool.permission.kind !== 'fixed' || grants(permissions, tool.permission.id));
 
 /** Só `confirm` pede decisão, e só para o que grava. */

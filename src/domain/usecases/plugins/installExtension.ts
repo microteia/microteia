@@ -140,12 +140,19 @@ const firstRefusal = (issue: { message: string; messageParams?: Record<string, s
   if (issue) throw new LocalizedError(issue.message, issue.messageParams);
 };
 
-export const installExtension = async (
-  deps: InstallExtensionDeps,
-  { tenantId, actor, input, options }: InstallExtensionRequest,
-): Promise<InstalledExtension> => {
+/**
+ * As recusas da porta, antes de qualquer gravação — separadas da aplicação para que o PLANO de um lote
+ * (#59, fase 2) faça exatamente as mesmas perguntas, contra a lista que o escritório teria depois dos
+ * pacotes anteriores do lote. `installed` é o que está instalado (ou estaria) no momento da pergunta.
+ */
+export const checkInstall = async (
+  deps: Pick<InstallExtensionDeps, 'artifacts'>,
+  tenantId: string,
+  input: InstallExtensionInput,
+  installed: readonly InstalledExtension[],
+  options?: InstallOptions,
+): Promise<void> => {
   const id = input.package.manifest.id;
-  const installed = await deps.installed.list(tenantId);
   const existing = installed.find((extension) => extension.id === id);
   const others = installed.filter((extension) => extension.id !== id);
 
@@ -192,6 +199,16 @@ export const installExtension = async (
    */
   firstRefusal(prefixChangeIssue(input.package, existing?.package));
   firstRefusal((await packageInstallIssues(deps.artifacts, input.package, tenantId))[0]);
+};
+
+export const installExtension = async (
+  deps: InstallExtensionDeps,
+  { tenantId, actor, input, options }: InstallExtensionRequest,
+): Promise<InstalledExtension> => {
+  const id = input.package.manifest.id;
+  const installed = await deps.installed.list(tenantId);
+  const existing = installed.find((extension) => extension.id === id);
+  await checkInstall(deps, tenantId, input, installed, options);
 
   const now = deps.now();
   // Cópia independente e fiel: preserva apenas o estado local `active`; todo o resto vem da fonte.

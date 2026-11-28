@@ -14016,6 +14016,39 @@ agente diz o mesmo — não por conveniência, mas porque dizer o contrário far
 duas respostas, e obrigaria quem emite um acesso a listar cada uma das dezenas de listas do escritório
 para que um único campo de seleção pudesse ser preenchido. A ESCRITA continua cobrada.
 
+### Instalar extensões pelo agente — `install_extension` (#59, fase 2)
+
+A porta do servidor da fase 1 ganha a entrada sem tela: a ferramenta **`install_extension`** do MCP, para
+o CI que acabou de rodar `microteia-plugin build --all`. Ela recebe até `INSTALL_BATCH_MAX_PACKAGES`
+pacotes e os entrega a `installExtensionBatch` (`domain/usecases/plugins/installExtensionBatch.ts`,
+sincronizado), que chama a MESMA `installExtension` para cada um. Cobra `extensions.manage` do acesso.
+
+- **Ordem das dependências, não da chamada.** Quem referencia artefato de outra extensão só instala
+  depois da dona (análise da #60); o lote segue `manifest.dependencies`. Quem depende de um pacote do lote
+  que foi recusado nem é tentado (`skipped`, com o motivo); ciclo e id repetido são recusados. Só DECLARAR
+  uma dependência ausente instala, e o relatório a lista em `pending` — a extensão fica fora do ar até ela
+  chegar.
+- **`plan: true` faz as mesmas perguntas sem gravar.** As recusas foram separadas da aplicação
+  (`checkInstall`) e correm contra a lista que o escritório TERIA depois dos pacotes anteriores do lote.
+  O que o plano não antecipa: colisão de nome com um artefato que um pacote anterior do mesmo lote
+  criaria — ele ainda não existe quando a pergunta é feita.
+- **Pacote idêntico não é reaplicado** (`unchanged`, pela revisão do pacote): o CI pode reenviar o lote
+  inteiro a cada build.
+- **O resultado é o da tela.** Antes de instalar, o lote importa como a tela importa: grava a fonte
+  privada (`tenants/{id}/extensions`, origem `imported`, desligada) e recusa o id de uma extensão MONTADA
+  no escritório (`import.authored-here`), como `importRefusal` faz na importação manual.
+- **A origem é fixada pelo servidor — a pendência da fase 1 fechada nesta entrada.** Todo pacote entra
+  como `private`, com o dono do acesso como autor: view e `startup` ficam inertes até um administrador
+  confiar, e o backend continua esperando o `provision`. Um token não pode declarar `public` nem
+  `builtin`, que dispensariam a revisão de código. A regra de `installed_extensions` ainda aceita qualquer
+  origem de quem grava pelo navegador com `extensions.manage` — estreitá-la é o passo seguinte.
+- **Migração com código pede `automation.manage` DO ACESSO**, o teto que o dono deu ao token, e não tudo
+  o que o dono pode. As dependências do servidor são as mesmas da callable (`extensionInstallDeps`); só a
+  forma de conferir essa permissão muda.
+- **Só no MCP.** `mcpOnly` tira a ferramenta do assistente do app: numa conversa não há pacote a entregar.
+- A falha que não é recusa para o lote ali (`install.batch.stopped` nos seguintes), porque o escritório
+  ficou num estado que o lote não conhece.
+
 ### Modelos de documento pelo agente
 
 O agente gerava nada e escrevia modelo nenhum: a superfície não tinha uma ferramenta sobre

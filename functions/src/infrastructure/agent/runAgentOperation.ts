@@ -57,6 +57,7 @@ import { describeAgentWorkflow, listAgentWorkflows, previewAgentWorkflow, screen
 import type { AgentDocumentOutcome } from './agentDocuments';
 import { attachAgentDocument, describeDocuments, listAgentDocuments } from './agentDocuments';
 import type { TemplateOutcome } from './agentDocumentTemplates';
+import { installAgentExtensions } from './agentExtensions';
 import {
   agentDocumentAuthor,
   agentDocumentTemplateGuide,
@@ -429,6 +430,11 @@ export const runAgentOperation = async (
 
     case 'render_document':
       return renderAgentDocument(input, session, catalog);
+
+    case 'install_extension': {
+      const outcome = await installAgentExtensions(input, session, catalog);
+      return outcome.ok ? outcome : refuse(catalog, outcome.error, outcome.params);
+    }
 
     default:
       return refuse(catalog, '@core.automation/handler.action.not-found');

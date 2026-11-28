@@ -3,10 +3,12 @@ import type { InstalledExtension } from '../../../domain/entities/InstalledExten
 import type { ExtensionHistory, ExtensionHistoryEntry, ExtensionHistoryVersion } from '../../../domain/entities/ExtensionHistory';
 import type { AppliedMigration, ExtensionMigrationState, MigrationFailure } from '../../../domain/entities/ExtensionMigration';
 import type { InstallExtensionDeps } from '../../../domain/usecases/plugins/installExtension';
+import type { PrivateSourcePort } from '../../../domain/usecases/plugins/installExtensionBatch';
+import type { TenantExtension } from '../../../domain/entities/TenantExtension';
 import type { MigrationRunnerDeps } from '../../../domain/usecases/plugins/runPluginMigrations';
 import { historyHasRevision, pruneHistory } from '../../../domain/usecases/plugins/extensionHistory';
 import { pruneUndefined } from '../../utils/pruneUndefined';
-import { mapApplied, mapHistory, mapInstalled, mapLock, mapState } from '../../mappers/extensionMappers';
+import { mapApplied, mapHistory, mapInstalled, mapLock, mapState, mapTenantExtension } from '../../mappers/extensionMappers';
 
 type InstalledPort = InstallExtensionDeps['installed'];
 type HistoryPort = InstallExtensionDeps['history'];
@@ -159,5 +161,32 @@ export class AdminExtensionMigrationRepository implements MigrationPort {
         at: failure.at,
       },
     }, { merge: true });
+  }
+}
+
+/** A fonte privada do escritório, como a importação da tela a grava (`tenants/{id}/extensions`). */
+export class AdminPrivateSourceRepository implements PrivateSourcePort {
+  constructor(private readonly db: Firestore) {}
+
+  private ref(tenantId: string, id: string) {
+    return this.db.doc(`tenants/${tenantId}/extensions/${id}`);
+  }
+
+  async get(tenantId: string, id: string): Promise<TenantExtension | null> {
+    const snap = await this.ref(tenantId, id).get();
+    return snap.exists ? mapTenantExtension(snap.id, tenantId, snap.data() as Record<string, unknown>) : null;
+  }
+
+  async upsert(tenantId: string, extension: TenantExtension): Promise<void> {
+    await this.ref(tenantId, extension.id).set({
+      active: extension.active,
+      package: pruneUndefined(extension.package),
+      origin: extension.origin,
+      createdBy: extension.createdBy,
+      createdByName: extension.createdByName ?? null,
+      createdByPhotoURL: extension.createdByPhotoURL ?? null,
+      createdAt: Timestamp.fromDate(extension.createdAt),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
   }
 }
