@@ -9,7 +9,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../../infrastructure/firebase/config';
@@ -18,20 +17,12 @@ import type {
   TagDefinitionInput,
 } from '../../domain/repositories/ITagDefinitionRepository';
 import type { TagDefinition } from '../../domain/entities';
+import { mapTagDefinitionDoc as mapDefinition } from '../mappers/artifactMappers';
 
 const definitionsRef = (tenantId: string) =>
   firestoreCollection(db, 'tenants', tenantId, 'tagDefinitions');
 
-const toDate = (v: unknown): Date => (v instanceof Timestamp ? v.toDate() : ((v as Date) ?? new Date()));
 
-const mapDefinition = (id: string, d: Record<string, unknown>): TagDefinition => ({
-  collection: id,
-  label: (d.label as string | undefined) ?? id,
-  ownerPluginId: (d.ownerPluginId as string | null | undefined) ?? null,
-  ownerPluginIds: (d.ownerPluginIds as string[] | undefined) ?? [],
-  createdAt: toDate(d.createdAt),
-  createdBy: (d.createdBy as string | undefined) ?? '',
-});
 
 export class FirebaseTagDefinitionRepository implements ITagDefinitionRepository {
   subscribe(tenantId: string, onChange: (definitions: TagDefinition[]) => void): () => void {

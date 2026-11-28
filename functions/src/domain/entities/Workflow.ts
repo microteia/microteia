@@ -1,3 +1,4 @@
+import type { WorkflowContentOrigin } from '../schema/workflowVersion';
 import type { ArtifactAccess } from '../schema/access/artifactAccess';
 import type { ParameterFillFrom } from '../schema/invocationSource';
 import type { FieldRules } from '../schema/fieldRules';
@@ -296,6 +297,15 @@ export interface WorkflowDefinition extends WorkflowChangeFilter {
    */
   ownerPluginIds?: string[] | null;
   sourceId?: string | null;
+  /**
+   * Os carimbos da instalação de extensão, que desde a #59 também acontece no servidor: o dono
+   * primário, a revisão de origem que arbitra entre extensões, a extensão que gravou o conteúdo e de
+   * onde ele veio. Os mesmos campos — e o mesmo significado — da entidade do front.
+   */
+  ownerPluginId?: string | null;
+  sourceRev?: number | null;
+  contentPluginId?: string | null;
+  contentOrigin?: WorkflowContentOrigin;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -1,10 +1,9 @@
 import type { ReportSpec } from '../../schema/report/reportSpec';
 import type { LookupModuleTemplate, MarketplacePlugin, ScreenPatchTemplate } from '../../entities/MarketplacePlugin';
 import { planLookupSeed, type SeededLookupOptions } from '../../schema/lookupSeed';
-import type { IWorkflowDefinitionRepository } from '../../repositories/IWorkflowDefinitionRepository';
+import type { ScriptArtifactRepository, WorkflowArtifactRepository } from '../../repositories/artifactPorts';
 import type { IScreenDefinitionRepository, ScreenDefinitionInput } from '../../repositories/IScreenDefinitionRepository';
 import type { IActionRepository } from '../../repositories/IActionRepository';
-import type { IScriptRepository } from '../../repositories/IScriptRepository';
 import type { DeletionActor, FieldDefinition, ScreenDefinition } from '../../entities';
 import { CUSTOM_FIELD_ENABLED_ENTITIES } from '../../entities/entitySchemas';
 import { builtinScreenBaseline } from '../../schema/screenEntity';
@@ -39,16 +38,20 @@ const BUILTIN_TAG_COLLECTIONS = new Set(
 /** Repositórios necessários para materializar/liberar os artefatos de dados de um pacote (telas,
  *  actions, workflows, scripts) — sem depender de registro de instalação nenhum. É o que permite a
  *  MESMA materialização servir a instalação e a atualização de `installed_extensions`. */
+/**
+ * Só os métodos que a convergência usa: desde a #59 ela roda também no servidor, e o repositório de
+ * lá implementa exatamente isto — nada de assinatura ao vivo nem de callable de execução.
+ */
 export interface ArtifactDeps {
-  workflowRepository: IWorkflowDefinitionRepository;
+  workflowRepository: WorkflowArtifactRepository;
   screenRepository: IScreenDefinitionRepository;
-  actionRepository: IActionRepository;
-  scriptRepository: IScriptRepository;
-  lookupDefinitionRepository: ILookupDefinitionRepository;
-  tagDefinitionRepository: ITagDefinitionRepository;
+  actionRepository: Pick<IActionRepository, 'getAll' | 'create' | 'update' | 'delete'>;
+  scriptRepository: ScriptArtifactRepository;
+  lookupDefinitionRepository: Pick<ILookupDefinitionRepository, 'getAll' | 'upsert' | 'delete'>;
+  tagDefinitionRepository: Pick<ITagDefinitionRepository, 'getAll' | 'upsert' | 'delete'>;
   /** Opções das listas — só para SEMEÁ-las na instalação (`lookups[].seed`). */
-  lookupRepository: ILookupRepository;
-  reportRepository: IReportDefinitionRepository;
+  lookupRepository: Pick<ILookupRepository, 'getAll' | 'create'>;
+  reportRepository: Pick<IReportDefinitionRepository, 'getAll' | 'create' | 'update' | 'delete' | 'vouch'>;
 }
 
 /**

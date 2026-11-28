@@ -1,6 +1,6 @@
 import type { AppliedMigration, MigrationFailure } from '../../entities/ExtensionMigration';
 import type { IExtensionMigrationRepository } from '../../repositories/IExtensionMigrationRepository';
-import type { RunScriptResult } from '../../repositories/IScriptRepository';
+import type { RunScriptResult } from '../../repositories/artifactPorts';
 import type { PluginMigration } from '../../schema/plugin/migration';
 import { migrationMaxRounds } from '../../schema/plugin/migration';
 import type { TranspileScriptResult } from '../../services/scriptSource';
@@ -21,7 +21,7 @@ import type { LifecycleActor } from '../../services/pluginLifecycle';
 export interface MigrationRunnerDeps {
   transpile: (sourceTs: string) => TranspileScriptResult;
   run: (compiledJs: string, providedParams: Record<string, unknown>) => Promise<RunScriptResult>;
-  repository: IExtensionMigrationRepository;
+  repository: Pick<IExtensionMigrationRepository, 'get' | 'claim' | 'release' | 'recordApplied' | 'recordFailure'>;
 }
 
 export interface MigrationRunContext {

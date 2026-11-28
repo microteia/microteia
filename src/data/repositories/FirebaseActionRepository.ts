@@ -10,7 +10,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -26,39 +25,10 @@ import { stampDeletionActor } from '../utils/stampDeletionActor';
 
 import { LocalizedError } from '../../domain/errors/LocalizedError';
 import { WORKFLOW_ACTION_TIMEOUT_CEILING_SECONDS } from '../../domain/schema/workflowBudget';
-const toDate = (v: unknown): Date => (v instanceof Timestamp ? v.toDate() : (v as Date));
+import { mapActionDoc as mapAction } from '../mappers/artifactMappers';
 
 const actionsRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'actions');
 
-const mapAction = (id: string, d: Record<string, unknown>, tenantId: string): ActionDefinition => ({
-  id,
-  tenantId,
-  key: (d.key as string | undefined) ?? '',
-  title: (d.title as string | undefined) ?? '',
-  icon: (d.icon as string | undefined) ?? 'apps',
-  workflowId: (d.workflowId as string | undefined) ?? '',
-  command: (d.command as string | null | undefined) ?? null,
-  hiddenWhen: (d.hiddenWhen as string | null | undefined) ?? null,
-  activeWhen: (d.activeWhen as string | null | undefined) ?? null,
-  disabledWhen: (d.disabledWhen as string | null | undefined) ?? null,
-  confirmMessage: (d.confirmMessage as string | null | undefined) ?? null,
-  promptParameters: (d.promptParameters as boolean | null | undefined) ?? null,
-  parameterDefaults: (d.parameterDefaults as Record<string, string> | null | undefined) ?? null,
-  danger: (d.danger as boolean | undefined) ?? false,
-  enabled: (d.enabled as boolean | undefined) ?? true,
-  order: (d.order as number | undefined) ?? 0,
-  ownerPluginId: (d.ownerPluginId as string | null | undefined) ?? null,
-  ownerPluginIds: (d.ownerPluginIds as string[] | null | undefined) ?? null,
-  sourceId: (d.sourceId as string | null | undefined) ?? null,
-  sourceRev: (d.sourceRev as number | null | undefined) ?? null,
-  contentPluginId: (d.contentPluginId as string | null | undefined) ?? null,
-  createdAt: toDate(d.createdAt),
-  createdBy: (d.createdBy as string | undefined) ?? '',
-  updatedAt: toDate(d.updatedAt),
-  updatedBy: d.updatedBy as string | undefined,
-  updatedByName: d.updatedByName as string | undefined,
-  updatedByPhotoURL: d.updatedByPhotoURL as string | undefined,
-});
 
 // O Firestore rejeita `undefined`, e um campo opcional ausente chega assim. Ausente some;
 // para limpar um valor gravado, use `null`.

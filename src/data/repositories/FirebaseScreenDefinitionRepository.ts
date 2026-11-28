@@ -15,7 +15,7 @@ import type { IScreenDefinitionRepository, ScreenDefinitionInput } from '../../d
 import type { DeletionActor, ScreenDefinition } from '../../domain/entities';
 import { pruneUndefined } from '../utils/pruneUndefined';
 import { stampDeletionActor } from '../utils/stampDeletionActor';
-import { mapScreenDefinition } from './screenDefinitionMapper';
+import { mapScreenDefinition } from '../mappers/screenDefinitionMapper';
 
 
 const definitionsRef = (tenantId: string) =>

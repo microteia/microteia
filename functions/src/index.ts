@@ -117,3 +117,4 @@ export { onDocumentChange } from './infrastructure/handlers/workflow/onDocumentC
 export { getExpressionFunctions } from './infrastructure/handlers/getExpressionFunctions';
 export { countExtensionInstalls, aggregateExtensionRatings } from './infrastructure/handlers/extensionStats';
 export { publishExtension } from './infrastructure/handlers/publishExtension';
+export { installExtension } from './infrastructure/handlers/installExtension';

@@ -9,7 +9,6 @@ import {
   query,
   orderBy,
   limit,
-  Timestamp,
   serverTimestamp,
   setDoc,
   onSnapshot,
@@ -23,31 +22,13 @@ import type {
   RunScriptInput,
   RunScriptResult,
 } from '../../domain/repositories/IScriptRepository';
-import type { Script, ScriptOutputParam } from '../../domain/entities/Script';
-import type { WorkflowParameter } from '../../domain/entities/Workflow';
+import type { Script } from '../../domain/entities/Script';
 
 import { LocalizedError } from '../../domain/errors/LocalizedError';
-const toDate = (v: unknown): Date => (v instanceof Timestamp ? v.toDate() : (v as Date));
+import { mapScriptDoc as mapScript } from '../mappers/artifactMappers';
 
 const scriptsRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'scripts');
 
-const mapScript = (id: string, d: Record<string, unknown>, tenantId: string): Script => ({
-  id,
-  tenantId,
-  name: d.name as string,
-  description: (d.description as string | undefined) ?? undefined,
-  sourceTs: (d.sourceTs as string | undefined) ?? '',
-  compiledJs: (d.compiledJs as string | undefined) ?? '',
-  inputParams: (d.inputParams as WorkflowParameter[] | undefined) ?? [],
-  outputParams: (d.outputParams as ScriptOutputParam[] | undefined) ?? [],
-  ownerPluginId: (d.ownerPluginId as string | null | undefined) ?? null,
-  ownerPluginIds: (d.ownerPluginIds as string[] | null | undefined) ?? null,
-  sourceId: (d.sourceId as string | null | undefined) ?? null,
-  sourceRev: (d.sourceRev as number | null | undefined) ?? null,
-  contentPluginId: (d.contentPluginId as string | null | undefined) ?? null,
-  createdAt: toDate(d.createdAt),
-  updatedAt: toDate(d.updatedAt),
-});
 
 export class FirebaseScriptRepository implements IScriptRepository {
   async runScript(input: RunScriptInput): Promise<RunScriptResult> {

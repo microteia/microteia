@@ -1,4 +1,3 @@
-import { reportVouchOf } from '../../domain/schema/report/reportDoor';
 import {
   addDoc,
   collection,
@@ -11,7 +10,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -23,10 +21,9 @@ import type {
   RunReportResult,
 } from '../../domain/repositories/IReportDefinitionRepository';
 import type { ReportDefinition } from '../../domain/entities/Report';
-import type { ReportSpec } from '../../domain/schema/report/reportSpec';
 import { LocalizedError } from '../../domain/errors/LocalizedError';
+import { mapReportDoc as mapReport } from '../mappers/artifactMappers';
 
-const toDate = (v: unknown): Date => (v instanceof Timestamp ? v.toDate() : (v as Date));
 
 const reportsRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'reports');
 
@@ -38,30 +35,6 @@ const reportsRef = (tenantId: string) => collection(db, 'tenants', tenantId, 're
  * perde em silêncio o que uma mais nova escreveu. Um mapper que enumerasse propriedades mataria essa
  * garantia no primeiro save, e nada acusaria.
  */
-export const mapReport = (id: string, d: Record<string, unknown>, tenantId: string): ReportDefinition => ({
-  id,
-  tenantId,
-  key: (d.key as string | undefined) ?? id,
-  title: (d.title as string | undefined) ?? '',
-  description: (d.description as string | null | undefined) ?? null,
-  icon: (d.icon as string | null | undefined) ?? null,
-  spec: d.spec as ReportSpec,
-  origin: (d.origin as ReportDefinition['origin'] | undefined) ?? 'design',
-  ownerPluginId: (d.ownerPluginId as string | null | undefined) ?? null,
-  ownerPluginIds: (d.ownerPluginIds as string[] | null | undefined) ?? null,
-  sourceId: (d.sourceId as string | null | undefined) ?? null,
-  sourceRev: (d.sourceRev as number | null | undefined) ?? null,
-  contentPluginId: (d.contentPluginId as string | null | undefined) ?? null,
-  managed: (d.managed as boolean | null | undefined) ?? null,
-  enabled: (d.enabled as boolean | undefined) ?? true,
-  hideFromSidebar: (d.hideFromSidebar as boolean | null | undefined) ?? null,
-  sidebarOrder: (d.sidebarOrder as number | null | undefined) ?? null,
-  createdBy: (d.createdBy as string | null | undefined) ?? null,
-  ownerId: (d.ownerId as string | null | undefined) ?? null,
-  vouch: reportVouchOf(d.vouch),
-  createdAt: toDate(d.createdAt),
-  updatedAt: toDate(d.updatedAt),
-});
 
 /**
  * O Firestore rejeita `undefined`, e um campo opcional ausente chega assim. Ausente some; para

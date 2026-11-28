@@ -17,7 +17,8 @@ import type { IPersonalReportRepository, PersonalReportInput } from '../../domai
 import type { ReportDefinition } from '../../domain/entities/Report';
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
 import { LocalizedError } from '../../domain/errors/LocalizedError';
-import { mapReport, stripUndefined } from './FirebaseReportDefinitionRepository';
+import { stripUndefined } from './FirebaseReportDefinitionRepository';
+import { mapReportDoc as mapReport } from '../mappers/artifactMappers';
 
 const personalRef = (tenantId: string) => collection(db, 'tenants', tenantId, PERSONAL_REPORTS_COLLECTION);
 

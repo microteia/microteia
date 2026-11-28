@@ -1,6 +1,12 @@
-import { Timestamp } from 'firebase/firestore';
-
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * O carimbo do Firestore, reconhecido pela FORMA: o `Timestamp` do SDK do navegador e o do Admin SDK
+ * são classes diferentes, e esta conversão roda nos dois lados desde que a instalação de extensão foi
+ * para o servidor (#59). Um `instanceof` de um deles deixava o outro cair no fim, como data inválida.
+ */
+const hasToDate = (value: unknown): value is { toDate: () => Date } =>
+  !!value && typeof value === 'object' && typeof (value as { toDate?: unknown }).toDate === 'function';
 
 const isTimestampLike = (value: unknown): value is { seconds: number } =>
   !!value && typeof value === 'object' && typeof (value as { seconds?: unknown }).seconds === 'number';
@@ -16,7 +22,7 @@ const isTimestampLike = (value: unknown): value is { seconds: number } =>
  */
 export const toDateValue = (value: unknown): Date | null => {
   if (value === null || value === undefined || value === '') return null;
-  if (value instanceof Timestamp) return value.toDate();
+  if (hasToDate(value)) return value.toDate();
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
   if (isTimestampLike(value)) return new Date(value.seconds * 1000);
   if (typeof value === 'number') return new Date(value);

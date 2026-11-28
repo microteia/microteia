@@ -7,7 +7,7 @@ import type {
 import type { WorkflowDefinition, WorkflowStep } from '../../entities/Workflow';
 import type { Script } from '../../entities/Script';
 import type { ActionDefinitionInput } from '../../repositories/IActionRepository';
-import { mapSteps } from '../../services/stepTree';
+import { mapSteps } from '../../services/stepMap';
 import { isArtifactRef } from '../../schema/plugin/artifactRef';
 import { childRecordEventName, splitChildRecordEventName, splitEntityEventName } from '../../schema/eventCatalog';
 import { installedScreenKey, screenEventPrefix } from './screenModule';

@@ -169,6 +169,7 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
   'install.collision.list': 'This extension was not installed: it declares the list "{name}", which belongs to another extension or is the name of a screen. Nothing was changed.',
   'install.collision.field': 'This version of the extension was not installed: it declares the field "{field}" on the screen "{screen}", and the organization already added a field with that key there. Remove that field from the screen and try again — the values already saved in the records are kept. Nothing was changed.',
   'install.collision.field.extension': 'This version of the extension was not installed: it declares the field "{field}" on the screen "{screen}", and the extension "{extension}" already added a field with that key there. The two extensions would write the same data, so they cannot be installed together until one of them renames the field. Nothing was changed.',
+  'install.failed': 'The extension could not be installed and was not recorded as installed. Try again; if it fails again, check the server logs.',
   'install.prefix-changed': 'This version changes the extension prefix from "{from}" to "{to}", which would rename everything it created. The prefix of an extension never changes: this version was not installed.',
   'issue.prefix.invalid': 'The extension prefix "{prefix}" is not valid. Use 2 to 8 lowercase letters or digits, starting with a letter: acme.',
   'issue.prefix.missing': 'The name "{name}" must start with "{head}": every name this extension creates carries its prefix.',

@@ -6,7 +6,6 @@ import {
   onSnapshot,
   runTransaction,
   setDoc,
-  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../../infrastructure/firebase/config';
@@ -15,55 +14,15 @@ import type {
   AppliedMigration,
   ExtensionMigrationState,
   MigrationFailure,
-  MigrationLock,
 } from '../../domain/entities/ExtensionMigration';
+import { mapApplied, mapLock, mapState } from '../mappers/extensionMappers';
 
-const toDate = (value: unknown): Date =>
-  value instanceof Timestamp ? value.toDate() : ((value as Date | undefined) ?? new Date());
 
 const migrationsRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'extension_migrations');
 
-const mapApplied = (raw: unknown): AppliedMigration[] => {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
-    .filter((entry) => typeof entry.id === 'string' && entry.id !== '')
-    .map((entry) => ({
-      id: entry.id as string,
-      version: (entry.version as string | undefined) ?? '0.0.0',
-      appliedAt: toDate(entry.appliedAt),
-      appliedBy: (entry.appliedBy as string | undefined) ?? '',
-      rounds: typeof entry.rounds === 'number' ? entry.rounds : 0,
-      changed: typeof entry.changed === 'number' ? entry.changed : 0,
-    }));
-};
 
-const mapFailure = (raw: unknown): MigrationFailure | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.message !== 'string' || d.message === '') return null;
-  return {
-    migrationId: (d.migrationId as string | undefined) ?? '',
-    message: d.message,
-    messageParams: (d.messageParams as Record<string, string> | undefined) ?? undefined,
-    at: toDate(d.at),
-  };
-};
 
-const mapLock = (raw: unknown): MigrationLock | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.runId !== 'string' || d.runId === '') return null;
-  return { runId: d.runId, startedAt: toDate(d.startedAt), by: (d.by as string | undefined) ?? '' };
-};
 
-const mapState = (id: string, tenantId: string, d: Record<string, unknown>): ExtensionMigrationState => ({
-  pluginId: id,
-  tenantId,
-  applied: mapApplied(d.applied),
-  lastError: mapFailure(d.lastError),
-  lock: mapLock(d.lock),
-});
 
 /**
  * O histórico de migração das extensões do escritório. Um documento por extensão, id = `pluginId`.

@@ -16,30 +16,14 @@ import type {
   ExtensionHistoryEntry,
   ExtensionHistoryVersion,
 } from '../../domain/entities/ExtensionHistory';
-import type { InstalledExtensionSource } from '../../domain/entities/InstalledExtension';
-import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
 import { historyHasRevision, pruneHistory } from '../../domain/usecases/plugins/extensionHistory';
-import { toDateValueOrNow as toDate } from '../utils/toDateValue';
+import { mapHistory, mapVersion } from '../mappers/extensionMappers';
 
 const historyRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'extension_history');
 
 const versionsRef = (tenantId: string, pluginId: string) =>
   collection(doc(historyRef(tenantId), pluginId), 'versions');
 
-const mapEntries = (raw: unknown): ExtensionHistoryEntry[] => {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
-    .filter((entry) => typeof entry.revision === 'string' && entry.revision !== '')
-    .map((entry) => ({
-      revision: entry.revision as string,
-      version: (entry.version as string | undefined) ?? '0.0.0',
-      source: (entry.source as InstalledExtensionSource | undefined) ?? 'public',
-      appliedAt: toDate(entry.appliedAt),
-      appliedBy: (entry.appliedBy as string | undefined) ?? '',
-      appliedByName: (entry.appliedByName as string | undefined) ?? '',
-    }));
-};
 
 const rawEntry = (entry: ExtensionHistoryEntry): Record<string, unknown> => ({
   revision: entry.revision,
@@ -50,25 +34,7 @@ const rawEntry = (entry: ExtensionHistoryEntry): Record<string, unknown> => ({
   appliedByName: entry.appliedByName,
 });
 
-const mapHistory = (id: string, tenantId: string, d: Record<string, unknown>): ExtensionHistory => ({
-  pluginId: id,
-  tenantId,
-  entries: mapEntries(d.entries),
-});
 
-const mapVersion = (revision: string, d: Record<string, unknown>): ExtensionHistoryVersion | null => {
-  const pkg = d.package as MarketplacePlugin | undefined;
-  if (!pkg || typeof pkg !== 'object') return null;
-  return {
-    revision,
-    package: pkg,
-    source: (d.source as InstalledExtensionSource | undefined) ?? 'public',
-    version: (d.version as string | undefined) ?? pkg.manifest?.version ?? '0.0.0',
-    authorId: (d.authorId as string | undefined) ?? '',
-    authorName: (d.authorName as string | undefined) ?? '',
-    authorPhotoURL: (d.authorPhotoURL as string | null | undefined) ?? null,
-  };
-};
 
 /**
  * O histórico de versões aplicadas das extensões do escritório. Um documento de ÍNDICE por extensão

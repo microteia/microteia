@@ -6,7 +6,7 @@ import type { WorkflowStep } from "../entities/Workflow";
  * independentemente da profundidade — ex: coletar Scripts/SubWorkflows referenciados ao copiar um
  * workflow público, ou coletar os ids de um corpo de Loop para isolamento entre iterações.
  */
-export const flattenSteps = (steps: WorkflowStep[]): WorkflowStep[] => {
+export const flattenSteps = (steps: readonly WorkflowStep[]): WorkflowStep[] => {
   const out: WorkflowStep[] = [];
   for (const step of steps) {
     out.push(step);

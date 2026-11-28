@@ -11936,8 +11936,51 @@ aquele `ownerPluginId` — por refcount: o que outra extensão também usa apena
 Artefatos do próprio escritório (sem `ownerPluginId`) não são tocados; há teste.
 
 **Superfície:** o `InstalledExtensionStore` assina as cópias instaladas do tenant e expõe
-instalar/ativar/desativar/desinstalar; a página **Extensões** (`core.marketplace`, contribuindo `ui.page` + `ui.nav`) lista o
+instalar (pela callable, ver "A instalação mora no servidor")/ativar/desativar/desinstalar; a página **Extensões** (`core.marketplace`, contribuindo `ui.page` + `ui.nav`) lista o
 catálogo com o estado por card. Só admin gerencia (InfoBanner para os demais).
+
+### A instalação mora no servidor — uma porta só (#59)
+
+A aplicação de um pacote — recusas, convergência dos artefatos, histórico, registro e migrações — morava
+no `InstalledExtensionStore`, e por isso só existia onde houvesse um navegador aberto. Desde a #59 ela é
+o caso de uso `installExtension` (`domain/usecases/plugins/installExtension.ts`, sincronizado), executado
+pela callable **`installExtension`** com repositórios do Admin SDK
+(`functions/src/data/repositories/extensionInstall/`). A tela chama a callable
+(`FirebaseInstalledExtensionRepository.install`); restaurar uma versão do histórico passa pela mesma
+porta. É a base das entradas sem tela da fase 2 (ferramenta MCP para CI) e da fase 3 (onboarding das
+extensões padrão).
+
+- **Uma regra, um lugar.** A cadeia inteira — `MarketplaceInstallUseCases`, as recusas entre extensões,
+  as migrações, `validatePluginPackage` — é copiada para `functions/` por `sync-schemas`, nunca
+  reescrita: uma recusa nova vale para toda entrada no mesmo commit. A convergência depende só de
+  portas estreitas (`ArtifactDeps` com `Pick`, `artifactPorts.ts`), que o repositório do front satisfaz
+  por estrutura e o do servidor implementa.
+- **O servidor LÊ como a tela.** Os mapeadores de documento saíram dos repositórios para
+  `src/data/mappers/` e são os mesmos nos dois lados; a data é reconhecida pela forma (`toDate()`), porque
+  o `Timestamp` do SDK do navegador e o do Admin SDK são classes diferentes. Um padrão divergente
+  (`enabled`, `icon`) faria a mesma extensão convergir diferente pela tela e pelo servidor.
+- **Permissões.** A callable pede `extensions.manage` — o que as regras do Firestore já cobravam de quem
+  gravava estes artefatos pelo navegador. A migração que roda CÓDIGO pede também `automation.manage`, a
+  mesma exigência que a callable `runScript` fazia à tela que a mandava, cobrada só quando há migração a
+  rodar; o núcleo do `runScript` virou `runTenantScript`, compartilhado. O aval do relatório restrito de
+  pacote é dado em transação pelo próprio repositório (`extension:<id>`), sem passar pela callable
+  `vouchReport`.
+- **Validação na porta.** O pacote passa por `validatePluginPackage` no servidor, porque quem chama pode
+  não ser a tela. Efeito: uma versão antiga do histórico que reprove numa regra criada depois dela é
+  recusada ao ser restaurada, com a mensagem da regra.
+- **Recusas na volta.** `LocalizedError` vira `HttpsError` com a mesma referência e os parâmetros em
+  `details`; a recusa de faixa volta em `details.issues` e o front a transforma de novo em
+  `DependencyRangeRefusal` (`data/utils/consentIssues.ts`, o mesmo tradutor da publicação). Erro
+  inesperado é `@core.marketplace/install.failed`: o registro não é gravado, mas a convergência pode ter
+  avançado — e reaplicar é idempotente.
+- **A migração é transpilada no servidor** (`sucrase` nas dependências das functions); o sandbox
+  continua tratando `compiledJs` como hostil.
+- **A origem decide a confiança, e por isso ainda não é conferida — anotado para a fase 2.**
+  `source: 'public' | 'builtin'` dispensa o gesto de revisão de código (`codeTrust.ts`). A callable aceita
+  a origem que recebe (`INSTALLED_EXTENSION_SOURCES`), como a regra de `installed_extensions` já aceitava
+  de quem grava pelo navegador com `extensions.manage`: nesta fase ela não amplia nada. A entrada por token
+  de agente (fase 2) NÃO pode herdar isso — ali a origem tem de ser fixada pelo servidor (`private`) ou
+  provada (`public` contra `public_extensions`), e a regra pode então estreitar a gravação direta.
 
 ### O ciclo de vida de instalação que NÃO existe mais
 

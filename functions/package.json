@@ -25,6 +25,7 @@
     "pdfmake": "^0.3.11",
     "pizzip": "^3.3.0",
     "quickjs-emscripten": "^0.32.0",
+    "sucrase": "^3.35.1",
     "web-push": "^3.6.7"
   },
   "devDependencies": {

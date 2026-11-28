@@ -14,16 +14,11 @@ import { db } from '../../infrastructure/firebase/config';
 import type { ILookupRepository } from '../../domain/repositories/ILookupRepository';
 import type { LookupOption } from '../../domain/entities';
 import { subscribeLookupCollection } from './subscribeLookupCollection';
+import { mapLookupOptionDoc as mapOption } from '../mappers/artifactMappers';
 
 const optionsRef = (tenantId: string, collection: string) =>
   firestoreCollection(db, 'tenants', tenantId, collection);
 
-const mapOption = (d: Record<string, unknown>): LookupOption => ({
-  key: d.key as string,
-  label: d.label as string,
-  color: d.color as string | undefined,
-  isStatic: false,
-});
 
 /**
  * Um repositório para TODAS as listas. Substitui os ~30 `Firebase*Repository` que só diferiam no

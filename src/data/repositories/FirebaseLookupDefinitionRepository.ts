@@ -9,7 +9,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../../infrastructure/firebase/config';
@@ -18,20 +17,12 @@ import type {
   LookupDefinitionInput,
 } from '../../domain/repositories/ILookupDefinitionRepository';
 import type { LookupDefinition } from '../../domain/entities';
+import { mapLookupDefinitionDoc as mapDefinition } from '../mappers/artifactMappers';
 
 const definitionsRef = (tenantId: string) =>
   firestoreCollection(db, 'tenants', tenantId, 'lookupDefinitions');
 
-const toDate = (v: unknown): Date => (v instanceof Timestamp ? v.toDate() : ((v as Date) ?? new Date()));
 
-const mapDefinition = (id: string, d: Record<string, unknown>): LookupDefinition => ({
-  collection: id,
-  label: (d.label as string | undefined) ?? id,
-  ownerPluginId: (d.ownerPluginId as string | null | undefined) ?? null,
-  ownerPluginIds: (d.ownerPluginIds as string[] | undefined) ?? [],
-  createdAt: toDate(d.createdAt),
-  createdBy: (d.createdBy as string | undefined) ?? '',
-});
 
 export class FirebaseLookupDefinitionRepository implements ILookupDefinitionRepository {
   subscribe(tenantId: string, onChange: (definitions: LookupDefinition[]) => void): () => void {

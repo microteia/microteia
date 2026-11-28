@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
-import instalada from './FirebaseInstalledExtensionRepository.ts?raw';
+import instalada from '../mappers/extensionMappers.ts?raw';
 import doTenant from './FirebaseTenantExtensionRepository.ts?raw';
 import publica from './publicExtensionMapping.ts?raw';
 
 import { toDateValueOrNow } from '../utils/toDateValue';
 
 const FONTES: Record<string, string> = {
-  FirebaseInstalledExtensionRepository: instalada,
+  // O mapeamento da extensão instalada saiu do repositório para o mapeador compartilhado com o
+  // servidor (#59) — é ali que a conversão tem de estar.
+  extensionMappers: instalada,
   FirebaseTenantExtensionRepository: doTenant,
   publicExtensionMapping: publica,
 };

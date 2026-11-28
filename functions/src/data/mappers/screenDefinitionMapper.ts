@@ -1,11 +1,16 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚠️  ARQUIVO GERADO POR scripts/sync-schemas.cjs — NÃO EDITE.
+// Fonte única: src/data/mappers/screenDefinitionMapper.ts
+// Para alterar, edite a fonte e rode: npm run sync-schemas
+// ═══════════════════════════════════════════════════════════════════════════
+
 import type { AuditAction } from '../../domain/entities/AuditLog';
-import { Timestamp } from 'firebase/firestore';
+import { timestampToDate } from './firestoreDate';
 import type { FieldDefinition, FieldOrigin, ScreenDefinition } from '../../domain/entities';
 import { CUSTOM_FIELD_ENABLED_ENTITIES } from '../../domain/entities/entitySchemas';
 import { asPortalDeclaration, type PortalDeclaration } from '../../domain/schema/portal';
 
-const toDate = (v: unknown): Date =>
-  v instanceof Timestamp ? v.toDate() : (v as Date);
+const toDate = timestampToDate;
 
 const FIELD_ORIGINS: readonly FieldOrigin[] = ['builtin', 'plugin', 'design'];
 

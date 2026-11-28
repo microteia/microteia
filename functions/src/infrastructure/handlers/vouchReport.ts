@@ -4,7 +4,7 @@ import { getDI } from '../di/container';
 import { getDb } from '../firebase/initFirebase';
 import { requireAllPermissions, requirePermission } from './shared/requirePermission';
 import { PERMISSION_EXTENSIONS_MANAGE, PERMISSION_REPORTS_MANAGE } from '../../domain/schema/access';
-import { isRestrictedReport, reportVouchPermissions } from '../../domain/schema/report/reportDoor';
+import { isRestrictedReport, reportExtensionOwner as extensionOwnerOf, reportVouchPermissions } from '../../domain/schema/report/reportDoor';
 import { isSnapshotReport } from '../../domain/schema/report/reportSnapshot';
 import type { ReportSpec } from '../../domain/schema/report/reportSpec';
 import { FirestoreReportDefinitionReader } from '../../data/repositories/FirestoreReportDefinitionReader';
@@ -13,13 +13,6 @@ interface VouchReportRequest {
   tenantId?: string;
   reportId?: string;
 }
-
-/** O dono de um relatório de pacote: o `ownerPluginId`, ou o primeiro do refcount. */
-const extensionOwnerOf = (data: Record<string, unknown>): string | null => {
-  if (typeof data.ownerPluginId === 'string' && data.ownerPluginId) return data.ownerPluginId;
-  const owners = data.ownerPluginIds;
-  return Array.isArray(owners) && typeof owners[0] === 'string' ? owners[0] : null;
-};
 
 /**
  * AVALIZA um relatório restrito (#33): confere que quem responde por ele lê tudo o que ele toca e grava,

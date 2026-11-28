@@ -1,4 +1,3 @@
-import { artifactAccessOf } from '../../domain/schema/access/artifactAccess';
 import {
   collection,
   doc,
@@ -11,7 +10,6 @@ import {
   query,
   orderBy,
   limit,
-  Timestamp,
   serverTimestamp,
   onSnapshot,
 } from 'firebase/firestore';
@@ -21,48 +19,18 @@ import type { WorkflowContentOrigin } from '../../domain/schema/workflowVersion'
 import { db } from '../../infrastructure/firebase/config';
 import { pruneUndefined } from '../utils/pruneUndefined';
 import type { IWorkflowDefinitionRepository } from '../../domain/repositories/IWorkflowDefinitionRepository';
-import type { WorkflowDefinition, WorkflowParameter, WorkflowStep } from '../../domain/entities/Workflow';
-import type { WorkflowDateReached, WorkflowSchedule } from '../../domain/schema/workflowClock';
-import type { WorkflowChangeType } from '../../domain/schema/workflowChangeFilter';
-import type { MailFilter } from '../../domain/schema/mailbox';
+import type { WorkflowDefinition, WorkflowStep } from '../../domain/entities/Workflow';
 
 import { LocalizedError } from '../../domain/errors/LocalizedError';
+import { mapWorkflowDefinitionDoc as mapDefinition } from '../mappers/artifactMappers';
 
 const withContentOrigin = <T extends Record<string, unknown>>(data: T): T =>
   withOrigin(data, WORKFLOW_VERSION_CONTENT_KEYS);
 
-const toDate = (v: unknown): Date => (v instanceof Timestamp ? v.toDate() : (v as Date));
 
 const definitionsRef = (tenantId: string) =>
   collection(db, 'tenants', tenantId, 'workflow_definitions');
 
-const mapDefinition = (id: string, d: Record<string, unknown>, tenantId: string): WorkflowDefinition => ({
-  id,
-  tenantId,
-  name: d.name as string,
-  description: (d.description as string | undefined) ?? undefined,
-  eventName: d.eventName as string,
-  lookupCollection: (d.lookupCollection as string | undefined) ?? undefined,
-  parameters: (d.parameters as WorkflowParameter[] | undefined) ?? undefined,
-  schedule: (d.schedule as WorkflowSchedule | undefined) ?? undefined,
-  dateReached: (d.dateReached as WorkflowDateReached | undefined) ?? undefined,
-  changeType: (d.changeType as WorkflowChangeType | null | undefined) ?? null,
-  changedFields: Array.isArray(d.changedFields) ? (d.changedFields as string[]) : null,
-  mailFilter: (d.mailFilter as MailFilter | null | undefined) ?? null,
-  subscribable: d.subscribable === true,
-  access: artifactAccessOf(d.access),
-  ownerPluginId: (d.ownerPluginId as string | undefined) ?? undefined,
-  ownerPluginIds: (d.ownerPluginIds as string[] | undefined) ?? undefined,
-  sourceId: (d.sourceId as string | undefined) ?? undefined,
-  sourceRev: (d.sourceRev as number | null | undefined) ?? null,
-  contentPluginId: (d.contentPluginId as string | null | undefined) ?? null,
-  enabled: (d.enabled as boolean) ?? false,
-  version: (d.version as number) ?? 1,
-  condition: (d.condition as WorkflowDefinition['condition']) ?? { kind: 'AlwaysTrue' },
-  steps: (d.steps as WorkflowStep[]) ?? [],
-  createdAt: toDate(d.createdAt),
-  updatedAt: toDate(d.updatedAt),
-});
 
 export class FirebaseWorkflowDefinitionRepository implements IWorkflowDefinitionRepository {
   async getWorkflowDefinitions(tenantId: string): Promise<WorkflowDefinition[]> {

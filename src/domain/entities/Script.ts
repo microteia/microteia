@@ -22,7 +22,11 @@ export interface Script {
   outputParams: ScriptOutputParam[];
   /** Dono PRIMÁRIO (= `ownerPluginIds[0]`) quando trazido por uma extensão. */
   ownerPluginId?: string | null;
-  /** Conjunto de extensões que compartilham este script (refcount); removido só quando vazio. */
+  /**
+   * Conjunto de extensões que compartilham este script (refcount); removido só quando vazio. O motor
+   * continua agnóstico a dono para executar: o conjunto chega ao backend porque a referência de uma
+   * extensão a um artefato de OUTRA é resolvida por nome (`<pluginId>/<sourceId>`). Ver `artifactRef`.
+   */
   ownerPluginIds?: string[] | null;
   /** Id UNIVERSAL de origem (GUID do artefato no tenant autor) — chave de deduplicação na instalação. */
   sourceId?: string | null;

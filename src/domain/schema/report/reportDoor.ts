@@ -109,3 +109,14 @@ export const restrictedReportSources = (
   reports
     .filter((report) => isRestrictedReport(report))
     .map((report) => ({ id: report.id, sourceId: report.sourceId ?? null, title: report.title, restricted: true }));
+
+/**
+ * A extensão que responde por um relatório de pacote: o `ownerPluginId`, ou o primeiro do refcount. É
+ * por ela que o aval da instalação é dado (`extension:<id>`) — na callable `vouchReport` e na instalação
+ * pelo servidor (#59), que avaliza sem passar pela callable.
+ */
+export const reportExtensionOwner = (data: Record<string, unknown>): string | null => {
+  if (typeof data.ownerPluginId === 'string' && data.ownerPluginId) return data.ownerPluginId;
+  const owners = data.ownerPluginIds;
+  return Array.isArray(owners) && typeof owners[0] === 'string' ? owners[0] : null;
+};

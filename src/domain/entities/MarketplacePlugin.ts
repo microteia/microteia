@@ -159,9 +159,11 @@ export interface ScreenPatchTemplate {
  * workflows (`step.configuration.targetWorkflowId`) o referenciam — remapeado para o id gerado na
  * instalação. Os demais campos são a WorkflowDefinition sem o que só existe depois de gravada.
  */
+// `screenKey` é o discriminador do gatilho legado `custom_record.*`, que só o modelo do MOTOR ainda
+// declara: não viaja em pacote, e excluí-lo aqui é o que deixa este tipo igual nos dois lados (#59).
 export type WorkflowModuleTemplate = { templateId: string } & Omit<
   WorkflowDefinition,
-  'id' | 'tenantId' | 'createdAt' | 'updatedAt' | 'ownerPluginId' | 'enabled' | 'contentOrigin' | 'contentPluginId'
+  'id' | 'tenantId' | 'createdAt' | 'updatedAt' | 'ownerPluginId' | 'enabled' | 'contentOrigin' | 'contentPluginId' | 'screenKey'
 >;
 
 /**

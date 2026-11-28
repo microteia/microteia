@@ -23,7 +23,12 @@ export interface ExtensionCodeTrust {
  * `public` e `builtin` têm procedência confiável — a primeira porque passou pela revisão da
  * publicação, a segunda porque é o próprio código da aplicação. Ver `extensionCodeTrust`.
  */
-export type InstalledExtensionSource = 'public' | 'private' | 'builtin';
+/**
+ * Lista, e não só a união: a callable de instalação (#59) confere a origem que recebe de quem a chama, e
+ * uma lista escrita à mão lá deixou `builtin` de fora — a extensão embutida ficava gravada como privada.
+ */
+export const INSTALLED_EXTENSION_SOURCES = ['public', 'private', 'builtin'] as const;
+export type InstalledExtensionSource = typeof INSTALLED_EXTENSION_SOURCES[number];
 
 /**
  * Uma extensão INSTALADA no escritório — cópia fiel de TODOS os dados de uma extensão (pública ou

@@ -1,29 +1,13 @@
 import { createContext, useContext } from 'react';
-import type { InstalledExtension, InstalledExtensionSource } from '../domain/entities/InstalledExtension';
+import type { InstalledExtension } from '../domain/entities/InstalledExtension';
 import type { ExtensionHistory } from '../domain/entities/ExtensionHistory';
 import type { AppliedBackend } from '../domain/entities/AppliedBackend';
 import type { ExtensionMigrationState } from '../domain/entities/ExtensionMigration';
-import type { MarketplacePlugin } from '../domain/entities/MarketplacePlugin';
 import type { PluginMigration } from '../domain/schema/plugin/migration';
 
-/** Dados para instalar/atualizar uma cópia: pacote completo + versão + atribuição do autor original. */
-export interface InstallExtensionInput {
-  package: MarketplacePlugin;
-  source: InstalledExtensionSource;
-  version: string;
-  authorId: string;
-  authorName: string;
-  authorPhotoURL: string | null;
-}
+import type { InstallExtensionInput, InstallOptions } from '../domain/usecases/plugins/installExtension';
 
-/**
- * O que quem aplica JÁ ACEITOU. Ausente, a porta recusa a troca que tiraria uma extensão do ar por
- * faixa de versão (`DependencyRangeRefusal`); com `acceptDependencyRanges`, aplica — é a resposta de
- * quem leu a lista e confirmou.
- */
-export interface InstallOptions {
-  acceptDependencyRanges?: boolean;
-}
+export type { InstallExtensionInput, InstallOptions };
 
 export interface InstalledExtensionStoreValue {
   installed: InstalledExtension[];

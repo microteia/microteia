@@ -8,32 +8,20 @@ import {
   Timestamp,
   updateDoc,
 } from 'firebase/firestore';
-import type { SeededLookupOptions } from '../../domain/schema/lookupSeed';
-import { db } from '../../infrastructure/firebase/config';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../../infrastructure/firebase/config';
+import { DependencyRangeRefusal } from '../../domain/usecases/plugins/crossExtensionRefs';
+import { INSTALL_EXTENSION_TIMEOUT_SECONDS, type InstallExtensionInput, type InstallOptions } from '../../domain/usecases/plugins/installExtension';
+import { LocalizedError, errorParamsOf } from '../../domain/errors/LocalizedError';
+import { consentIssuesOf } from '../utils/consentIssues';
 import { pruneUndefined } from '../utils/pruneUndefined';
 import type { IInstalledExtensionRepository } from '../../domain/repositories/IInstalledExtensionRepository';
-import { isBackendPendingReason } from '../../domain/schema/plugin/backendRequirement';
 import type {
-  ExtensionBackendPending,
-  ExtensionBackendState,
   ExtensionCodeTrust,
   InstalledExtension,
-  InstalledExtensionSource,
 } from '../../domain/entities/InstalledExtension';
-import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
-import { toDateValueOrNow as toDate } from '../utils/toDateValue';
+import { mapInstalled } from '../mappers/extensionMappers';
 
-const mapCodeTrust = (raw: unknown): ExtensionCodeTrust | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.hash !== 'string' || d.hash === '') return null;
-  return {
-    hash: d.hash,
-    trustedBy: (d.trustedBy as string | undefined) ?? '',
-    trustedByName: (d.trustedByName as string | undefined) ?? '',
-    trustedAt: toDate(d.trustedAt),
-  };
-};
 
 /**
  * O `backendState` é escrito pelo Microteia Console, pela REST do Firestore — então `appliedAt` chega
@@ -45,62 +33,12 @@ const mapCodeTrust = (raw: unknown): ExtensionCodeTrust | null => {
  * `upsert`, como `t.getTime is not a function`, sem dizer o campo nem quem o havia gravado. Era
  * preciso ter provisionado o backend uma vez para conseguir reproduzir.
  */
-const mapBackendState = (raw: unknown): ExtensionBackendState | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.fingerprint !== 'string' || d.fingerprint === '') return null;
-  return {
-    fingerprint: d.fingerprint,
-    appliedAt: toDate(d.appliedAt),
-    ...(typeof d.approvedHash === 'string'
-      ? {
-        approvedHash: d.approvedHash,
-        approvedBy: typeof d.approvedBy === 'string' ? d.approvedBy : '',
-        approvedAt: toDate(d.approvedAt),
-      }
-      : {}),
-  };
-};
 
 /** Gravado pelo Console, pela REST: o mesmo cuidado de `mapBackendState` com a data. */
-const mapBackendPending = (raw: unknown): ExtensionBackendPending | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.fingerprint !== 'string' || !isBackendPendingReason(d.reason)) return null;
-  const functions = Array.isArray(d.functions)
-    ? d.functions.filter((name): name is string => typeof name === 'string')
-    : [];
-  return { fingerprint: d.fingerprint, reason: d.reason, functions, recordedAt: toDate(d.recordedAt) };
-};
 
-const mapSeededLookupOptions =(raw: unknown): SeededLookupOptions | null => {
-  if (!raw || typeof raw !== 'object') return null;
-  const entries = Object.entries(raw as Record<string, unknown>)
-    .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
-    .map(([collection, keys]) => [collection, keys.filter((key): key is string => typeof key === 'string')] as const);
-  return Object.fromEntries(entries);
-};
 
 const installedRef = (tenantId: string) => collection(db, 'tenants', tenantId, 'installed_extensions');
 
-const mapInstalled = (id: string, tenantId: string, d: Record<string, unknown>): InstalledExtension => ({
-  id,
-  tenantId,
-  active: Boolean(d.active),
-  package: (d.package as MarketplacePlugin) ?? { manifest: { id, version: '0.0.0', kernel: '*', name: id }, summary: '', workflows: [] },
-  source: (d.source as InstalledExtensionSource | undefined) ?? 'public',
-  installedVersion: (d.installedVersion as string | undefined) ?? '0.0.0',
-  authorId: (d.authorId as string | undefined) ?? '',
-  authorName: (d.authorName as string | undefined) ?? '',
-  authorPhotoURL: (d.authorPhotoURL as string | null | undefined) ?? null,
-  installedBy: (d.installedBy as string | undefined) ?? '',
-  codeTrust: mapCodeTrust(d.codeTrust),
-  backendState: mapBackendState(d.backendState),
-  backendPending: mapBackendPending(d.backendPending),
-  seededLookupOptions: mapSeededLookupOptions(d.seededLookupOptions),
-  installedAt: toDate(d.installedAt),
-  updatedAt: toDate(d.updatedAt),
-});
 
 export class FirebaseInstalledExtensionRepository implements IInstalledExtensionRepository {
   subscribe(tenantId: string, onChange: (items: InstalledExtension[]) => void): () => void {
@@ -151,6 +89,24 @@ export class FirebaseInstalledExtensionRepository implements IInstalledExtension
       installedAt: Timestamp.fromDate(extension.installedAt),
       updatedAt: serverTimestamp(),
     });
+  }
+
+  async install(tenantId: string, input: InstallExtensionInput, options?: InstallOptions): Promise<void> {
+    const call = httpsCallable<
+      { tenantId: string; input: InstallExtensionInput; acceptDependencyRanges: boolean },
+      { id: string; version: string }
+    >(functions, 'installExtension', { timeout: (INSTALL_EXTENSION_TIMEOUT_SECONDS + 10) * 1000 });
+    try {
+      await call({ tenantId, input, acceptDependencyRanges: options?.acceptDependencyRanges === true });
+    } catch (error) {
+      const issues = consentIssuesOf(error);
+      if (issues) throw new DependencyRangeRefusal(issues);
+      // A tela sempre recebeu a recusa como `LocalizedError`: a referência é a mensagem do erro da
+      // callable, e os parâmetros dela vêm em `details`.
+      const message = error instanceof Error ? error.message : '';
+      if (message.startsWith('@')) throw new LocalizedError(message, errorParamsOf(error));
+      throw error;
+    }
   }
 
   async setActive(tenantId: string, id: string, active: boolean): Promise<void> {

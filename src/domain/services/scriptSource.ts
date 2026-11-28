@@ -4,9 +4,9 @@ import { usesModuleSyntax } from './scriptModuleSyntax';
 export type TranspileScriptResult = { compiledJs: string } | { error: string };
 
 /**
- * TypeScript do usuário → JavaScript que o sandbox executa. A transpilação acontece SEMPRE no
- * cliente, e a Cloud Function nunca transpila: ela recebe `compiledJs` e o trata como hostil de
- * qualquer forma (é o QuickJS que contém, não o transpilador).
+ * TypeScript do usuário → JavaScript que o sandbox executa. O Script da tela é transpilado no
+ * cliente; a migração de extensão, desde a #59, no servidor que a instala. Nos dois casos o sandbox
+ * trata `compiledJs` como hostil de qualquer forma — é o QuickJS que contém, não o transpilador.
  *
  * `import`/`export`/`require` são recusados aqui porque no sandbox não existe resolvedor de módulo —
  * o código que os usasse falharia em execução, com uma mensagem que não diz o motivo. Recusar na

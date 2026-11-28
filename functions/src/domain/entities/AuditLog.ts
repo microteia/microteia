@@ -1,3 +1,9 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚠️  ARQUIVO GERADO POR scripts/sync-schemas.cjs — NÃO EDITE.
+// Fonte única: src/domain/entities/AuditLog.ts
+// Para alterar, edite a fonte e rode: npm run sync-schemas
+// ═══════════════════════════════════════════════════════════════════════════
+
 export type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'SYSTEM';
 export type AuditSeverity = 'LOW' | 'HIGH' | 'CRITICAL';
 export type AuditType = 'AUDIT' | 'ERROR';
@@ -35,4 +41,10 @@ export interface AuditLog {
   textParams?: Record<string, string>;
   createdAt: Date;
   expiresAt: Date;
+}
+
+export interface AuditLogReadCursor {
+  userId: string;
+  tenantId: string;
+  lastReadAt: Date;
 }
