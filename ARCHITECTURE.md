@@ -18088,7 +18088,7 @@ filhos, ⌘K e `useEntityList` das extensões leem todos do `RecordStore`. O que
 - **Criar para outra pessoa.** A releitura pós-gravação é recusada; `readBack` devolve o que foi enviado.
 - **Excluir a tela.** `hasRecords` recusado responde SIM — sem como saber se a coleção está vazia, a
   exclusão que existe para impedir apagar a tela de uma coleção com registros não passa.
-- **O aviso.** A lista de quem é restrito diz que mostra só o que o nomeia (`useMemberVisibilityNotice`) —
+- **O aviso.** A lista de quem é restrito diz que mostra só o que o nomeia (`useMemberVisibilityNotice`) — ou, na tela que herda, só o que pertence a uma raiz que a pessoa vê, nomeando a raiz (#73) —
   sem isso, a pessoa veria menos registros que o colega e concluiria que faltam dados.
 
 ### O servidor — quem lê é uma decisão de cada porta
@@ -18134,7 +18134,7 @@ ele.
 | Caminho | Regra |
 |---|---|
 | `firestore.rules` em `screenDefinitions` | criar, alterar o VALOR de `memberVisibility` ou EXCLUIR a tela que a tem exige `screens.member-visibility` (permissão nova, que arrasta `screens.manage`) ou `extensions.manage`. A exclusão está na lista porque é o atalho: sem a tela, a regra não acha declaração nenhuma |
-| Form Design | aba "Visibilidade dos registros" (`ScreenMemberVisibilityPanel`), para quem tem a permissão, só em tela existente — oferece só os campos de referência a membro e a supervisão (a derivada primeiro, depois o catálogo). Grava só quando tocada; numa tela com `dataCollection`, grava também no documento da coleção |
+| Form Design | aba "Visibilidade dos registros" (`ScreenMemberVisibilityPanel`), para quem tem a permissão, só em tela existente. Dois modos (#73): "quem o registro nomeia" — os campos de referência a membro e a supervisão (a derivada primeiro, depois o catálogo) — e "quem vê o registro a que ele pertence" (`inheritFrom`) — o pai, quando há, e as referências SIMPLES a outra tela; grava a declaração com o salto imediato resolvido (`resolveVisibilityRoot`), e o servidor resolve a cadeia. Grava só quando tocada; numa tela com `dataCollection`, grava também no documento da coleção. A numeração do campo oferece "um contador por raiz" só na tela que herda |
 | Extensão | `upsertPluginScreens` e `ensureTargetCollectionScreen`: o que o pacote declara vence; **a ausência não retira** — retirar a restrição é gesto de pessoa, pela mesma razão da janela de edição |
 
 `packageMemberVisibilityIssues` (no `check`, no import e na instalação) recusa a forma errada, lista vazia,

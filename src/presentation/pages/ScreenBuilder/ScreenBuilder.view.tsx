@@ -503,6 +503,7 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               form={vm.screenForm.memberVisibility}
               fieldOptions={vm.memberVisibilityPanel.fieldOptions}
               bypassOptions={vm.memberVisibilityPanel.bypassOptions}
+              sourceOptions={vm.memberVisibilityPanel.sourceOptions}
               issue={vm.memberVisibilityPanel.issue}
               maxFields={vm.memberVisibilityPanel.maxFields}
               fromExtension={vm.editWindowFromExtension}
@@ -994,6 +995,7 @@ const FieldEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               locked={vm.sequencePanel.locked}
               numeric={vm.sequencePanel.numeric}
               hasParent={vm.sequencePanel.hasParent}
+              inheritsVisibility={vm.sequencePanel.inheritsVisibility}
               preview={vm.sequencePanel.preview}
               scopeOptions={vm.sequencePanel.scopeOptions}
               resetOptions={vm.sequencePanel.resetOptions}

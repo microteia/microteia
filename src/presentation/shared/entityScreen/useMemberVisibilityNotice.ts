@@ -4,7 +4,7 @@ import { screenDataCollection } from '../../../domain/services/screenDataCollect
 import { governingVisibility, readerSeesAll, readMemberVisibility } from '../../../domain/schema/memberVisibility';
 import { useAuthorization } from '../../../stores/useAuthorization';
 import { useScreenDefinitions } from '../../../stores/useScreenDefinitions';
-import { useT } from '../i18n/useT';
+import { useLabel, useT } from '../i18n/useT';
 
 export interface MemberVisibilityNoticeView {
   message: string;
@@ -22,6 +22,7 @@ export const useMemberVisibilityNotice = (definition: ScreenDefinition | null): 
   const { getDefinition } = useScreenDefinitions();
   const { effectivePermissions } = useAuthorization();
   const t = useT('core.records');
+  const label = useLabel();
 
   return useMemo(() => {
     if (!definition) return null;
@@ -32,6 +33,14 @@ export const useMemberVisibilityNotice = (definition: ScreenDefinition | null): 
       collection,
     );
     if (!governing || readerSeesAll(governing.spec, governing.collection, effectivePermissions)) return null;
+    // Na que herda (#73), o aviso nomeia a raiz: "nomeiam você" seria falso — o registro não nomeia ninguém.
+    if (governing.root) {
+      const root = getDefinition(governing.collection);
+      return {
+        message: t('member-visibility.list.restricted-inherited', { root: root ? label(root.titleSingular).toLowerCase() : governing.collection }),
+        variant: 'info',
+      };
+    }
     return { message: t('member-visibility.list.restricted'), variant: 'info' };
-  }, [definition, getDefinition, effectivePermissions, t]);
+  }, [definition, getDefinition, effectivePermissions, t, label]);
 };

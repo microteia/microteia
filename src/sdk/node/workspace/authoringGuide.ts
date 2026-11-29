@@ -28,9 +28,14 @@ import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL } from '../../../domain/schema/mu
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../../domain/schema/querySpec';
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
 import {
+  MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
+  MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL,
+  MEMBER_VISIBILITY_MAX_DEPTH,
   MEMBER_VISIBILITY_MAX_FIELDS,
   MEMBER_VISIBILITY_SINCE_KERNEL,
   READ_ALL_ACTION,
+  ROOT_SCOPE_SINCE_KERNEL,
+  VISIBILITY_ROOT_BATCH,
 } from '../../../domain/schema/memberVisibility';
 import { LOOKUP_SEED_SINCE_KERNEL } from '../../../domain/schema/lookupSeed';
 import { SCREEN_SEED_MAX_RECORDS, SCREEN_SEED_SINCE_KERNEL } from '../../../domain/schema/screenSeed';
@@ -2723,6 +2728,60 @@ and yours there ("Record visibility" tab).
 Requires \`kernel: "^${MEMBER_VISIBILITY_SINCE_KERNEL}"\`: an older kernel ignores the declaration, and
 every member who reads the collection would read every record, so \`check\` refuses the package instead.
 
+#### Inheriting visibility from a root record
+
+The records that BELONG to a restricted record — a client's invoices, a chart's prescriptions, the
+routing slips of a confidential letter — are not restricted by the parent's declaration: whoever reads
+their collection reads them all. Declare that a screen INHERITS instead:
+
+\`\`\`ts
+// clients:  memberVisibility: { userFields: ['handler', 'team'] }
+// invoices: memberVisibility: { inheritFrom: { field: 'client' } }   // a reference field of this screen
+// payments: memberVisibility: { inheritFrom: 'parent' }              // the screen's parentFieldKey
+\`\`\`
+
+A member reads an inheriting record exactly when they can read its ROOT: named by the root's
+\`userFields\`, holding the root's supervision, or as owner or system administrator. \`inheritFrom\` excludes
+\`userFields\` and \`bypassPermission\` — who reads and who supervises are the root's, and an inheriting
+screen gets no \`<collection>.${READ_ALL_ACTION}\` of its own.
+
+- **Handover is immediate.** Each record stores its root's id once, taken from its own reference; the
+  security rules read the root at access time. Change who the client names and every invoice of that client
+  follows at once, with no record rewritten.
+- **Chains.** A screen may inherit from a screen that itself inherits — payment → invoice → client —, up
+  to ${MEMBER_VISIBILITY_MAX_DEPTH} steps. The platform follows the chain to the root at the end; a cycle or a deeper chain does not
+  resolve, \`check\` refuses it, and the screen fails closed.
+- **Moves.** Pointing a record at another source moves it to that source's root. Every record that inherits
+  through it follows, re-stamped by the server in the background within seconds.
+- **Same root.** A record that inherits cannot point, in a reference field, at a record of another root of
+  the same chain — an invoice of client A with a cost centre of client B is refused, on every path that
+  writes. A reference to the root screen itself is not checked: pointing at another client is data.
+- **Writing.** A record is created with its root derived from its own data — never from who is logged in —,
+  so a workflow with no person behind it, the AI agent and an import reach the same root. A record whose
+  root cannot be derived (the reference is empty, or its source has no root yet) is refused, like an empty
+  required field. Creating under a root the writer cannot see is refused too.
+- **Lists.** A member who reads more roots than one query can carry sees them through parallel queries
+  of ${VISIBILITY_ROOT_BATCH} roots each, merged; whoever supervises the root reads the collection unfiltered.
+- **Records that existed before.** When a screen starts inheriting, the server stamps its existing
+  records in the background; until it reaches one, that record is visible only to whoever supervises.
+- **Fails closed** when the inheritance does not resolve (the field is not a single reference, the chain
+  loops), when the record has no root stamped yet, and when the root record is deleted.
+
+**Unique keys and numbering per root.** On an inheriting screen, \`keys[].scope: 'root'\` makes a key unique
+within the record's root, and \`autoValue.sequence.scope: 'root'\` keeps one counter per root:
+
+\`\`\`ts
+keys: [{ name: 'tax-id-per-client', kind: 'unique', fields: ['taxId'], scope: 'root' }],
+fields: [{ key: 'number', type: 'text', autoValue: { pattern: '0000', sequence: { scope: 'root' } } }],
+\`\`\`
+
+The same person can be an employee of two clients; their tax id never repeats inside one. \`check\` refuses
+the root scope on a screen that does not inherit.
+
+Requires \`kernel: "^${MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL}"\` for \`inheritFrom\`, \`kernel: "^${MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL}"\` for a chain — an older kernel
+would close the screen to everyone but whoever supervises — and \`kernel: "^${ROOT_SCOPE_SINCE_KERNEL}"\` for the root scope, which an
+older kernel would read as the whole organization.
+
 ### Relationships, and where a screen shows up
 
 | | |
@@ -2741,7 +2800,7 @@ every member who reads the collection would read every record, so \`check\` refu
 | \`memberWritableFields\` | fields ANY member may write on a record someone else created — the door for per-person state (read, liked, saved) that the default permission would close |
 | \`authorCanDelete\` | whoever created the record deletes it, without an administrator |
 | \`editWindow\` | how long after creation the record may still be changed — and, with \`delete: true\`, deleted. Its documents freeze with it. Enforced by the security rules, not only the form; see "Edit window" above |
-| \`memberVisibility\` | which members read EACH record: the ones it names in a member reference (\`userFields\`), plus whoever has \`bypassPermission\` — or the derived \`<collection>.${READ_ALL_ACTION}\`. Enforced by the security rules and every server path that hands a record to a person; see "Record visibility" above |
+| \`memberVisibility\` | which members read EACH record: the ones it names in a member reference (\`userFields\`), plus whoever has \`bypassPermission\` — or the derived \`<collection>.${READ_ALL_ACTION}\`; or, with \`inheritFrom\`, whoever reads the root record it belongs to. Enforced by the security rules and every server path that hands a record to a person; see "Record visibility" above |
 | \`portal\` | what an outside guest sees: \`subject\` (\`'self'\` for the screen whose records receive guests, \`{ field }\` for a reference that leads to it, \`'parent'\` to inherit from the parent, \`'public'\` for records every guest of the organization reads, read-only — section 4; requires \`kernel: "^${PORTAL_PUBLIC_SUBJECT_SINCE_KERNEL}"\`), the \`fields\` that leave the organization — nothing else does — and \`documents\` to expose the documents someone marked as shared. \`visibleWhen\` is a field expression on the WHOLE record that decides which records leave (\`type == "revenue"\`) — false or invalid, the record is not in the portal, and neither is anything that reaches the guest through it; requires \`kernel: "^${PORTAL_VISIBLE_WHEN_SINCE_KERNEL}"\`. \`create: { fields, when? }\` lets the guest create records, filling only those fields — the link to the subject is set by the server from what the guest already sees, never from what they send; it is refused on the \`'self'\` screen. \`when\` is a field expression on the record the new one belongs to plus \`actor\` (\`"partner" in actor.portalRoles\`) — only guests for whom it holds create (section 4); requires \`kernel: "^${PORTAL_ROLES_SINCE_KERNEL}"\`. A \`reference\` there (or in \`edit.fields\`) whose target screen is in the portal is chosen among the records the guest sees, and the server refuses any other id (section 4). A field the guest does not send starts with its \`defaultValue\`, as in the organization's form — which is why a required field with a default may stay out of \`create.fields\`. A derived field (\`logic.derive\`) is computed when read and never stored, so it cannot be in \`fields\` nor in \`create.fields\`: the guest would always see it empty, and the package is refused. \`uploads: { types }\` lets the guest ATTACH documents — choosing one of those types (none listed = any the organization has), never creating one, and never deleting; it requires \`documents\`. \`edit: { fields, when?, onlyOwn? }\` lets the guest CHANGE records: only those fields, and only fields that are also in \`fields\` (a guest never overwrites what they cannot see); never the link to the subject; \`when\` is a field expression on the WHOLE record (\`status == "draft"\`) checked by the server on every change — invalid means closed —, and \`onlyOwn\` limits it to records the guest created in the portal. \`invites: { automation: true }\`, on the \`'self'\` screen only, lets workflows invite guests to its records with \`portal-invite\` (section 10). \`documentLinks: { expiresInMinutes }\` hands guests short-lived signed document links instead of the permanent one (section 4); requires \`kernel: "^${PORTAL_DOCUMENT_LINKS_SINCE_KERNEL}"\`. \`trackViews: true\` has the server record every time a guest opens a record or gets a document link — an Audit trail entry and \`<collection>.portalViewed\` (sections 4 and 10); requires \`kernel: "^${PORTAL_TRACK_VIEWS_SINCE_KERNEL}"\`. \`actions: [key]\` offers the record's own actions (\`viewActionIds\`, by \`key\`) as buttons on the guest's open record — conditions checked by the server on the whole record with \`surface == "portal"\`, the workflow run as the guest, only its \`status\` returned (section 4); requires \`kernel: "^${PORTAL_ACTIONS_SINCE_KERNEL}"\`. \`referenceTitles: [field]\` lets an exposed \`reference\` carry the title of the record it points to even when that record's screen is not in the portal — only the title leaves, and it follows the target (section 4); requires \`kernel: "^${PORTAL_REFERENCE_TITLES_SINCE_KERNEL}"\`. \`template: { card?, detail? }\` draws the portal's list card and open record from nodes — emphasis, sections, fixed text — using only exposed fields; it arranges, never exposes (section 4) |
 | \`auditActions\` | which actions are audited. Absent = all. Declare it when a machine writes the collection, or the audit log drowns in one entry per ingested document |
 | \`seed\` | records the extension delivers ready to use — a catalog with attributes of its own. See "Preloaded records" below |

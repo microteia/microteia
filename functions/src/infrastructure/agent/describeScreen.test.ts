@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { describeScreen } from './describeScreen';
 import type { AgentSession } from './authenticateAgent';
 import { createSchemaContext } from '../../domain/schema/screenEntity';
+import type { SchemaScreen } from '../../domain/schema/screenEntity';
 
 const session: AgentSession = {
   tenantId: 't1',
@@ -61,3 +62,21 @@ describe('describeScreen — o campo fora do formulário (#12)', () => {
   });
 });
 
+describe('describeScreen — a visibilidade herdada (#73)', () => {
+  const screens: SchemaScreen[] = [
+    { id: 'clientes', titleSingular: 'Cliente', titleFieldKey: 'nome', fields: [], memberVisibility: { userFields: ['responsavel'] } },
+    {
+      id: 'notas', titleSingular: 'Nota', titleFieldKey: 'numero',
+      fields: [{ key: 'cliente', label: 'Cliente', type: 'reference', refEntity: 'clientes', required: true, order: 0, origin: 'plugin' }],
+      memberVisibility: { userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' },
+    },
+  ];
+  const ctx = createSchemaContext(screens);
+
+  it('diz de onde a tela herda, e que a supervisão é a da raiz', () => {
+    expect(describeScreen(ctx, { locale: 'en', messages: {} }, session, 'notas')?.memberVisibility).toEqual({
+      userFields: [], inheritsFrom: { field: 'cliente', collection: 'clientes' }, seesAll: false,
+    });
+    expect(describeScreen(ctx, { locale: 'en', messages: {} }, { ...session, permissions: ['notas.read', 'clientes.read-all'] }, 'notas')?.memberVisibility?.seesAll).toBe(true);
+  });
+});

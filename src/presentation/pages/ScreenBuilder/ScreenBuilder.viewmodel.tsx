@@ -9,12 +9,16 @@ import {
 import {
   isMemberReferenceField,
   MEMBER_VISIBILITY_MAX_FIELDS,
+  isInheritedVisibility,
   readAllPermissionId,
+  readMemberVisibility,
+  resolveVisibilityRoot,
 } from '../../../domain/schema/memberVisibility';
 import {
   EMPTY_MEMBER_VISIBILITY_FORM,
   fromMemberVisibilityForm,
   memberVisibilityFormIssue,
+  INHERIT_FROM_PARENT,
   toMemberVisibilityForm,
 } from './components/ScreenMemberVisibilityPanel/screenMemberVisibilityForm';
 import type {
@@ -375,12 +379,14 @@ export interface FieldSequencePanelState {
   hasParent: boolean;
   preview: string;
   scopeOptions: SearchSelectOption[];
+  inheritsVisibility: boolean;
   resetOptions: SearchSelectOption[];
 }
 
 const MEMBER_VISIBILITY_ISSUE_KEYS: Record<MemberVisibilityFormIssue, string> = {
   'fields-required': 'member-visibility.panel.fields-required',
   'fields-too-many': 'member-visibility.panel.fields-too-many',
+  'source-required': 'member-visibility.panel.source-required',
 };
 
 export type ScreenModalTab = 'general' | 'actions' | 'card' | 'children' | 'portal' | 'editWindow' | 'memberVisibility';
@@ -506,6 +512,8 @@ export interface ScreenBuilderViewModel {
   memberVisibilityPanel: {
     fieldOptions: Array<{ value: string; label: string }>;
     bypassOptions: Array<{ value: string; label: string; meta?: string }>;
+    /** De onde a tela pode herdar: o pai declarado e os campos de referência simples a outra tela. */
+    sourceOptions: Array<{ value: string; label: string; meta?: string }>;
     issue: string | null;
     maxFields: number;
   };
@@ -1675,10 +1683,26 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           meta: permission.id,
         })),
     ];
+    // A herança (#73): o pai, quando a tela tem um, e as referências SIMPLES a outra tela — a múltipla
+    // apontaria várias raízes, e a referência a membro é a da visibilidade por nome, não uma origem.
+    const parentScreen = def?.parentEntity ? getDefinitionByKey(def.parentEntity) : undefined;
+    const sourceOptions = [
+      ...(def?.parentEntity && def.parentFieldKey
+        ? [{ value: INHERIT_FROM_PARENT, label: t('member-visibility.panel.source.parent'), meta: parentScreen ? label(parentScreen.titleSingular) : def.parentEntity }]
+        : []),
+      ...(def?.fields ?? [])
+        .filter((field) => field.type === 'reference' && !field.multi && field.refEntity && !isMemberReferenceField(field)
+          && field.key !== def?.parentFieldKey)
+        .map((field) => {
+          const target = field.refEntity ? getDefinitionByKey(field.refEntity) : undefined;
+          return { value: field.key, label: label(field.label) || field.key, meta: target ? label(target.titleSingular) : field.refEntity ?? '' };
+        }),
+    ];
     const issue = memberVisibilityFormIssue(screenForm.memberVisibility);
     return {
       fieldOptions,
       bypassOptions,
+      sourceOptions,
       issue: issue ? t(MEMBER_VISIBILITY_ISSUE_KEYS[issue], { max: String(MEMBER_VISIBILITY_MAX_FIELDS) }) : null,
       maxFields: MEMBER_VISIBILITY_MAX_FIELDS,
     };
@@ -1967,8 +1991,15 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
       notify(memberVisibilityPanel.issue, 'error');
       return;
     }
+    // A herança sai com o salto imediato já resolvido contra a tela — é o que a regra lê; a cadeia, o
+    // servidor resolve (`reconcileVisibilityRoots`).
+    const visibilityDef = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;
     const memberVisibilityValue = memberVisibilityChanged
-      ? fromMemberVisibilityForm(screenForm.memberVisibility)
+      ? resolveVisibilityRoot(fromMemberVisibilityForm(screenForm.memberVisibility), {
+        fields: visibilityDef?.fields ?? [],
+        parentEntity: visibilityDef?.parentEntity ?? null,
+        parentFieldKey: visibilityDef?.parentFieldKey ?? null,
+      })
       : undefined;
     const cardTemplateChanged = screenForm.cardTemplateTouched;
     if (cardTemplateChanged && cardTemplateFormIssues(screenForm.cardTemplate, cardTemplateFields).length > 0) {
@@ -2341,6 +2372,11 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     () => !!(fieldModal && getDefinitionByKey(fieldModal.screenKey)?.parentFieldKey),
     [fieldModal, getDefinitionByKey],
   );
+  // Contar por raiz (#73) só existe na tela que herda a visibilidade — a raiz é o carimbo do registro.
+  const sequenceInheritsVisibility = useMemo(
+    () => !!(fieldModal && isInheritedVisibility(readMemberVisibility(getDefinitionByKey(fieldModal.screenKey)?.memberVisibility))),
+    [fieldModal, getDefinitionByKey],
+  );
 
   const [sequenceExampleYear] = useState(() => new Date().getFullYear());
 
@@ -2348,16 +2384,18 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     locked: sequenceLocked,
     numeric: fieldForm.type === 'number',
     hasParent: sequenceHasParent,
+    inheritsVisibility: sequenceInheritsVisibility,
     preview: fieldSequencePreview(fieldForm.sequence, fieldForm.type, sequenceExampleYear),
     scopeOptions: [
       { value: 'tenant', label: t('field.sequence.scope.tenant') },
-      { value: 'parent', label: t('field.sequence.scope.parent') },
+      ...(sequenceHasParent ? [{ value: 'parent', label: t('field.sequence.scope.parent') }] : []),
+      ...(sequenceInheritsVisibility ? [{ value: 'root', label: t('field.sequence.scope.root') }] : []),
     ],
     resetOptions: [
       { value: 'year', label: t('field.sequence.reset.year') },
       { value: 'never', label: t('field.sequence.reset.never') },
     ],
-  }), [sequenceLocked, sequenceHasParent, fieldForm.sequence, fieldForm.type, sequenceExampleYear, t]);
+  }), [sequenceLocked, sequenceHasParent, sequenceInheritsVisibility, fieldForm.sequence, fieldForm.type, sequenceExampleYear, t]);
 
   const updateFieldSequence = useCallback((patch: Partial<FieldSequenceFormState>) => {
     setFieldForm((prev) => ({ ...prev, sequence: { ...prev.sequence, ...patch } }));
@@ -2838,7 +2876,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     // espalhado), e o `autoValue` de sorteio que uma extensão declarou não é tocado.
     let sequenceChange: { autoValue?: ReturnType<typeof fromFieldSequenceForm> } = {};
     if (!sequenceLocked && fieldSupportsSequence && fieldForm.sequence.enabled) {
-      const issue = fieldSequenceFormIssue(fieldForm.sequence, fieldForm.type, sequenceHasParent);
+      const issue = fieldSequenceFormIssue(fieldForm.sequence, fieldForm.type, sequenceHasParent, sequenceInheritsVisibility);
       if (issue) {
         reject('sequence', t(SEQUENCE_ISSUE_KEYS[issue]));
         return;
@@ -2952,7 +2990,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     } finally {
       setSavingField(false);
     }
-  }, [artifactPrefix, fieldModal, fieldForm, fieldModalIsTitleField, fieldSupportsUnique, fieldSupportsContact, fieldSupportsSequence, sequenceLocked, sequenceHasParent, getDefinitionByKey, saveDefinition, notify, schemaContext, resolvedField, resolvedFieldsByScreen, declareLookup, t, label, aggregationParentCollection, aggregationChildScreen]);
+  }, [artifactPrefix, fieldModal, fieldForm, fieldModalIsTitleField, fieldSupportsUnique, fieldSupportsContact, fieldSupportsSequence, sequenceLocked, sequenceHasParent, sequenceInheritsVisibility, getDefinitionByKey, saveDefinition, notify, schemaContext, resolvedField, resolvedFieldsByScreen, declareLookup, t, label, aggregationParentCollection, aggregationChildScreen]);
 
   /**
    * Grava a ordem da lista como posições absolutas em `fields[]`. Um campo já gravado viaja como

@@ -137,10 +137,28 @@ describe('ScreenBuilder — visibilidade dos registros', () => {
     const { result } = renderHook(() => useScreenBuilderViewModel());
     act(() => result.current.openEditScreen('mensagens'));
     expect(result.current.screenForm.memberVisibility)
-      .toEqual({ enabled: true, userFields: ['emissor'], bypassPermission: 'mensagens.supervise' });
+      .toEqual({ enabled: true, mode: 'named', userFields: ['emissor'], bypassPermission: 'mensagens.supervise', inheritSource: '' });
     act(() => result.current.updateMemberVisibilityForm({ enabled: false }));
     await act(async () => { await result.current.handleSaveScreen(); });
     expect(savedFor('mensagens')?.memberVisibility).toBeNull();
+  });
+
+  it('herdar de um campo de referência grava a declaração com a raiz resolvida (#73)', async () => {
+    const { result } = renderHook(() => useScreenBuilderViewModel());
+    act(() => result.current.openEditScreen('mensagens'));
+    expect(result.current.memberVisibilityPanel.sourceOptions.map((option) => option.value)).toEqual(['cliente']);
+    act(() => result.current.updateMemberVisibilityForm({ enabled: true, mode: 'inherit', inheritSource: 'cliente' }));
+    await act(async () => { await result.current.handleSaveScreen(); });
+    expect(savedFor('mensagens')?.memberVisibility)
+      .toEqual({ userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' });
+  });
+
+  it('herdar sem escolher de onde não grava (#73)', async () => {
+    const { result } = renderHook(() => useScreenBuilderViewModel());
+    act(() => result.current.openEditScreen('mensagens'));
+    act(() => result.current.updateMemberVisibilityForm({ enabled: true, mode: 'inherit', inheritSource: '' }));
+    await act(async () => { await result.current.handleSaveScreen(); });
+    expect(saveDefinition).not.toHaveBeenCalled();
   });
 
   it('a aba não tocada reenvia a declaração como está gravada', async () => {

@@ -7,6 +7,7 @@ import {
   MEMBER_VISIBILITY_MAX_FIELDS,
   MEMBER_VISIBILITY_SINCE_KERNEL,
   memberVisibilityIssues,
+  ROOT_SCOPE_SINCE_KERNEL,
   readMemberVisibility,
   resolveVisibilityChains,
 } from '../../schema/memberVisibility';
@@ -109,5 +110,16 @@ export const packageMemberVisibilityIssues = (pkg: MarketplacePlugin): Localized
     }]
     : [];
 
-  return [...shape, ...targets, ...kernel, ...inheritKernel, ...chainKernel];
+  // O escopo por raiz (#72) também é de garantia: num kernel anterior a chave valeria no escritório.
+  const rootScoped = (pkg.screens ?? []).find((screen) =>
+    (screen.keys ?? []).some((key) => key.scope === 'root')
+    || screen.fields.some((field) => (field.autoValue as { sequence?: { scope?: unknown } } | null | undefined)?.sequence?.scope === 'root'));
+  const rootScopeKernel = rootScoped && !rangeExcludesBelow(pkg.manifest.kernel ?? '', ROOT_SCOPE_SINCE_KERNEL)
+    ? [{
+      message: '@core.marketplace/issue.member-visibility.root-scope-kernel',
+      messageParams: { screen: rootScoped.key, minimum: ROOT_SCOPE_SINCE_KERNEL },
+    }]
+    : [];
+
+  return [...shape, ...targets, ...kernel, ...inheritKernel, ...chainKernel, ...rootScopeKernel];
 };

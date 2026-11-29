@@ -17,6 +17,8 @@ export interface FieldSequencePanelProps {
   numeric: boolean;
   /** A tela pertence a um registro-pai, e por isso pode contar dentro dele. */
   hasParent: boolean;
+  /** A tela herda a visibilidade de uma raiz — é o que permite contar por raiz (#73). */
+  inheritsVisibility: boolean;
   preview: string;
   scopeOptions: SearchSelectOption[];
   resetOptions: SearchSelectOption[];
@@ -62,7 +64,7 @@ export const FieldSequencePanel: React.FC<FieldSequencePanelProps> = (props) => 
                 />
               </InputGroup>
             )}
-            {hasParent && (
+            {(hasParent || props.inheritsVisibility) && (
               <InputGroup>
                 <Label>{t('field.sequence.scope')}</Label>
                 <SearchSelect

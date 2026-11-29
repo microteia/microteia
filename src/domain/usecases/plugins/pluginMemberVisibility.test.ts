@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL, MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL } from '../../schema/memberVisibility';
+import { MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL, MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL, ROOT_SCOPE_SINCE_KERNEL } from '../../schema/memberVisibility';
 import { packageMemberVisibilityIssues } from './pluginMemberVisibility';
 import { packageIssues } from './pluginReferences';
 
@@ -149,5 +149,20 @@ describe('memberVisibility.inheritFrom em cadeia no pacote (#71)', () => {
           : screen)),
       }));
     expect(issues).toContainEqual(expect.objectContaining({ message: '@core.marketplace/issue.member-visibility.inherit-chain' }));
+  });
+});
+
+describe('escopo por raiz no pacote (#72)', () => {
+  it('a chave por raiz num kernel anterior é recusa', () => {
+    const base = inheriting({ userFields: ['handler'] });
+    const pkgWithKey: MarketplacePlugin = {
+      ...base,
+      screens: base.screens?.map((screen) => (screen.key === 'invoices' ? { ...screen, keys: [{ name: 'n', kind: 'unique' as const, fields: ['number'], scope: 'root' as const }] } : screen)),
+    };
+    expect(packageMemberVisibilityIssues(pkgWithKey)).toContainEqual({
+      message: '@core.marketplace/issue.member-visibility.root-scope-kernel',
+      messageParams: { screen: 'invoices', minimum: ROOT_SCOPE_SINCE_KERNEL },
+    });
+    expect(packageMemberVisibilityIssues({ ...pkgWithKey, manifest: { ...pkgWithKey.manifest, kernel: `^${ROOT_SCOPE_SINCE_KERNEL}` } })).toEqual([]);
   });
 });

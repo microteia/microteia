@@ -56,10 +56,11 @@ export const fieldSequenceFormIssue = (
   form: FieldSequenceFormState,
   type: CustomFieldType,
   hasParent: boolean,
+  inheritsVisibility = false,
 ): RecordSequenceIssueCode | null => {
   const autoValue = fromFieldSequenceForm(form, type);
   if (!autoValue) return null;
-  return recordSequenceIssues([{ key: 'field', type, autoValue }], { hasParent })[0]?.code ?? null;
+  return recordSequenceIssues([{ key: 'field', type, autoValue }], { hasParent, inheritsVisibility })[0]?.code ?? null;
 };
 
 /** O primeiro número que a configuração produz — o exemplo que a seção mostra. */

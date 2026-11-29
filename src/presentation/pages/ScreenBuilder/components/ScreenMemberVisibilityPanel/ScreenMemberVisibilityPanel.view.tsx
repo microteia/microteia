@@ -16,6 +16,8 @@ export interface ScreenMemberVisibilityPanelProps {
   fieldOptions: MultiSearchSelectOption[];
   /** A supervisão: a derivada primeiro, depois as permissões do catálogo. */
   bypassOptions: SearchSelectOption[];
+  /** De onde a tela pode herdar: o pai e os campos de referência simples a outra tela. */
+  sourceOptions: SearchSelectOption[];
   /** O defeito que impede gravar, já traduzido; `null` quando não há. */
   issue: string | null;
   /** Quantos campos a regra lê — `MEMBER_VISIBILITY_MAX_FIELDS`. */
@@ -30,6 +32,7 @@ export const ScreenMemberVisibilityPanel: React.FC<ScreenMemberVisibilityPanelPr
   form,
   fieldOptions,
   bypassOptions,
+  sourceOptions,
   issue,
   maxFields,
   fromExtension,
@@ -40,16 +43,44 @@ export const ScreenMemberVisibilityPanel: React.FC<ScreenMemberVisibilityPanelPr
     <S.Panel>
       <InfoBanner variant="info" message={t('member-visibility.panel.description')} />
       {fromExtension && <InfoBanner variant="warning" message={t('member-visibility.panel.from-extension')} />}
-      {fieldOptions.length === 0 && !form.enabled && (
+      {fieldOptions.length === 0 && sourceOptions.length === 0 && !form.enabled && (
         <InfoBanner variant="warning" message={t('member-visibility.panel.no-member-fields')} />
       )}
       <Checkbox
         label={t('member-visibility.panel.enabled')}
         checked={form.enabled}
-        disabled={fieldOptions.length === 0 && !form.enabled}
+        disabled={fieldOptions.length === 0 && sourceOptions.length === 0 && !form.enabled}
         onChange={(enabled) => onChange({ enabled })}
       />
       {form.enabled && (
+        <InputGroup>
+          <Label>{t('member-visibility.panel.mode')}</Label>
+          <SearchSelect
+            options={[
+              { value: 'named', label: t('member-visibility.panel.mode.named') },
+              { value: 'inherit', label: t('member-visibility.panel.mode.inherit') },
+            ]}
+            value={form.mode}
+            onChange={(mode) => onChange({ mode: mode === 'inherit' ? 'inherit' : 'named' })}
+          />
+        </InputGroup>
+      )}
+      {form.enabled && form.mode === 'inherit' && (
+        <>
+          <InputGroup>
+            <Label>{t('member-visibility.panel.source')}</Label>
+            <SearchSelect
+              options={sourceOptions}
+              value={form.inheritSource}
+              onChange={(inheritSource) => onChange({ inheritSource })}
+              placeholder={t('member-visibility.panel.source.placeholder')}
+            />
+            <S.Hint>{t('member-visibility.panel.source.hint')}</S.Hint>
+          </InputGroup>
+          {issue && <InfoBanner variant="warning" message={issue} />}
+        </>
+      )}
+      {form.enabled && form.mode === 'named' && (
         <>
           <InputGroup>
             <Label>{t('member-visibility.panel.fields')}</Label>

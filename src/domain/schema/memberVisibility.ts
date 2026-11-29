@@ -59,6 +59,13 @@ export const MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL = '2.154.0';
 export const MEMBER_VISIBILITY_MAX_DEPTH = 3;
 
 /**
+ * O kernel a partir do qual `keys[].scope` e `autoValue.sequence.scope` aceitam `'root'` (#72). Um kernel
+ * anterior lê a chave como do escritório inteiro e o número como um contador só — o CPF que a extensão
+ * promete único por empresa seria recusado entre empresas, sem aviso.
+ */
+export const ROOT_SCOPE_SINCE_KERNEL = '2.155.0';
+
+/**
  * O campo, em cada registro de uma tela que HERDA, com o id do registro raiz. Gravado uma vez, na
  * criação (e de novo só quando a referência à raiz muda), a partir do próprio registro — nunca de uma
  * sessão. A regra o usa para achar a raiz; é dela, e não do registro, a lista de quem lê.
