@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isBookkeepingWrite } from './recordBookkeeping';
+import { isBookkeepingWrite, withoutBookkeeping } from './recordBookkeeping';
 
 describe('a gravação de contabilidade', () => {
   it('só `keyRefs` ou só `searchTerms` mudou: não é fato de negócio', () => {
@@ -17,5 +17,17 @@ describe('a gravação de contabilidade', () => {
     expect(isBookkeepingWrite({ a: 1 }, { a: 1 })).toBe(false);
     expect(isBookkeepingWrite(null, { searchTerms: [] })).toBe(false);
     expect(isBookkeepingWrite({ searchTerms: [] }, null)).toBe(false);
+  });
+});
+
+describe('o registro como quem está fora o lê (#76)', () => {
+  it('sai sem os campos que a plataforma mantém, e o resto intacto', () => {
+    expect(withoutBookkeeping({ id: 'r1', nome: 'A', searchTerms: ['a'], keyRefs: { k: 'x' }, visibilityRoot: 'E1', createdAt: 't' }))
+      .toEqual({ id: 'r1', nome: 'A', createdAt: 't' });
+  });
+
+  it('o registro sem nada a tirar volta o mesmo objeto', () => {
+    const record = { id: 'r1', nome: 'A' };
+    expect(withoutBookkeeping(record)).toBe(record);
   });
 });

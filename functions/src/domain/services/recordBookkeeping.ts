@@ -34,3 +34,16 @@ export const isBookkeepingWrite = (
   }
   return touched;
 };
+
+/**
+ * O registro como quem está FORA da plataforma o lê (#76): sem os campos que ela mantém para si. O
+ * agente recebia `searchTerms` em cada resultado — tokens gastos em até 200 registros, um campo que o
+ * `describe_screen` não anuncia e que o modelo tratava como dado, citando e filtrando por ele. O
+ * cliente já os tira na leitura; o agente lia o documento cru.
+ */
+export const withoutBookkeeping = (record: Record<string, unknown>): Record<string, unknown> => {
+  if (![...BOOKKEEPING_FIELDS].some((key) => key in record)) return record;
+  const copy = { ...record };
+  for (const key of BOOKKEEPING_FIELDS) delete copy[key];
+  return copy;
+};

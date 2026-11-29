@@ -43,6 +43,7 @@ import { getDI } from '../di/container';
 import { getDb } from '../firebase/initFirebase';
 import type { AgentSession } from './authenticateAgent';
 import { seesExecutionDetail } from '../../domain/services/executionHistory';
+import { withoutBookkeeping } from '../../domain/services/recordBookkeeping';
 import { agentReader, agentRun } from './agentContext';
 import { readerSeesRecordThrough, resolveMemberVisibility, visibilityLookupOf, visibilityRootOf } from '../../domain/schema/memberVisibility';
 import { identifyActor } from '../workflow/identifyActor';
@@ -288,7 +289,7 @@ export const runAgentOperation = async (
         ? {
           ok: true,
           value: {
-            records: outcome.value.results,
+            records: outcome.value.results.map(withoutBookkeeping),
             count: outcome.value.count,
             scanned: outcome.value.scanned,
             // O modelo precisa saber que a resposta pode estar incompleta. Sem isto ele trata 200 de
@@ -335,7 +336,7 @@ export const runAgentOperation = async (
           id,
           ...withAmbientBusinessCalendars(calendars, () =>
             withAmbientTimeZone(timeZone, () =>
-              applyDerivedFields(schema, asText(input.collection), record, new Date()),
+              applyDerivedFields(schema, asText(input.collection), withoutBookkeeping(record), new Date()),
             ),
           ),
         },
@@ -371,7 +372,7 @@ export const runAgentOperation = async (
         { seedDefaults: true },
       );
       return outcome.ok
-        ? { ok: true, value: { id: outcome.value.id, created: outcome.value.created, record: outcome.value.record } }
+        ? { ok: true, value: { id: outcome.value.id, created: outcome.value.created, record: withoutBookkeeping(outcome.value.record) } }
         : refuse(catalog, outcome.error, outcome.errorParams);
     }
 
