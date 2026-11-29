@@ -5377,6 +5377,13 @@ the extension is installed, removed by \`microteia provision --prune\` when noth
 
 A view calls one through \`@microteia/functions\`; ask \`describe_host_module\` for the shape.
 
+A function that writes a screen's records straight to Firestore (the Admin SDK, a seed, an import
+script) sets \`createdAt\` and \`updatedAt\` itself, as every platform path does. The list of whoever
+sees the whole collection sorts by \`createdAt\` on the server, and Firestore leaves out a document
+without it. If the field is missing, the platform stamps it right after the write with the document's
+creation time — a record written that way can take a moment to show up, and one already stored without
+it shows up on its next write.
+
 ### They travel inside your package — and someone approves them
 
 \`microteia-plugin build\` bundles \`<folder>/functions/\` into the \`.json\` as \`backendSource\`: every

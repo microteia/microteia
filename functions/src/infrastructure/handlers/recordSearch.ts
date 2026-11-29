@@ -10,6 +10,8 @@ import {
 } from '../../domain/services/recordSearchEngine';
 import { encodeRecordVersion } from '../../data/repositories/FirebaseRecordSearchRepository';
 import { propagateVisibilityRootOnWrite } from '../../domain/services/visibilityRootBackfill';
+import { stampMissingCreatedAt } from '../../domain/services/recordCreatedAt';
+import type { CreatedAtStamp } from '../../domain/services/recordCreatedAt';
 import { isOfficeMember, requirePermission } from './shared/requirePermission';
 import { searchVisibleRecordIds } from '../../domain/services/recordSearchQuery';
 import { collectionPermissionId } from '../../domain/schema/access/permission';
@@ -20,7 +22,8 @@ const REGION = 'southamerica-east1';
 const MAX_EVENT_AGE_MS = 15 * 60_000;
 
 /**
- * Os termos de busca de um registro, e a propagação quando o título dele muda.
+ * Os termos de busca de um registro, a propagação quando o título dele muda, e o `createdAt` de quem
+ * nasceu sem ele (#77).
  *
  * Gatilho próprio, como o dos agregados e o do portal: uma falha na busca não pode derrubar a
  * auditoria nem os eventos. Coleção reservada sai antes de qualquer leitura — inclusive os próprios
@@ -49,6 +52,27 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
     } catch (error) {
       console.error(`[visibility-root] Falha ao propagar a raiz de ${tenantId}/${collection}/${docId}:`, error);
     }
+    // O `createdAt` que faltava (#77) é carimbado ANTES da busca, e a busca grava sobre a versão do
+    // carimbo: as duas gravações condicionadas à mesma versão disputariam, e se o carimbo ganhasse, a
+    // gravação dele seria contabilidade — a busca a descartaria, e o registro ficaria sem termos.
+    let stamp: CreatedAtStamp | null = null;
+    try {
+      stamp = after?.exists
+        ? await stampMissingCreatedAt(
+          tenantId,
+          collection,
+          {
+            id: docId,
+            data: after.data() as Record<string, unknown>,
+            documentCreatedAt: after.createTime?.toDate() ?? null,
+            version: encodeRecordVersion(after.updateTime),
+          },
+          getDI().getRecordCreatedAtDeps(),
+        )
+        : null;
+    } catch (error) {
+      console.error(`[record-created-at] Falha ao carimbar a criação de ${tenantId}/${collection}/${docId}:`, error);
+    }
     try {
       await deriveRecordSearchOnWrite(
         tenantId,
@@ -56,7 +80,9 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
         docId,
         before?.exists ? (before.data() as Record<string, unknown>) : null,
         after?.exists
-          ? { id: docId, data: after.data() as Record<string, unknown>, version: encodeRecordVersion(after.updateTime) }
+          ? stamp
+            ? { id: docId, data: { ...(after.data() as Record<string, unknown>), createdAt: stamp.createdAt }, version: stamp.version }
+            : { id: docId, data: after.data() as Record<string, unknown>, version: encodeRecordVersion(after.updateTime) }
           : null,
         getDI().getRecordSearchDeps(),
       );

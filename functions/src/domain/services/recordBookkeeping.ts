@@ -11,6 +11,15 @@ import { VISIBILITY_ROOT_FIELD } from '../schema/memberVisibility';
  */
 const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set([RECORD_KEY_REFS_FIELD, RECORD_SEARCH_FIELD, VISIBILITY_ROOT_FIELD]);
 
+/**
+ * O carimbo de criação que faltava (#77) também é contabilidade, mas só quando PREENCHE: o registro
+ * gravado por fora do kernel nasce sem `createdAt` e ganha a data de criação do documento depois. Trocar
+ * uma data que existia não é carimbo — nada no kernel faz isso, e não pode passar calado.
+ */
+const RECORD_CREATED_AT_FIELD = 'createdAt';
+
+const isMissing = (value: unknown): boolean => value === undefined || value === null;
+
 const sameJson = (left: unknown, right: unknown): boolean =>
   JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
@@ -29,7 +38,8 @@ export const isBookkeepingWrite = (
   let touched = false;
   for (const key of keys) {
     if (sameJson(before[key], after[key])) continue;
-    if (!BOOKKEEPING_FIELDS.has(key)) return false;
+    const fillsCreatedAt = key === RECORD_CREATED_AT_FIELD && isMissing(before[key]) && !isMissing(after[key]);
+    if (!BOOKKEEPING_FIELDS.has(key) && !fillsCreatedAt) return false;
     touched = true;
   }
   return touched;

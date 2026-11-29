@@ -20,6 +20,19 @@ describe('a gravação de contabilidade', () => {
   });
 });
 
+describe('o carimbo de criação que faltava (#77)', () => {
+  it('preencher o `createdAt` ausente é contabilidade, sozinho ou junto de outra contabilidade', () => {
+    expect(isBookkeepingWrite({ a: 1 }, { a: 1, createdAt: 't' })).toBe(true);
+    expect(isBookkeepingWrite({ a: 1, createdAt: null }, { a: 1, createdAt: 't', searchTerms: ['x'] })).toBe(true);
+  });
+
+  it('trocar ou apagar uma data que existia não é', () => {
+    expect(isBookkeepingWrite({ a: 1, createdAt: 't1' }, { a: 1, createdAt: 't2' })).toBe(false);
+    expect(isBookkeepingWrite({ a: 1, createdAt: 't1' }, { a: 1 })).toBe(false);
+    expect(isBookkeepingWrite({ a: 1 }, { a: 2, createdAt: 't' })).toBe(false);
+  });
+});
+
 describe('o registro como quem está fora o lê (#76)', () => {
   it('sai sem os campos que a plataforma mantém, e o resto intacto', () => {
     expect(withoutBookkeeping({ id: 'r1', nome: 'A', searchTerms: ['a'], keyRefs: { k: 'x' }, visibilityRoot: 'E1', createdAt: 't' }))

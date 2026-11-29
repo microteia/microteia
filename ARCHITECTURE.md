@@ -5962,6 +5962,17 @@ A janela de uma coleção é `orderBy('createdAt','desc') + limit(RECORD_WINDOW_
 filtro implícito e, portanto, **sem índice composto**. Ela só é assinada enquanto alguém a PEDE (ver
 "A coleção é assinada enquanto alguém a usa", abaixo).
 
+**O `createdAt` que falta é carimbado no servidor (#77).** O Firestore deixa fora de um `orderBy` o
+documento que não tem o campo — e o registro gravado por fora do kernel (seed, script, function de
+extensão com o Admin SDK) sumia da lista de quem vê a coleção inteira, enquanto o membro restrito, cuja
+consulta ordena em memória, o via. Todo caminho do kernel grava a data; o gatilho
+`deriveRecordSearchOnEntityChange` preenche a que falta com a criação do DOCUMENTO
+(`stampMissingCreatedAt`, `functions/src/domain/services/recordCreatedAt.ts`), só em coleção de tela, e
+condicionado à versão lida. O carimbo é contabilidade (`isBookkeepingWrite` aceita PREENCHER `createdAt`,
+nunca trocar), e a busca grava sobre a versão do carimbo — as duas condicionadas à mesma versão
+disputariam, e a busca descartaria a gravação do carimbo como contabilidade. O registro antigo sem a data
+é carimbado na próxima gravação; nenhuma passada varre as coleções atrás dele.
+
 > Consequência aceita: coleções criadas em runtime não podem ter índice composto declarado em
 > `firestore.indexes.json`. É o motivo de o motor de workflow usar só igualdades no Firestore e
 > ordenar em memória.

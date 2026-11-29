@@ -197,6 +197,8 @@ import { FirebaseRecordSearchRepository } from '../../data/repositories/Firebase
 import type { RecordSearchDeps } from '../../domain/services/recordSearchEngine';
 import type { VisibilityRootDeps } from '../../domain/services/visibilityRootBackfill';
 import { FirebaseVisibilityRootRepository } from '../../data/repositories/FirebaseVisibilityRootRepository';
+import type { RecordCreatedAtDeps } from '../../domain/services/recordCreatedAt';
+import { FirebaseRecordCreatedAtRepository } from '../../data/repositories/FirebaseRecordCreatedAtRepository';
 import type { ScreenSeedDeps } from '../../domain/services/screenSeeds';
 import { FirebaseScreenSeedRepository } from '../../data/repositories/FirebaseScreenSeedRepository';
 import { makeScreenSeedWriter } from '../screenSeeds/screenSeedWriter';
@@ -369,6 +371,7 @@ class DIContainer {
   private aggregateBackfillDeps?: AggregateBackfillDeps;
   private recordSearchDeps?: RecordSearchDeps;
   private visibilityRootDeps?: VisibilityRootDeps;
+  private recordCreatedAtDeps?: RecordCreatedAtDeps;
   private screenSeedDeps?: ScreenSeedDeps;
   private recordKeyAdoptionDeps?: RecordKeyAdoptionDeps;
   private workflowClockDeps?: WorkflowClockDeps;
@@ -1109,6 +1112,16 @@ class DIContainer {
       };
     }
     return this.visibilityRootDeps;
+  }
+
+  getRecordCreatedAtDeps(): RecordCreatedAtDeps {
+    if (!this.recordCreatedAtDeps) {
+      this.recordCreatedAtDeps = {
+        repository: new FirebaseRecordCreatedAtRepository(getDb()),
+        schemaContext: (tenantId: string) => this.getScreenDefinitionCache().getSchemaContext(tenantId),
+      };
+    }
+    return this.recordCreatedAtDeps;
   }
 
   /** O catálogo do ESCRITÓRIO: o idioma que ele escolheu, com as traduções das extensões instaladas. */
