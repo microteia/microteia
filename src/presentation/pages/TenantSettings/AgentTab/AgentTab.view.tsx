@@ -1,3 +1,4 @@
+import { MultiSearchSelect } from '../../../components/ui/MultiSearchSelect';
 import React from 'react';
 import {
   RiAddLine,
@@ -56,6 +57,7 @@ export const AgentTabView: React.FC = () => {
           {row.signedInFrom !== null
             && ` · ${t('agent.meta.signed-in-as', { client: row.signedInFrom })}`}
           {row.followsCollections !== null && ` · ${row.followsCollections}`}
+          {row.containers !== null && ` · ${row.containers}`}
           {!row.isOwn && ` · ${t('agent.meta.of-another')}`}
         </S.RowMeta>
       </S.RowMain>
@@ -167,6 +169,19 @@ export const AgentTabView: React.FC = () => {
               </S.CheckboxRow>
               <S.FieldHint>{t('agent.form.follow-collections.hint')}</S.FieldHint>
             </S.Field>
+
+            {vm.containerOptions.length > 0 && (
+              <S.Field>
+                <S.FieldLabel>{t('agent.form.containers')}</S.FieldLabel>
+                <MultiSearchSelect
+                  options={vm.containerOptions}
+                  values={vm.containers}
+                  onChange={vm.setContainers}
+                  placeholder={t('agent.form.containers.placeholder')}
+                />
+                <S.FieldHint>{t('agent.form.containers.hint')}</S.FieldHint>
+              </S.Field>
+            )}
 
             <S.Field>
               <S.FieldLabel>{t('agent.form.expiry')}</S.FieldLabel>

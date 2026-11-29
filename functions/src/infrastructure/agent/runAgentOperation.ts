@@ -44,7 +44,7 @@ import { getDb } from '../firebase/initFirebase';
 import type { AgentSession } from './authenticateAgent';
 import { seesExecutionDetail } from '../../domain/services/executionHistory';
 import { agentReader, agentRun } from './agentContext';
-import { readerSeesRecordThrough, visibilityLookupOf } from '../../domain/schema/memberVisibility';
+import { readerSeesRecordThrough, resolveMemberVisibility, visibilityLookupOf, visibilityRootOf } from '../../domain/schema/memberVisibility';
 import { identifyActor } from '../workflow/identifyActor';
 import { toPublishedActor } from '../../domain/engine/workflowActor';
 import { agentText } from './agentMessages';
@@ -200,9 +200,17 @@ const mutationDeps = () => ({
 export const runAgentOperation = async (
   name: string,
   input: Record<string, unknown>,
-  session: AgentSession,
+  requestSession: AgentSession,
   catalog: MessageCatalog,
 ): Promise<AgentOperationOutcome> => {
+  // O container de trabalho da CHAMADA (#74) estreita a sessão a um container, dentro do teto que o
+  // acesso já tem. O pedido fora do teto responde como o que não existe: dizer "existe, mas não é seu"
+  // contaria o que o teto existe para esconder.
+  const container = typeof input.container === 'string' ? input.container.trim() : '';
+  if (container !== '' && requestSession.containers.length > 0 && !requestSession.containers.includes(container)) {
+    return refuse(catalog, '@core.records/record.not-found');
+  }
+  const session: AgentSession = container !== '' ? { ...requestSession, containers: [container] } : requestSession;
   const tool = resolveTool(name);
   if (tool === null) return refuse(catalog, '@core.automation/handler.action.not-found');
 
@@ -311,6 +319,7 @@ export const runAgentOperation = async (
         record,
         async (rootCollection, ids) => new Map(await Promise.all(ids.map(async (rootId) =>
           [rootId, await mutationRepository().getById(session.tenantId, rootCollection, rootId)] as const))),
+        id,
       );
       if (record === null || !visible) return refuse(catalog, '@core.records/record.not-found');
 
@@ -340,11 +349,23 @@ export const runAgentOperation = async (
       if (isUpdate && id === '') return refuse(catalog, '@core.records/record.not-found');
 
       const { context } = await agentRun(session, tool.name);
+      // Criar NUM container (#74): a referência direta a ele, que a chamada deixou vazia, é preenchida;
+      // a que aponta outro container é recusada, em vez de corrigida calada.
+      const data = { ...asRecord(input.data) };
+      if (container !== '' && !isUpdate) {
+        const resolvedTable = resolveQueryTable(asText(input.collection), schema);
+        const root = resolvedTable ? visibilityRootOf(resolveMemberVisibility(schema, resolvedTable.physicalCollection)) : null;
+        if (root && !root.via && resolveMemberVisibility(schema, root.collection)?.container === true) {
+          const given = data[root.field];
+          if (given === undefined || given === null || given === '') data[root.field] = container;
+          else if (given !== container) return refuse(catalog, '@core.access/agent.container.mismatch', { field: root.field });
+        }
+      }
       // O agente cria em nome de uma pessoa, como o formulário: o campo que ele não manda nasce com o
       // `defaultValue` declarado. Sem isso o registro do agente ficava sem o valor que o do formulário
       // tem, e toda regra que lê `active == true` o tratava como falso (#51).
       const outcome = await runWorkflowUpsert(
-        { table: asText(input.collection), ...(id === '' ? {} : { id }), data: asRecord(input.data) },
+        { table: asText(input.collection), ...(id === '' ? {} : { id }), data },
         context,
         mutationDeps(),
         { seedDefaults: true },

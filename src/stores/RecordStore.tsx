@@ -25,6 +25,8 @@ import { UNRESTRICTED_PERMISSION, isUnrestricted } from '../domain/schema/access
 import type { DeletionActor, EntityRecord, EntityRecordValues } from '../domain/entities';
 import type { RecordCountSpec, RecordQuerySpec } from '../domain/services/recordListQuery';
 import { RECORD_WINDOW_DEFAULT } from '../domain/repositories/IRecordRepository';
+import { useWorkingContainer } from './useWorkingContainer';
+import { isRootVisibilityFilter, VISIBILITY_ROOT_FIELD } from '../domain/schema/memberVisibility';
 
 /**
  * Registros das telas SEM store próprio — as do Form Design e as de extensão. As entidades fixas
@@ -107,15 +109,25 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
    * conteúdo, não reassine as coleções todas — e para que um registro raiz alterado sem mudar quem o vê
    * não reassine a filha.
    */
+  const { collection: containerCollection, selectedId: chosenContainer } = useWorkingContainer();
+
   const visibilityKey = useMemo(() => {
     const loaded = snapshots.tenantId === (currentTenant?.id ?? null) ? snapshots.byCollection : {};
     const rootsOf = (rootCollection: string): string[] | null =>
       loaded[rootCollection]?.map((record) => record.id) ?? null;
-    return JSON.stringify(collections.map((collection) => [
-      collection,
-      visibilityFilterFor(visibilityLookup, collection, reader, rootsOf),
-    ]));
-  }, [collections, visibilityLookup, reader, snapshots, currentTenant]);
+    // O container de trabalho (#74) estreita as telas que herdam DELE a um registro — mesmo para quem
+    // supervisiona, que sem a escolha leria tudo. A escolha que a pessoa já não vê (o cliente passou para
+    // outra pessoa) é ignorada assim que a lista do container chega; enquanto não chega, vale a escolha.
+    const containerRoots = containerCollection ? rootsOf(containerCollection) : null;
+    const working = chosenContainer && (containerRoots === null || containerRoots.includes(chosenContainer)) ? chosenContainer : null;
+    return JSON.stringify(collections.map((collection) => {
+      const filter = visibilityFilterFor(visibilityLookup, collection, reader, rootsOf);
+      if (!working || !reader || !containerCollection || visibilityRootCollection(visibilityLookup, collection) !== containerCollection) {
+        return [collection, filter];
+      }
+      return [collection, { uid: reader.uid, roots: [working], rootCollection: containerCollection }];
+    }));
+  }, [collections, visibilityLookup, reader, snapshots, currentTenant, containerCollection, chosenContainer]);
 
   const visibleTo = useMemo(
     () => new Map(JSON.parse(visibilityKey) as [string, MemberVisibilityFilter | null][]),
@@ -448,7 +460,13 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const searchRecords = useCallback(async (collection: string, text: string, max: number) => {
     if (!tenantId) return [];
-    const records = await uc.search.execute(tenantId, collection, text, max, visibleTo.get(collection) ?? null);
+    const filter = visibleTo.get(collection) ?? null;
+    const found = await uc.search.execute(tenantId, collection, text, max, filter);
+    // A busca do servidor responde por todas as raízes que a pessoa vê; o container de trabalho (um
+    // filtro de raiz com uma só) estreita aqui, pelo carimbo que o registro traz.
+    const records = filter && isRootVisibilityFilter(filter) && filter.roots.length === 1
+      ? found.filter((record) => (record as Record<string, unknown>)[VISIBILITY_ROOT_FIELD] === filter.roots[0])
+      : found;
     markRequested(tenantId, records.map((record) => `${collection}/${record.id}`));
     remember(tenantId, collection, records);
     return records;

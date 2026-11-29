@@ -34,6 +34,8 @@ export interface AgentRun {
 export const agentReader = (session: AgentSession): RecordReader => ({
   uid: session.userId,
   permissions: session.permissions,
+  // O teto de containers (#74) — do acesso, ou estreitado pelo `container` da chamada.
+  ...(session.containers.length > 0 ? { containers: session.containers } : {}),
 });
 
 export const agentRun = async (session: AgentSession, operation: string): Promise<AgentRun> => {

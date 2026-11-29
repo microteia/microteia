@@ -19,7 +19,7 @@ describe('checkAgentInput — o esquema publicado é conferido', () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].path).toBe('filters');
     expect(issues[0].error).toBe('@core.access/agent.input.unknown');
-    expect(issues[0].params.accepted).toBe('collection, where, orderBy, limit');
+    expect(issues[0].params.accepted).toBe('collection, container, where, orderBy, limit');
   });
 
   it('a ferramenta sem argumento recusa qualquer um', () => {

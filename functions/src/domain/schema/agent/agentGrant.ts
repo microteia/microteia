@@ -56,6 +56,12 @@ export interface AgentGrant {
    * nunca passa do que a pessoa pode — ele só deixa de ficar para trás quando o escritório cresce.
    */
   collectionActions: AgentCollectionAction[];
+  /**
+   * O teto de CONTAINERS (#74): os registros da tela de container a que este acesso se limita — o robô
+   * de uma empresa cliente que nunca alcança outra. Vazio (o normal) = nenhum teto além da visibilidade
+   * de quem emitiu. A supervisão da raiz não o supera: é o token vendo menos que o dono dele.
+   */
+  containers: string[];
   secretHash: string;
   expiresAt: Date | null;
   revokedAt: Date | null;
@@ -92,6 +98,15 @@ export const AGENT_COLLECTION_ACTIONS = ['read', 'create', 'update', 'delete'] a
 export type AgentCollectionAction = (typeof AGENT_COLLECTION_ACTIONS)[number];
 
 /** O valor gravado, como o acesso o entende: só as quatro ações, sem repetição, na ordem canônica. */
+/** Quantos containers um acesso pode nomear — um teto que se lê numa tela, não uma lista sem fim. */
+export const AGENT_GRANT_MAX_CONTAINERS = 50;
+
+/** Os containers gravados num acesso: só texto não vazio, sem repetição. */
+export const readAgentContainers = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? [...new Set(value.filter((one): one is string => typeof one === 'string' && one.trim() !== '').map((one) => one.trim()))]
+    : [];
+
 export const readCollectionActions = (value: unknown): AgentCollectionAction[] =>
   Array.isArray(value) ? AGENT_COLLECTION_ACTIONS.filter((action) => value.includes(action)) : [];
 

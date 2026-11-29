@@ -29,6 +29,7 @@ import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../.
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
 import {
   MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
+  MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL,
   MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL,
   MEMBER_VISIBILITY_MAX_DEPTH,
   MEMBER_VISIBILITY_MAX_FIELDS,
@@ -2766,6 +2767,14 @@ screen gets no \`<collection>.${READ_ALL_ACTION}\` of its own.
   records in the background; until it reaches one, that record is visible only to whoever supervises.
 - **Fails closed** when the inheritance does not resolve (the field is not a single reference, the chain
   loops), when the record has no root stamped yet, and when the root record is deleted.
+
+**The working container.** One root screen per organization may declare itself the working container —
+\`memberVisibility: { userFields: [...], container: true }\`. Each person then picks, at the top of the app,
+one of the records of that screen they can see, and the screens that inherit from it show only that record's
+data; a new record has the reference to it filled in and hidden. It narrows what the person already sees and
+never grants anything. The AI agent takes the same scope per call (\`container\` on the record tools), and an
+agent access can be limited to some containers, which even root supervision does not lift. Requires
+\`kernel: "^${MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL}"\`.
 
 **Unique keys and numbering per root.** On an inheriting screen, \`keys[].scope: 'root'\` makes a key unique
 within the record's root, and \`autoValue.sequence.scope: 'root'\` keeps one counter per root:

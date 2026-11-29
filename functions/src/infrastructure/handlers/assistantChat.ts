@@ -193,6 +193,7 @@ export const assistantChat = onCall(
         ceiling: [],
         expiresAt: null,
         lastUsedAt: null,
+  containers: [],
       };
       const [bundles, locale, timeZone, tenant] = await Promise.all([
         getDI().getInstalledExtensionCache().messageBundles(tenantId),

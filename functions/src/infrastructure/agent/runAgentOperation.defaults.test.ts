@@ -32,6 +32,7 @@ const session: AgentSession = {
   ceiling: [UNRESTRICTED_PERMISSION],
   expiresAt: null,
   lastUsedAt: null,
+  containers: [],
 };
 
 const catalog: MessageCatalog = { locale: 'en', messages: {} };

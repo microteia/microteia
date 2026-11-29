@@ -246,13 +246,24 @@ const describeDenial = async (
  * recusa — o campo é do backend.
  */
 const withoutSearchTerms = (values: Record<string, unknown>): Record<string, unknown> => {
-  if (!(RECORD_SEARCH_FIELD in values) && !(VISIBILITY_ROOT_FIELD in values)) return values;
+  if (!(RECORD_SEARCH_FIELD in values)) return values;
   const copy = { ...values };
   delete copy[RECORD_SEARCH_FIELD];
-  // A raiz carimbada (#66) também não sai daqui: ela é refeita a partir da referência a cada gravação, e
-  // um registro duplicado de outro não pode levar a raiz do original para uma referência diferente.
-  delete copy[VISIBILITY_ROOT_FIELD];
   return copy;
+};
+
+/**
+ * O que o servidor mantém e o cliente nunca grava como veio: os termos de busca e a raiz carimbada (#66).
+ * A raiz é LIDA (o container de trabalho filtra por ela, #74), mas refeita a cada gravação a partir da
+ * referência — um registro duplicado de outro não pode levar a raiz do original para uma referência
+ * diferente.
+ */
+const withoutServerFields = (values: Record<string, unknown>): Record<string, unknown> => {
+  const copy = withoutSearchTerms(values);
+  if (!(VISIBILITY_ROOT_FIELD in copy)) return copy;
+  const clean = { ...copy };
+  delete clean[VISIBILITY_ROOT_FIELD];
+  return clean;
 };
 
 const mapRecord = (
@@ -293,7 +304,7 @@ const stripIdentity = (data: EntityRecordValues): Record<string, unknown> => {
   void collection;
   void createdAt;
   void updatedAt;
-  return withoutSearchTerms(rest);
+  return withoutServerFields(rest);
 };
 
 export class FirebaseRecordRepository implements IRecordRepository {

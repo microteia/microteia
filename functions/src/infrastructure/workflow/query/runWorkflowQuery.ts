@@ -20,7 +20,7 @@ import { compareValues, evaluateResolvedPredicate } from '../../../domain/schema
 import { deterministicRecordOrder } from '../../../domain/schema/recordOrder';
 import type { ResolvedPredicate as SharedResolvedPredicate } from '../../../domain/schema/predicateMatch';
 import type { RecordReader } from '../../../domain/schema/memberVisibility';
-import { governingVisibility, readerSeesAll, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
+import { containerCeilingOf, governingVisibility, readerSeesAll, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
 import { readerFetcher, scanReaderRows } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
 
@@ -398,7 +398,9 @@ export async function runRecordQuery(
   const fetcher = readerFetcher(deps.fetcher, ctx, scope.reader);
   // Quem decide é a declaração que GOVERNA a coleção: a dela, ou a da raiz, na que herda (#66).
   const governing = governingVisibility(visibilityLookupOf(ctx), resolved.physicalCollection);
-  const restriction = governing && scope.reader && !readerSeesAll(governing.spec, governing.collection, scope.reader.permissions)
+  // Restringe quem não supervisiona, e também quem tem teto de containers (#74) — que a supervisão não supera.
+  const restriction = governing && scope.reader
+    && (!readerSeesAll(governing.spec, governing.collection, scope.reader.permissions) || containerCeilingOf(governing, scope.reader) !== null)
     ? governing
     : null;
 
@@ -413,7 +415,7 @@ export async function runRecordQuery(
       resolved.physicalCollection,
       equalityFilters,
       restriction,
-      scope.reader.uid,
+      scope.reader,
       limits.maxScan,
       page,
     )

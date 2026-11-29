@@ -9,6 +9,8 @@ interface CreateAgentGrantRequest {
   permissions: string[];
   /** As ações acompanhadas em toda coleção, inclusive nas criadas depois (#50). */
   collectionActions?: string[];
+  /** O teto de containers (#74): ids de registros da tela de container. */
+  containers?: string[];
   /** Ausente ou nulo = sem expiração. A revogação continua sendo o caminho garantido. */
   expiresInDays?: number | null;
 }
@@ -33,7 +35,7 @@ export const createAgentGrant = onCall(
       throw new HttpsError('unauthenticated', '@core.automation/handler.unauthenticated');
     }
 
-    const { tenantId, name, permissions, collectionActions, expiresInDays } = request.data as CreateAgentGrantRequest;
+    const { tenantId, name, permissions, collectionActions, containers, expiresInDays } = request.data as CreateAgentGrantRequest;
     return issueAgentGrant({
       tenantId,
       userId: request.auth.uid,
@@ -41,6 +43,7 @@ export const createAgentGrant = onCall(
       name,
       permissions,
       collectionActions,
+      containers,
       expiresInDays,
       origin: 'manual',
     });

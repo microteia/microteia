@@ -504,6 +504,7 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               fieldOptions={vm.memberVisibilityPanel.fieldOptions}
               bypassOptions={vm.memberVisibilityPanel.bypassOptions}
               sourceOptions={vm.memberVisibilityPanel.sourceOptions}
+              containerTakenBy={vm.memberVisibilityPanel.containerTakenBy}
               issue={vm.memberVisibilityPanel.issue}
               maxFields={vm.memberVisibilityPanel.maxFields}
               fromExtension={vm.editWindowFromExtension}

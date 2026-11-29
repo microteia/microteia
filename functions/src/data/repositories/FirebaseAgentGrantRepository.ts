@@ -6,7 +6,7 @@ import type {
   RotatedAgentGrant,
 } from '../../domain/repositories/IAgentGrantRepository';
 import type { AgentGrant, AgentGrantOrigin } from '../../domain/schema/agent/agentGrant';
-import { AGENT_GRANTS_COLLECTION, readCollectionActions } from '../../domain/schema/agent/agentGrant';
+import { AGENT_GRANTS_COLLECTION, readAgentContainers, readCollectionActions } from '../../domain/schema/agent/agentGrant';
 
 const asDate = (value: unknown): Date | null =>
   value instanceof Timestamp ? value.toDate() : value instanceof Date ? value : null;
@@ -36,6 +36,7 @@ export class FirebaseAgentGrantRepository implements IAgentGrantRepository {
       name: typeof data.name === 'string' ? data.name : '',
       permissions: Array.isArray(data.permissions) ? (data.permissions as string[]) : [],
       collectionActions: readCollectionActions(data.collectionActions),
+      containers: readAgentContainers(data.containers),
       secretHash,
       expiresAt: asDate(data.expiresAt),
       revokedAt: asDate(data.revokedAt),
@@ -58,6 +59,7 @@ export class FirebaseAgentGrantRepository implements IAgentGrantRepository {
       name: grant.name,
       permissions: grant.permissions,
       collectionActions: grant.collectionActions ?? [],
+      containers: grant.containers ?? [],
       secretHash: grant.secretHash,
       expiresAt: grant.expiresAt === null ? null : Timestamp.fromDate(grant.expiresAt),
       revokedAt: null,

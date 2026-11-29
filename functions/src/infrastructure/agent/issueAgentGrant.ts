@@ -3,6 +3,8 @@ import { AGENT_MCP_FUNCTION } from '../../domain/schema/agent/agentBackend';
 import type { AgentGrantOrigin } from '../../domain/schema/agent/agentGrant';
 import {
   AGENT_COLLECTION_ACTIONS,
+  AGENT_GRANT_MAX_CONTAINERS,
+  readAgentContainers,
   readCollectionActions,
   buildAgentToken,
   generateAgentSecret,
@@ -42,6 +44,8 @@ export interface IssueAgentGrantInput {
   permissions: string[];
   /** As ações acompanhadas em toda coleção, inclusive as criadas depois (#50). Ausente = nenhuma. */
   collectionActions?: unknown;
+  /** O teto de containers (#74): ids de registros da tela de container. Ausente = nenhum. */
+  containers?: unknown;
   expiresInDays?: number | null;
   origin?: AgentGrantOrigin;
   accessExpiresAt?: Date | null;
@@ -126,6 +130,14 @@ export const issueAgentGrant = async (input: IssueAgentGrantInput): Promise<Issu
     }
   }
 
+  // O teto de containers é ESTREITAMENTO: não concede nada, e por isso não é conferido contra o que
+  // quem emite vê — um container que ele não vê só deixa o acesso sem alcançar nada dele.
+  const containers = readAgentContainers(input.containers);
+  if (input.containers !== undefined && input.containers !== null
+    && (!Array.isArray(input.containers) || containers.length > AGENT_GRANT_MAX_CONTAINERS)) {
+    throw new HttpsError('invalid-argument', '@core.access/agent.containers.invalid', { max: String(AGENT_GRANT_MAX_CONTAINERS) });
+  }
+
   const days = typeof input.expiresInDays === 'number' ? Math.floor(input.expiresInDays) : null;
   if (days !== null && (days < 1 || days > MAX_EXPIRY_DAYS)) {
     throw new HttpsError('invalid-argument', '@core.access/agent.expiry.invalid');
@@ -138,6 +150,7 @@ export const issueAgentGrant = async (input: IssueAgentGrantInput): Promise<Issu
     userId,
     permissions: declared,
     collectionActions: followed,
+    containers,
     secretHash: await hashAgentSecret(secret),
     expiresAt,
     createdBy: userId,

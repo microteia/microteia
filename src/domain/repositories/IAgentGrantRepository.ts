@@ -10,6 +10,8 @@ export interface AgentGrantInput {
    * Vazio = só o teto listado em `permissions`.
    */
   collectionActions: AgentCollectionAction[];
+  /** O teto de containers (#74): ids de registros da tela de container. Vazio = nenhum. */
+  containers: string[];
   /** `null` = sem expiração. A revogação continua sendo o caminho garantido. */
   expiresInDays: number | null;
 }

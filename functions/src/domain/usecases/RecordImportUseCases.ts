@@ -158,6 +158,7 @@ const readableRecord = async (
     record,
     async (rootCollection, ids) => new Map(await Promise.all(ids.map(async (rootId) =>
       [rootId, await deps.records.getById(tenantId, rootCollection, rootId)] as const))),
+    id,
   );
 };
 

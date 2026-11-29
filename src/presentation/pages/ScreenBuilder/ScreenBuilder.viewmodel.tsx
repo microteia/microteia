@@ -514,6 +514,8 @@ export interface ScreenBuilderViewModel {
     bypassOptions: Array<{ value: string; label: string; meta?: string }>;
     /** De onde a tela pode herdar: o pai declarado e os campos de referência simples a outra tela. */
     sourceOptions: Array<{ value: string; label: string; meta?: string }>;
+    /** Outra tela já é o container de trabalho (#74): o rótulo dela. */
+    containerTakenBy: string | null;
     issue: string | null;
     maxFields: number;
   };
@@ -1698,15 +1700,19 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           return { value: field.key, label: label(field.label) || field.key, meta: target ? label(target.titleSingular) : field.refEntity ?? '' };
         }),
     ];
+    // Um container por escritório (#74): a outra tela que já o é, se houver.
+    const containerOwner = definitions.find((other) => other.id !== def?.id
+      && readMemberVisibility(other.memberVisibility)?.container === true);
     const issue = memberVisibilityFormIssue(screenForm.memberVisibility);
     return {
       fieldOptions,
       bypassOptions,
       sourceOptions,
+      containerTakenBy: containerOwner ? label(containerOwner.titleSingular) : null,
       issue: issue ? t(MEMBER_VISIBILITY_ISSUE_KEYS[issue], { max: String(MEMBER_VISIBILITY_MAX_FIELDS) }) : null,
       maxFields: MEMBER_VISIBILITY_MAX_FIELDS,
     };
-  }, [screenModal, getDefinitionByKey, catalog, screenForm.memberVisibility, label, t]);
+  }, [screenModal, getDefinitionByKey, definitions, catalog, screenForm.memberVisibility, label, t]);
 
   const cardTemplateFields = useMemo<CardTemplatePanelField[]>(() => {
     const def = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;

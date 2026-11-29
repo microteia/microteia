@@ -111,6 +111,13 @@ export interface MemberVisibilitySpec {
   /** Quem lê todos. Ausente = a permissão derivada `<coleção>.read-all`. */
   bypassPermission?: string | null;
   /**
+   * A tela é o CONTAINER de trabalho do escritório (#74): cada registro dela é um contexto que o membro
+   * escolhe na barra do topo, e as telas que herdam dela passam a mostrar só o do contexto escolhido.
+   * Só numa tela que nomeia os próprios membros, e uma por escritório. Não restringe nada sozinho — é
+   * filtro de quem já vê, nunca permissão.
+   */
+  container?: boolean;
+  /**
    * A tela HERDA a visibilidade de um registro raiz (#66): o membro lê o registro exatamente quando lê
    * a raiz dele. Exclui `userFields` e `bypassPermission` — quem lê e quem supervisiona são os da raiz.
    */
@@ -153,6 +160,13 @@ export interface MemberVisibilityRoot {
 export interface RecordReader {
   uid: string;
   permissions: readonly string[];
+  /**
+   * O TETO de containers (#74): os registros da tela de container a que esta leitura se limita — o
+   * acesso de agente preso a uma empresa, ou o parâmetro `container` de uma chamada. Ausente, nenhum
+   * teto. Vale só onde quem governa é o container, e a supervisão da raiz NÃO o supera: o teto existe
+   * para o token ver menos que o dono dele.
+   */
+  containers?: readonly string[];
 }
 
 /**
@@ -214,7 +228,27 @@ export const readMemberVisibility = (value: unknown): MemberVisibilitySpec | nul
   return {
     userFields: fields.filter((field): field is string => typeof field === 'string'),
     ...(typeof bypass === 'string' ? { bypassPermission: bypass } : {}),
+    ...(value.container === true ? { container: true } : {}),
   };
+};
+
+/**
+ * O kernel a partir do qual `memberVisibility.container` é lido (#74). Num anterior a chave é ignorada:
+ * nada quebra, só não há seletor — por isso o `check` só AVISA quem declara com um kernel mais velho.
+ */
+export const MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL = '2.156.0';
+
+/**
+ * A coleção que o escritório declarou como container de trabalho (#74), ou `null` — e então não há
+ * seletor, e tudo funciona como antes. Havendo mais de uma (o que o `check` e o Form Design recusam),
+ * vale a primeira em ordem de nome: uma escolha estável, e não a da última gravação.
+ */
+export const containerCollectionOf = (screens: Iterable<readonly [string, MemberVisibilitySpec | null | undefined]>): string | null => {
+  const declared = [...screens]
+    .filter(([, spec]) => !!spec && spec.container === true && !isInheritedVisibility(spec))
+    .map(([collection]) => collection)
+    .sort();
+  return declared[0] ?? null;
 };
 
 /** A tela herda — resolvida ou não. Uma herança que não resolve FECHA: não lê por `userFields`. */
@@ -434,8 +468,16 @@ export const readerSeesWholeCollection = (
   reader: RecordReader | null | undefined,
 ): boolean => {
   const governing = governingVisibility(lookup, collection);
-  return governing === null || !reader || readerSeesAll(governing.spec, governing.collection, reader.permissions);
+  return governing === null || !reader
+    || (containerCeilingOf(governing, reader) === null && readerSeesAll(governing.spec, governing.collection, reader.permissions));
 };
+
+/** O teto de containers que vale para esta leitura: o do leitor, onde quem governa é o container. */
+export const containerCeilingOf = (
+  governing: GoverningVisibility | null,
+  reader: RecordReader | null | undefined,
+): readonly string[] | null =>
+  governing && reader?.containers && governing.spec.container === true ? reader.containers : null;
 
 /** Lê os registros raiz de uma coleção, pelo id — o ausente volta `null` ou fora do mapa. */
 export type VisibilityRootLoader = (
@@ -460,18 +502,28 @@ export const readerSeesRecords = async (
   reader: RecordReader | null | undefined,
   records: readonly Record<string, unknown>[],
   loadRoots: VisibilityRootLoader,
+  ids?: readonly (string | undefined)[],
 ): Promise<boolean[]> => {
   const governing = governingVisibility(lookup, collection);
-  if (governing === null || !reader || readerSeesAll(governing.spec, governing.collection, reader.permissions)) {
-    return records.map(() => true);
+  if (governing === null || !reader) return records.map(() => true);
+  const ceiling = containerCeilingOf(governing, reader);
+  const seesAll = readerSeesAll(governing.spec, governing.collection, reader.permissions);
+  if (!governing.root) {
+    // A própria tela de container: o teto é pelo id do registro — sem o id, fecha.
+    return records.map((record, index) => (seesAll || recordNamesMember(record, governing.spec, reader.uid))
+      && (ceiling === null || (ids?.[index] !== undefined && ceiling.includes(ids[index] as string))));
   }
-  if (!governing.root) return records.map((record) => recordNamesMember(record, governing.spec, reader.uid));
-  const ids = [...new Set(records.map(rootIdOf).filter((id): id is string => id !== null))];
-  const roots = ids.length > 0 ? await loadRoots(governing.collection, ids) : new Map<string, Record<string, unknown> | null>();
+  const withinCeiling = (record: Record<string, unknown>): boolean => {
+    const id = rootIdOf(record);
+    return ceiling === null || (id !== null && ceiling.includes(id));
+  };
+  if (seesAll) return records.map(withinCeiling);
+  const rootIds = [...new Set(records.map(rootIdOf).filter((id): id is string => id !== null))];
+  const roots = rootIds.length > 0 ? await loadRoots(governing.collection, rootIds) : new Map<string, Record<string, unknown> | null>();
   return records.map((record) => {
     const id = rootIdOf(record);
     const root = id === null ? null : roots.get(id) ?? null;
-    return root !== null && recordNamesMember(root, governing.spec, reader.uid);
+    return root !== null && recordNamesMember(root, governing.spec, reader.uid) && withinCeiling(record);
   });
 };
 
@@ -481,7 +533,16 @@ export const readerSeesRecordThrough = async (
   reader: RecordReader | null | undefined,
   record: Record<string, unknown>,
   loadRoots: VisibilityRootLoader,
-): Promise<boolean> => (await readerSeesRecords(lookup, collection, reader, [record], loadRoots))[0];
+  id?: string,
+): Promise<boolean> => (await readerSeesRecords(lookup, collection, reader, [record], loadRoots, [id]))[0];
+
+/**
+ * O leitor estreitado a UM container (o parâmetro `container` de uma chamada do agente, #74). Dentro do
+ * teto que ele já tem, ou `null` quando o container pedido está fora dele — a chamada responde como
+ * se o container não existisse.
+ */
+export const narrowReaderToContainer = (reader: RecordReader, container: string): RecordReader | null =>
+  reader.containers && !reader.containers.includes(container) ? null : { ...reader, containers: [container] };
 
 /**
  * O filtro da assinatura do cliente para este leitor, ou `null` quando ele lê a coleção inteira. Numa
@@ -633,7 +694,8 @@ export type MemberVisibilityIssueCode =
   | 'inherit-field-multi'
   | 'inherit-parent-missing'
   | 'inherit-target'
-  | 'inherit-chain';
+  | 'inherit-chain'
+  | 'container-inherits';
 
 export interface MemberVisibilityIssue {
   code: MemberVisibilityIssueCode;
@@ -655,6 +717,8 @@ const inheritIssues = (
   screen: { parentEntity?: string | null; parentFieldKey?: string | null },
 ): MemberVisibilityIssue[] => {
   const issues: MemberVisibilityIssue[] = [];
+  // O container é um contexto de quem já é NOMEADO nele: a tela que herda não nomeia ninguém.
+  if (value.container === true) issues.push({ code: 'container-inherits' });
   const declaredFields = Array.isArray(value.userFields) ? value.userFields : [];
   if (declaredFields.length > 0 || (value.bypassPermission !== undefined && value.bypassPermission !== null)) {
     issues.push({ code: 'inherit-with-fields' });

@@ -49,6 +49,7 @@ export const searchVisibleRecordIds = async (
       const found = await deps.repository.getRecords(tenantId, rootCollection, ids);
       return new Map(ids.map((id) => [id, found.get(id) ?? null]));
     },
+    candidates.map((record) => record.id),
   );
   return candidates
     .filter((_, index) => sees[index])

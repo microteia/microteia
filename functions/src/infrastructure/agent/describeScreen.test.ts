@@ -13,6 +13,7 @@ const session: AgentSession = {
   ceiling: ['comunicacoes.read', 'comunicacoes.create'],
   expiresAt: null,
   lastUsedAt: null,
+  containers: [],
 };
 
 describe('describeScreen — o campo numerado pelo sistema', () => {

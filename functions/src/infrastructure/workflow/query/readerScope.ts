@@ -3,6 +3,8 @@ import type { IWorkflowRecordFetcher } from '../../../domain/repositories/IWorkf
 import type { SchemaContext } from '../../../domain/schema/pathResolver';
 import type { GoverningVisibility, MemberVisibilitySpec, RecordReader } from '../../../domain/schema/memberVisibility';
 import {
+  containerCeilingOf,
+  readerSeesAll,
   readerSeesRecords,
   readerSeesWholeCollection,
   VISIBILITY_ROOT_FIELD,
@@ -45,6 +47,7 @@ export const readerFetcher = (
         reader,
         entries.map(([, data]) => data),
         (rootCollection, rootIds) => fetcher.fetchByIds(tenantId, rootCollection, [...rootIds]),
+        entries.map(([id]) => id),
       );
       const visible = new Set(entries.filter((_, index) => sees[index]).map(([id]) => id));
       return new Map([...fetched].map(([id, data]) => [id, data && visible.has(id) ? data : null]));
@@ -115,16 +118,28 @@ export const scanReaderRows = async (
   collection: string,
   equalityFilters: WorkflowEqualityFilter[],
   governing: GoverningVisibility,
-  uid: string,
+  reader: RecordReader,
   maxScan: number,
   page?: WorkflowQueryPage,
 ): Promise<ReaderScan> => {
+  // O teto de containers (#74) estreita o que a pessoa vê; a supervisão não o supera.
+  const ceiling = containerCeilingOf(governing, reader);
+  const seesAll = readerSeesAll(governing.spec, governing.collection, reader.permissions);
   if (!governing.root) {
-    return scanVisibleRows(queryRepository, tenantId, collection, equalityFilters, governing.spec, uid, maxScan, page);
+    const scan = seesAll
+      ? { rows: await queryRepository.queryByEquality(tenantId, collection, equalityFilters, maxScan, page), complete: false }
+      : await scanVisibleRows(queryRepository, tenantId, collection, equalityFilters, governing.spec, reader.uid, maxScan, page);
+    if (ceiling === null) return seesAll ? { rows: scan.rows, complete: scan.rows.length < maxScan } : scan;
+    return { rows: scan.rows.filter((row) => ceiling.includes(row.id)), complete: seesAll ? scan.rows.length < maxScan : scan.complete };
   }
-  const roots = await scanVisibleRows(queryRepository, tenantId, governing.collection, [], governing.spec, uid, maxScan);
-  const ids = roots.rows.map((row) => row.id);
-  if (ids.length === 0) return { rows: [], complete: roots.complete };
+  const visible = seesAll
+    ? { ids: ceiling ? [...ceiling] : [], complete: true }
+    : await (async () => {
+      const roots = await scanVisibleRows(queryRepository, tenantId, governing.collection, [], governing.spec, reader.uid, maxScan);
+      return { ids: roots.rows.map((row) => row.id).filter((id) => ceiling === null || ceiling.includes(id)), complete: roots.complete };
+    })();
+  const ids = visible.ids;
+  if (ids.length === 0) return { rows: [], complete: visible.complete };
   const chunks: string[][] = [];
   for (let index = 0; index < ids.length; index += ROOT_IN_CHUNK) chunks.push(ids.slice(index, index + ROOT_IN_CHUNK));
   const scans = await Promise.all(chunks.map((chunk) => queryRepository.queryByEquality(
@@ -143,7 +158,7 @@ export const scanReaderRows = async (
     rows: union.slice(0, maxScan),
     complete: scans.every((scan) => scan.length < maxScan) && union.length <= maxScan,
   };
-  return { rows: scanned.rows, complete: scanned.complete && roots.complete };
+  return { rows: scanned.rows, complete: scanned.complete && visible.complete };
 };
 
 /**

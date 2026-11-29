@@ -3,6 +3,7 @@ import type { MemberVisibilityIssueCode } from '../../schema/memberVisibility';
 import {
   isInheritedVisibility,
   MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
+  MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL,
   MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL,
   MEMBER_VISIBILITY_MAX_FIELDS,
   MEMBER_VISIBILITY_SINCE_KERNEL,
@@ -30,6 +31,7 @@ const ISSUE_MESSAGE: Record<MemberVisibilityIssueCode, string> = {
   'inherit-parent-missing': '@core.marketplace/issue.member-visibility.inherit-parent-missing',
   'inherit-target': '@core.marketplace/issue.member-visibility.inherit-target',
   'inherit-chain': '@core.marketplace/issue.member-visibility.inherit-chain',
+  'container-inherits': '@core.marketplace/issue.member-visibility.container-inherits',
 };
 
 /**
@@ -121,5 +123,14 @@ export const packageMemberVisibilityIssues = (pkg: MarketplacePlugin): Localized
     }]
     : [];
 
-  return [...shape, ...targets, ...kernel, ...inheritKernel, ...chainKernel, ...rootScopeKernel];
+  // Um container por escritório (#74): duas telas de container no mesmo pacote dariam dois seletores.
+  const containers = declared.filter((screen) => readMemberVisibility(screen.memberVisibility)?.container === true);
+  const containerDuplicate = containers.length > 1
+    ? [{ message: '@core.marketplace/issue.member-visibility.container-duplicate', messageParams: { screen: containers[1].key, subject: containers[0].key } }]
+    : [];
+  const containerKernel = containers.length > 0 && !rangeExcludesBelow(pkg.manifest.kernel ?? '', MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL)
+    ? [{ message: '@core.marketplace/issue.member-visibility.container-kernel', messageParams: { screen: containers[0].key, minimum: MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL } }]
+    : [];
+
+  return [...shape, ...targets, ...kernel, ...inheritKernel, ...chainKernel, ...rootScopeKernel, ...containerDuplicate, ...containerKernel];
 };

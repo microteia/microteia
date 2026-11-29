@@ -137,7 +137,7 @@ describe('ScreenBuilder — visibilidade dos registros', () => {
     const { result } = renderHook(() => useScreenBuilderViewModel());
     act(() => result.current.openEditScreen('mensagens'));
     expect(result.current.screenForm.memberVisibility)
-      .toEqual({ enabled: true, mode: 'named', userFields: ['emissor'], bypassPermission: 'mensagens.supervise', inheritSource: '' });
+      .toEqual({ enabled: true, mode: 'named', userFields: ['emissor'], bypassPermission: 'mensagens.supervise', inheritSource: '', container: false });
     act(() => result.current.updateMemberVisibilityForm({ enabled: false }));
     await act(async () => { await result.current.handleSaveScreen(); });
     expect(savedFor('mensagens')?.memberVisibility).toBeNull();

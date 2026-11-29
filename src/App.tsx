@@ -23,6 +23,7 @@ import { ReportDefinitionStoreProvider } from './stores/ReportDefinitionStore';
 import { DocumentTemplateStoreProvider } from './stores/DocumentTemplateStore';
 import { RecordDialogProvider } from './stores/RecordDialogContext';
 import { RecordStoreProvider } from './stores/RecordStore';
+import { WorkingContainerStoreProvider } from './stores/WorkingContainerStore';
 import { WorkflowStoreProvider } from './stores/WorkflowStore';
 import { ScriptStoreProvider } from './stores/ScriptStore';
 import { TenantExtensionStoreProvider } from './stores/TenantExtensionStore';
@@ -125,6 +126,7 @@ const App: React.FC = () => {
                         <LookupStoreProvider>
                                         <SettingsStoreProvider>
                                         <SavedFilterStoreProvider>
+                                          <WorkingContainerStoreProvider>
                                           <RecordStoreProvider>
                                           <WorkflowStoreProvider>
                                           <ScriptStoreProvider>
@@ -193,6 +195,7 @@ const App: React.FC = () => {
                                           </ScriptStoreProvider>
                                           </WorkflowStoreProvider>
                                           </RecordStoreProvider>
+                                          </WorkingContainerStoreProvider>
                                         </SavedFilterStoreProvider>
                                         </SettingsStoreProvider>
                         </LookupStoreProvider>

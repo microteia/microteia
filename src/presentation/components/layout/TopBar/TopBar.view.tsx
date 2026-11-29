@@ -1,3 +1,4 @@
+import { WorkingContainerSelector } from '../WorkingContainerSelector';
 import React from 'react';
 import {
   RiBuildingLine,
@@ -89,6 +90,7 @@ export const TopBar: React.FC = () => {
             )}
           </>
         )}
+        <WorkingContainerSelector />
         <SlotSurface surface={WORKSPACE_SLOT_SURFACES.topBarLeft} />
       </S.Left>
 

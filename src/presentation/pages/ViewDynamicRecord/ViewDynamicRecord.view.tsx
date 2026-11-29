@@ -3,6 +3,7 @@ import { S } from './ViewDynamicRecord.styles';
 import { useViewDynamicRecordViewModel } from './ViewDynamicRecord.viewmodel';
 import { Spinner } from '../../components/ui/Spinner';
 import { InfoBanner } from '../../components/ui/InfoBanner';
+import { Button } from '../../components/ui/Button';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { CustomFieldsSection } from '../../components/ui/CustomFieldsSection';
 import { UserAvatar } from '../../components/ui/UserAvatar';
@@ -58,6 +59,12 @@ export const ViewDynamicRecordView: React.FC<{ tabKey: string }> = ({ tabKey }) 
     <S.FormWrapper>
       {vm.editWindow && (
         <InfoBanner variant={vm.isEditLocked ? 'warning' : 'info'} message={vm.editWindow.notice} />
+      )}
+      {vm.otherContainer && (
+        <S.ContainerNotice>
+          <InfoBanner variant="info" message={vm.otherContainer.message} />
+          <Button variant="secondary" size="sm" onClick={vm.otherContainer.onSwitch}>{vm.otherContainer.switchLabel}</Button>
+        </S.ContainerNotice>
       )}
       <CustomFieldsSection
         entity={vm.collection}

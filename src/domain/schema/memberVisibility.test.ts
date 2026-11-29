@@ -19,6 +19,8 @@ import {
   visibilityRootBatches,
   deriveVisibilityRoot,
   crossRootReference,
+  containerCollectionOf,
+  narrowReaderToContainer,
   resolveVisibilityChains,
   sameRootReferences,
   type MemberVisibilityLookup,
@@ -344,5 +346,46 @@ describe('a integridade de mesma raiz', () => {
     expect(await crossRootReference(refs, { centro: 'c2' }, 'A', load)).toBe('centro');
     expect(await crossRootReference(refs, { centro: 'sumido' }, 'A', load)).toBe('centro');
     expect(await crossRootReference(refs, { nome: 'x' }, 'A', load)).toBeNull();
+  });
+});
+
+// ─── O container de trabalho (#74) ───────────────────────────────────────────────────────────────
+
+describe('o container de trabalho e o teto de containers', () => {
+  const EMPRESAS: MemberVisibilitySpec = { userFields: ['responsavel'], container: true };
+  const LANC: MemberVisibilitySpec = { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' };
+  const look: MemberVisibilityLookup = (collection) => ({ empresas: EMPRESAS, lancamentos: LANC } as Record<string, MemberVisibilitySpec>)[collection] ?? null;
+  const empresas: Record<string, Record<string, unknown>> = { E1: { responsavel: 'ana' }, E2: { responsavel: 'ana' } };
+  const load = async (_c: string, ids: readonly string[]) => new Map(ids.map((id) => [id, empresas[id] ?? null] as const));
+
+  it('a coleção de container é a declarada — e só a que nomeia', () => {
+    expect(containerCollectionOf([['empresas', EMPRESAS], ['lancamentos', LANC]])).toBe('empresas');
+    expect(containerCollectionOf([['lancamentos', { ...LANC, container: true }]])).toBeNull();
+    expect(containerCollectionOf([['x', CLIENTES]])).toBeNull();
+    expect(readMemberVisibility({ userFields: ['r'], container: true })).toEqual({ userFields: ['r'], container: true });
+  });
+
+  it('o teto estreita os registros que herdam do container, e a supervisão não o supera', async () => {
+    const ana = { uid: 'ana', permissions: ['lancamentos.read'], containers: ['E1'] };
+    expect(await readerSeesRecords(look, 'lancamentos', ana, [{ visibilityRoot: 'E1' }, { visibilityRoot: 'E2' }], load)).toEqual([true, false]);
+    const chefe = { uid: 'chefe', permissions: ['empresas.read-all'], containers: ['E1'] };
+    expect(await readerSeesRecords(look, 'lancamentos', chefe, [{ visibilityRoot: 'E1' }, { visibilityRoot: 'E2' }], load)).toEqual([true, false]);
+    expect(readerSeesWholeCollection(look, 'lancamentos', chefe)).toBe(false);
+  });
+
+  it('na própria tela de container, o teto é pelo id do registro — sem o id, fecha', async () => {
+    const ana = { uid: 'ana', permissions: [], containers: ['E1'] };
+    expect(await readerSeesRecords(look, 'empresas', ana, [empresas.E1, empresas.E2], load, ['E1', 'E2'])).toEqual([true, false]);
+    expect(await readerSeesRecords(look, 'empresas', ana, [empresas.E1], load)).toEqual([false]);
+  });
+
+  it('estreitar a um container respeita o teto que o leitor já tem', () => {
+    expect(narrowReaderToContainer({ uid: 'a', permissions: [] }, 'E2')).toEqual({ uid: 'a', permissions: [], containers: ['E2'] });
+    expect(narrowReaderToContainer({ uid: 'a', permissions: [], containers: ['E1'] }, 'E2')).toBeNull();
+  });
+
+  it('o container que herda é recusado', () => {
+    expect(memberVisibilityIssues({ inheritFrom: { field: 'cliente' }, container: true }, [{ key: 'cliente', type: 'reference', refEntity: 'clientes' }]).map((issue) => issue.code))
+      .toContain('container-inherits');
   });
 });

@@ -59,7 +59,7 @@ const resolveDocumentOwner = async (
     const root = await getDb().doc(`tenants/${tenantId}/${rootCollection}/${id}`).get();
     return [id, root.exists ? (root.data() ?? {}) : null] as const;
   })));
-  if (!(await readerSeesRecordThrough(visibilityLookupOf(schema), physical, reader, record.data() ?? {}, loadRoots))) {
+  if (!(await readerSeesRecordThrough(visibilityLookupOf(schema), physical, reader, record.data() ?? {}, loadRoots, recordId))) {
     return { ok: false, error: '@core.records/record.not-found' };
   }
   return { ok: true, physical };

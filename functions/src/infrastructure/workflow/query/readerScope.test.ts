@@ -263,3 +263,43 @@ describe('a consulta entregue a uma pessoa numa tela que herda (#66)', () => {
     expect(await notaIds(anaNotas, [{ path: 'id', value: 'n1' }])).toEqual(['n1']);
   });
 });
+
+describe('o teto de containers na consulta entregue a uma pessoa (#74)', () => {
+  const empresas: SchemaScreen = {
+    id: 'empresas', titleSingular: 'Empresa', titleFieldKey: 'nome',
+    fields: [{ key: 'responsavel', label: 'R', type: 'reference', refEntity: 'members', required: false, order: 0, origin: 'design' }],
+    memberVisibility: { userFields: ['responsavel'], container: true },
+  };
+  const lancamentos: SchemaScreen = {
+    id: 'lancamentos', titleSingular: 'Lançamento', titleFieldKey: 'memo',
+    fields: [{ key: 'empresa', label: 'Empresa', type: 'reference', refEntity: 'empresas', required: false, order: 0, origin: 'design' }],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' },
+  };
+  const rows = {
+    empresas: [{ id: 'E1', data: { responsavel: 'ana' } }, { id: 'E2', data: { responsavel: 'ana' } }],
+    lancamentos: [
+      { id: 'l1', data: { empresa: 'E1', visibilityRoot: 'E1' } },
+      { id: 'l2', data: { empresa: 'E2', visibilityRoot: 'E2' } },
+    ],
+  };
+  const query = async (table: string, reader: RecordReader) => {
+    const outcome = await runRecordQuery(
+      { table, where: [], limit: 100, projections: [] },
+      [],
+      { tenantId: 't1', reader },
+      { queryRepository: new FakeQueryRepository(rows), fetcher: new FakeFetcher(rows), screenProvider: fakeScreenProvider([empresas, lancamentos]) },
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    return outcome.value.results.map((record) => record.id).sort();
+  };
+
+  it('o acesso preso à empresa 1 só alcança os lançamentos dela — mesmo supervisionando', async () => {
+    expect(await query('lancamentos', { uid: 'ana', permissions: ['lancamentos.read'], containers: ['E1'] })).toEqual(['l1']);
+    expect(await query('lancamentos', { uid: 'chefe', permissions: ['lancamentos.read', 'empresas.read-all'], containers: ['E1'] })).toEqual(['l1']);
+    expect(await query('lancamentos', { uid: 'ana', permissions: ['lancamentos.read'] })).toEqual(['l1', 'l2']);
+  });
+
+  it('e na própria tela de container, só a empresa do teto', async () => {
+    expect(await query('empresas', { uid: 'ana', permissions: ['empresas.read'], containers: ['E2'] })).toEqual(['E2']);
+  });
+});

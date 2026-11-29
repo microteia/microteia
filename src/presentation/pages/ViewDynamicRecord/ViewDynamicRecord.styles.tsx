@@ -47,4 +47,10 @@ export const S = {
     justify-content: center;
     padding-top: ${({ theme }) => theme.spacing['2xl']};
   `,
+  ContainerNotice: styled.div`
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: ${({ theme }) => theme.spacing.sm};
+  `,
 };

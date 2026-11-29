@@ -138,6 +138,18 @@ const COLLECTION = {
 const RECORD_ID = { type: 'string', description: 'The record id.' };
 
 /**
+ * O container de trabalho de UMA chamada (#74). Só estreita: a chamada passa a ver só o que pertence a
+ * ele, dentro do que o acesso já vê. Em inglês, como toda documentação de ferramenta.
+ */
+const CONTAINER = {
+  type: 'string',
+  description: 'Optional: the id of a record of the organization\'s working-container screen (describe_screen marks it '
+    + 'with memberVisibility.container). The call then sees only what belongs to that record — a company, a client — '
+    + 'and create_record fills the reference to it when the data leaves it empty. A container this access cannot see '
+    + 'answers as if it did not exist.',
+};
+
+/**
  * O valor de um filtro é um valor CRU, e não um `InputMapping`.
  *
  * O executor fala `InputMapping` porque ele serve o motor de automações, onde um filtro pode apontar
@@ -478,6 +490,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     inputSchema: object(
       {
         collection: COLLECTION,
+        container: CONTAINER,
         where: WHERE,
         orderBy: ORDER_BY,
         limit: {
@@ -498,7 +511,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       'One record by id, with every field as it is stored. Use it before update_record when you '
       + 'need the current values, and after create_record when you need what the platform filled '
       + 'in — computed fields and generated codes are not in what you sent.',
-    inputSchema: object({ collection: COLLECTION, id: RECORD_ID }, ['collection', 'id']),
+    inputSchema: object({ collection: COLLECTION, id: RECORD_ID, container: CONTAINER }, ['collection', 'id']),
     permission: { kind: 'collection', action: 'read' },
     writes: false,
   },
@@ -511,6 +524,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       {
         collection: COLLECTION,
         data: DATA,
+        container: CONTAINER,
         id: { type: 'string', description: 'Optional explicit id. Omit to have one generated.' },
       },
       ['collection', 'data'],
@@ -523,7 +537,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     description:
       'Change fields of an existing record. Only the fields you pass are touched; the rest keep '
       + 'their stored values.',
-    inputSchema: object({ collection: COLLECTION, id: RECORD_ID, data: DATA }, ['collection', 'id', 'data']),
+    inputSchema: object({ collection: COLLECTION, id: RECORD_ID, data: DATA, container: CONTAINER }, ['collection', 'id', 'data']),
     permission: { kind: 'collection', action: 'update' },
     writes: true,
   },
@@ -532,7 +546,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     description:
       'Delete a record, along with its notes, its attached documents and the stored files of both. '
       + 'This cannot be undone — confirm with the person before calling it.',
-    inputSchema: object({ collection: COLLECTION, id: RECORD_ID }, ['collection', 'id']),
+    inputSchema: object({ collection: COLLECTION, id: RECORD_ID, container: CONTAINER }, ['collection', 'id']),
     permission: { kind: 'collection', action: 'delete' },
     writes: true,
   },
@@ -596,6 +610,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     inputSchema: object(
       {
         report: { type: 'string', description: 'The report key.' },
+        container: CONTAINER,
         prompts: {
           type: 'object',
           description: 'Values for the filters the report declares, keyed by the filter "key".',

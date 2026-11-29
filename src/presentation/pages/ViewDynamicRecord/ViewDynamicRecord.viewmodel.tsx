@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useScreenDefinitions } from '../../../stores/useScreenDefinitions';
 import { useRecords } from '../../../stores/useRecords';
 import { useRecordDemand } from '../../../stores/useRecordDemand';
+import { useWorkingContainer } from '../../../stores/useWorkingContainer';
+import { readMemberVisibility, VISIBILITY_ROOT_FIELD, visibilityRootOf } from '../../../domain/schema/memberVisibility';
 import { useTenant } from '../../../stores/useTenant';
 import { useAuthorization } from '../../../stores/useAuthorization';
 import { PERMISSION_DOCUMENT_TYPES_MANAGE, annotatePermissionId, attachPermissionId, tagPermissionId } from '../../../domain/schema/access';
@@ -77,6 +79,11 @@ export interface ViewDynamicRecordViewModel {
   canDelete: boolean;
   /** A janela de edição do registro. `null` = a tela não declara prazo, ou o registro é novo. */
   editWindow: EditWindowState | null;
+  /**
+   * O registro aberto pertence a outro container que não o de trabalho (#74): o aviso e a troca. As
+   * referências seguem o container de trabalho, e a integridade de mesma raiz recusa misturar.
+   */
+  otherContainer: { message: string; switchLabel: string; onSwitch: () => void } | null;
   /** O prazo passou: os campos travam e salvar some, com o motivo à vista. */
   isEditLocked: boolean;
   screenKey: string;
@@ -195,9 +202,22 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     [getByIdUC, currentTenant, collection],
   );
 
+  // O container de trabalho (#74): a tela que aponta DIRETO a tela de container recebe, no registro novo,
+  // a referência preenchida e oculta. Na cadeia (o lançamento do lote), a referência é o lote — o
+  // seletor dele já vem estreitado pelo container.
+  const { collection: containerCollection, selectedId: workingContainer, select: selectContainer } = useWorkingContainer();
+  const visibilityRoot = visibilityRootOf(readMemberVisibility(getDefinition(collection)?.memberVisibility));
+  const containerField = visibilityRoot && containerCollection && visibilityRoot.collection === containerCollection && !visibilityRoot.via
+    ? visibilityRoot.field
+    : null;
+  // A chave da aba diz se o registro é novo antes de o detalhe existir — e o detalhe depende destes valores.
+  const isNewTab = parseDynamicTabKey(tabKey)?.kind === 'new';
+  const prefilledContainerField: string | null = isNewTab && workingContainer && containerField ? containerField : null;
+
   const recordToValues = useCallback(
     (record: EntityRecord | null) => {
       const values = buildInitialFormValues(sortedFields, record);
+      if (!record && prefilledContainerField && workingContainer) values[prefilledContainerField] = workingContainer;
       // Registro filho novo já nasce vinculado ao pai que abriu a aba — pelo campo que a chave
       // carrega, ou pelo `parentFieldKey` da tela. Num `multi`, como lista: uma string ali era
       // descartada ao gravar, e o registro nascia solto.
@@ -208,7 +228,7 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
       }
       return values;
     },
-    [sortedFields, parentContext, definition],
+    [sortedFields, parentContext, definition, prefilledContainerField, workingContainer],
   );
 
   // Rótulo da aba: o campo-TÍTULO do registro — é por ele que o usuário reconhece o que está aberto,
@@ -281,8 +301,8 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   // conhecido, e o campo aparece como declarado — ver `hiddenParentFieldKey`.
   const hiddenFieldKey = definition ? hiddenParentFieldKey(definition, parentContext) : null;
   const formFields = useMemo(
-    () => (hiddenFieldKey ? sortedFields.filter((f) => f.key !== hiddenFieldKey) : sortedFields),
-    [sortedFields, hiddenFieldKey],
+    () => sortedFields.filter((f) => f.key !== hiddenFieldKey && f.key !== prefilledContainerField),
+    [sortedFields, hiddenFieldKey, prefilledContainerField],
   );
 
   const notesPort = useRecordNotesPort(collection);
@@ -371,6 +391,20 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   // `update` grava — e a regra do Firestore recusaria do mesmo jeito.
   const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
   const isEditLocked = editWindow !== null && !editWindow.isOpen;
+
+  const recordRoot = (sourceRecord as Record<string, unknown> | null | undefined)?.[VISIBILITY_ROOT_FIELD];
+  const otherContainer = useMemo(() => {
+    if (detail.isNew || !workingContainer || !containerCollection || visibilityRoot?.collection !== containerCollection) return null;
+    if (typeof recordRoot !== 'string' || recordRoot === workingContainer) return null;
+    const containerScreen = getDefinition(containerCollection);
+    const rootRecord = (recordsByCollection[containerCollection] ?? []).find((record) => record.id === recordRoot);
+    const rootTitle = String((rootRecord as Record<string, unknown> | undefined)?.[containerScreen?.titleFieldKey ?? ''] ?? recordRoot);
+    return {
+      message: t('working-container.record.other', { root: rootTitle }),
+      switchLabel: t('working-container.record.switch', { root: rootTitle }),
+      onSwitch: () => selectContainer(recordRoot),
+    };
+  }, [detail.isNew, workingContainer, containerCollection, visibilityRoot, recordRoot, getDefinition, recordsByCollection, t, selectContainer]);
   const canSave = can(`${collection}.${detail.isNew ? 'create' : 'update'}`) && !isEditLocked;
   // Etiquetar é gravar `tagIds` no registro: a janela fechada o recusa como recusa qualquer alteração.
   const canApplyTags = (canUpdateRecords || can(tagPermissionId(collection))) && !isEditLocked;
@@ -395,6 +429,7 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     canApplyTags,
     canDelete,
     editWindow,
+    otherContainer,
     isEditLocked,
     screenKey,
     recordId,

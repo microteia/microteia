@@ -18240,6 +18240,39 @@ o número já atribuído não muda. Um carimbo trocado pela PROPAGAÇÃO não re
 raiz antiga fica até a próxima gravação dele — a varredura de adoção a mostra como mostra a chave
 declarada sobre duplicatas.
 
+### O container de trabalho (#74)
+
+Num escritório multicliente, o membro vê várias raízes e trabalha numa de cada vez. A tela raiz se declara
+o CONTAINER de trabalho — `memberVisibility: { userFields, container: true }`, só numa tela que nomeia os
+próprios membros, uma por escritório (`containerCollectionOf`; o `check` e o Form Design recusam a segunda
+e a que herda). Sem a declaração, nada muda: não há seletor nem filtro.
+
+| Peça | Onde | O que faz |
+|---|---|---|
+| Escolha | `WorkingContainerStore` (acima do `RecordStore`), `useWorkingContainer` | a coleção de container e o registro escolhido, por pessoa e por escritório (`localStorage`, `microteia:workingContainer:<escritório>`) |
+| Seletor | `WorkingContainerSelector`, no `TopBar` | os registros do container que a pessoa VÊ, mais "Todos os meus". Trocar fecha as abas presas ao container (listas e registros das telas que herdam dele) e pergunta antes — o app não tem registro de edição não salva, então a pergunta vem sempre que houver aba a fechar |
+| Listas | `RecordStore` (`visibilityKey`) | as telas que herdam do container passam a `visibilityRoot in [escolhido]` — mesmo para quem supervisiona; a escolha que a pessoa já não vê é ignorada assim que a lista do container chega. A busca do servidor é estreitada pelo carimbo, que o registro passou a trazer na LEITURA (`withoutServerFields` o descarta só na gravação) |
+| Registro novo | `ViewDynamicRecord` | a referência DIRETA ao container vem preenchida e oculta; na cadeia, o seletor da fonte já vem estreitado |
+| Registro de outro container | `ViewDynamicRecord` (`otherContainer`) | aviso e "trocar para"; as referências seguem o container de trabalho, e a integridade de mesma raiz recusa misturar |
+
+**Não é permissão.** O container só estreita o que a pessoa já vê; as regras não mudam.
+
+**O agente.** Segurança e escopo são perguntas separadas: o agente já lê como a pessoa (#66), e o escopo vem
+por chamada ou pelo acesso.
+
+- **`container` nas ferramentas de registro** (`search_records`, `get_record`, `create_record`,
+  `update_record`, `delete_record`, `run_report`): estreita a sessão a um container dentro do teto que o
+  acesso tem; o container fora do teto responde como o que não existe. Em `create_record`, preenche a
+  referência direta vazia e recusa a que aponta outro (`agent.container.mismatch`). `describe_screen` marca
+  a tela de container (`memberVisibility.container`).
+- **Teto de containers no acesso** (`AgentGrant.containers`, até `AGENT_GRANT_MAX_CONTAINERS`): o robô de
+  uma empresa que nunca alcança outra. Vai na sessão (`AgentSession.containers`) e no leitor
+  (`RecordReader.containers`), e vale onde quem governa é o container (`containerCeilingOf`: a própria tela
+  de container, pelo id, e as que herdam dela, pelo carimbo). A supervisão da raiz NÃO o supera — o teto
+  existe para o token ver menos que o dono. A varredura do servidor (`scanReaderRows`) consulta só as raízes
+  do teto; a leitura por id passa o id ao juiz (`readerSeesRecords(..., ids)`), e sem o id a tela de
+  container fecha.
+
 ### O que NÃO esconde — dito com todas as letras
 
 - **Agregado gravado no pai** (`aggregation`): é calculado sobre todos os filhos e é um valor do PAI. A

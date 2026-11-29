@@ -20,6 +20,7 @@ const acesso = async (sobrepondo: Partial<AgentGrant> = {}): Promise<AgentGrant>
   userId: 'membro1',
   name: 'Claude no terminal',
   permissions: ['clientes.read', 'clientes.create'],
+  containers: [],
   collectionActions: [],
   secretHash: await hashAgentSecret(SEGREDO),
   expiresAt: null,
@@ -57,6 +58,7 @@ describe('o token que vale', () => {
         ceiling: ['clientes.read', 'clientes.create'],
         expiresAt: null,
         lastUsedAt: null,
+        containers: [],
       },
     });
   });

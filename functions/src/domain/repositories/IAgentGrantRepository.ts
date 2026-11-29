@@ -7,6 +7,8 @@ export interface NewAgentGrant {
   permissions: string[];
   /** As ações acompanhadas em toda coleção (#50). Ausente = nenhuma. */
   collectionActions?: AgentCollectionAction[];
+  /** O teto de containers (#74). Ausente = nenhum. */
+  containers?: string[];
   secretHash: string;
   expiresAt: Date | null;
   createdBy: string;

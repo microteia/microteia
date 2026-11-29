@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL, MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL, ROOT_SCOPE_SINCE_KERNEL } from '../../schema/memberVisibility';
+import { MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL, MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL, ROOT_SCOPE_SINCE_KERNEL, MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL } from '../../schema/memberVisibility';
 import { packageMemberVisibilityIssues } from './pluginMemberVisibility';
 import { packageIssues } from './pluginReferences';
 
@@ -164,5 +164,26 @@ describe('escopo por raiz no pacote (#72)', () => {
       messageParams: { screen: 'invoices', minimum: ROOT_SCOPE_SINCE_KERNEL },
     });
     expect(packageMemberVisibilityIssues({ ...pkgWithKey, manifest: { ...pkgWithKey.manifest, kernel: `^${ROOT_SCOPE_SINCE_KERNEL}` } })).toEqual([]);
+  });
+});
+
+describe('o container de trabalho no pacote (#74)', () => {
+  const withContainer = (kernel: string, both = false): MarketplacePlugin => {
+    const base = inheriting({ userFields: ['handler'], container: true }, kernel);
+    return both
+      ? { ...base, screens: [...(base.screens ?? []), { ...(base.screens ?? [])[0], key: 'branches', memberVisibility: { userFields: ['handler'], container: true } }] }
+      : base;
+  };
+
+  it('um container com o kernel que o entende passa', () => {
+    expect(packageMemberVisibilityIssues(withContainer(`^${MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL}`))).toEqual([]);
+  });
+
+  it('dois containers, ou o kernel anterior, são recusa', () => {
+    const k = `^${MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL}`;
+    expect(packageMemberVisibilityIssues(withContainer(k, true)).map((issue) => issue.message))
+      .toContain('@core.marketplace/issue.member-visibility.container-duplicate');
+    expect(packageMemberVisibilityIssues(withContainer(`^${MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL}`)).map((issue) => issue.message))
+      .toContain('@core.marketplace/issue.member-visibility.container-kernel');
   });
 });

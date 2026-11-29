@@ -38,6 +38,8 @@ export interface AgentSession {
   expiresAt: Date | null;
   /** Quando este acesso foi usado da última vez, para o carimbo não ser gravado a cada chamada. */
   lastUsedAt: Date | null;
+  /** O teto de containers do acesso (#74). Vazio = nenhum. */
+  containers: string[];
 }
 
 export type AgentAuthOutcome =
@@ -112,6 +114,7 @@ export const authenticateAgent = async (
       ceiling,
       expiresAt: grant.expiresAt,
       lastUsedAt: grant.lastUsedAt,
+      containers: grant.containers ?? [],
     },
   };
 };

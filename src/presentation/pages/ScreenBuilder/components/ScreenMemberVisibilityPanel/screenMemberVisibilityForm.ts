@@ -19,6 +19,8 @@ export interface MemberVisibilityFormState {
   bypassPermission: string;
   /** Vazio = nenhuma fonte escolhida ainda. */
   inheritSource: string;
+  /** A tela é o container de trabalho do escritório (#74) — só no modo que nomeia. */
+  container: boolean;
 }
 
 export const EMPTY_MEMBER_VISIBILITY_FORM: MemberVisibilityFormState = {
@@ -27,6 +29,7 @@ export const EMPTY_MEMBER_VISIBILITY_FORM: MemberVisibilityFormState = {
   userFields: [],
   bypassPermission: '',
   inheritSource: '',
+  container: false,
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -50,6 +53,7 @@ export const toMemberVisibilityForm = (stored: unknown): MemberVisibilityFormSta
       ? stored.userFields.filter((field): field is string => typeof field === 'string')
       : [],
     bypassPermission: typeof stored.bypassPermission === 'string' ? stored.bypassPermission : '',
+    container: stored.container === true,
   };
 };
 
@@ -65,7 +69,11 @@ export const fromMemberVisibilityForm = (form: MemberVisibilityFormState): Membe
       inheritFrom: form.inheritSource === INHERIT_FROM_PARENT ? 'parent' : { field: form.inheritSource },
     };
   }
-  return { userFields: [...form.userFields], ...(form.bypassPermission ? { bypassPermission: form.bypassPermission } : {}) };
+  return {
+    userFields: [...form.userFields],
+    ...(form.bypassPermission ? { bypassPermission: form.bypassPermission } : {}),
+    ...(form.container ? { container: true } : {}),
+  };
 };
 
 export type MemberVisibilityFormIssue = 'fields-required' | 'fields-too-many' | 'source-required';

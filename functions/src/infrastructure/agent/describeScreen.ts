@@ -76,7 +76,7 @@ export interface AgentScreenDescription {
    * dono do acesso está num de `userFields` — e o que falta não é ausência no escritório. Contar isso ao
    * agente é o que o impede de responder "não há registro" quando há, só não para ele.
    */
-  memberVisibility?: { userFields: string[]; inheritsFrom?: { field: string; collection: string }; seesAll: boolean };
+  memberVisibility?: { userFields: string[]; inheritsFrom?: { field: string; collection: string; via?: string }; container?: true; seesAll: boolean };
   /**
    * A ordem em que uma pessoa vê os registros desta tela (`listOrder`): a primeira chave decide, as
    * seguintes desempatam, e o vazio vai para o fim. Ausente = o cadastro mais recente primeiro. Existe
@@ -238,6 +238,8 @@ export const describeScreen = (
           userFields: [...visibility.userFields],
           // Numa tela que herda (#66), quem lê é quem a raiz nomeia — o agente precisa saber de onde.
           ...(visibilityRootOf(visibility) ? { inheritsFrom: visibilityRootOf(visibility) ?? undefined } : {}),
+          // A tela de container de trabalho (#74): os ids dela são o que o parâmetro `container` aceita.
+          ...(visibility.container ? { container: true as const } : {}),
           seesAll: seesAllOf(ctx, collection, session.permissions),
         },
       }

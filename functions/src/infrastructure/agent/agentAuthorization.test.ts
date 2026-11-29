@@ -21,6 +21,7 @@ const session = (permissions: string[]): AgentSession => ({
   ceiling: permissions,
   expiresAt: null,
   lastUsedAt: null,
+  containers: [],
 });
 
 const tool = (name: string) => {

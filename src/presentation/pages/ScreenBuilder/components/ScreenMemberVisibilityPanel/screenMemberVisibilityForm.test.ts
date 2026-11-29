@@ -49,3 +49,11 @@ describe('a herança na aba (#73)', () => {
     expect(memberVisibilityFormIssue(named({ mode: 'inherit', inheritSource: 'parent' }))).toBeNull();
   });
 });
+
+describe('o container de trabalho na aba (#74)', () => {
+  it('lê e grava a marca de container, só no modo que nomeia', () => {
+    expect(toMemberVisibilityForm({ userFields: ['emissor'], container: true }).container).toBe(true);
+    expect(fromMemberVisibilityForm(named({ userFields: ['emissor'], container: true }))).toEqual({ userFields: ['emissor'], container: true });
+    expect(fromMemberVisibilityForm(named({ mode: 'inherit', inheritSource: 'parent', container: true }))).toEqual({ userFields: [], inheritFrom: 'parent' });
+  });
+});

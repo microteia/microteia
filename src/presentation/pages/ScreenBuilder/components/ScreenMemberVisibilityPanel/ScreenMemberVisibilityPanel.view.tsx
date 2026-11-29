@@ -24,6 +24,8 @@ export interface ScreenMemberVisibilityPanelProps {
   maxFields: number;
   /** A tela veio de uma extensão: a declaração dela vence na próxima atualização. */
   fromExtension: boolean;
+  /** Outra tela já é o container de trabalho do escritório — o rótulo dela, para o aviso. */
+  containerTakenBy: string | null;
   onChange: (patch: Partial<MemberVisibilityFormState>) => void;
 }
 
@@ -36,6 +38,7 @@ export const ScreenMemberVisibilityPanel: React.FC<ScreenMemberVisibilityPanelPr
   issue,
   maxFields,
   fromExtension,
+  containerTakenBy,
   onChange,
 }) => {
   const t = useT('core.records');
@@ -92,6 +95,17 @@ export const ScreenMemberVisibilityPanel: React.FC<ScreenMemberVisibilityPanelPr
             />
             <S.Hint>{t('member-visibility.panel.fields.hint', { max: String(maxFields) })}</S.Hint>
           </InputGroup>
+          <Checkbox
+            label={t('member-visibility.panel.container')}
+            checked={form.container}
+            disabled={!!containerTakenBy && !form.container}
+            onChange={(container) => onChange({ container })}
+          />
+          <S.Hint>
+            {containerTakenBy && !form.container
+              ? t('member-visibility.panel.container.taken', { screen: containerTakenBy })
+              : t('member-visibility.panel.container.hint')}
+          </S.Hint>
           <InputGroup>
             <Label>{t('member-visibility.panel.bypass')}</Label>
             <SearchSelect

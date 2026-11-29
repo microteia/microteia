@@ -363,7 +363,7 @@ export async function runWorkflowUpsert(
   // A pessoa por quem se grava (o agente) não altera o registro que não vê (`memberVisibility`) — como
   // na regra do Firestore. A recusa é a de quem não existe; criar continua livre, e pode nomear outra
   // pessoa. A automação não tem leitor e grava como sempre.
-  if (existing && !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, existing, rootLoaderOf(tenantId, deps)))) {
+  if (existing && !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, existing, rootLoaderOf(tenantId, deps), id))) {
     return { ok: false, error: '@core.records/record.not-found' };
   }
   if (existing && options.lockedTo && !pointsTo(existing[options.lockedTo.fieldKey], options.lockedTo.recordId)) {
@@ -624,7 +624,7 @@ export async function runWorkflowRemove(
   const existing = await deps.mutationRepository.getById(tenantId, collection, id);
   // O registro que o leitor não vê é, para ele, o que não existe: nada é removido, e a resposta é a
   // mesma de um id que não está lá.
-  if (!existing || !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, existing, rootLoaderOf(tenantId, deps)))) {
+  if (!existing || !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, existing, rootLoaderOf(tenantId, deps), id))) {
     return { ok: true, value: { id, removed: false } };
   }
   // Antes da cascata: a exclusão do backend apaga anotações e documentos ANTES do registro, e

@@ -20,6 +20,10 @@ import {
 } from '../../../../domain/usecases/agent';
 import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { useLabel, useT } from '../../../shared/i18n/useT';
+import { useWorkingContainer } from '../../../../stores/useWorkingContainer';
+import { useRecords } from '../../../../stores/useRecords';
+import { useRecordDemand } from '../../../../stores/useRecordDemand';
+import { useScreenDefinitions } from '../../../../stores/useScreenDefinitions';
 import { AGENT_DEFAULT_EXPIRY_DAYS } from '../../../shared/agentExpiry';
 
 
@@ -42,6 +46,8 @@ export interface AgentGrantRow {
    * ou `null` no acesso que só tem o teto listado.
    */
   followsCollections: string | null;
+  /** O teto de containers do acesso (#74), já com os nomes; `null` sem teto. */
+  containers: string | null;
   expiresAt: Date | null;
   lastUsedAt: Date | null;
   createdAt: Date;
@@ -97,6 +103,10 @@ export interface AgentTabViewModel {
   /** As ações acompanhadas em toda coleção, com o rótulo e se estão marcadas. */
   collectionActionChoices: { action: AgentCollectionAction; label: string; checked: boolean }[];
   toggleCollectionAction: (action: AgentCollectionAction) => void;
+  /** Os registros do container de trabalho que o teto pode nomear (#74) — vazio sem container. */
+  containerOptions: { value: string; label: string }[];
+  containers: string[];
+  setContainers: (containers: string[]) => void;
   expiryDays: number | null;
   setExpiryDays: (days: number | null) => void;
   canSubmit: boolean;
@@ -144,6 +154,19 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
   const [name, setName] = useState('');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [collectionActions, setCollectionActions] = useState<AgentCollectionAction[]>([]);
+  const [containers, setContainers] = useState<string[]>([]);
+  // O teto de containers (#74) só existe no escritório que declarou um container de trabalho.
+  const { collection: containerCollection } = useWorkingContainer();
+  const { recordsByCollection } = useRecords();
+  const { getDefinition } = useScreenDefinitions();
+  useRecordDemand(useMemo(() => (containerCollection ? [containerCollection] : []), [containerCollection]));
+  const containerOptions = useMemo(() => {
+    if (!containerCollection) return [];
+    const titleField = getDefinition(containerCollection)?.titleFieldKey ?? '';
+    return (recordsByCollection[containerCollection] ?? [])
+      .map((record) => ({ value: record.id, label: String((record as Record<string, unknown>)[titleField] ?? record.id) }))
+      .sort((left, right) => left.label.localeCompare(right.label));
+  }, [containerCollection, recordsByCollection, getDefinition]);
   const [expiryDays, setExpiryDays] = useState<number | null>(AGENT_DEFAULT_EXPIRY_DAYS);
   const [isIssuing, setIsIssuing] = useState(false);
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
@@ -215,6 +238,11 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
             actions: grant.collectionActions.map((action) => t(`agent.collection-action.${action}`)).join(', '),
           })
           : null,
+        containers: grant.containers.length > 0
+          ? t('agent.meta.containers', {
+            containers: grant.containers.map((id) => containerOptions.find((option) => option.value === id)?.label ?? id).join(', '),
+          })
+          : null,
         expiresAt: grant.expiresAt,
         lastUsedAt: grant.lastUsedAt,
         createdAt: grant.createdAt,
@@ -222,7 +250,7 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
         canRemove: state !== 'active' && mayAct,
       };
     }),
-    [grants, user?.id, canManageOthers, t],
+    [grants, user?.id, canManageOthers, t, containerOptions],
   );
   const activeRows = useMemo(() => rows.filter((row) => row.state === 'active'), [rows]);
   const inactiveRows = useMemo(() => rows.filter((row) => row.state !== 'active'), [rows]);
@@ -245,6 +273,7 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
     setName('');
     setSelectedPermissions([]);
     setCollectionActions([]);
+    setContainers([]);
     setExpiryDays(AGENT_DEFAULT_EXPIRY_DAYS);
     setIsFormOpen(true);
   }, []);
@@ -259,6 +288,7 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
         name: name.trim(),
         permissions: selectedPermissions,
         collectionActions,
+        containers,
         expiresInDays: expiryDays,
       });
       setIsFormOpen(false);
@@ -270,7 +300,7 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
     } finally {
       setIsIssuing(false);
     }
-  }, [tenantId, issueUC, name, selectedPermissions, collectionActions, expiryDays, report]);
+  }, [tenantId, issueUC, name, selectedPermissions, collectionActions, containers, expiryDays, report]);
 
   const toggleCollectionAction = useCallback((action: AgentCollectionAction) => {
     setCollectionActions((current) => {
@@ -348,6 +378,9 @@ export const useAgentTabViewModel = (): AgentTabViewModel => {
     setSelectedPermissions,
     collectionActionChoices,
     toggleCollectionAction,
+    containerOptions,
+    containers,
+    setContainers,
     expiryDays,
     setExpiryDays,
     canSubmit: name.trim() !== '' && (selectedPermissions.length > 0 || collectionActions.length > 0) && !isIssuing,
