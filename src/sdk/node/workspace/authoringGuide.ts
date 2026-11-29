@@ -560,6 +560,90 @@ order of their declared dependencies, whatever order you send them in; a package
 installed copy is left alone; and everything it installs is a *private* extension, so code stays inert
 until an administrator trusts it and a backend still waits for \`microteia provision\`.
 
+A call takes at most ${INSTALL_BATCH_MAX_PACKAGES} packages, and the order only holds *within* a call: split a longer
+list yourself and a consumer can land in an earlier call than its library, which refuses it.
+\`npx microteia-plugin order\` gives the order the server would apply, already split into calls. It is
+offline and needs no credential. Its \`--json\` prints only the calls, as \`[["dist/a.json", ...], ...]\`.
+
+**The recipe.** The pipeline needs two secrets:
+
+- the endpoint's address, shown as *Connection address* on the **AI agents** tab of the organization's
+  settings (the *AI Agent Access* extension has to be installed there);
+- a token issued on the same tab, holding \`extensions.manage\`, plus \`automation.manage\` if a migration
+  of yours runs code. Give it an expiry, and keep it as a CI secret.
+
+Save this as \`install-extensions.mjs\` beside \`package.json\`. It needs Node 18 or later:
+
+\`\`\`js
+// npx microteia-plugin order --json | node install-extensions.mjs [--plan] [--accept-ranges]
+import { readFileSync } from 'node:fs';
+
+const url = process.env.MICROTEIA_MCP_URL;
+const token = process.env.MICROTEIA_AGENT_TOKEN;
+const plan = process.argv.includes('--plan');
+const acceptDependencyRanges = process.argv.includes('--accept-ranges');
+const calls = readFileSync(0, 'utf8').trim();
+if (!url || !token || !calls) {
+  console.error('Needs MICROTEIA_MCP_URL, MICROTEIA_AGENT_TOKEN and the output of microteia-plugin order --json.');
+  process.exit(1);
+}
+
+const install = async (files) => {
+  const packages = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: 'Bearer ' + token,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'install_extension', arguments: { packages, plan, acceptDependencyRanges } },
+    }),
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + (await response.text()));
+  const { result, error } = await response.json();
+  if (error) throw new Error(error.message);
+  if (result.isError) throw new Error(result.content[0].text);
+  return JSON.parse(result.content[0].text).packages;
+};
+
+let failed = false;
+for (const files of JSON.parse(calls)) {
+  for (const report of await install(files)) {
+    const waits = report.pending ? ' (waits for ' + report.pending.join(', ') + ')' : '';
+    console.log(report.outcome.padEnd(13) + ' ' + report.id + ' v' + report.version + waits
+      + (report.text ? ' - ' + report.text : ''));
+    for (const issue of report.issues ?? []) console.log('              ' + issue.text);
+    if (report.outcome === 'refused' || report.outcome === 'skipped') failed = true;
+  }
+  // A later call may depend on the package that was just refused.
+  if (failed && !plan) break;
+}
+process.exit(failed ? 1 : 0);
+\`\`\`
+
+Then, in the pipeline:
+
+    npx microteia-plugin build --all
+    npx microteia-plugin order --json | node install-extensions.mjs
+
+The script exits with 1 when a package is refused or skipped, so the stage fails the way a test does,
+and it prints one line per package: \`installed\`, \`updated\`, \`unchanged\`, \`refused\` or \`skipped\`, with
+the reason. A package that only declares a dependency still missing installs and is listed as waiting
+for it: it stays inactive until that dependency arrives. Resending the same build is harmless, because
+an unchanged package stays \`unchanged\`.
+
+**\`--plan\` is for looking, not for the pipeline.** It reports what would happen and writes nothing,
+but it judges each call against what is installed *now*. With more than ${INSTALL_BATCH_MAX_PACKAGES} packages, a
+package that uses an artifact of a dependency planned in an earlier call shows as refused, because the
+plan never installed that dependency. The real run installs it first and does not refuse. A plan step
+would fail such a pipeline for nothing. Pass \`--accept-ranges\` only after reading what a version-range refusal lists: it
+applies the change even though it leaves that installed extension inactive until it is updated.
+
 \`--all\` works for \`check\` and \`build\` alike (\`npm run check:all\`, \`npm run build:all\`): it
 takes every \`plugin.ts\` in this directory, reports every extension that fails rather than stopping
 at the first, and refuses two folders that declare the same id — both would write the same file.

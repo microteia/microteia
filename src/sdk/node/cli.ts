@@ -4,8 +4,10 @@ import { basename, join, relative, resolve } from 'node:path';
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
 import { packageSizeAdvisory } from '../../domain/usecases/plugins/pluginReferences';
 import { KERNEL_VERSION } from '../../domain/schema/plugin/kernelVersion';
+import { INSTALL_BATCH_MAX_PACKAGES } from '../../domain/schema/plugin/installBatch';
 import { buildPlugin } from './compile';
-import { buildTargets, defaultBuildOutDir } from './buildOutput';
+import { BUILD_OUT_DIR, buildTargets, defaultBuildOutDir } from './buildOutput';
+import { installOrder } from './installOrder';
 import { EXAMPLES_DIR, isExamplePlugin } from './workspacePlugins';
 import { describeMessage, packageText } from './messages';
 import { installationRegion, scaffoldFunction, scaffoldPlugin } from './scaffold';
@@ -862,6 +864,52 @@ const sync = (args: Args): number => {
   return 0;
 };
 
+/**
+ * `order`: os pacotes compilados na ordem em que o `install_extension` os aceita, já cortados em chamadas.
+ * `--json` é para o pipeline — só o array de chamadas no stdout, para nada mais ter de ser filtrado.
+ */
+const order = (args: Args): number => {
+  const root = resolve(args.values.get('root') ?? process.cwd());
+  const given = args.positional.slice(1);
+  let paths = given;
+  if (given.length === 0) {
+    const dir = args.values.get('dir') ?? join(root, BUILD_OUT_DIR);
+    if (!existsSync(dir)) {
+      problem(`${relative(process.cwd(), dir) || dir} does not exist - run microteia-plugin build --all first, or name the files.`);
+      return 1;
+    }
+    paths = readdirSync(dir)
+      .filter((name) => name.endsWith('.json'))
+      .sort()
+      .map((name) => relative(process.cwd(), join(dir, name)));
+  }
+  if (paths.length === 0) {
+    problem('No built package to order - run microteia-plugin build --all first, or name the files.');
+    return 1;
+  }
+
+  const result = installOrder(paths.map((path) => ({ path, content: readFileSync(path, 'utf8') })));
+  if (!result.ok) {
+    for (const line of result.problems) problem(line);
+    return 1;
+  }
+
+  if (args.flags.has('json')) {
+    process.stdout.write(`${JSON.stringify(result.calls.map((call) => call.map((one) => one.path)))}\n`);
+    return 0;
+  }
+  const count = result.calls.reduce((total, call) => total + call.length, 0);
+  say(`${count} package(s), ${result.calls.length} install_extension call(s) ${DIM}(at most ${INSTALL_BATCH_MAX_PACKAGES} per call)${RESET}`);
+  const width = Math.max(...result.calls.flat().map((one) => one.path.length));
+  result.calls.forEach((call, index) => {
+    say();
+    say(`${BOLD}call ${index + 1}${RESET}`);
+    for (const one of call) say(`  ${one.path.padEnd(width)}  ${DIM}${one.id} v${one.version}${RESET}`);
+  });
+  say();
+  return 0;
+};
+
 interface Command {
   name: string;
   usage: string;
@@ -892,6 +940,14 @@ const COMMANDS: Command[] = [
       + '  --examples  with --all, the first-party extensions in examples/ too',
     summary: 'Compile to the .json the platform installs - into dist/, beside package.json, unless --out says otherwise.',
     run: (args) => build(args, true),
+  },
+  {
+    name: 'order',
+    usage: 'microteia-plugin order [dist/<id>.json ...] [--dir <path>] [--json] [--root <path>]\n'
+      + '  --dir   where the built packages are (default: dist/)\n'
+      + '  --json  only the calls, as [["dist/a.json", ...], ...] - for a pipeline',
+    summary: 'The built packages in the order install_extension takes them, split into calls. Offline.',
+    run: order,
   },
   {
     name: 'sync',

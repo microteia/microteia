@@ -3,10 +3,11 @@ import type { TenantExtension } from '../../entities/TenantExtension';
 import { importRefusal } from './extensionOrigin';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import { LocalizedError } from '../../errors/LocalizedError';
-import type { InstallBatchOutcome } from '../../schema/plugin/installBatch';
+import { batchDependencyOrder, type InstallBatchOutcome } from '../../schema/plugin/installBatch';
 import type { LocalizedIssue } from './pluginReferences';
 import { DependencyRangeRefusal } from './crossExtensionRefs';
 import { packageRevision } from './extensionHistory';
+import { KERNEL_PLUGIN_PREFIX } from '../../schema/plugin/publicationProof';
 import {
   checkInstall,
   installExtension,
@@ -73,30 +74,6 @@ const refusalOf = (error: unknown): Pick<InstallBatchReport, 'message' | 'messag
   return null;
 };
 
-/**
- * A ordem das dependências DENTRO do lote; o que fica de fora é ciclo. Entre pacotes sem relação vale a
- * ordem em que chegaram, para que o relatório seja previsível.
- */
-const dependencyOrder = (inputs: readonly InstallExtensionInput[]): { order: InstallExtensionInput[]; cyclic: InstallExtensionInput[] } => {
-  const byId = new Map(inputs.map((input) => [input.package.manifest.id, input]));
-  const done = new Set<string>();
-  const order: InstallExtensionInput[] = [];
-  let progressed = true;
-  while (progressed) {
-    progressed = false;
-    for (const input of inputs) {
-      const id = input.package.manifest.id;
-      if (done.has(id)) continue;
-      const waiting = declaredDependencies(input.package).some((dep) => byId.has(dep) && !done.has(dep));
-      if (waiting) continue;
-      done.add(id);
-      order.push(input);
-      progressed = true;
-    }
-  }
-  return { order, cyclic: inputs.filter((input) => !done.has(input.package.manifest.id)) };
-};
-
 /** O registro que o PLANO supõe — só o que as recusas dos pacotes seguintes leem. */
 const plannedRecord = (tenantId: string, input: InstallExtensionInput, existing: InstalledExtension | undefined): InstalledExtension => ({
   id: input.package.manifest.id,
@@ -117,8 +94,10 @@ const plannedRecord = (tenantId: string, input: InstallExtensionInput, existing:
   updatedAt: new Date(0),
 });
 
+/** O plugin do kernel (`core.*`) está sempre presente: listá-lo como pendente dizia ao CI que a extensão ficava fora do ar. */
 const pendingOf = (pkg: MarketplacePlugin, installed: readonly InstalledExtension[]): string[] =>
   declaredDependencies(pkg).filter((dep) => {
+    if (dep.startsWith(KERNEL_PLUGIN_PREFIX)) return false;
     const found = installed.find((extension) => extension.id === dep);
     return !found || !found.active;
   });
@@ -162,7 +141,7 @@ export const installExtensionBatch = async (
     (unique.some((one) => one.package.manifest.id === input.package.manifest.id) ? duplicates : unique).push(input);
   }
 
-  const { order, cyclic } = dependencyOrder(unique);
+  const { order, cyclic } = batchDependencyOrder(unique, (input) => input.package.manifest.id, (input) => declaredDependencies(input.package));
   let installed = await deps.installed.list(tenantId);
   let stopped = false;
 

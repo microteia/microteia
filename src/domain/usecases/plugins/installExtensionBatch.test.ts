@@ -151,6 +151,12 @@ describe('installExtensionBatch (#59)', () => {
     expect(reports[0]).toMatchObject({ outcome: 'installed', pending: ['com.acme.missing'] });
   });
 
+  it('a dependência do kernel (core.*) nunca aparece como pendente — ela está sempre presente', async () => {
+    const reports = await run([pkg('com.acme.user', { dependsOn: ['core.ui', 'com.acme.missing'] })]);
+
+    expect(reports[0]).toMatchObject({ outcome: 'installed', pending: ['com.acme.missing'] });
+  });
+
   it('ciclo nas dependências do lote e id repetido são recusados', async () => {
     const reports = await run([
       pkg('com.acme.x', { dependsOn: ['com.acme.y'] }),

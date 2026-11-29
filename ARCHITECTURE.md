@@ -4661,7 +4661,7 @@ LADO MICROTEIA (repositório)                LADO ESCRITÓRIO
   tsconfig.sdk.json    -> sdk/lib/**          package.json  @microteia/sdk (file:)
   export-host-types.mjs-> sdk/types/**        tsconfig.json paths @microteia/* -> types/
   microteia pack       -> sdk/microteia-sdk.tgz
-                                              npx microteia-plugin create|check|build|sync|mcp
+                                              npx microteia-plugin create|check|build|order|sync|mcp
 ```
 
 `extensions/` fica ao lado do `microteia.yaml`, **fora** de `.microteia/` — a mesma regra de
@@ -4678,7 +4678,7 @@ compilando contra o SDK antigo em silêncio.
 | Porta única de validação | `src/sdk/validate.ts` | `validatePluginPackage` — o trio manifest + integridade referencial + tamanho/migrações |
 | Construtores de contribuição | `src/sdk/contributions.ts` | `page`, `nav`, `command`… (sem `lazyView`, que precisa de React) |
 | Compilador | `src/sdk/node/compile.ts` | `.ts` → `.json`, com `sucrase` — o MESMO transpilador do runtime do browser |
-| Ferramenta de terminal | `src/sdk/node/cli.ts` | `microteia-plugin create \| check \| build \| sync \| mcp` |
+| Ferramenta de terminal | `src/sdk/node/cli.ts` | `microteia-plugin create \| check \| build \| order \| sync \| mcp` |
 | Documentos do workspace | `src/sdk/node/workspace/` | `AGENTS.md`, `AUTHORING.md`, `tsconfig.json`, `.mcp.json` — e o `sync` que os reescreve |
 | API curada, lida do `.d.ts` | `src/sdk/node/hostTypes.ts` | fonte única da lista de módulos para o MCP e para os documentos |
 | Servidor MCP | `src/sdk/node/mcp.ts` | JSON-RPC sobre stdio, escrito à mão — sem dependência nova |
@@ -14072,6 +14072,21 @@ sincronizado), que chama a MESMA `installExtension` para cada um. Cobra `extensi
 - **Só no MCP.** `mcpOnly` tira a ferramenta do assistente do app: numa conversa não há pacote a entregar.
 - A falha que não é recusa para o lote ali (`install.batch.stopped` nos seguintes), porque o escritório
   ficou num estado que o lote não conhece.
+- **`pending` não lista o kernel.** Dependência `core.*` está sempre presente; listá-la dizia ao CI que a
+  extensão ficava fora do ar quando não ficava (achado no teste da receita).
+
+**A lista do CI já na ordem — `microteia-plugin order` (offline).** O servidor ordena DENTRO de uma
+chamada, mas não entre chamadas, e uma chamada leva no máximo `INSTALL_BATCH_MAX_PACKAGES`. O CI que corta
+a lista sozinho pode mandar a consumidora numa chamada anterior à da biblioteca — e ela é recusada. O
+`order` lê o `dist/`, ordena com a MESMA função do servidor (`batchDependencyOrder`, em
+`domain/schema/plugin/installBatch.ts`, sincronizada) e já corta em chamadas (`installCalls`); `--json`
+entrega só `[["dist/a.json", …], …]`. Basta o `dependencies`, porque o `check` recusa a referência a
+artefato de outra extensão que não esteja declarada ali. Mora no SDK, e não no Console, porque não precisa
+de credencial nenhuma e anda com a versão do kernel. O `microteia install` da proposta original não foi
+feito: o guia de autoria traz a receita (`install-extensions.mjs`, ~50 linhas, Node 18+) que envia cada
+chamada ao `install_extension` e sai com 1 quando um pacote é recusado ou pulado — testada em dev com 16
+pacotes em duas chamadas. O `--plan` fica FORA do pipeline: ele julga cada chamada contra o que está
+instalado AGORA, e a consumidora cuja biblioteca está numa chamada anterior apareceria recusada sem estar.
 
 ### Modelos de documento pelo agente
 
