@@ -18,7 +18,7 @@ import { identifyActor } from '../workflow/identifyActor';
 import type { AgentSession } from './authenticateAgent';
 import { agentReader } from './agentContext';
 import type { RecordReader } from '../../domain/schema/memberVisibility';
-import { readerSeesRecord, resolveMemberVisibility } from '../../domain/schema/memberVisibility';
+import { readerSeesRecordThrough, visibilityLookupOf } from '../../domain/schema/memberVisibility';
 
 /** Quantos documentos `list_documents` devolve. A aba da tela não pagina; o agente também não. */
 const DOCUMENTS_PAGE = 200;
@@ -55,7 +55,11 @@ const resolveDocumentOwner = async (
   const record = await getDb().doc(`tenants/${tenantId}/${resolved.physicalCollection}/${recordId}`).get();
   if (!record.exists) return { ok: false, error: '@core.records/record.not-found' };
   const physical = resolved.physicalCollection;
-  if (!readerSeesRecord(resolveMemberVisibility(schema, physical), physical, reader, record.data() ?? {})) {
+  const loadRoots = async (rootCollection: string, ids: readonly string[]) => new Map(await Promise.all(ids.map(async (id) => {
+    const root = await getDb().doc(`tenants/${tenantId}/${rootCollection}/${id}`).get();
+    return [id, root.exists ? (root.data() ?? {}) : null] as const;
+  })));
+  if (!(await readerSeesRecordThrough(visibilityLookupOf(schema), physical, reader, record.data() ?? {}, loadRoots))) {
     return { ok: false, error: '@core.records/record.not-found' };
   }
   return { ok: true, physical };

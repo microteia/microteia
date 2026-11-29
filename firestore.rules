@@ -642,6 +642,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // O carimbo da raiz nos registros que já existiam quando a tela passou a herdar a visibilidade
+      // (`memberVisibility.inheritFrom`, #66). Nenhuma tela lê: é contabilidade do servidor.
+      match /visibility_root_jobs/{jobId} {
+        allow read, write: if false;
+      }
+
       // A reprojeção do portal depois que uma declaração mudou (um documento por coleção). Lê quem
       // decide o que sai do escritório — o que o documento expõe são nomes de coleção, contagens e
       // ids. Ninguém grava do cliente: o cursor e a reserva são do servidor, e um cliente que os
@@ -926,7 +932,7 @@ service cloud.firestore {
         // `installed_extensions`. Continua RESERVADA porque os documentos de então continuam nos
         // escritórios, e liberar o nome deixaria uma tela nova nascer por cima deles.
         'tagDefinitions', 'plugin_installations',
-        'recordKeys', 'record_key_adoptions', 'recordSequences', 'record_imports', 'record_search_jobs',
+        'recordKeys', 'record_key_adoptions', 'recordSequences', 'record_imports', 'record_search_jobs', 'visibility_root_jobs',
         'httpConnections', 'http_dispatches', 'mailboxes', 'mail_messages', 'screenDefinitions', 'scripts', 'secrets', 'settings', 'tags', 'tenant', 'workflow_clock',
         'workflow_definitions', 'workflow_events', 'workflow_executions', 'workflow_tasks', 'workflow_trigger_marks', 'workflow_webhooks'
         ];
@@ -1118,22 +1124,101 @@ service cloud.firestore {
           && (data.get(fields[index], null) == request.auth.uid
               || data.get(fields[index], []).hasAny([request.auth.uid]));
       }
-      function seesRecord(name, data) {
-        let spec = memberVisibilityOf(name);
-        let fields = memberVisibilityFields(spec);
-        return spec == null
-          || namesMember(data, fields, 0)
+      function namesAnyMember(data, fields) {
+        return namesMember(data, fields, 0)
           || namesMember(data, fields, 1)
           || namesMember(data, fields, 2)
-          || namesMember(data, fields, 3)
-          || can(tenantId, memberVisibilityBypass(name, spec));
+          || namesMember(data, fields, 3);
+      }
+      function seesRecord(name, data) {
+        let spec = memberVisibilityOf(name);
+        return spec == null
+          || (inheritsVisibility(spec)
+              ? seesThroughRoot(spec, data)
+              : namesAnyMember(data, memberVisibilityFields(spec)) || can(tenantId, memberVisibilityBypass(name, spec)));
+      }
+      // ─── A herança da visibilidade (`memberVisibility.inheritFrom`, #66) ──────
+      //
+      // A tela que herda não nomeia ninguém: o membro lê o registro exatamente quando lê a RAIZ dele. A
+      // declaração chega aqui RESOLVIDA (`rootField`, `rootCollection`), e o registro guarda o id da raiz
+      // em `visibilityRoot`. A regra lê a declaração da raiz e o registro raiz — é deles a lista de quem
+      // lê —, e por isso trocar o responsável da raiz vale na hora, para todo registro dela, sem que
+      // nenhum seja regravado.
+      //
+      // Custa a tela da raiz e o registro raiz. A supervisão é perguntada ANTES do registro raiz: ela
+      // sai do documento de membro, já lido, e poupa a leitura a quem supervisiona. A consulta do cliente
+      // é provada pelo `visibilityRoot in [...]` dele — uma leitura de raiz por valor; o teto medido em
+      // produção é de 20 documentos por consulta, e o cliente pede de 10 em 10 (`VISIBILITY_ROOT_BATCH`).
+      //
+      // O que não resolve FECHA: herança sem os dois campos, raiz que também herda (as cadeias são da
+      // fase 2 da #61), registro sem raiz carimbada. A raiz sem restrição nenhuma abre: ler a raiz é ler
+      // o registro. `domain/schema/memberVisibility.ts` (`governingVisibility`) é o espelho.
+      function inheritsVisibility(spec) {
+        return spec is map
+          && (spec.get('inheritFrom', null) != null
+              || spec.get('rootField', null) != null
+              || spec.get('rootCollection', null) != null);
+      }
+      function seesThroughRoot(spec, data) {
+        return spec.get('rootField', null) is string
+          && spec.get('rootCollection', null) is string
+          && seesRootRecord(spec.get('rootCollection', null), data.get('visibilityRoot', null));
+      }
+      // A tela da raiz e o registro raiz são lidos só com `get()`, sem o `exists()` antes: o ausente dá
+      // erro, e o erro nega — o mesmo resultado, com metade das chamadas. O teto é de 10 chamadas por
+      // requisição de um documento, e a anotação de um registro que herda chega perto dele.
+      //
+      // Ser nomeado é perguntado ANTES da supervisão: `can()` é a conta mais cara da regra, e a gravação
+      // que move o registro pergunta pelas duas raízes — com a supervisão primeiro, passava do teto de
+      // 1000 expressões por requisição.
+      function seesRootRecord(rootName, rootId) {
+        let rootSpec = screenData(rootName).get('memberVisibility', null);
+        return rootSpec == null
+          || (!inheritsVisibility(rootSpec)
+              && ((rootId is string && rootId != '' && rootRecordNamesMember(rootName, rootSpec, rootId))
+                  || can(tenantId, memberVisibilityBypass(rootName, rootSpec))));
+      }
+      function rootRecordNamesMember(rootName, rootSpec, rootId) {
+        return namesAnyMember(
+          get(/databases/$(database)/documents/tenants/$(tenantId)/$(rootName)/$(rootId)).data,
+          memberVisibilityFields(rootSpec),
+        );
+      }
+      // O carimbo é do REGISTRO, e é a referência à raiz que o decide: gravá-lo diferente da referência
+      // seria pôr o registro na raiz que se quer, não na que ele aponta. Quem grava tem de ver a raiz —
+      // senão plantaria dado numa raiz alheia, que ele próprio não leria depois. A automação grava pelo
+      // servidor, com a mesma derivação (`visibilityRootStamp`).
+      function stampsVisibleRoot(spec, data) {
+        let field = spec.get('rootField', null);
+        let rootName = spec.get('rootCollection', null);
+        return field is string
+          && rootName is string
+          && data.get('visibilityRoot', null) is string
+          && data.get('visibilityRoot', null) == data.get(field, null)
+          && seesRootRecord(rootName, data.get('visibilityRoot', null));
+      }
+      function respectsVisibilityRootOnCreate(name) {
+        let spec = memberVisibilityOf(name);
+        return spec == null || !inheritsVisibility(spec) || stampsVisibleRoot(spec, request.resource.data);
+      }
+      // Mudar a referência à raiz MOVE o registro: o carimbo muda junto, e quem move vê a raiz nova (a
+      // antiga, ele já via — alterar pede ver o registro). A gravação que não toca nenhum dos dois passa:
+      // o registro antigo, ainda sem carimbo, continua editável por quem o vê.
+      function respectsVisibilityRootOnUpdate(name) {
+        let spec = memberVisibilityOf(name);
+        return spec == null
+          || !inheritsVisibility(spec)
+          || !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['visibilityRoot', spec.get('rootField', 'visibilityRoot')])
+          || stampsVisibleRoot(spec, request.resource.data);
       }
       // As anotações e os documentos são PARTE do registro: quem não o lê não lê, não acrescenta nem
       // apaga o que mora embaixo dele. A leitura do registro só acontece na tela que restringe.
+      // Sem `exists()` antes do `get()`: o registro ausente dá erro, e o erro nega — como o `exists()`
+      // negava —, com uma chamada a menos no teto de 10 (ver `seesRootRecord`).
       function seesParentRecord(name, recordId) {
         let record = /databases/$(database)/documents/tenants/$(tenantId)/$(name)/$(recordId);
-        return memberVisibilityOf(name) == null
-          || (exists(record) && seesRecord(name, get(record).data));
+        return memberVisibilityOf(name) == null || seesRecord(name, get(record).data);
       }
       // A cascata apaga o registro ANTES dos filhos (ver "Janela de edição"). O filho de um registro que
       // não existe mais não é sigilo de ninguém, e precisa poder sair.
@@ -1263,7 +1348,8 @@ service cloud.firestore {
           && canOnCollection(screenCollection, 'create')
           && declaresOnlyUiOnCreate()
           && leavesSearchTermsToServerOnCreate()
-          && respectsEditWindowOnCreate(screenCollection);
+          && respectsEditWindowOnCreate(screenCollection)
+          && respectsVisibilityRootOnCreate(screenCollection);
         // Alterar e excluir pedem também VER o registro: quem não o lê não grava nele às cegas, e a
         // recusa não lhe conta que ele existe. Criar não pede — o registro pode nascer nomeando outra
         // pessoa, e é o encaminhamento que a restrição existe para permitir.
@@ -1271,6 +1357,7 @@ service cloud.firestore {
           && keepsWriteViaOnUpdate()
           && leavesSearchTermsToServerOnUpdate()
           && respectsEditWindowOnUpdate(screenCollection)
+          && respectsVisibilityRootOnUpdate(screenCollection)
           && (canOnCollection(screenCollection, 'update')
               || (isMember(tenantId) && touchesOnlyMemberWritableFields(screenCollection))
               || (canOnCollection(screenCollection, 'tag') && touchesOnlyTags()))

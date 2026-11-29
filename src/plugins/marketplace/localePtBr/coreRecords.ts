@@ -389,6 +389,7 @@ export const CORE_RECORDS: Record<string, string> = {
   'member-visibility.panel.fields-too-many': 'Escolha no máximo {max} campos.',
   'member-visibility.list.restricted': 'Nesta tela cada pessoa vê só os registros que a nomeiam. Os listados aqui são os que nomeiam você.',
   'edit-window.update-closed': 'Este registro não pode mais ser alterado: a tela dele só permite alterações até {minutes} minutos depois da criação.',
+  'visibility.root-required': 'Preencha este campo: quem vê o registro depende do registro que ele aponta.',
   'edit-window.delete-closed': 'Este registro não pode mais ser excluído: a tela dele só permite excluí-lo até {minutes} minutos depois da criação.',
   'edit-window.open': 'Este registro pode ser alterado até {closesAt}. Depois disso, fica como está.',
   'edit-window.open-with-delete': 'Este registro pode ser alterado ou excluído até {closesAt}. Depois disso, fica como está.',

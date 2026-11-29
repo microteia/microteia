@@ -47,10 +47,17 @@ import {
   RecordSequenceParentMissingError,
   recordSequencesFor,
   tableHasRecordKeys,
+  touchesVisibilityRoot,
+  visibilityRootStampFor,
 } from '../utils/recordRulesGate';
 import type { RecordKeyEntry } from '../../domain/schema/recordKeys';
 import { changedRecordKeys, editWindowAllowsDelete, editWindowAllowsUpdate } from '../../domain/schema/editWindow';
-import { memberVisibilityClauses } from '../../domain/schema/memberVisibility';
+import {
+  isRootVisibilityFilter,
+  memberVisibilityClauses,
+  VISIBILITY_ROOT_FIELD,
+  visibilityRootBatches,
+} from '../../domain/schema/memberVisibility';
 import type { MemberVisibilityFilter } from '../../domain/schema/memberVisibility';
 import {
   diffRecordKeys,
@@ -83,29 +90,36 @@ const recordsRef = (tenantId: string, collection: string) =>
 const keysRef = (tenantId: string) => firestoreCollection(db, 'tenants', tenantId, RECORD_KEYS_COLLECTION);
 
 /**
- * A consulta da listagem. Para quem a visibilidade por registro restringe, ela leva o filtro que a
- * regra prova — um `==` e um `array-contains` por campo, num `or()` — e perde o `orderBy`: ordenar pelo
- * servidor pediria um índice composto por disjunção, por campo declarado, e a tela do Form Design não
- * tem como declarar índice. A ordem volta em memória (`newestFirst`), sobre o que a pessoa vê — e o
- * teto da janela vale para o que a NOMEIA, não para a coleção.
+ * As consultas da listagem. Para quem a visibilidade por registro restringe, elas levam o filtro que a
+ * regra prova e perdem o `orderBy`: ordenar pelo servidor pediria um índice composto por disjunção, por
+ * campo declarado, e a tela do Form Design não tem como declarar índice. A ordem volta em memória
+ * (`newestFirst`), sobre o que a pessoa vê — e o teto da janela vale para o que ela vê, não para a coleção.
+ *
+ * - Na tela que NOMEIA: uma consulta, com um `==` e um `array-contains` por campo, num `or()`.
+ * - Na tela que HERDA (#66): uma consulta por lote de raízes (`visibilityRoot in [...]`), porque a regra
+ *   lê cada raiz do `in` e tem teto de documentos por consulta. Sem raiz visível, nenhuma.
  *
  * `null` quando a declaração não nomeia campo nenhum (malformada): não há consulta que a regra aceite,
  * e a pessoa não vê nada.
  */
-const listQuery = (
+const listQueries = (
   tenantId: string,
   collection: string,
   visibleTo: MemberVisibilityFilter | null | undefined,
   max: number,
-): Query | null => {
-  if (!visibleTo) return query(recordsRef(tenantId, collection), orderBy('createdAt', 'desc'), limit(max));
+): Query[] | null => {
+  if (!visibleTo) return [query(recordsRef(tenantId, collection), orderBy('createdAt', 'desc'), limit(max))];
+  if (isRootVisibilityFilter(visibleTo)) {
+    return visibilityRootBatches(visibleTo.roots).map((roots) =>
+      query(recordsRef(tenantId, collection), where(VISIBILITY_ROOT_FIELD, 'in', roots), limit(max)));
+  }
   const clauses = memberVisibilityClauses(visibleTo.spec);
   if (clauses.length === 0) return null;
-  return query(
+  return [query(
     recordsRef(tenantId, collection),
     or(...clauses.map((clause) => where(clause.field, clause.op, visibleTo.uid))),
     limit(max),
-  );
+  )];
 };
 
 /** As pontas do intervalo de data. A data é gravada ao meio-dia UTC: o dia inteiro, nas duas pontas, a contém. */
@@ -208,9 +222,12 @@ const describeDenial = async (
  * recusa — o campo é do backend.
  */
 const withoutSearchTerms = (values: Record<string, unknown>): Record<string, unknown> => {
-  if (!(RECORD_SEARCH_FIELD in values)) return values;
+  if (!(RECORD_SEARCH_FIELD in values) && !(VISIBILITY_ROOT_FIELD in values)) return values;
   const copy = { ...values };
   delete copy[RECORD_SEARCH_FIELD];
+  // A raiz carimbada (#66) também não sai daqui: ela é refeita a partir da referência a cada gravação, e
+  // um registro duplicado de outro não pode levar a raiz do original para uma referência diferente.
+  delete copy[VISIBILITY_ROOT_FIELD];
   return copy;
 };
 
@@ -271,25 +288,31 @@ export class FirebaseRecordRepository implements IRecordRepository {
     visibleTo?: MemberVisibilityFilter | null,
     max: number = RECORD_WINDOW_DEFAULT,
   ): () => void {
-    const q = listQuery(tenantId, collection, visibleTo, max);
-    if (q === null) {
+    const queries = listQueries(tenantId, collection, visibleTo, max);
+    if (queries === null || queries.length === 0) {
       onUpdate([]);
       return () => undefined;
     }
-    return onSnapshot(
+    // Cada lote de raízes é uma consulta; a lista é a união delas, que só sai depois que TODAS
+    // responderam — entregar a primeira sozinha mostraria uma lista que encolhe e cresce de novo.
+    const parts: (EntityRecord[] | undefined)[] = queries.map(() => undefined);
+    const unsubscribes = queries.map((q, index) => onSnapshot(
       q,
       (snap) => {
         // O instante nasce a cada snapshot: a lista se refaz quando o dado muda e quando o Store
         // relê ao voltar o foco, e é aí que o valor derivado volta a falar do momento presente.
         const derive = makeRecordDeriver(collection);
-        const records = snap.docs.map((d) => mapRecord(d.id, d.data(), tenantId, collection, derive));
-        onUpdate(visibleTo ? newestFirst(records) : records);
+        parts[index] = snap.docs.map((d) => mapRecord(d.id, d.data(), tenantId, collection, derive));
+        if (parts.some((part) => part === undefined)) return;
+        const records = (parts as EntityRecord[][]).flat();
+        onUpdate(visibleTo ? newestFirst(records).slice(0, max) : records);
       },
       (error) => {
         console.error(`[RecordRepository] subscribe ${collection}:`, error.message);
         onError?.(collection, error);
       },
-    );
+    ));
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }
 
   subscribeQuery(
@@ -313,20 +336,25 @@ export class FirebaseRecordRepository implements IRecordRepository {
   }
 
   /**
-   * A consulta de uma agregação (`count()`, `sum()`): as cláusulas e o intervalo, e — para quem a
-   * visibilidade restringe — a mesma disjunção da assinatura, que é o que a regra aceita provar. `null`
-   * quando a declaração não tem campo: nenhuma consulta passaria, e a resposta é zero.
+   * As consultas de uma agregação (`count()`, `sum()`): as cláusulas e o intervalo, e — para quem a
+   * visibilidade restringe — o mesmo filtro da assinatura, que é o que a regra aceita provar. Na tela que
+   * herda, uma por lote de raízes, somadas por quem chama. `null` quando nenhuma consulta passaria, e a
+   * resposta é zero.
    */
-  private aggregateQuery(tenantId: string, spec: RecordCountSpec, visibleTo?: MemberVisibilityFilter | null): Query | null {
+  private aggregateQueries(tenantId: string, spec: RecordCountSpec, visibleTo?: MemberVisibilityFilter | null): Query[] | null {
     const ref = recordsRef(tenantId, spec.collection);
     const required = [
       ...spec.allOf.map((clause) => where(clause.field, clause.op, clause.value)),
       ...rangeConstraints(spec.range),
     ];
-    if (!visibleTo) return query(ref, ...required);
+    if (!visibleTo) return [query(ref, ...required)];
+    if (isRootVisibilityFilter(visibleTo)) {
+      const batches = visibilityRootBatches(visibleTo.roots);
+      return batches.length === 0 ? null : batches.map((roots) => query(ref, where(VISIBILITY_ROOT_FIELD, 'in', roots), ...required));
+    }
     const visibility = memberVisibilityClauses(visibleTo.spec).map((clause) => where(clause.field, clause.op, visibleTo.uid));
     if (visibility.length === 0) return null;
-    return query(ref, and(or(...visibility), ...required));
+    return [query(ref, and(or(...visibility), ...required))];
   }
 
   async count(
@@ -334,10 +362,10 @@ export class FirebaseRecordRepository implements IRecordRepository {
     spec: RecordCountSpec,
     visibleTo?: MemberVisibilityFilter | null,
   ): Promise<number> {
-    const counted = this.aggregateQuery(tenantId, spec, visibleTo);
-    if (!counted) return 0;
-    const snapshot = await getCountFromServer(counted);
-    return snapshot.data().count;
+    const queries = this.aggregateQueries(tenantId, spec, visibleTo);
+    if (!queries) return 0;
+    const counts = await Promise.all(queries.map(async (counted) => (await getCountFromServer(counted)).data().count));
+    return counts.reduce((total, count) => total + count, 0);
   }
 
   async sum(
@@ -346,11 +374,12 @@ export class FirebaseRecordRepository implements IRecordRepository {
     field: string,
     visibleTo?: MemberVisibilityFilter | null,
   ): Promise<number> {
-    const summed = this.aggregateQuery(tenantId, spec, visibleTo);
-    if (!summed) return 0;
-    const snapshot = await getAggregateFromServer(summed, { total: sum(field) });
+    const queries = this.aggregateQueries(tenantId, spec, visibleTo);
+    if (!queries) return 0;
     // Sem nenhum registro, o Firestore responde `null`; a soma de nada é zero.
-    return snapshot.data().total ?? 0;
+    const totals = await Promise.all(queries.map(async (summed) =>
+      (await getAggregateFromServer(summed, { total: sum(field) })).data().total ?? 0));
+    return totals.reduce((total, value) => total + value, 0);
   }
 
   async getById(tenantId: string, collection: string, recordId: string): Promise<EntityRecord | null> {
@@ -442,6 +471,7 @@ export class FirebaseRecordRepository implements IRecordRepository {
 
     const payload = {
       ...ruled,
+      ...visibilityRootStampFor(collection, ruled),
       ...(plan.entries.length > 0 ? { [RECORD_KEY_REFS_FIELD]: recordKeyRefs(plan.entries) } : {}),
       [RECORD_CREATED_VIA_FIELD]: RECORD_VIA_UI,
       createdAt: serverTimestamp(),
@@ -530,11 +560,16 @@ export class FirebaseRecordRepository implements IRecordRepository {
       : await loadRecordBaseline(collection, doc(recordsRef(tenantId, collection), recordId));
     // O número atribuído na criação não muda depois: o formulário reenvia o registro inteiro, e o
     // valor que vem nele — igual ou não — nunca chega ao banco.
-    const ruled = applyRecordRules(
+    const applied = applyRecordRules(
       collection,
       omitSequenceFields(stripIdentity(data), recordSequencesFor(collection)),
       baseline,
     );
+    // Trocar a referência à raiz move o registro (#66): o carimbo vai na mesma gravação, e a regra
+    // confere que os dois batem e que quem grava vê a raiz nova.
+    const ruled = touchesVisibilityRoot(collection, applied as Record<string, unknown>)
+      ? { ...applied, ...visibilityRootStampFor(collection, applied as Record<string, unknown>) }
+      : applied;
 
     if (editWindow && baseline) {
       const allowed = editWindowAllowsUpdate(editWindow.spec, baseline.createdAt, new Date(), {

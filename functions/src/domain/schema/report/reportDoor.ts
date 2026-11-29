@@ -6,7 +6,7 @@
 
 import { canonicalJson } from '../contentFingerprint';
 import type { SchemaContext } from '../screenEntity';
-import { memberVisibilityBypass, resolveMemberVisibility } from '../memberVisibility';
+import { governingBypass, visibilityLookupOf } from '../memberVisibility';
 import { reportViewPermissionId } from '../access/artifactAccess';
 import type { RestrictedReportSource } from '../access/artifactAccess';
 import { reportSourceCollections } from './reportSpec';
@@ -101,8 +101,9 @@ export const reportVouchPermissions = (
   const read = isSnapshotReport(spec) ? source : spec;
   const supervision = read
     ? reportSourceCollections(read, ctx).flatMap((collection) => {
-      const visibility = resolveMemberVisibility(ctx, collection);
-      return visibility ? [memberVisibilityBypass(visibility, collection)] : [];
+      // Numa coleção que herda (#66), quem vê tudo é quem supervisiona a RAIZ.
+      const bypass = governingBypass(visibilityLookupOf(ctx), collection);
+      return bypass ? [bypass] : [];
     })
     : [];
   return [...new Set([...ordinary, ...supervision])];

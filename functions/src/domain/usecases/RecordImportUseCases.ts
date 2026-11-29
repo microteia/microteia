@@ -9,7 +9,7 @@ import { resolveWritableTable } from '../schema/mutationSpec';
 import { resolveEntity, resolveRecordKeys } from '../schema/screenEntity';
 import { collectionPermissionId, importPermissionId } from '../schema/access/permission';
 import { grants, grantsAny } from '../schema/access/memberPermissions';
-import { readerSeesRecord, resolveMemberVisibility } from '../schema/memberVisibility';
+import { readerSeesRecordThrough, visibilityLookupOf } from '../schema/memberVisibility';
 import {
   RECORD_IMPORT_RETENTION_DAYS,
   recordImportLookupsIssue,
@@ -151,8 +151,14 @@ const readableRecord = async (
 ): Promise<boolean> => {
   if (!grants(actor.permissions, collectionPermissionId(collection, 'read'))) return false;
   const record = await deps.records.getById(tenantId, collection, id);
-  return record !== null
-    && readerSeesRecord(resolveMemberVisibility(ctx, collection), collection, { uid: actor.userId, permissions: actor.permissions }, record);
+  return record !== null && readerSeesRecordThrough(
+    visibilityLookupOf(ctx),
+    collection,
+    { uid: actor.userId, permissions: actor.permissions },
+    record,
+    async (rootCollection, ids) => new Map(await Promise.all(ids.map(async (rootId) =>
+      [rootId, await deps.records.getById(tenantId, rootCollection, rootId)] as const))),
+  );
 };
 
 /**

@@ -14,7 +14,12 @@ import type { RecordKeyPlan, RecordKeySpec } from '../../domain/schema/recordKey
 import { planRecordKeys } from '../../domain/schema/recordKeys';
 import { declaredRecordKeySignatures } from '../../domain/schema/recordKeyAdoption';
 import { readEditWindow, resolveEditWindow } from '../../domain/schema/editWindow';
-import { readMemberVisibility } from '../../domain/schema/memberVisibility';
+import {
+  readMemberVisibility,
+  resolveMemberVisibility,
+  visibilityRootOf,
+  visibilityRootStamp,
+} from '../../domain/schema/memberVisibility';
 import { asPortalDeclaration } from '../../domain/schema/portal';
 import type { ResolvedEditWindow } from '../../domain/schema/editWindow';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
@@ -90,6 +95,36 @@ export class RecordSequenceParentMissingError extends RecordRulesError {
     this.name = 'RecordSequenceParentMissingError';
   }
 }
+
+/**
+ * O registro de uma tela que HERDA a visibilidade (#66) sem a referência à raiz. Recusa antes da rede: a
+ * regra também recusaria, mas com a resposta genérica de permissão, e o campo vazio é o que a pessoa
+ * tem de corrigir.
+ */
+export class VisibilityRootMissingError extends RecordRulesError {
+  constructor(table: string, field: string) {
+    super([{ path: field, label: recordFieldLabel(table, field), error: '@core.records/visibility.root-required' }]);
+    this.name = 'VisibilityRootMissingError';
+  }
+}
+
+/**
+ * O carimbo da raiz para uma gravação da tela, sobre o registro COMPLETO. `undefined` quando a tela
+ * não herda; recusa quando herda e o registro não aponta raiz nenhuma.
+ */
+export const visibilityRootStampFor = (table: string, merged: Record<string, unknown>): Record<string, string> => {
+  const spec = resolveMemberVisibility(schemaContext, table);
+  const stamp = visibilityRootStamp(spec, merged);
+  if (stamp === undefined) return {};
+  if (stamp === null) throw new VisibilityRootMissingError(table, visibilityRootOf(spec)?.field ?? '');
+  return stamp;
+};
+
+/** A tela herda, e a gravação mexe na referência à raiz — o carimbo tem de ir junto. */
+export const touchesVisibilityRoot = (table: string, data: Record<string, unknown>): boolean => {
+  const root = visibilityRootOf(resolveMemberVisibility(schemaContext, table));
+  return root !== null && root.field in data;
+};
 
 /**
  * A gravação que a janela de edição da tela recusa. Chega como `LocalizedError` porque é assim que a

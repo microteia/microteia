@@ -172,3 +172,26 @@ describe('materializePluginScreens', () => {
     expect(materializePluginScreens(plugin, 'u1')).toEqual([]);
   });
 });
+
+describe('materializeScreen — a herança da visibilidade (#66)', () => {
+  it('resolve a raiz contra a chave INSTALADA da tela apontada: é o que a regra lê', () => {
+    const keyMap = new Map([['venda', 'venda'], ['loja', 'loja_2']]);
+    const { input } = materializeScreen({
+      ...template,
+      fields: [...template.fields, { key: 'loja', label: 'Loja', type: 'reference', refEntity: 'loja', required: true, order: 3 }],
+      memberVisibility: { inheritFrom: { field: 'loja' } },
+    }, 'com.acme.vendas', keyMap, 'u1');
+    expect(input.memberVisibility).toEqual({ userFields: [], inheritFrom: { field: 'loja' }, rootField: 'loja', rootCollection: 'loja_2' });
+  });
+
+  it('pelo pai, a raiz é o `parentEntity` instalado', () => {
+    const keyMap = new Map([['venda', 'venda'], ['pedido', 'pedido']]);
+    const { input } = materializeScreen({
+      ...template,
+      parentEntity: 'pedido',
+      parentFieldKey: 'cliente',
+      memberVisibility: { inheritFrom: 'parent' },
+    }, 'com.acme.vendas', keyMap, 'u1');
+    expect(input.memberVisibility).toMatchObject({ rootField: 'cliente', rootCollection: 'pedido' });
+  });
+});

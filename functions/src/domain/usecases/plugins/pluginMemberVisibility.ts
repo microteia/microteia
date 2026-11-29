@@ -7,9 +7,14 @@
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import type { MemberVisibilityIssueCode } from '../../schema/memberVisibility';
 import {
+  isInheritedVisibility,
+  MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL,
   MEMBER_VISIBILITY_MAX_FIELDS,
   MEMBER_VISIBILITY_SINCE_KERNEL,
   memberVisibilityIssues,
+  readMemberVisibility,
+  resolveVisibilityRoot,
+  visibilityRootOf,
 } from '../../schema/memberVisibility';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import type { LocalizedIssue } from './pluginReferences';
@@ -22,6 +27,13 @@ const ISSUE_MESSAGE: Record<MemberVisibilityIssueCode, string> = {
   'field-unknown': '@core.marketplace/issue.member-visibility.field-unknown',
   'field-not-member': '@core.marketplace/issue.member-visibility.field-not-member',
   'bypass-invalid': '@core.marketplace/issue.member-visibility.bypass-invalid',
+  'inherit-shape': '@core.marketplace/issue.member-visibility.inherit-shape',
+  'inherit-with-fields': '@core.marketplace/issue.member-visibility.inherit-with-fields',
+  'inherit-field-unknown': '@core.marketplace/issue.member-visibility.inherit-field-unknown',
+  'inherit-field-not-reference': '@core.marketplace/issue.member-visibility.inherit-field-not-reference',
+  'inherit-field-multi': '@core.marketplace/issue.member-visibility.inherit-field-multi',
+  'inherit-parent-missing': '@core.marketplace/issue.member-visibility.inherit-parent-missing',
+  'inherit-target': '@core.marketplace/issue.member-visibility.inherit-target',
 };
 
 /**
@@ -40,7 +52,7 @@ export const packageMemberVisibilityIssues = (pkg: MarketplacePlugin): Localized
     .filter((screen) => screen.memberVisibility !== undefined && screen.memberVisibility !== null);
 
   const shape = declared.flatMap((screen) =>
-    memberVisibilityIssues(screen.memberVisibility, screen.fields).map((issue): LocalizedIssue => ({
+    memberVisibilityIssues(screen.memberVisibility, screen.fields, screen).map((issue): LocalizedIssue => ({
       message: ISSUE_MESSAGE[issue.code],
       messageParams: {
         screen: screen.key,
@@ -49,12 +61,36 @@ export const packageMemberVisibilityIssues = (pkg: MarketplacePlugin): Localized
       },
     })));
 
+  // A raiz que mora no PRÓPRIO pacote tem de nomear os próprios membros: herdar de uma tela sem
+  // restrição não restringe nada, e herdar de quem também herda é a cadeia, que ainda não existe (#61,
+  // fase 2) — na regra, as duas fechariam ou abririam calado. Raiz de fora do pacote é conferida em
+  // tempo de leitura, e a herança que não resolve FECHA.
+  const byKey = new Map((pkg.screens ?? []).map((screen) => [screen.key, screen]));
+  const targets = declared.flatMap((screen): LocalizedIssue[] => {
+    if (!isInheritedVisibility(readMemberVisibility(screen.memberVisibility))) return [];
+    const root = visibilityRootOf(readMemberVisibility(resolveVisibilityRoot(screen.memberVisibility, screen)));
+    const target = root ? byKey.get(root.collection) : undefined;
+    if (!target) return [];
+    const targetSpec = readMemberVisibility(target.memberVisibility);
+    return targetSpec === null || isInheritedVisibility(targetSpec)
+      ? [{ message: ISSUE_MESSAGE['inherit-target'], messageParams: { screen: screen.key, subject: target.key, max: '' } }]
+      : [];
+  });
+
   const kernel = declared.length > 0 && !rangeExcludesBelow(pkg.manifest.kernel ?? '', MEMBER_VISIBILITY_SINCE_KERNEL)
     ? [{
       message: '@core.marketplace/issue.member-visibility.kernel',
       messageParams: { screen: declared[0].key, minimum: MEMBER_VISIBILITY_SINCE_KERNEL },
     }]
     : [];
+  const inheriting = declared.find((screen) => isInheritedVisibility(readMemberVisibility(screen.memberVisibility)));
+  const inheritKernel = inheriting && kernel.length === 0
+    && !rangeExcludesBelow(pkg.manifest.kernel ?? '', MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL)
+    ? [{
+      message: '@core.marketplace/issue.member-visibility.inherit-kernel',
+      messageParams: { screen: inheriting.key, minimum: MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL },
+    }]
+    : [];
 
-  return [...shape, ...kernel];
+  return [...shape, ...targets, ...kernel, ...inheritKernel];
 };

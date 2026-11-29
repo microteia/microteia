@@ -44,7 +44,7 @@ import { getDb } from '../firebase/initFirebase';
 import type { AgentSession } from './authenticateAgent';
 import { seesExecutionDetail } from '../../domain/services/executionHistory';
 import { agentReader, agentRun } from './agentContext';
-import { readerSeesRecord, resolveMemberVisibility } from '../../domain/schema/memberVisibility';
+import { readerSeesRecordThrough, visibilityLookupOf } from '../../domain/schema/memberVisibility';
 import { identifyActor } from '../workflow/identifyActor';
 import { toPublishedActor } from '../../domain/engine/workflowActor';
 import { agentText } from './agentMessages';
@@ -304,11 +304,13 @@ export const runAgentOperation = async (
       const record = await mutationRepository().getById(session.tenantId, resolved.physicalCollection, id);
       // O registro que a pessoa não vê (`memberVisibility`) responde como o que não existe: dizer
       // "existe, mas não é seu" já contaria o sigilo.
-      const visible = record !== null && readerSeesRecord(
-        resolveMemberVisibility(schema, resolved.physicalCollection),
+      const visible = record !== null && await readerSeesRecordThrough(
+        visibilityLookupOf(schema),
         resolved.physicalCollection,
         agentReader(session),
         record,
+        async (rootCollection, ids) => new Map(await Promise.all(ids.map(async (rootId) =>
+          [rootId, await mutationRepository().getById(session.tenantId, rootCollection, rootId)] as const))),
       );
       if (record === null || !visible) return refuse(catalog, '@core.records/record.not-found');
 

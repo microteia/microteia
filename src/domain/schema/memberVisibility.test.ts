@@ -3,14 +3,23 @@ import {
   MEMBER_VISIBILITY_MAX_FIELDS,
   derivesReadAllPermission,
   memberVisibilityClauses,
-  memberVisibilityFilter,
   memberVisibilityIssues,
   readMemberVisibility,
-  readerRestriction,
   readerSeesAll,
   readerSeesRecord,
+  readerSeesRecords,
+  readerSeesWholeCollection,
   recordNamesMember,
   resolveMemberVisibility,
+  resolveVisibilityRoot,
+  governingBypass,
+  governingVisibility,
+  VISIBILITY_ROOT_BATCH,
+  visibilityFilterFor,
+  visibilityRootBatches,
+  visibilityRootStamp,
+  type MemberVisibilityLookup,
+  type MemberVisibilitySpec,
 } from './memberVisibility';
 import { createSchemaContext } from './screenEntity';
 
@@ -71,11 +80,12 @@ describe('quem lê o registro', () => {
     expect(readerSeesRecord(SPEC, 'respostas', ana, { emissor: 'bia' })).toBe(false);
   });
 
-  it('a restrição e o filtro do cliente só existem para quem não supervisiona', () => {
-    expect(readerRestriction(SPEC, 'respostas', ana)).toBe(SPEC);
-    expect(readerRestriction(SPEC, 'respostas', { uid: 'chefe', permissions: ['respostas.read-all'] })).toBeNull();
-    expect(memberVisibilityFilter(SPEC, 'respostas', ana)).toEqual({ uid: 'ana', spec: SPEC });
-    expect(memberVisibilityFilter(null, 'respostas', ana)).toBeNull();
+  it('o filtro do cliente só existe para quem não supervisiona', () => {
+    const lookup: MemberVisibilityLookup = (collection) => (collection === 'respostas' ? SPEC : null);
+    const none = () => null;
+    expect(visibilityFilterFor(lookup, 'respostas', ana, none)).toEqual({ uid: 'ana', spec: SPEC });
+    expect(visibilityFilterFor(lookup, 'respostas', { uid: 'chefe', permissions: ['respostas.read-all'] }, none)).toBeNull();
+    expect(visibilityFilterFor(lookup, 'aberta', ana, none)).toBeNull();
   });
 });
 
@@ -134,5 +144,130 @@ describe('resolveMemberVisibility', () => {
     ]);
     expect(resolveMemberVisibility(ctx, 'respostas')).toEqual(SPEC);
     expect(resolveMemberVisibility(ctx, 'outra')).toBeNull();
+  });
+});
+
+
+// ─── A herança (#66) ─────────────────────────────────────────────────────────────────────────────
+
+/** A declaração como a instalação a grava: a herança, e a raiz resolvida ao lado. */
+const NOTAS: MemberVisibilitySpec = { userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' };
+const CLIENTES: MemberVisibilitySpec = { userFields: ['responsavel', 'equipe'] };
+const declarations: Record<string, MemberVisibilitySpec> = { notas: NOTAS, clientes: CLIENTES };
+const lookup: MemberVisibilityLookup = (collection) => declarations[collection] ?? null;
+const roots: Record<string, Record<string, unknown>> = {
+  A: { responsavel: 'ana', equipe: [] },
+  B: { responsavel: 'bia', equipe: ['ana'] },
+  C: { responsavel: 'bia', equipe: [] },
+};
+const loadRoots = async (_collection: string, ids: readonly string[]) =>
+  new Map(ids.map((id) => [id, roots[id] ?? null] as const));
+
+describe('readMemberVisibility / resolveVisibilityRoot — a herança como a regra a lê', () => {
+  it('lê a herança e a raiz resolvida; não lê `userFields` ao lado dela', () => {
+    expect(readMemberVisibility({ ...NOTAS, userFields: ['emissor'] })).toEqual(NOTAS);
+  });
+
+  it('a herança declarada e ainda não resolvida não cai na leitura por campos', () => {
+    expect(readMemberVisibility({ inheritFrom: 'parent' })).toEqual({ userFields: [], inheritFrom: 'parent' });
+  });
+
+  it('resolve pelo campo de referência e pelo pai, e não resolve o que não existe', () => {
+    const fields = [{ key: 'cliente', type: 'reference', refEntity: 'clientes' }, { key: 'nome', type: 'text' }];
+    expect(resolveVisibilityRoot({ inheritFrom: { field: 'cliente' } }, { fields }))
+      .toEqual({ inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' });
+    expect(resolveVisibilityRoot({ inheritFrom: 'parent' }, { fields, parentEntity: 'lotes', parentFieldKey: 'lote' }))
+      .toEqual({ inheritFrom: 'parent', rootField: 'lote', rootCollection: 'lotes' });
+    expect(resolveVisibilityRoot({ inheritFrom: { field: 'nome' }, rootField: 'velho', rootCollection: 'velha' }, { fields }))
+      .toEqual({ inheritFrom: { field: 'nome' } });
+    expect(resolveVisibilityRoot(CLIENTES, { fields })).toBe(CLIENTES);
+  });
+
+  it('quem herda não ganha `<coleção>.read-all` — a supervisão é a da raiz', () => {
+    expect(derivesReadAllPermission(NOTAS)).toBe(false);
+    expect(governingBypass(lookup, 'notas')).toBe('clientes.read-all');
+  });
+});
+
+describe('governingVisibility — quem decide a leitura', () => {
+  it('na tela que herda, a declaração e a coleção da raiz', () => {
+    expect(governingVisibility(lookup, 'notas')).toEqual({ spec: CLIENTES, collection: 'clientes', root: { field: 'cliente', collection: 'clientes' } });
+  });
+
+  it('a raiz sem restrição não restringe; a que também herda, e a herança sem raiz, fecham', () => {
+    const open: MemberVisibilityLookup = (collection) => (collection === 'notas' ? NOTAS : null);
+    expect(governingVisibility(open, 'notas')).toBeNull();
+    const chain: MemberVisibilityLookup = (collection) => (collection === 'notas' ? NOTAS : { ...NOTAS, rootCollection: 'outra' });
+    expect(governingVisibility(chain, 'notas')?.spec).toEqual({ userFields: [] });
+    const unresolved: MemberVisibilityLookup = () => ({ userFields: [], inheritFrom: 'parent' });
+    expect(governingVisibility(unresolved, 'notas')?.spec).toEqual({ userFields: [] });
+  });
+});
+
+describe('readerSeesRecords — a pergunta da regra, lendo cada raiz uma vez', () => {
+  it('lê o registro cuja raiz nomeia o leitor, e não o de raiz alheia, apagada ou sem carimbo', async () => {
+    const records = [
+      { visibilityRoot: 'A' }, { visibilityRoot: 'B' }, { visibilityRoot: 'C' }, { visibilityRoot: 'Z' }, {},
+    ];
+    const requested: string[][] = [];
+    const sees = await readerSeesRecords(lookup, 'notas', ana, records, async (collection, ids) => {
+      requested.push([...ids]);
+      return loadRoots(collection, ids);
+    });
+    expect(sees).toEqual([true, true, false, false, false]);
+    expect(requested).toEqual([['A', 'B', 'C', 'Z']]);
+  });
+
+  it('quem supervisiona a raiz, a automação e a coleção sem restrição não leem raiz nenhuma', async () => {
+    const never = async () => { throw new Error('não deveria ler a raiz'); };
+    expect(await readerSeesRecords(lookup, 'notas', { uid: 'chefe', permissions: ['clientes.read-all'] }, [{}], never)).toEqual([true]);
+    expect(await readerSeesRecords(lookup, 'notas', null, [{}], never)).toEqual([true]);
+    expect(await readerSeesRecords(lookup, 'aberta', ana, [{}], never)).toEqual([true]);
+    expect(readerSeesWholeCollection(lookup, 'notas', { uid: 'chefe', permissions: ['clientes.read-all'] })).toBe(true);
+  });
+});
+
+describe('visibilityFilterFor — o filtro do cliente na tela que herda', () => {
+  it('as raízes que chegaram, em ordem; nenhuma enquanto a raiz não carregou', () => {
+    expect(visibilityFilterFor(lookup, 'notas', ana, () => ['B', 'A'])).toEqual({ uid: 'ana', roots: ['A', 'B'], rootCollection: 'clientes' });
+    expect(visibilityFilterFor(lookup, 'notas', ana, () => null)).toEqual({ uid: 'ana', roots: [], rootCollection: 'clientes' });
+    expect(visibilityFilterFor(lookup, 'notas', { uid: 'chefe', permissions: ['clientes.read-all'] }, () => [])).toBeNull();
+  });
+
+  it('as raízes vão em lotes do tamanho medido no teto da regra', () => {
+    const many = Array.from({ length: VISIBILITY_ROOT_BATCH * 2 + 1 }, (_, index) => `r${index}`);
+    expect(visibilityRootBatches(many).map((batch) => batch.length)).toEqual([VISIBILITY_ROOT_BATCH, VISIBILITY_ROOT_BATCH, 1]);
+  });
+});
+
+describe('visibilityRootStamp — o carimbo sai do próprio registro', () => {
+  it('a referência à raiz vira o carimbo; sem ela, a recusa; a tela que não herda não carimba', () => {
+    expect(visibilityRootStamp(NOTAS, { cliente: 'A' })).toEqual({ visibilityRoot: 'A' });
+    expect(visibilityRootStamp(NOTAS, { cliente: '' })).toBeNull();
+    expect(visibilityRootStamp({ userFields: [], inheritFrom: 'parent' }, { lote: 'x' })).toBeNull();
+    expect(visibilityRootStamp(CLIENTES, { cliente: 'A' })).toBeUndefined();
+  });
+});
+
+describe('memberVisibilityIssues — a herança contra a própria tela', () => {
+  const fields = [
+    { key: 'cliente', type: 'reference', refEntity: 'clientes' },
+    { key: 'clientes', type: 'reference', refEntity: 'clientes', multi: true },
+    { key: 'nome', type: 'text' },
+  ];
+  const codes = (value: unknown, screen = {}) => memberVisibilityIssues(value, fields, screen).map((issue) => issue.code);
+
+  it('aceita o campo de referência simples e o pai declarado', () => {
+    expect(codes({ inheritFrom: { field: 'cliente' } })).toEqual([]);
+    expect(codes({ inheritFrom: 'parent' }, { parentEntity: 'lotes', parentFieldKey: 'lote' })).toEqual([]);
+  });
+
+  it('recusa campos e supervisão junto da herança, a forma errada, e o que não aponta uma raiz só', () => {
+    expect(codes({ inheritFrom: { field: 'cliente' }, userFields: ['x'] })).toEqual(['inherit-with-fields']);
+    expect(codes({ inheritFrom: 'pai' })).toEqual(['inherit-shape']);
+    expect(codes({ inheritFrom: { field: 'falta' } })).toEqual(['inherit-field-unknown']);
+    expect(codes({ inheritFrom: { field: 'nome' } })).toEqual(['inherit-field-not-reference']);
+    expect(codes({ inheritFrom: { field: 'clientes' } })).toEqual(['inherit-field-multi']);
+    expect(codes({ inheritFrom: 'parent' })).toEqual(['inherit-parent-missing']);
   });
 });

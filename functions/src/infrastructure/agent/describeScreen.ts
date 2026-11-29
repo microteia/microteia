@@ -1,6 +1,7 @@
 import { resolveEditWindow } from '../../domain/schema/editWindow';
 import { isSequenceField } from '../../domain/schema/recordSequence';
-import { readerSeesAll, resolveMemberVisibility } from '../../domain/schema/memberVisibility';
+import { governingVisibility, readerSeesAll, resolveMemberVisibility, visibilityLookupOf, visibilityRootOf } from '../../domain/schema/memberVisibility';
+
 import type { MessageCatalog } from '../../domain/schema/i18n/messages';
 import { resolveLabel } from '../../domain/schema/i18n/messageRef';
 import type { NativeFieldSpec } from '../../domain/schema/entityRegistry';
@@ -75,7 +76,7 @@ export interface AgentScreenDescription {
    * dono do acesso está num de `userFields` — e o que falta não é ausência no escritório. Contar isso ao
    * agente é o que o impede de responder "não há registro" quando há, só não para ele.
    */
-  memberVisibility?: { userFields: string[]; seesAll: boolean };
+  memberVisibility?: { userFields: string[]; inheritsFrom?: { field: string; collection: string }; seesAll: boolean };
   /**
    * A ordem em que uma pessoa vê os registros desta tela (`listOrder`): a primeira chave decide, as
    * seguintes desempatam, e o vazio vai para o fim. Ausente = o cadastro mais recente primeiro. Existe
@@ -111,6 +112,12 @@ const DOCUMENT_OPERATION_BY_ACTION = { read: 'list_documents', update: 'attach_d
  *
  * A ESCRITA numa lista continua cobrada, exatamente como na regra.
  */
+/** O acesso vê todos os registros: ninguém restringe, ou ele supervisiona quem restringe — a raiz, na tela que herda. */
+const seesAllOf = (ctx: SchemaContext, collection: string, permissions: readonly string[]): boolean => {
+  const governing = governingVisibility(visibilityLookupOf(ctx), collection);
+  return governing === null || readerSeesAll(governing.spec, governing.collection, permissions);
+};
+
 export const isVocabulary = (ctx: SchemaContext, collection: string): boolean =>
   ctx.lookups.has(collection) || ctx.tagLists.has(collection);
 
@@ -229,7 +236,9 @@ export const describeScreen = (
       ? {
         memberVisibility: {
           userFields: [...visibility.userFields],
-          seesAll: readerSeesAll(visibility, collection, session.permissions),
+          // Numa tela que herda (#66), quem lê é quem a raiz nomeia — o agente precisa saber de onde.
+          ...(visibilityRootOf(visibility) ? { inheritsFrom: visibilityRootOf(visibility) ?? undefined } : {}),
+          seesAll: seesAllOf(ctx, collection, session.permissions),
         },
       }
       : {}),

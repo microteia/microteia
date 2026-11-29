@@ -1,3 +1,4 @@
+import { resolveVisibilityRoot } from '../../schema/memberVisibility';
 import type { MarketplacePlugin, ScreenModuleTemplate } from '../../entities/MarketplacePlugin';
 import type { ScreenDefinition } from '../../entities';
 import type { ScreenDefinitionInput } from '../../repositories/IScreenDefinitionRepository';
@@ -179,7 +180,15 @@ export const materializeScreen = (
     // (`upsertPluginScreens`): retirá-la é gesto de pessoa no Form Design.
     editWindow: template.editWindow ?? null,
     // Pela mesma regra: retirar a restrição de leitura é gesto de pessoa, nunca efeito de atualizar.
-    memberVisibility: template.memberVisibility ?? null,
+    // A herança (#66) é RESOLVIDA aqui, contra os campos e o pai já com as chaves instaladas: a regra lê
+    // o campo e a coleção da raiz direto do documento da tela, sem procurar nada.
+    memberVisibility: template.memberVisibility
+      ? resolveVisibilityRoot({ ...template.memberVisibility, userFields: template.memberVisibility.userFields ?? [] }, {
+        fields,
+        parentEntity: rewriteRef(template.parentEntity, keyMap) ?? null,
+        parentFieldKey: template.parentFieldKey ?? null,
+      })
+      : null,
     portal: asPortalDeclaration(template.portal),
     listActions: template.listActions ?? [],
     viewActionIds: mapActionIds(template.viewActionIds),

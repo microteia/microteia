@@ -33,6 +33,7 @@ import type { AutoValueSpec, RecordSequenceField } from './recordSequence';
 import { RECORD_SEQUENCES_COLLECTION, recordSequenceFields } from './recordSequence';
 import { RECORD_IMPORTS_COLLECTION } from './recordImport';
 import { RECORD_SEARCH_JOBS_COLLECTION } from './recordSearch';
+import { VISIBILITY_ROOT_JOBS_COLLECTION } from './memberVisibility';
 import { EXTENSION_SEEDS_COLLECTION } from './screenSeed';
 import { EXTENSION_ONBOARDING_COLLECTION } from './plugin/defaultExtensions';
 import { WORKFLOW_CLOCK_COLLECTION, WORKFLOW_TRIGGER_MARKS_COLLECTION } from './workflowClock';
@@ -660,6 +661,7 @@ export const RESERVED_COLLECTIONS: ReadonlySet<string> = new Set<string>([
   RECORD_SEQUENCES_COLLECTION,
   RECORD_IMPORTS_COLLECTION,
   RECORD_SEARCH_JOBS_COLLECTION,
+  VISIBILITY_ROOT_JOBS_COLLECTION,
   'notes',
   'documents',
   'tags',

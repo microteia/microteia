@@ -1320,6 +1320,8 @@ export const CORE_AUTOMATION: Record<string, string> = {
   'mutation.upsert.key-conflict':
     'Outro registro já ocupa a chave "{key}" com o valor {value}.',
   'mutation.upsert.key-required': 'A chave "{key}" precisa de valor: {fields}.',
+  'mutation.upsert.visibility-root-required': 'O registro precisa de "{field}": a tela decide quem vê cada registro pelo registro que ele aponta ali.',
+  'mutation.upsert.visibility-root-unseen': 'O registro que "{field}" aponta não existe, ou você não tem acesso a ele.',
   'mutation.upsert.required': 'O campo "{field}" é obrigatório.',
   'mutation.upsert.sequence-parent-required': 'O número de "{field}" é contado por registro-pai, e "{parent}" está vazio.',
   'mutation.upsert.unwritable-ignored':

@@ -744,6 +744,92 @@ describe('visibilidade por registro na gravação', () => {
   });
 });
 
+describe('visibilidade herdada na gravação (#66)', () => {
+  /**
+   * A raiz sai do PRÓPRIO registro — a referência ao cliente —, e não de quem grava: a automação sem
+   * pessoa, o agente e o portal chegam ao mesmo carimbo. Quem grava por uma pessoa (o agente) não põe o
+   * registro numa raiz que ela não vê, nem altera o que pertence a uma raiz alheia.
+   */
+  const clientes: SchemaScreen = {
+    id: 'clientes',
+    titleSingular: 'Cliente',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'responsavel', label: 'Responsável', type: 'reference', refEntity: 'members', required: false, order: 1, origin: 'plugin' },
+    ],
+    memberVisibility: { userFields: ['responsavel'] },
+  };
+  const notas: SchemaScreen = {
+    id: 'notas',
+    titleSingular: 'Nota',
+    titleFieldKey: 'numero',
+    fields: [
+      { key: 'numero', label: 'Número', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'cliente', label: 'Cliente', type: 'reference', refEntity: 'clientes', required: false, order: 1, origin: 'plugin' },
+    ],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' },
+  };
+  const inheritDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({
+    mutationRepository: repo,
+    screenProvider: fakeScreenProvider([clientes, notas]),
+  });
+  const seeded = (): FakeMutationRepository => {
+    const repo = new FakeMutationRepository();
+    repo.seed('clientes', 'A', { nome: 'A', responsavel: 'ana' });
+    repo.seed('clientes', 'B', { nome: 'B', responsavel: 'bia' });
+    return repo;
+  };
+  const asAna = (): WorkflowContext => ({ ...context(), reader: { uid: 'ana', permissions: ['notas.create', 'notas.update'] } });
+
+  it('a automação cria com o carimbo da referência', async () => {
+    const repo = seeded();
+    const outcome = await runWorkflowUpsert({ table: 'notas', data: { numero: '1', cliente: 'B' } } as UpsertSpec, context(), inheritDeps(repo));
+    expect(outcome.ok).toBe(true);
+    expect(repo.createCalls[0].data).toMatchObject({ cliente: 'B', visibilityRoot: 'B' });
+  });
+
+  it('criar sem a referência à raiz é recusado — o registro nunca cai numa raiz por acaso', async () => {
+    const outcome = await runWorkflowUpsert({ table: 'notas', data: { numero: '1' } } as UpsertSpec, context(), inheritDeps(seeded()));
+    expect(outcome).toEqual({ ok: false, error: '@core.automation/mutation.upsert.visibility-root-required', errorParams: { field: 'Cliente' } });
+  });
+
+  it('o agente não cria numa raiz que não vê, e não altera o que pertence a ela', async () => {
+    const repo = seeded();
+    expect(await runWorkflowUpsert({ table: 'notas', data: { numero: '1', cliente: 'B' } } as UpsertSpec, asAna(), inheritDeps(repo)))
+      .toEqual({ ok: false, error: '@core.automation/mutation.upsert.visibility-root-unseen', errorParams: { field: 'Cliente' } });
+    repo.seed('notas', 'n1', { numero: '1', cliente: 'B', visibilityRoot: 'B' });
+    expect(await runWorkflowUpsert({ table: 'notas', id: 'n1', data: { numero: '2' } } as UpsertSpec, asAna(), inheritDeps(repo)))
+      .toEqual({ ok: false, error: '@core.records/record.not-found' });
+    expect(await runWorkflowRemove({ table: 'notas', id: 'n1' } as RemoveSpec, asAna(), inheritDeps(repo)))
+      .toEqual({ ok: true, value: { id: 'n1', removed: false } });
+  });
+
+  it('o agente cria e altera na raiz que o nomeia', async () => {
+    const repo = seeded();
+    expect((await runWorkflowUpsert({ table: 'notas', data: { numero: '1', cliente: 'A' } } as UpsertSpec, asAna(), inheritDeps(repo))).ok).toBe(true);
+    repo.seed('notas', 'n1', { numero: '1', cliente: 'A', visibilityRoot: 'A' });
+    expect((await runWorkflowUpsert({ table: 'notas', id: 'n1', data: { numero: '2' } } as UpsertSpec, asAna(), inheritDeps(repo))).ok).toBe(true);
+  });
+
+  it('alterar o registro antigo, ainda sem carimbo, já o carimba; mover recarimba', async () => {
+    const repo = seeded();
+    repo.seed('notas', 'velha', { numero: '1', cliente: 'A' });
+    await runWorkflowUpsert({ table: 'notas', id: 'velha', data: { numero: '2' } } as UpsertSpec, context(), inheritDeps(repo));
+    expect(repo.updateCalls[0].data).toMatchObject({ visibilityRoot: 'A' });
+    repo.seed('notas', 'n2', { numero: '1', cliente: 'A', visibilityRoot: 'A' });
+    await runWorkflowUpsert({ table: 'notas', id: 'n2', data: { cliente: 'B' } } as UpsertSpec, context(), inheritDeps(repo));
+    expect(repo.updateCalls[1].data).toMatchObject({ cliente: 'B', visibilityRoot: 'B' });
+  });
+
+  it('alterar sem tocar a raiz, num registro já carimbado, não regrava o carimbo', async () => {
+    const repo = seeded();
+    repo.seed('notas', 'n1', { numero: '1', cliente: 'A', visibilityRoot: 'A' });
+    await runWorkflowUpsert({ table: 'notas', id: 'n1', data: { numero: '2' } } as UpsertSpec, context(), inheritDeps(repo));
+    expect(repo.updateCalls[0].data).not.toHaveProperty('visibilityRoot');
+  });
+});
+
 describe('número sequencial na gravação por automação, agente e portal', () => {
   const comunicacoes: SchemaScreen = {
     id: 'comunicacoes',

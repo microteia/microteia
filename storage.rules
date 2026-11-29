@@ -222,10 +222,16 @@ service firebase.storage {
             && (windowSpec == null
               || editWindowOpenSince(windowSpec, firestore.get(recordPath).data.get('createdAt', null))));
     }
+    // Na tela que HERDA (#66), quem supervisiona é quem supervisiona a RAIZ. Ler a declaração da raiz
+    // estouraria o orçamento de duas leituras, então vale a supervisão DERIVADA dela, que sai do nome da
+    // coleção: a raiz com `bypassPermission` própria não tem `<raiz>.read-all`, e quem a supervisiona abre
+    // o arquivo pelo link guardado no documento — como quem só é nomeado.
     function fileBypassPermission(collection, spec) {
-      return spec is map && spec.get('bypassPermission', null) is string
-        ? spec.get('bypassPermission', null)
-        : collection + '.read-all';
+      return spec is map && spec.get('rootCollection', null) is string
+        ? spec.get('rootCollection', null) + '.read-all'
+        : (spec is map && spec.get('bypassPermission', null) is string
+          ? spec.get('bypassPermission', null)
+          : collection + '.read-all');
     }
     function fileVisibilityFields(spec) {
       return spec is map && spec.get('userFields', []) is list ? spec.get('userFields', []) : [];

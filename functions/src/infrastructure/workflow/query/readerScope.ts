@@ -1,8 +1,13 @@
 import type { IWorkflowQueryRepository, WorkflowEqualityFilter, WorkflowQueryPage, WorkflowQueryRow } from '../../../domain/repositories/IWorkflowQueryRepository';
 import type { IWorkflowRecordFetcher } from '../../../domain/repositories/IWorkflowRecordFetcher';
 import type { SchemaContext } from '../../../domain/schema/pathResolver';
-import type { MemberVisibilitySpec, RecordReader } from '../../../domain/schema/memberVisibility';
-import { readerRestriction, readerSeesRecord, resolveMemberVisibility } from '../../../domain/schema/memberVisibility';
+import type { GoverningVisibility, MemberVisibilitySpec, RecordReader } from '../../../domain/schema/memberVisibility';
+import {
+  readerSeesRecords,
+  readerSeesWholeCollection,
+  VISIBILITY_ROOT_FIELD,
+  visibilityLookupOf,
+} from '../../../domain/schema/memberVisibility';
 import { compareDocumentIds } from './documentIdOrder';
 
 /**
@@ -26,15 +31,23 @@ export const readerFetcher = (
   reader: RecordReader | null | undefined,
 ): IWorkflowRecordFetcher => {
   if (!reader) return fetcher;
+  const lookup = visibilityLookupOf(ctx);
   return {
     fetchByIds: async (tenantId, collection, ids) => {
       const fetched = await fetcher.fetchByIds(tenantId, collection, ids);
-      const spec = resolveMemberVisibility(ctx, collection);
-      if (readerRestriction(spec, collection, reader) === null) return fetched;
-      return new Map([...fetched].map(([id, data]) => [
-        id,
-        data && readerSeesRecord(spec, collection, reader, data) ? data : null,
-      ]));
+      if (readerSeesWholeCollection(lookup, collection, reader)) return fetched;
+      // A raiz de quem herda (#66) é lida pelo fetcher CRU: é a pergunta da regra sobre a raiz, não uma
+      // entrega dela a quem lê.
+      const entries = [...fetched].filter((entry): entry is [string, Record<string, unknown>] => entry[1] !== null);
+      const sees = await readerSeesRecords(
+        lookup,
+        collection,
+        reader,
+        entries.map(([, data]) => data),
+        (rootCollection, rootIds) => fetcher.fetchByIds(tenantId, rootCollection, [...rootIds]),
+      );
+      const visible = new Set(entries.filter((_, index) => sees[index]).map(([id]) => id));
+      return new Map([...fetched].map(([id, data]) => [id, data && visible.has(id) ? data : null]));
     },
   };
 };
@@ -84,6 +97,53 @@ export const scanVisibleRows = async (
     rows: union.slice(0, maxScan),
     complete: scans.every((scan) => scan.length < maxScan) && union.length <= maxScan,
   };
+};
+
+/** O teto do `in` do Firestore — no servidor, sem regra, o lote é o do banco. */
+const ROOT_IN_CHUNK = 30;
+
+/**
+ * A varredura de quem a visibilidade restringe, pela declaração que GOVERNA a coleção: a dela, ou a da
+ * raiz (#66). Na que herda, são duas etapas: as raízes que nomeiam o leitor (a mesma varredura de
+ * `scanVisibleRows`, na coleção raiz) e os registros que apontam alguma delas, `visibilityRoot in [...]`
+ * em lotes junto dos filtros de igualdade. `complete` só é verdadeiro quando nenhuma das duas bateu no
+ * teto — com raízes demais, o leitor recebe o que coube, dito como parcial.
+ */
+export const scanReaderRows = async (
+  queryRepository: IWorkflowQueryRepository,
+  tenantId: string,
+  collection: string,
+  equalityFilters: WorkflowEqualityFilter[],
+  governing: GoverningVisibility,
+  uid: string,
+  maxScan: number,
+  page?: WorkflowQueryPage,
+): Promise<ReaderScan> => {
+  if (!governing.root) {
+    return scanVisibleRows(queryRepository, tenantId, collection, equalityFilters, governing.spec, uid, maxScan, page);
+  }
+  const roots = await scanVisibleRows(queryRepository, tenantId, governing.collection, [], governing.spec, uid, maxScan);
+  const ids = roots.rows.map((row) => row.id);
+  if (ids.length === 0) return { rows: [], complete: roots.complete };
+  const chunks: string[][] = [];
+  for (let index = 0; index < ids.length; index += ROOT_IN_CHUNK) chunks.push(ids.slice(index, index + ROOT_IN_CHUNK));
+  const scans = await Promise.all(chunks.map((chunk) => queryRepository.queryByEquality(
+    tenantId,
+    collection,
+    [...equalityFilters, { path: VISIBILITY_ROOT_FIELD, value: chunk, op: 'in' }],
+    maxScan,
+    page,
+  )));
+  const byId = new Map<string, WorkflowQueryRow>();
+  for (const row of scans.flat()) {
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  const union = [...byId.values()];
+  const scanned = page ? pagedUnion(scans, union, maxScan) : {
+    rows: union.slice(0, maxScan),
+    complete: scans.every((scan) => scan.length < maxScan) && union.length <= maxScan,
+  };
+  return { rows: scanned.rows, complete: scanned.complete && roots.complete };
 };
 
 /**

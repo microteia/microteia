@@ -20,8 +20,8 @@ import { compareValues, evaluateResolvedPredicate } from '../../../domain/schema
 import { deterministicRecordOrder } from '../../../domain/schema/recordOrder';
 import type { ResolvedPredicate as SharedResolvedPredicate } from '../../../domain/schema/predicateMatch';
 import type { RecordReader } from '../../../domain/schema/memberVisibility';
-import { readerRestriction, resolveMemberVisibility } from '../../../domain/schema/memberVisibility';
-import { readerFetcher, scanVisibleRows } from './readerScope';
+import { governingVisibility, readerSeesAll, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
+import { readerFetcher, scanReaderRows } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
 
 /**
@@ -396,18 +396,18 @@ export async function runRecordQuery(
   // Quem lê pode ver só parte da coleção (`memberVisibility`). O fetcher filtrado vale para a leitura
   // por id e para a hidratação; a varredura de quem é restrito pergunta ao banco só pelo que o nomeia.
   const fetcher = readerFetcher(deps.fetcher, ctx, scope.reader);
-  const restriction = readerRestriction(
-    resolveMemberVisibility(ctx, resolved.physicalCollection),
-    resolved.physicalCollection,
-    scope.reader,
-  );
+  // Quem decide é a declaração que GOVERNA a coleção: a dela, ou a da raiz, na que herda (#66).
+  const governing = governingVisibility(visibilityLookupOf(ctx), resolved.physicalCollection);
+  const restriction = governing && scope.reader && !readerSeesAll(governing.spec, governing.collection, scope.reader.permissions)
+    ? governing
+    : null;
 
   // Com ids em mãos, a leitura é direta e a varredura não acontece: os demais filtros de igualdade
   // são conferidos em memória, sobre os poucos registros pedidos. A varredura de quem é restrito
   // também os confere: metade das consultas dela não os leva.
   const byId = documentIds !== null;
   const restrictedScan = !byId && restriction !== null && scope.reader
-    ? await scanVisibleRows(
+    ? await scanReaderRows(
       deps.queryRepository,
       tenantId,
       resolved.physicalCollection,

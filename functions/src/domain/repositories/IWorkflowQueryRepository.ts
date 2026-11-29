@@ -9,9 +9,10 @@ export interface WorkflowEqualityFilter {
   /**
    * `array-contains` pergunta se a LISTA gravada contém o valor. Só a visibilidade por registro o usa,
    * e sempre SOZINHO numa consulta: ao lado de outro filtro, pediria um índice composto que uma coleção
-   * nascida em tempo de execução não tem. Ausente = igualdade.
+   * nascida em tempo de execução não tem. `in` pergunta por um entre vários valores — a raiz da
+   * visibilidade herdada (`visibilityRoot in [...]`, #66), até 30 por consulta. Ausente = igualdade.
    */
-  op?: '==' | 'array-contains';
+  op?: '==' | 'array-contains' | 'in';
 }
 
 /** Uma medida que o banco responde: contagem, soma ou média de um campo do documento. */

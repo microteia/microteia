@@ -39,7 +39,15 @@ import {
   editWindowAllowsUpdate,
   resolveEditWindow,
 } from '../../../domain/schema/editWindow';
-import { readerSeesRecord, resolveMemberVisibility } from '../../../domain/schema/memberVisibility';
+import {
+  readerSeesRecordThrough,
+  resolveMemberVisibility,
+  VISIBILITY_ROOT_FIELD,
+  visibilityLookupOf,
+  visibilityRootOf,
+  visibilityRootStamp,
+} from '../../../domain/schema/memberVisibility';
+import type { VisibilityRootLoader } from '../../../domain/schema/memberVisibility';
 import { RecordKeyTakenError } from '../../../domain/repositories/IWorkflowMutationRepository';
 import type { RecordKeyMutation } from '../../../domain/repositories/IWorkflowMutationRepository';
 import { collectionPermissionId } from '../../../domain/schema/access/permission';
@@ -249,6 +257,17 @@ const findByPrimaryKey = async (
   return (await deps.mutationRepository.findKeyHolders(tenantId, [entry.keyId])).get(entry.keyId) ?? null;
 };
 
+/** As raízes de uma tela que herda, lidas pelo repositório de gravação — a mesma leitura do registro. */
+const rootLoaderOf = (tenantId: string, deps: WorkflowMutationDeps): VisibilityRootLoader =>
+  async (rootCollection, ids) => new Map(await Promise.all(ids.map(async (id) =>
+    [id, await deps.mutationRepository.getById(tenantId, rootCollection, id)] as const)));
+
+/** O rótulo do campo, como `missingRequiredField` o devolve — o catálogo resolve o parâmetro. */
+const fieldLabel = (ctx: SchemaContext, collection: string, key: string): string => {
+  const field = (resolveEntity(ctx, collection)?.fields ?? []).find((spec) => spec.key === key);
+  return field ? (field.label || field.key) : key;
+};
+
 const missingRequiredField = (
   ctx: SchemaContext,
   table: string,
@@ -336,7 +355,7 @@ export async function runWorkflowUpsert(
   // A pessoa por quem se grava (o agente) não altera o registro que não vê (`memberVisibility`) — como
   // na regra do Firestore. A recusa é a de quem não existe; criar continua livre, e pode nomear outra
   // pessoa. A automação não tem leitor e grava como sempre.
-  if (existing && !readerSeesRecord(resolveMemberVisibility(ctx, collection), collection, context.reader, existing)) {
+  if (existing && !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, existing, rootLoaderOf(tenantId, deps)))) {
     return { ok: false, error: '@core.records/record.not-found' };
   }
   if (existing && options.lockedTo && !pointsTo(existing[options.lockedTo.fieldKey], options.lockedTo.recordId)) {
@@ -371,7 +390,36 @@ export async function runWorkflowUpsert(
   // O número sequencial nunca vem de quem grava: `validateUpsertSpec` já recusou o campo, e um
   // `compute` que o produzisse também não passa daqui. Ele é atribuído abaixo, só na criação.
   const numbered = resolveRecordSequences(ctx, collection);
-  const payload = omitSequenceFields(buildFieldPayload(ruledSpec, target, ctx), numbered);
+  const fieldPayload = omitSequenceFields(buildFieldPayload(ruledSpec, target, ctx), numbered);
+
+  // A raiz da visibilidade herdada (#66) sai do PRÓPRIO registro — a referência à raiz —, nunca de quem
+  // grava: a automação sem pessoa, o agente, o portal e a semente chegam ao mesmo carimbo. Criar sem
+  // raiz é recusado; alterar só recusa quando esvazia a referência. Ao alterar, o carimbo vai sempre
+  // que difere do gravado — é também o que acerta o registro antigo que o backfill ainda não alcançou.
+  const visibility = resolveMemberVisibility(ctx, collection);
+  const visibilityRoot = visibilityRootOf(visibility);
+  const stamp = visibilityRootStamp(visibility, { ...(existing ?? {}), ...fieldPayload });
+  const creating = !(id && existing);
+  const touchesRoot = visibilityRoot !== null && visibilityRoot.field in fieldPayload;
+  if (stamp === null && (creating || touchesRoot)) {
+    return {
+      ok: false,
+      error: '@core.automation/mutation.upsert.visibility-root-required',
+      errorParams: { field: fieldLabel(ctx, collection, visibilityRoot?.field ?? '') },
+    };
+  }
+  const restamps = !!stamp && (creating || existing?.[VISIBILITY_ROOT_FIELD] !== stamp[VISIBILITY_ROOT_FIELD]);
+  // A pessoa por quem se grava (o agente) não põe o registro numa raiz que ela não vê — a regra do
+  // Firestore recusa o mesmo ao formulário. A resposta não conta se a raiz existe.
+  if (restamps && stamp && context.reader
+    && !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, stamp, rootLoaderOf(tenantId, deps)))) {
+    return {
+      ok: false,
+      error: '@core.automation/mutation.upsert.visibility-root-unseen',
+      errorParams: { field: fieldLabel(ctx, collection, visibilityRoot?.field ?? '') },
+    };
+  }
+  const payload = restamps && stamp ? { ...fieldPayload, ...stamp } : fieldPayload;
 
   // A janela de edição é conferida AQUI, e não em cada porta: o passo "Gravar Registro", o `upsert`
   // do Script, o agente e o portal passam todos por este ponto. O Admin SDK ignora o
@@ -381,7 +429,8 @@ export async function runWorkflowUpsert(
   const editWindow = resolveEditWindow(ctx, collection);
   if (editWindow && existing) {
     const allowed = editWindowAllowsUpdate(editWindow.spec, existing.createdAt, new Date(), {
-      changedKeys: changedRecordKeys(existing, payload),
+      // Sobre os CAMPOS, sem o carimbo da raiz: acertar o carimbo de um registro antigo não é editá-lo.
+      changedKeys: changedRecordKeys(existing, fieldPayload),
       memberWritableFields: editWindow.memberWritableFields,
     });
     if (!allowed) {
@@ -546,7 +595,7 @@ export async function runWorkflowRemove(
   const existing = await deps.mutationRepository.getById(tenantId, collection, id);
   // O registro que o leitor não vê é, para ele, o que não existe: nada é removido, e a resposta é a
   // mesma de um id que não está lá.
-  if (!existing || !readerSeesRecord(resolveMemberVisibility(ctx, collection), collection, context.reader, existing)) {
+  if (!existing || !(await readerSeesRecordThrough(visibilityLookupOf(ctx), collection, context.reader, existing, rootLoaderOf(tenantId, deps)))) {
     return { ok: true, value: { id, removed: false } };
   }
   // Antes da cascata: a exclusão do backend apaga anotações e documentos ANTES do registro, e

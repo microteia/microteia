@@ -195,6 +195,8 @@ import type { AggregateBackfillDeps } from '../../domain/services/aggregateBackf
 import { FirebaseAggregateBackfillRepository } from '../../data/repositories/FirebaseAggregateBackfillRepository';
 import { FirebaseRecordSearchRepository } from '../../data/repositories/FirebaseRecordSearchRepository';
 import type { RecordSearchDeps } from '../../domain/services/recordSearchEngine';
+import type { VisibilityRootDeps } from '../../domain/services/visibilityRootBackfill';
+import { FirebaseVisibilityRootRepository } from '../../data/repositories/FirebaseVisibilityRootRepository';
 import type { ScreenSeedDeps } from '../../domain/services/screenSeeds';
 import { FirebaseScreenSeedRepository } from '../../data/repositories/FirebaseScreenSeedRepository';
 import { makeScreenSeedWriter } from '../screenSeeds/screenSeedWriter';
@@ -366,6 +368,7 @@ class DIContainer {
   private aggregateRecomputeDeps?: AggregateRecomputeDeps;
   private aggregateBackfillDeps?: AggregateBackfillDeps;
   private recordSearchDeps?: RecordSearchDeps;
+  private visibilityRootDeps?: VisibilityRootDeps;
   private screenSeedDeps?: ScreenSeedDeps;
   private recordKeyAdoptionDeps?: RecordKeyAdoptionDeps;
   private workflowClockDeps?: WorkflowClockDeps;
@@ -1093,6 +1096,18 @@ class DIContainer {
       };
     }
     return this.recordSearchDeps;
+  }
+
+  getVisibilityRootDeps(): VisibilityRootDeps {
+    if (!this.visibilityRootDeps) {
+      this.visibilityRootDeps = {
+        repository: new FirebaseVisibilityRootRepository(getDb()),
+        freshSchemaContext: (tenantId: string) => this.getFreshSchemaContext(tenantId),
+        now: () => Date.now(),
+        logger: { warn: (message: string) => console.warn(`[visibility-root] ${message}`) },
+      };
+    }
+    return this.visibilityRootDeps;
   }
 
   /** O catálogo do ESCRITÓRIO: o idioma que ele escolheu, com as traduções das extensões instaladas. */

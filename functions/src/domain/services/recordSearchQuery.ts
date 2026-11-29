@@ -1,7 +1,7 @@
 import type { IRecordSearchRepository } from '../repositories/IRecordSearchRepository';
 import type { SchemaContext } from '../schema/pathResolver';
 import type { RecordReader } from '../schema/memberVisibility';
-import { readerSeesRecord, resolveMemberVisibility } from '../schema/memberVisibility';
+import { readerSeesRecords, visibilityLookupOf } from '../schema/memberVisibility';
 import {
   matchesSearchTerms,
   pickServerSearchTerm,
@@ -37,11 +37,21 @@ export const searchVisibleRecordIds = async (
   const term = pickServerSearchTerm(terms);
   if (!term) return [];
   const ctx = await deps.schemaContext(tenantId);
-  const spec = resolveMemberVisibility(ctx, collection);
-  const candidates = await deps.repository.searchCandidates(tenantId, collection, term, RECORD_SEARCH_RESTRICTED_WINDOW);
+  const candidates = (await deps.repository.searchCandidates(tenantId, collection, term, RECORD_SEARCH_RESTRICTED_WINDOW))
+    .filter((record) => matchesSearchTerms(record.data.searchTerms, terms));
+  // Numa tela que herda (#66), a pergunta lê a raiz de cada candidato — uma vez por raiz.
+  const sees = await readerSeesRecords(
+    visibilityLookupOf(ctx),
+    collection,
+    reader,
+    candidates.map((record) => record.data),
+    async (rootCollection, ids) => {
+      const found = await deps.repository.getRecords(tenantId, rootCollection, ids);
+      return new Map(ids.map((id) => [id, found.get(id) ?? null]));
+    },
+  );
   return candidates
-    .filter((record) => matchesSearchTerms(record.data.searchTerms, terms))
-    .filter((record) => readerSeesRecord(spec, collection, reader, record.data))
+    .filter((_, index) => sees[index])
     .slice(0, Math.min(Math.max(limit, 1), RECORD_SEARCH_MAX_RESULTS))
     .map((record) => record.id);
 };

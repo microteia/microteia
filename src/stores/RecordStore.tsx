@@ -15,8 +15,12 @@ import { makeSubscribeToRecordQueryUseCase } from '../domain/usecases/records/Su
 import { makeCountRecordsUseCase } from '../domain/usecases/records/CountRecordsUseCase';
 import { makeSumRecordsUseCase } from '../domain/usecases/records/SumRecordsUseCase';
 import { screenDataCollection } from '../domain/services/screenDataCollection';
-import { memberVisibilityFilter, readMemberVisibility } from '../domain/schema/memberVisibility';
-import type { MemberVisibilityFilter, RecordReader } from '../domain/schema/memberVisibility';
+import {
+  readMemberVisibility,
+  visibilityFilterFor,
+  visibilityRootCollection,
+} from '../domain/schema/memberVisibility';
+import type { MemberVisibilityFilter, MemberVisibilityLookup, RecordReader } from '../domain/schema/memberVisibility';
 import { UNRESTRICTED_PERMISSION, isUnrestricted } from '../domain/schema/access';
 import type { DeletionActor, EntityRecord, EntityRecordValues } from '../domain/entities';
 import type { RecordCountSpec, RecordQuerySpec } from '../domain/services/recordListQuery';
@@ -90,19 +94,28 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return { uid: user.id, permissions: member?.permissions ?? [] };
   }, [user, userRole, currentTenant, members]);
 
+  /** A declaração de cada coleção, do documento da COLEÇÃO — o que a regra lê. */
+  const visibilityLookup = useMemo<MemberVisibilityLookup>(() => {
+    const byId = new Map(definitions.map((definition) => [definition.id, readMemberVisibility(definition.memberVisibility)]));
+    return (collection) => byId.get(collection) ?? null;
+  }, [definitions]);
+
   /**
-   * A restrição de cada coleção para quem lê (`memberVisibility`), lida do documento da COLEÇÃO — o que
-   * a regra lê. Vira texto para que a lista de membros relida, com o mesmo conteúdo, não reassine as
-   * coleções todas.
+   * A restrição de cada coleção para quem lê (`memberVisibility`). Numa tela que HERDA (#66), são as
+   * raízes que a pessoa vê — os registros da coleção raiz que já chegaram, filtrados pela regra dela;
+   * enquanto a raiz não carregou, nenhuma. Vira texto para que a lista de membros relida, com o mesmo
+   * conteúdo, não reassine as coleções todas — e para que um registro raiz alterado sem mudar quem o vê
+   * não reassine a filha.
    */
-  const visibilityKey = useMemo(() => JSON.stringify(collections.map((collection) => [
-    collection,
-    memberVisibilityFilter(
-      readMemberVisibility(definitions.find((definition) => definition.id === collection)?.memberVisibility),
+  const visibilityKey = useMemo(() => {
+    const loaded = snapshots.tenantId === (currentTenant?.id ?? null) ? snapshots.byCollection : {};
+    const rootsOf = (rootCollection: string): string[] | null =>
+      loaded[rootCollection]?.map((record) => record.id) ?? null;
+    return JSON.stringify(collections.map((collection) => [
       collection,
-      reader,
-    ),
-  ])), [collections, definitions, reader]);
+      visibilityFilterFor(visibilityLookup, collection, reader, rootsOf),
+    ]));
+  }, [collections, visibilityLookup, reader, snapshots, currentTenant]);
 
   const visibleTo = useMemo(
     () => new Map(JSON.parse(visibilityKey) as [string, MemberVisibilityFilter | null][]),
@@ -118,6 +131,7 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
    * Soltar espera `DEMAND_GRACE_MS`: trocar de aba e voltar não pode custar uma reassinatura.
    */
   const [demands, setDemands] = useState<Record<string, Record<string, number>>>({});
+  const [queryDemands, setQueryDemands] = useState<Record<string, { spec: Omit<RecordQuerySpec, 'limit'>; limits: Record<string, number> }>>({});
   const demandSeq = useRef(0);
   const releaseTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
@@ -157,12 +171,26 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, []);
 
-  /** Coleção → a MAIOR janela pedida. Texto, para que um pedido igual não reassine nada. */
-  const activeKey = useMemo(() => JSON.stringify(
-    Object.entries(demands)
-      .map(([collection, byToken]) => [collection, Math.max(...Object.values(byToken))] as const)
-      .sort(([left], [right]) => (left < right ? -1 : 1)),
-  ), [demands]);
+  /**
+   * Coleção → a MAIOR janela pedida. Texto, para que um pedido igual não reassine nada.
+   *
+   * Quem herda a visibilidade (#66) filtra pelas raízes que a pessoa vê, e só as conhece pela assinatura
+   * da coleção raiz: pedir a filha — pela janela ou por uma consulta — pede a raiz junto, com a janela
+   * padrão, no mínimo.
+   */
+  const activeKey = useMemo(() => {
+    const wanted = new Map(Object.entries(demands)
+      .map(([collection, byToken]) => [collection, Math.max(...Object.values(byToken))] as const));
+    const dependents = [
+      ...wanted.keys(),
+      ...Object.values(queryDemands).map((entry) => entry.spec.collection),
+    ];
+    for (const collection of dependents) {
+      const root = visibilityRootCollection(visibilityLookup, collection);
+      if (root && root !== collection) wanted.set(root, Math.max(wanted.get(root) ?? 0, RECORD_WINDOW_DEFAULT));
+    }
+    return JSON.stringify([...wanted].sort(([left], [right]) => (left < right ? -1 : 1)));
+  }, [demands, queryDemands, visibilityLookup]);
 
   const tenantId = currentTenant?.id ?? null;
   const subscriptions = useRef(new Map<string, { signature: string; unsubscribe: () => void }>());
@@ -221,7 +249,6 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
    * soltas com carência. A chave é o plano SEM o tamanho — carregar mais aumenta o tamanho da mesma
    * consulta, e o que já estava na tela continua lá até a resposta maior chegar.
    */
-  const [queryDemands, setQueryDemands] = useState<Record<string, { spec: Omit<RecordQuerySpec, 'limit'>; limits: Record<string, number> }>>({});
   const [queryResults, setQueryResults] = useState<{ tenantId: string | null; byKey: Record<string, EntityRecord[]> }>(
     { tenantId: null, byKey: {} },
   );

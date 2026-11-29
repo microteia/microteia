@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { MEMBER_VISIBILITY_SINCE_KERNEL } from '../../schema/memberVisibility';
+import { MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL } from '../../schema/memberVisibility';
 import { packageMemberVisibilityIssues } from './pluginMemberVisibility';
 import { packageIssues } from './pluginReferences';
 
@@ -54,5 +54,61 @@ describe('memberVisibility no pacote', () => {
       .toBe('@core.marketplace/issue.member-visibility.fields-empty');
     expect(packageMemberVisibilityIssues(pkg('issuer'))[0].message)
       .toBe('@core.marketplace/issue.member-visibility.shape');
+  });
+});
+
+// ─── A herança (#66) ─────────────────────────────────────────────────────────────────────────────
+
+const inheriting = (rootVisibility: unknown, kernel = `^${MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL}`): MarketplacePlugin => ({
+  summary: 'x',
+  manifest: { id: 'com.acme.books', version: '1.0.0', kernel, name: 'Books', contributes: [] },
+  workflows: [],
+  screens: [
+    {
+      key: 'clients',
+      titleSingular: 'Client',
+      titlePlural: 'Clients',
+      icon: 'user',
+      titleFieldKey: 'name',
+      fields: [
+        { key: 'name', label: 'name', type: 'text', required: true, order: 0 },
+        { key: 'handler', label: 'handler', type: 'reference', refEntity: 'members', required: false, order: 1 },
+      ],
+      ...(rootVisibility === undefined ? {} : { memberVisibility: rootVisibility as { userFields: string[] } }),
+    },
+    {
+      key: 'invoices',
+      titleSingular: 'Invoice',
+      titlePlural: 'Invoices',
+      icon: 'file',
+      titleFieldKey: 'number',
+      fields: [
+        { key: 'number', label: 'number', type: 'text', required: true, order: 0 },
+        { key: 'client', label: 'client', type: 'reference', refEntity: 'clients', required: true, order: 1 },
+      ],
+      memberVisibility: { inheritFrom: { field: 'client' } },
+    },
+  ],
+});
+
+describe('memberVisibility.inheritFrom no pacote', () => {
+  it('herdar de uma raiz do pacote que nomeia os próprios membros passa', () => {
+    expect(packageMemberVisibilityIssues(inheriting({ userFields: ['handler'] }))).toEqual([]);
+  });
+
+  it('a raiz do pacote sem restrição, ou que também herda, é recusa', () => {
+    const refusal = {
+      message: '@core.marketplace/issue.member-visibility.inherit-target',
+      messageParams: { screen: 'invoices', subject: 'clients', max: '' },
+    };
+    expect(packageMemberVisibilityIssues(inheriting(undefined))).toContainEqual(refusal);
+    expect(packageMemberVisibilityIssues(inheriting({ userFields: [], inheritFrom: 'parent' }))).toContainEqual(refusal);
+  });
+
+  it('o kernel anterior à herança é recusa: ele fecharia a tela para todos', () => {
+    expect(packageMemberVisibilityIssues(inheriting({ userFields: ['handler'] }, `^${MEMBER_VISIBILITY_SINCE_KERNEL}`))).toEqual([{
+      message: '@core.marketplace/issue.member-visibility.inherit-kernel',
+      messageParams: { screen: 'invoices', minimum: MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL },
+    }]);
   });
 });

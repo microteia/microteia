@@ -396,6 +396,7 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'member-visibility.panel.fields-too-many': 'Choose at most {max} fields.',
   'member-visibility.list.restricted': 'On this screen each person sees only the records that name them. The ones listed here are the ones that name you.',
   'edit-window.update-closed': 'This record can no longer be changed: its screen only allows changes within {minutes} minutes of its creation.',
+  'visibility.root-required': 'Fill in this field: who can see the record depends on the record it points to.',
   'edit-window.delete-closed': 'This record can no longer be deleted: its screen only allows deleting it within {minutes} minutes of its creation.',
   'edit-window.open': 'This record can be changed until {closesAt}. After that it stays as it is.',
   'edit-window.open-with-delete': 'This record can be changed or deleted until {closesAt}. After that it stays as it is.',

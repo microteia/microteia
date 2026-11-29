@@ -106,6 +106,7 @@ export {
   reconcileRecordSearch,
   searchRecords,
 } from './infrastructure/handlers/recordSearch';
+export { reconcileVisibilityRootsOnScreenChange, runVisibilityRootJob } from './infrastructure/handlers/visibilityRoots';
 export {
   reconcileRecordKeysOnScreenChange,
   runRecordKeyAdoption,

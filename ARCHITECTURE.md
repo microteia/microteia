@@ -18145,6 +18145,56 @@ mais de quatro campos, campo repetido, campo que a tela não tem, campo que não
 Desinstalar a extensão apaga a tela; os registros ficam, e a leitura da coleção sai do catálogo junto com
 ela — só o dono e o `SYSTEM`, que já supervisionam, os alcançam depois que a materialização roda.
 
+### A herança — `inheritFrom` (#66)
+
+A tela restringe os PRÓPRIOS registros; o que pertence a eles — a nota fiscal do cliente, o trâmite do
+ofício — ficava aberto a quem tem a coleção. A tela agora pode **herdar** a visibilidade de um registro
+raiz:
+
+```ts
+memberVisibility: { inheritFrom: { field: 'cliente' } }   // a raiz é o registro que a referência aponta
+memberVisibility: { inheritFrom: 'parent' }               // a raiz é o pai (`parentFieldKey`)
+```
+
+O membro lê o registro **exatamente quando lê a raiz dele**: quem a raiz nomeia, quem supervisiona a
+raiz (a supervisão é a DELA — a tela que herda não ganha `<coleção>.read-all`), o dono e o `SYSTEM`.
+Exclui `userFields` e `bypassPermission`.
+
+**O desenho, e por que não a cópia dos membros.** A primeira análise da #61 propunha copiar os uids da
+raiz para cada filho; trocar o responsável regravaria milhares de registros, com uma janela em que o
+novo não vê e o antigo ainda vê. Aqui cada registro guarda só o id da raiz (`visibilityRoot`), gravado
+uma vez, e a REGRA lê a raiz na hora. Trocar quem a raiz nomeia vale de imediato para todos os
+registros dela, sem gravação nenhuma neles. O id só muda quando o próprio registro muda de raiz.
+
+| Peça | Onde | O que faz |
+|---|---|---|
+| Resolução | `resolveVisibilityRoot`, chamada por `materializeScreen` | grava ao lado da declaração `rootField` e `rootCollection`, contra os campos e o pai já com as chaves instaladas — a regra não procura campo nenhum |
+| Carimbo | `visibilityRootStamp`: o formulário (`FirebaseRecordRepository.create/update`, via `visibilityRootStampFor`) e `runWorkflowUpsert` | o valor da referência à raiz, do PRÓPRIO registro — nunca de uma sessão. Criar sem raiz é recusado; alterar só recarimba quando a referência muda (ou quando o servidor acha um registro antigo sem carimbo) |
+| Regra | `firestore.rules` (`seesThroughRoot`, `stampsVisibleRoot`) | lê a tela da raiz e o registro raiz; na criação e ao mover, o carimbo tem de ser igual à referência e quem grava tem de ver a raiz |
+| Cliente | `RecordStore` + `listQueries` | pedir a coleção pede a raiz junto; a filha é consultada por `visibilityRoot in [...]` em lotes de `VISIBILITY_ROOT_BATCH` (10) com as raízes que chegaram, e a lista só sai quando todos os lotes responderam. Contagem e soma somam os lotes |
+| Servidor | `governingVisibility`, `readerSeesRecords`, `scanReaderRows` | a declaração que governa (a da tela ou a da raiz); a pergunta lê cada raiz uma vez; a varredura acha as raízes que nomeiam o leitor e consulta os registros delas em lotes de 30 |
+| Registros antigos | `visibilityRootBackfill.ts`, gatilhos `reconcileVisibilityRootsOnScreenChange` e `runVisibilityRootJob` | um job por coleção (`visibility_root_jobs`), com a assinatura da herança; páginas de 200, gravação com a versão lida, `visibilityRoot` contado como contabilidade (`isBookkeepingWrite`) |
+
+**O teto da regra, medido em produção (#61, fase 0).** A consulta `in` aceita 20 documentos distintos
+lidos pela regra; as leituras de base contam uma vez, e cada raiz do `in` uma vez. A leitura de um
+registro custa membro, usuário, escritório, a tela, a tela da raiz e a raiz. O lote de 10 deixa folga —
+o emulador não cobra o teto, e uma regra que crescesse demais passaria em todo teste e quebraria só no ar.
+No emulador, `exists()` e `get()` do mesmo documento contam como duas chamadas: a regra lê a tela da raiz
+e a raiz só com `get()` (o ausente dá erro, e o erro nega), e a anotação do registro que herda cabe nas 10.
+
+**O que fecha.** A herança que não resolveu (sem os dois campos), a raiz que também herda (as cadeias são
+a fase 2 da #61) e o registro sem carimbo — até o backfill passar — ficam visíveis só a quem supervisiona.
+A raiz sem restrição nenhuma abre: ler a raiz é ler o registro.
+
+**Arquivos.** No Storage, quem supervisiona a raiz pela derivada `<raiz>.read-all` abre o arquivo direto;
+quem é nomeado na raiz, ou a supervisiona por `bypassPermission` própria, abre pelo link guardado no
+documento — ler a tela da raiz estouraria o orçamento de duas leituras.
+
+O `check` recusa: herança junto de `userFields`/`bypassPermission`, forma errada, campo que não existe,
+que não é referência ou que é `multi`, `'parent'` sem pai declarado, raiz do PRÓPRIO pacote que não nomeia
+membros (sem restrição, ou herdando), e um `kernel` anterior a `MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL`
+(2.153.0). A declaração do autor dispensa `userFields` (`MemberVisibilityDeclaration`).
+
 ### O que NÃO esconde — dito com todas as letras
 
 - **Agregado gravado no pai** (`aggregation`): é calculado sobre todos os filhos e é um valor do PAI. A
@@ -18166,7 +18216,9 @@ ela — só o dono e o `SYSTEM`, que já supervisionam, os alcançam depois que 
 
 | Arquivo | Papel |
 |---|---|
-| `domain/schema/memberVisibility.ts` | declaração, leitura como a regra lê, quem lê o quê, termos do filtro, validação (compartilhado) |
+| `domain/schema/memberVisibility.ts` | declaração, leitura como a regra lê, quem lê o quê, termos do filtro, validação, e a herança: resolução, declaração que governa, pergunta com a raiz, filtro por raízes e carimbo (compartilhado) |
+| `rules-tests/inheritedVisibility.test.ts` | a herança contra o emulador: documento, consulta por lotes, troca de responsável imediata, gravação e mudança de raiz, raiz apagada, o que fecha |
+| `functions/src/domain/services/visibilityRootBackfill.ts`, `handlers/visibilityRoots.ts` | o carimbo nos registros antigos |
 | `firestore.rules` (`seesRecord`, `seesParentRecord*`) e `storage.rules` (`memberSeesRecordFiles`, `memberDeletesRecordFiles`) | a garantia |
 | `rules-tests/memberVisibility.test.ts` | registro, consulta (`or()` e com o pai), escrita, anotações, documentos, arquivos e quem muda a declaração — contra o emulador |
 | `stores/RecordStore.tsx`, `data/repositories/FirebaseRecordRepository.ts` | o filtro da assinatura, a ordem em memória, `readBack` e `hasRecords` |

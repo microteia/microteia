@@ -60,6 +60,7 @@ class FakeQueryRepository implements IWorkflowQueryRepository {
     return (this.rows[collection] ?? [])
       .filter((row) => filters.every((filter) => {
         const value = valueAt(row.data, filter.path);
+        if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(value);
         return filter.op === 'array-contains'
           ? Array.isArray(value) && value.includes(filter.value)
           : value === filter.value;
@@ -184,5 +185,81 @@ describe('readerFetcher', () => {
     const fetched = await readerFetcher(new FakeFetcher(data), createSchemaContext([respostas, tramites]), ana)
       .fetchByIds('t1', 'tramites', ['t1']);
     expect(fetched.get('t1')).toEqual({ nota: 'encaminhado', respostaId: 'r3' });
+  });
+});
+
+
+describe('a consulta entregue a uma pessoa numa tela que herda (#66)', () => {
+  const clientes: SchemaScreen = {
+    id: 'clientes',
+    titleSingular: 'Cliente',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'responsavel', label: 'Responsável', type: 'reference', refEntity: 'members', required: false, order: 1, origin: 'design' },
+    ],
+    memberVisibility: { userFields: ['responsavel'] },
+  };
+  const notas: SchemaScreen = {
+    id: 'notas',
+    titleSingular: 'Nota',
+    titleFieldKey: 'numero',
+    fields: [
+      { key: 'numero', label: 'Número', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'situacao', label: 'Situação', type: 'text', required: false, order: 1, origin: 'design' },
+      { key: 'cliente', label: 'Cliente', type: 'reference', refEntity: 'clientes', required: false, order: 2, origin: 'design' },
+    ],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' },
+  };
+  const rows = {
+    clientes: [
+      { id: 'A', data: { nome: 'A', responsavel: 'ana' } },
+      { id: 'B', data: { nome: 'B', responsavel: 'bia' } },
+    ],
+    notas: [
+      { id: 'n1', data: { numero: '1', situacao: 'aberta', cliente: 'A', visibilityRoot: 'A' } },
+      { id: 'n2', data: { numero: '2', situacao: 'paga', cliente: 'A', visibilityRoot: 'A' } },
+      { id: 'n3', data: { numero: '3', situacao: 'aberta', cliente: 'B', visibilityRoot: 'B' } },
+      { id: 'n4', data: { numero: '4', situacao: 'aberta', cliente: 'A' } },
+    ],
+  };
+  const inheritDeps = () => ({
+    queryRepository: new FakeQueryRepository(rows),
+    fetcher: new FakeFetcher(rows),
+    screenProvider: fakeScreenProvider([clientes, notas]),
+  });
+  const notaIds = async (reader: RecordReader | null, where: { path: string; value: string }[] = []) => {
+    const outcome = await runRecordQuery(
+      {
+        table: 'notas',
+        where: where.map((one) => ({ path: one.path, op: 'eq' as const, value: { kind: 'Literal' as const, value: one.value } })),
+        limit: 100,
+        projections: [],
+      },
+      where.map((one) => one.value),
+      { tenantId: 't1', reader },
+      inheritDeps(),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    return outcome.value.results.map((record) => record.id).sort();
+  };
+  const anaNotas: RecordReader = { uid: 'ana', permissions: ['notas.read', 'clientes.read'] };
+
+  it('traz só o que pertence a uma raiz que a nomeia — e não o registro ainda sem carimbo', async () => {
+    expect(await notaIds(anaNotas)).toEqual(['n1', 'n2']);
+  });
+
+  it('os filtros de igualdade vão junto do lote de raízes', async () => {
+    expect(await notaIds(anaNotas, [{ path: 'situacao', value: 'aberta' }])).toEqual(['n1']);
+  });
+
+  it('quem supervisiona a RAIZ e a automação leem a coleção inteira', async () => {
+    expect(await notaIds({ uid: 'chefe', permissions: ['notas.read', 'clientes.read-all'] })).toEqual(['n1', 'n2', 'n3', 'n4']);
+    expect(await notaIds(null)).toEqual(['n1', 'n2', 'n3', 'n4']);
+  });
+
+  it('a leitura por id também pergunta pela raiz', async () => {
+    expect(await notaIds(anaNotas, [{ path: 'id', value: 'n3' }])).toEqual([]);
+    expect(await notaIds(anaNotas, [{ path: 'id', value: 'n1' }])).toEqual(['n1']);
   });
 });
