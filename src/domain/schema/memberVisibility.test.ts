@@ -17,7 +17,10 @@ import {
   VISIBILITY_ROOT_BATCH,
   visibilityFilterFor,
   visibilityRootBatches,
-  visibilityRootStamp,
+  deriveVisibilityRoot,
+  crossRootReference,
+  resolveVisibilityChains,
+  sameRootReferences,
   type MemberVisibilityLookup,
   type MemberVisibilitySpec,
 } from './memberVisibility';
@@ -176,7 +179,7 @@ describe('readMemberVisibility / resolveVisibilityRoot — a herança como a reg
     const fields = [{ key: 'cliente', type: 'reference', refEntity: 'clientes' }, { key: 'nome', type: 'text' }];
     expect(resolveVisibilityRoot({ inheritFrom: { field: 'cliente' } }, { fields }))
       .toEqual({ inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' });
-    expect(resolveVisibilityRoot({ inheritFrom: 'parent' }, { fields, parentEntity: 'lotes', parentFieldKey: 'lote' }))
+    expect(resolveVisibilityRoot({ inheritFrom: 'parent' }, { fields: [...fields, { key: 'lote', type: 'reference', refEntity: 'lotes' }], parentEntity: 'lotes', parentFieldKey: 'lote' }))
       .toEqual({ inheritFrom: 'parent', rootField: 'lote', rootCollection: 'lotes' });
     expect(resolveVisibilityRoot({ inheritFrom: { field: 'nome' }, rootField: 'velho', rootCollection: 'velha' }, { fields }))
       .toEqual({ inheritFrom: { field: 'nome' } });
@@ -240,12 +243,21 @@ describe('visibilityFilterFor — o filtro do cliente na tela que herda', () => 
   });
 });
 
-describe('visibilityRootStamp — o carimbo sai do próprio registro', () => {
-  it('a referência à raiz vira o carimbo; sem ela, a recusa; a tela que não herda não carimba', () => {
-    expect(visibilityRootStamp(NOTAS, { cliente: 'A' })).toEqual({ visibilityRoot: 'A' });
-    expect(visibilityRootStamp(NOTAS, { cliente: '' })).toBeNull();
-    expect(visibilityRootStamp({ userFields: [], inheritFrom: 'parent' }, { lote: 'x' })).toBeNull();
-    expect(visibilityRootStamp(CLIENTES, { cliente: 'A' })).toBeUndefined();
+describe('deriveVisibilityRoot — o carimbo sai do próprio registro', () => {
+  const noSource = async () => { throw new Error('não deveria ler a fonte'); };
+  it('a referência à raiz vira o carimbo; sem ela, a recusa; a tela que não herda não carimba', async () => {
+    expect(await deriveVisibilityRoot(NOTAS, { cliente: 'A' }, noSource)).toBe('A');
+    expect(await deriveVisibilityRoot(NOTAS, { cliente: '' }, noSource)).toBeNull();
+    expect(await deriveVisibilityRoot({ userFields: [], inheritFrom: 'parent' }, { lote: 'x' }, noSource)).toBeNull();
+    expect(await deriveVisibilityRoot(CLIENTES, { cliente: 'A' }, noSource)).toBeUndefined();
+  });
+
+  it('na cadeia, copia o carimbo da fonte imediata; fonte sem carimbo recusa', async () => {
+    const LANCAMENTOS: MemberVisibilitySpec = { userFields: [], inheritFrom: 'parent', rootField: 'lote', rootCollection: 'empresas', viaCollection: 'lotes' };
+    const sources: Record<string, string | null> = { L1: 'E1', L2: null };
+    const load = async (collection: string, id: string) => (collection === 'lotes' ? sources[id] ?? null : null);
+    expect(await deriveVisibilityRoot(LANCAMENTOS, { lote: 'L1' }, load)).toBe('E1');
+    expect(await deriveVisibilityRoot(LANCAMENTOS, { lote: 'L2' }, load)).toBeNull();
   });
 });
 
@@ -269,5 +281,68 @@ describe('memberVisibilityIssues — a herança contra a própria tela', () => {
     expect(codes({ inheritFrom: { field: 'nome' } })).toEqual(['inherit-field-not-reference']);
     expect(codes({ inheritFrom: { field: 'clientes' } })).toEqual(['inherit-field-multi']);
     expect(codes({ inheritFrom: 'parent' })).toEqual(['inherit-parent-missing']);
+  });
+});
+
+// ─── As cadeias e a mesma raiz (#71) ─────────────────────────────────────────────────────────────
+
+describe('resolveVisibilityChains — a cadeia seguida até a raiz última', () => {
+  const ref = (key: string, refEntity: string) => ({ key, type: 'reference', refEntity });
+  const named: MemberVisibilitySpec = { userFields: ['responsavel'] };
+  const inherits = (inheritFrom: MemberVisibilitySpec['inheritFrom']): MemberVisibilitySpec => ({ userFields: [], inheritFrom });
+  const chain = (extra: { collection: string; spec: MemberVisibilitySpec | null; fields: { key: string; type: string; refEntity: string }[]; parentFieldKey?: string }[]) =>
+    resolveVisibilityChains(extra.map((screen) => ({ ...screen, parentFieldKey: screen.parentFieldKey ?? null })));
+
+  it('o salto direto não tem fonte intermediária; a cadeia guarda a fonte imediata e a raiz última', () => {
+    const resolved = chain([
+      { collection: 'empresas', spec: named, fields: [] },
+      { collection: 'lotes', spec: inherits({ field: 'empresa' }), fields: [ref('empresa', 'empresas')] },
+      { collection: 'lancamentos', spec: inherits('parent'), fields: [ref('lote', 'lotes')], parentFieldKey: 'lote' },
+      { collection: 'rateios', spec: inherits({ field: 'lancamento' }), fields: [ref('lancamento', 'lancamentos')] },
+    ]);
+    expect(resolved.get('lotes')).toEqual({ rootField: 'empresa', rootCollection: 'empresas' });
+    expect(resolved.get('lancamentos')).toEqual({ rootField: 'lote', rootCollection: 'empresas', viaCollection: 'lotes' });
+    expect(resolved.get('rateios')).toEqual({ rootField: 'lancamento', rootCollection: 'empresas', viaCollection: 'lancamentos' });
+    expect(resolved.has('empresas')).toBe(false);
+  });
+
+  it('ciclo e cadeia funda demais não resolvem', () => {
+    expect(chain([
+      { collection: 'a', spec: inherits({ field: 'b' }), fields: [ref('b', 'b')] },
+      { collection: 'b', spec: inherits({ field: 'a' }), fields: [ref('a', 'a')] },
+    ]).get('a')).toBeNull();
+    expect(chain([
+      { collection: 'r', spec: named, fields: [] },
+      { collection: 'n1', spec: inherits({ field: 'r' }), fields: [ref('r', 'r')] },
+      { collection: 'n2', spec: inherits({ field: 'n1' }), fields: [ref('n1', 'n1')] },
+      { collection: 'n3', spec: inherits({ field: 'n2' }), fields: [ref('n2', 'n2')] },
+      { collection: 'n4', spec: inherits({ field: 'n3' }), fields: [ref('n3', 'n3')] },
+    ]).get('n4')).toBeNull();
+  });
+});
+
+describe('a integridade de mesma raiz', () => {
+  const NOTAS2: MemberVisibilitySpec = { userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' };
+  const CENTROS: MemberVisibilitySpec = { userFields: [], inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' };
+  const lookup2: MemberVisibilityLookup = (collection) => ({ notas: NOTAS2, centros: CENTROS, clientes: CLIENTES } as Record<string, MemberVisibilitySpec>)[collection] ?? null;
+  const fields = [
+    { key: 'cliente', type: 'reference', refEntity: 'clientes' },
+    { key: 'centro', type: 'reference', refEntity: 'centros' },
+    { key: 'outroCliente', type: 'reference', refEntity: 'clientes' },
+    { key: 'vendedor', type: 'reference', refEntity: 'members' },
+  ];
+
+  it('confere só a referência a outra coleção da MESMA raiz — não a fonte, nem a própria raiz', () => {
+    expect(sameRootReferences(lookup2, 'notas', fields)).toEqual([{ field: 'centro', collection: 'centros' }]);
+  });
+
+  it('acusa o campo que aponta outra raiz, ou um registro que não se lê; só os campos tocados', async () => {
+    const roots: Record<string, string | null> = { c1: 'A', c2: 'B' };
+    const load = async (_collection: string, ids: readonly string[]) => new Map(ids.map((id) => [id, roots[id] ?? null] as const));
+    const refs = sameRootReferences(lookup2, 'notas', fields);
+    expect(await crossRootReference(refs, { centro: 'c1' }, 'A', load)).toBeNull();
+    expect(await crossRootReference(refs, { centro: 'c2' }, 'A', load)).toBe('centro');
+    expect(await crossRootReference(refs, { centro: 'sumido' }, 'A', load)).toBe('centro');
+    expect(await crossRootReference(refs, { nome: 'x' }, 'A', load)).toBeNull();
   });
 });

@@ -46,8 +46,10 @@ import {
   RecordKeyMissingError,
   RecordSequenceParentMissingError,
   recordSequencesFor,
+  inheritsVisibility,
   tableHasRecordKeys,
   touchesVisibilityRoot,
+  VisibilityRootMissingError,
   visibilityRootStampFor,
 } from '../utils/recordRulesGate';
 import type { RecordKeyEntry } from '../../domain/schema/recordKeys';
@@ -152,6 +154,28 @@ const newestFirst = (records: EntityRecord[]): EntityRecord[] =>
 
 const isPermissionDenied = (error: unknown): boolean =>
   (error as { code?: string } | null)?.code === 'permission-denied';
+
+/**
+ * O `visibilityRoot` gravado num registro, lido CRU (o mapeado não o traz). O que a pessoa não lê — de
+ * uma raiz que ela não vê — volta `null`, como o que não existe: nenhum dos dois serve de fonte nem passa
+ * na conferência de mesma raiz.
+ */
+const storedVisibilityRoot = async (tenantId: string, collection: string, id: string): Promise<string | null> => {
+  try {
+    const snap = await getDoc(doc(recordsRef(tenantId, collection), id));
+    const value = snap.exists() ? snap.data()[VISIBILITY_ROOT_FIELD] : null;
+    return typeof value === 'string' && value !== '' ? value : null;
+  } catch (error) {
+    if (isPermissionDenied(error)) return null;
+    throw error;
+  }
+};
+
+const visibilityLoaders = (tenantId: string) => ({
+  source: (collection: string, id: string) => storedVisibilityRoot(tenantId, collection, id),
+  roots: async (collection: string, ids: readonly string[]) =>
+    new Map(await Promise.all(ids.map(async (id) => [id, await storedVisibilityRoot(tenantId, collection, id)] as const))),
+});
 
 /**
  * A GARANTIA está aqui, e ela não é um `read-then-write`.
@@ -469,9 +493,11 @@ export class FirebaseRecordRepository implements IRecordRepository {
     const plan = planRecordKeysFor(collection, ruled);
     if (plan.gaps.length > 0) throw new RecordKeyMissingError(collection, plan.gaps);
 
+    const loaders = visibilityLoaders(tenantId);
+    const stamp = await visibilityRootStampFor(collection, ruled, ruled, loaders.source, loaders.roots);
     const payload = {
       ...ruled,
-      ...visibilityRootStampFor(collection, ruled),
+      ...stamp,
       ...(plan.entries.length > 0 ? { [RECORD_KEY_REFS_FIELD]: recordKeyRefs(plan.entries) } : {}),
       [RECORD_CREATED_VIA_FIELD]: RECORD_VIA_UI,
       createdAt: serverTimestamp(),
@@ -565,11 +591,27 @@ export class FirebaseRecordRepository implements IRecordRepository {
       omitSequenceFields(stripIdentity(data), recordSequencesFor(collection)),
       baseline,
     );
-    // Trocar a referência à raiz move o registro (#66): o carimbo vai na mesma gravação, e a regra
-    // confere que os dois batem e que quem grava vê a raiz nova.
-    const ruled = touchesVisibilityRoot(collection, applied as Record<string, unknown>)
-      ? { ...applied, ...visibilityRootStampFor(collection, applied as Record<string, unknown>) }
-      : applied;
+    // Numa tela que herda (#66, #71), o carimbo vai junto de toda alteração: trocar a referência à fonte
+    // move o registro, e a regra confere que os dois batem e que quem grava vê a raiz nova. Os campos
+    // tocados passam pela conferência de mesma raiz. O registro antigo sem referência continua editável
+    // no que não a toca.
+    let ruled = applied;
+    if (inheritsVisibility(collection)) {
+      const raw = baseline ?? await this.readRaw(tenantId, collection, recordId);
+      const loaders = visibilityLoaders(tenantId);
+      try {
+        const stamp = await visibilityRootStampFor(
+          collection,
+          { ...raw, ...(applied as Record<string, unknown>) },
+          applied as Record<string, unknown>,
+          loaders.source,
+          loaders.roots,
+        );
+        ruled = { ...applied, ...stamp };
+      } catch (error) {
+        if (!(error instanceof VisibilityRootMissingError) || touchesVisibilityRoot(collection, applied as Record<string, unknown>)) throw error;
+      }
+    }
 
     if (editWindow && baseline) {
       const allowed = editWindowAllowsUpdate(editWindow.spec, baseline.createdAt, new Date(), {

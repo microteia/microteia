@@ -51,6 +51,20 @@ export const MEMBER_VISIBILITY_SINCE_KERNEL = '2.75.0';
 export const MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL = '2.153.0';
 
 /**
+ * O kernel a partir do qual a herança atravessa uma tela que também herda (#71) — `viaCollection`. Um
+ * kernel anterior não segue a cadeia e fecha a tela para todos menos a supervisão.
+ */
+export const MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL = '2.154.0';
+
+/**
+ * Quantos saltos uma cadeia de herança dá até a raiz. Três cobrem lançamento → lote → empresa e o
+ * apontamento de horas da tarefa do projeto do cliente; o que passa disso é recusado no `check` e não
+ * resolve no servidor — a regra custa o mesmo a qualquer profundidade, mas a propagação de uma mudança
+ * de raiz desce um nível por vez.
+ */
+export const MEMBER_VISIBILITY_MAX_DEPTH = 3;
+
+/**
  * O campo, em cada registro de uma tela que HERDA, com o id do registro raiz. Gravado uma vez, na
  * criação (e de novo só quando a referência à raiz muda), a partir do próprio registro — nunca de uma
  * sessão. A regra o usa para achar a raiz; é dela, e não do registro, a lista de quem lê.
@@ -107,6 +121,12 @@ export interface MemberVisibilitySpec {
    */
   rootField?: string;
   rootCollection?: string;
+  /**
+   * Na CADEIA (#71): a fonte imediata, quando ela também herda. O registro copia o `visibilityRoot` dela
+   * em vez de usar a referência como raiz — `rootCollection` é sempre a raiz ÚLTIMA. Ausente, a
+   * referência aponta a própria raiz.
+   */
+  viaCollection?: string;
 }
 
 /**
@@ -115,10 +135,14 @@ export interface MemberVisibilitySpec {
  */
 export type MemberVisibilityDeclaration = Omit<MemberVisibilitySpec, 'userFields'> & { userFields?: string[] };
 
-/** A raiz de uma tela que herda: o campo do registro e a coleção apontada. */
+/**
+ * A raiz de uma tela que herda: o campo do registro, a coleção da raiz ÚLTIMA e, na cadeia, a coleção da
+ * fonte imediata de quem o carimbo é copiado.
+ */
 export interface MemberVisibilityRoot {
   field: string;
   collection: string;
+  via?: string;
 }
 
 /**
@@ -173,6 +197,7 @@ export const readMemberVisibility = (value: unknown): MemberVisibilitySpec | nul
   // herança declarada e ainda não resolvida não pode cair na leitura por `userFields` e abrir nada.
   const rootField = nonEmpty(value.rootField);
   const rootCollection = nonEmpty(value.rootCollection);
+  const viaCollection = nonEmpty(value.viaCollection);
   const inheritFrom = readInherit(value.inheritFrom);
   if (rootField !== undefined || rootCollection !== undefined || value.inheritFrom !== undefined) {
     return {
@@ -180,6 +205,7 @@ export const readMemberVisibility = (value: unknown): MemberVisibilitySpec | nul
       ...(inheritFrom ? { inheritFrom } : {}),
       ...(rootField ? { rootField } : {}),
       ...(rootCollection ? { rootCollection } : {}),
+      ...(viaCollection ? { viaCollection } : {}),
     };
   }
   const fields = Array.isArray(value.userFields) ? value.userFields.slice(0, MEMBER_VISIBILITY_MAX_FIELDS) : [];
@@ -196,39 +222,113 @@ export const isInheritedVisibility = (spec: MemberVisibilitySpec | null | undefi
 
 /** A raiz de uma tela que herda, ou `null` quando ela não herda ou a herança não resolveu. */
 export const visibilityRootOf = (spec: MemberVisibilitySpec | null | undefined): MemberVisibilityRoot | null =>
-  spec?.rootField && spec.rootCollection ? { field: spec.rootField, collection: spec.rootCollection } : null;
+  spec?.rootField && spec.rootCollection
+    ? { field: spec.rootField, collection: spec.rootCollection, ...(spec.viaCollection ? { via: spec.viaCollection } : {}) }
+    : null;
+
+/** O que a resolução precisa saber de uma tela: os campos e o pai. */
+export interface VisibilityScreenShape {
+  fields: readonly { key: string; type?: unknown; refEntity?: unknown }[];
+  parentEntity?: string | null;
+  parentFieldKey?: string | null;
+}
 
 /**
- * Resolve a herança contra a PRÓPRIA tela: `'parent'` é o `parentFieldKey`, apontando o `parentEntity`;
- * `{ field }` é o campo de referência, apontando o `refEntity` dele. Grava os dois ao lado da
- * declaração — é o que a regra lê. Sem como resolver (campo que não existe, pai não declarado), devolve
- * a declaração sem eles, e a tela fecha até a declaração ser corrigida; o `check` recusa antes.
+ * A fonte IMEDIATA de uma herança: o campo do registro e a coleção que ele aponta. `'parent'` é o
+ * `parentFieldKey`, apontando o `parentEntity` (ou o `refEntity` do campo, quando a tela não o diz);
+ * `{ field }` é o campo de referência, apontando o `refEntity` dele.
  */
-export const resolveVisibilityRoot = <T>(
-  value: T,
-  screen: {
-    fields: readonly { key: string; type?: unknown; refEntity?: unknown }[];
-    parentEntity?: string | null;
-    parentFieldKey?: string | null;
-  },
-): T => {
-  if (!isPlainObject(value) || value.inheritFrom === undefined) return value;
-  const { rootField: _field, rootCollection: _collection, ...declared } = value;
+const immediateSource = (inherit: MemberVisibilityInherit | undefined, screen: VisibilityScreenShape): MemberVisibilityRoot | null => {
+  if (!inherit) return null;
+  const key = inherit === 'parent' ? nonEmpty(screen.parentFieldKey) : inherit.field;
+  const field = key ? screen.fields.find((candidate) => candidate.key === key) : undefined;
+  // No pai, vale o pai DECLARADO; o `refEntity` do campo só responde quando a tela não o diz (o schema
+  // do servidor guarda o campo, não o `parentEntity`).
+  const collection = inherit === 'parent'
+    ? nonEmpty(screen.parentEntity) ?? nonEmpty(field?.refEntity)
+    : nonEmpty(field?.refEntity);
+  return key && field?.type === 'reference' && collection ? { field: key, collection } : null;
+};
+
+const withoutResolution = (value: Record<string, unknown>): Record<string, unknown> => {
+  const { rootField: _field, rootCollection: _collection, viaCollection: _via, ...declared } = value;
   void _field;
   void _collection;
-  const inherit = readInherit(value.inheritFrom);
-  const resolved = inherit === 'parent'
-    ? { field: nonEmpty(screen.parentFieldKey), collection: nonEmpty(screen.parentEntity) }
-    : inherit
-      ? (() => {
-        const field = screen.fields.find((candidate) => candidate.key === inherit.field);
-        return { field: field?.type === 'reference' ? field.key : undefined, collection: nonEmpty(field?.refEntity) };
-      })()
-      : { field: undefined, collection: undefined };
-  return (resolved.field && resolved.collection
-    ? { ...declared, rootField: resolved.field, rootCollection: resolved.collection }
-    : declared) as T;
+  void _via;
+  return declared;
 };
+
+/**
+ * Resolve a herança contra a PRÓPRIA tela — o salto imediato — e grava o campo e a coleção ao lado da
+ * declaração: é o que a regra lê. A cadeia (a fonte que também herda) é resolvida pelo servidor, que vê
+ * todas as telas (`resolveVisibilityChains`); até lá, a tela aponta uma raiz que herda, e fecha. Sem
+ * como resolver, devolve a declaração sem os campos, e a tela fecha; o `check` recusa antes.
+ */
+export const resolveVisibilityRoot = <T>(value: T, screen: VisibilityScreenShape): T => {
+  if (!isPlainObject(value) || value.inheritFrom === undefined) return value;
+  const source = immediateSource(readInherit(value.inheritFrom), screen);
+  return (source
+    ? { ...withoutResolution(value), rootField: source.field, rootCollection: source.collection }
+    : withoutResolution(value)) as T;
+};
+
+/** Uma tela para a resolução das cadeias: a coleção, a declaração lida e a forma. */
+export interface VisibilityChainScreen extends VisibilityScreenShape {
+  collection: string;
+  spec: MemberVisibilitySpec | null;
+}
+
+/** O que uma cadeia resolve: o campo, a raiz última e, quando a fonte imediata também herda, ela. */
+export interface ResolvedVisibilityRoot {
+  rootField: string;
+  rootCollection: string;
+  viaCollection?: string;
+}
+
+/**
+ * A herança de cada tela que herda, seguida até a raiz ÚLTIMA (#71). O primeiro salto dá o campo e a
+ * fonte imediata; os seguintes só andam até achar quem não herda. `null` quando a cadeia não resolve:
+ * campo que não existe, ciclo, ou mais de `MEMBER_VISIBILITY_MAX_DEPTH` saltos — e a tela fecha.
+ */
+export const resolveVisibilityChains = (
+  screens: readonly VisibilityChainScreen[],
+): Map<string, ResolvedVisibilityRoot | null> => {
+  const byCollection = new Map(screens.map((screen) => [screen.collection, screen]));
+  const resolved = new Map<string, ResolvedVisibilityRoot | null>();
+  for (const screen of screens) {
+    if (!isInheritedVisibility(screen.spec)) continue;
+    const first = immediateSource(screen.spec?.inheritFrom, screen);
+    if (!first) {
+      resolved.set(screen.collection, null);
+      continue;
+    }
+    const visited = new Set([screen.collection]);
+    let current = first.collection;
+    let hops = 1;
+    let ok = true;
+    while (isInheritedVisibility(byCollection.get(current)?.spec ?? null)) {
+      const next = byCollection.get(current);
+      const step = next ? immediateSource(next.spec?.inheritFrom, next) : null;
+      hops += 1;
+      if (!step || visited.has(current) || hops > MEMBER_VISIBILITY_MAX_DEPTH) {
+        ok = false;
+        break;
+      }
+      visited.add(current);
+      current = step.collection;
+    }
+    resolved.set(screen.collection, ok
+      ? { rootField: first.field, rootCollection: current, ...(current !== first.collection ? { viaCollection: first.collection } : {}) }
+      : null);
+  }
+  return resolved;
+};
+
+/** A declaração gravada com a resolução da cadeia no lugar da que estava — ou sem ela, se não resolve. */
+export const withResolvedChain = (
+  value: Record<string, unknown>,
+  resolved: ResolvedVisibilityRoot | null,
+): Record<string, unknown> => (resolved ? { ...withoutResolution(value), ...resolved } : withoutResolution(value));
 
 /** A permissão que lê todos: a declarada, ou a derivada da coleção. */
 export const memberVisibilityBypass = (spec: MemberVisibilitySpec, collection: string): string =>
@@ -404,19 +504,90 @@ export const visibilityFilterFor = (
 export const visibilityRootCollection = (lookup: MemberVisibilityLookup, collection: string): string | null =>
   visibilityRootOf(lookup(collection))?.collection ?? null;
 
+/** O `visibilityRoot` já carimbado na fonte imediata de uma cadeia — `null` se ela não existe ou não o tem. */
+export type VisibilitySourceRootLoader = (collection: string, id: string) => Promise<string | null>;
+
 /**
- * O carimbo da raiz numa gravação: `{ visibilityRoot }` com o valor da referência à raiz no registro
- * COMPLETO (o gravado mesclado com o que muda). `undefined` quando a tela não herda — nada a carimbar —
- * e `null` quando ela herda e o registro não aponta raiz nenhuma: é a gravação que se recusa.
+ * A raiz de uma gravação, sobre o registro COMPLETO (o gravado mesclado com o que muda). `undefined`
+ * quando a tela não herda — nada a carimbar —, e `null` quando ela herda e a raiz não se deriva: sem a
+ * referência, ou, na cadeia, com uma fonte que não tem raiz. É a gravação que se recusa.
+ *
+ * Direta, a raiz É a referência. Na cadeia (#71), é o `visibilityRoot` da fonte imediata: a entrada do
+ * lote leva a empresa do lote.
  */
-export const visibilityRootStamp = (
+export const deriveVisibilityRoot = async (
   spec: MemberVisibilitySpec | null | undefined,
   merged: Record<string, unknown>,
-): Record<string, string> | null | undefined => {
+  loadSourceRoot: VisibilitySourceRootLoader,
+): Promise<string | null | undefined> => {
   if (!isInheritedVisibility(spec)) return undefined;
   const root = visibilityRootOf(spec);
-  const value = root ? merged[root.field] : undefined;
-  return typeof value === 'string' && value !== '' ? { [VISIBILITY_ROOT_FIELD]: value } : null;
+  const reference = root ? merged[root.field] : undefined;
+  if (!root || typeof reference !== 'string' || reference === '') return null;
+  if (!root.via) return reference;
+  return loadSourceRoot(root.via, reference);
+};
+
+/** A referência à fonte (o campo da raiz) é tocada pela gravação — o carimbo tem de ser refeito. */
+export const touchesVisibilitySource = (spec: MemberVisibilitySpec | null | undefined, data: Record<string, unknown>): boolean => {
+  const root = visibilityRootOf(spec);
+  return root !== null && root.field in data;
+};
+
+/** Um campo de referência a conferir na integridade de mesma raiz. */
+export interface SameRootReference {
+  field: string;
+  collection: string;
+}
+
+/**
+ * Os campos que têm de apontar para DENTRO da mesma raiz (#71): referência a uma coleção que herda da
+ * MESMA raiz última que esta. A referência à fonte não entra — o carimbo sai dela. Referência à própria
+ * raiz também não: apontar outra empresa (uma transferência entre empresas) é dado legítimo.
+ */
+export const sameRootReferences = (
+  lookup: MemberVisibilityLookup,
+  collection: string,
+  fields: readonly { key: string; type?: unknown; refEntity?: unknown }[],
+): SameRootReference[] => {
+  const own = visibilityRootOf(lookup(collection));
+  if (!own) return [];
+  return fields.flatMap((field) => {
+    const target = typeof field.refEntity === 'string' ? field.refEntity : '';
+    // A referência é reconhecida pelo `refEntity`, e não pelo tipo: a entidade resolvida (`resolveEntity`)
+    // já entrega o tipo normalizado do valor gravado, e a referência ali é `string`.
+    if (field.key === own.field || target === '' || target === collection) return [];
+    const targetRoot = visibilityRootOf(lookup(target));
+    return targetRoot && targetRoot.collection === own.collection ? [{ field: field.key, collection: target }] : [];
+  });
+};
+
+/** O `visibilityRoot` de vários registros de uma coleção — o ausente (ou invisível) fora do mapa ou `null`. */
+export type VisibilityRootsLoader = (collection: string, ids: readonly string[]) => Promise<Map<string, string | null>>;
+
+const referenceIds = (value: unknown): string[] =>
+  typeof value === 'string' ? (value === '' ? [] : [value])
+    : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [];
+
+/**
+ * O primeiro campo cuja referência sai da raiz do registro — ou `null`. Só os campos que a gravação TOCA:
+ * o que já estava gravado não é reavaliado a cada alteração. O apontado que não se lê (de uma raiz que
+ * quem grava não vê, ou que não existe) conta como de fora: não há como provar que é da mesma raiz.
+ */
+export const crossRootReference = async (
+  references: readonly SameRootReference[],
+  data: Record<string, unknown>,
+  root: string,
+  loadRoots: VisibilityRootsLoader,
+): Promise<string | null> => {
+  for (const reference of references) {
+    if (!(reference.field in data)) continue;
+    const ids = referenceIds(data[reference.field]);
+    if (ids.length === 0) continue;
+    const roots = await loadRoots(reference.collection, ids);
+    if (ids.some((id) => roots.get(id) !== root)) return reference.field;
+  }
+  return null;
 };
 
 /** As raízes em lotes do tamanho que uma consulta do cliente pede. */
@@ -460,7 +631,8 @@ export type MemberVisibilityIssueCode =
   | 'inherit-field-not-reference'
   | 'inherit-field-multi'
   | 'inherit-parent-missing'
-  | 'inherit-target';
+  | 'inherit-target'
+  | 'inherit-chain';
 
 export interface MemberVisibilityIssue {
   code: MemberVisibilityIssueCode;

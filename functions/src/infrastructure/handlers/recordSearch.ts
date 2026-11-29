@@ -9,6 +9,7 @@ import {
   runRecordSearchRound,
 } from '../../domain/services/recordSearchEngine';
 import { encodeRecordVersion } from '../../data/repositories/FirebaseRecordSearchRepository';
+import { propagateVisibilityRootOnWrite } from '../../domain/services/visibilityRootBackfill';
 import { isOfficeMember, requirePermission } from './shared/requirePermission';
 import { searchVisibleRecordIds } from '../../domain/services/recordSearchQuery';
 import { collectionPermissionId } from '../../domain/schema/access/permission';
@@ -32,6 +33,22 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
     if (RESERVED_COLLECTIONS.has(collection)) return;
     const before = event.data?.before;
     const after = event.data?.after;
+    // A raiz herdada desce a cadeia por AQUI (#71), antes de a busca descartar a gravação de
+    // contabilidade: é justamente o carimbo gravado pelo backfill ou pela própria propagação que leva o
+    // nível seguinte. Mora neste gatilho, e não num sétimo, porque cada gatilho curinga a mais acorda uma
+    // instância a cada gravação de registro — e o caso comum aqui compara dois valores e sai.
+    try {
+      await propagateVisibilityRootOnWrite(
+        tenantId,
+        collection,
+        docId,
+        before?.exists ? (before.data() as Record<string, unknown>) : null,
+        after?.exists ? (after.data() as Record<string, unknown>) : null,
+        getDI().getVisibilityRootDeps(),
+      );
+    } catch (error) {
+      console.error(`[visibility-root] Falha ao propagar a raiz de ${tenantId}/${collection}/${docId}:`, error);
+    }
     try {
       await deriveRecordSearchOnWrite(
         tenantId,

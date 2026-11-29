@@ -8,17 +8,24 @@ import { describeRuleIssues } from '../../domain/schema/fieldRules';
 import type { SchemaContext, SchemaScreen } from '../../domain/schema/pathResolver';
 import { createSchemaContext } from '../../domain/schema/pathResolver';
 import type { SchemaLookup, SchemaTagList } from '../../domain/schema/screenEntity';
-import { resolveEntityKeys, resolveRecordKeys, resolveRecordSequences } from '../../domain/schema/screenEntity';
+import { resolveEntity, resolveEntityKeys, resolveRecordKeys, resolveRecordSequences } from '../../domain/schema/screenEntity';
 import type { RecordSequenceField, RecordSequenceGap } from '../../domain/schema/recordSequence';
 import type { RecordKeyPlan, RecordKeySpec } from '../../domain/schema/recordKeys';
 import { planRecordKeys } from '../../domain/schema/recordKeys';
 import { declaredRecordKeySignatures } from '../../domain/schema/recordKeyAdoption';
 import { readEditWindow, resolveEditWindow } from '../../domain/schema/editWindow';
 import {
+  crossRootReference,
+  deriveVisibilityRoot,
   readMemberVisibility,
   resolveMemberVisibility,
+  sameRootReferences,
+  touchesVisibilitySource,
+  VISIBILITY_ROOT_FIELD,
+  visibilityLookupOf,
   visibilityRootOf,
-  visibilityRootStamp,
+  type VisibilityRootsLoader,
+  type VisibilitySourceRootLoader,
 } from '../../domain/schema/memberVisibility';
 import { asPortalDeclaration } from '../../domain/schema/portal';
 import type { ResolvedEditWindow } from '../../domain/schema/editWindow';
@@ -109,22 +116,44 @@ export class VisibilityRootMissingError extends RecordRulesError {
 }
 
 /**
- * O carimbo da raiz para uma gravação da tela, sobre o registro COMPLETO. `undefined` quando a tela
- * não herda; recusa quando herda e o registro não aponta raiz nenhuma.
+ * A referência de um campo sai da raiz do registro (#71): a nota do cliente A apontando o centro de
+ * custo do cliente B. Recusa antes da rede — a regra não confere isso; é integridade, não segurança.
  */
-export const visibilityRootStampFor = (table: string, merged: Record<string, unknown>): Record<string, string> => {
+export class CrossRootReferenceError extends RecordRulesError {
+  constructor(table: string, field: string) {
+    super([{ path: field, label: recordFieldLabel(table, field), error: '@core.records/visibility.cross-root' }]);
+    this.name = 'CrossRootReferenceError';
+  }
+}
+
+/**
+ * A raiz de uma gravação da tela, sobre o registro COMPLETO, e a conferência de mesma raiz dos campos que
+ * ela toca. `{}` quando a tela não herda; recusa quando herda e a raiz não se deriva, ou quando um campo
+ * aponta outra raiz.
+ */
+export const visibilityRootStampFor = async (
+  table: string,
+  merged: Record<string, unknown>,
+  touched: Record<string, unknown>,
+  loadSourceRoot: VisibilitySourceRootLoader,
+  loadRoots: VisibilityRootsLoader,
+): Promise<Record<string, string>> => {
   const spec = resolveMemberVisibility(schemaContext, table);
-  const stamp = visibilityRootStamp(spec, merged);
-  if (stamp === undefined) return {};
-  if (stamp === null) throw new VisibilityRootMissingError(table, visibilityRootOf(spec)?.field ?? '');
-  return stamp;
+  const root = await deriveVisibilityRoot(spec, merged, loadSourceRoot);
+  if (root === undefined) return {};
+  if (root === null) throw new VisibilityRootMissingError(table, visibilityRootOf(spec)?.field ?? '');
+  const fields = resolveEntity(schemaContext, table)?.fields ?? [];
+  const crossing = await crossRootReference(sameRootReferences(visibilityLookupOf(schemaContext), table, fields), touched, root, loadRoots);
+  if (crossing) throw new CrossRootReferenceError(table, crossing);
+  return { [VISIBILITY_ROOT_FIELD]: root };
 };
 
-/** A tela herda, e a gravação mexe na referência à raiz — o carimbo tem de ir junto. */
-export const touchesVisibilityRoot = (table: string, data: Record<string, unknown>): boolean => {
-  const root = visibilityRootOf(resolveMemberVisibility(schemaContext, table));
-  return root !== null && root.field in data;
-};
+/** A tela herda, e a gravação mexe na referência à fonte — o carimbo tem de ir junto. */
+export const touchesVisibilityRoot = (table: string, data: Record<string, unknown>): boolean =>
+  touchesVisibilitySource(resolveMemberVisibility(schemaContext, table), data);
+
+/** A tela herda — toda gravação dela passa pela conferência de mesma raiz. */
+export const inheritsVisibility = (table: string): boolean => visibilityRootOf(resolveMemberVisibility(schemaContext, table)) !== null;
 
 /**
  * A gravação que a janela de edição da tela recusa. Chega como `LocalizedError` porque é assim que a

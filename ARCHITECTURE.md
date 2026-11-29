@@ -18195,6 +18195,38 @@ que não é referência ou que é `multi`, `'parent'` sem pai declarado, raiz do
 membros (sem restrição, ou herdando), e um `kernel` anterior a `MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL`
 (2.153.0). A declaração do autor dispensa `userFields` (`MemberVisibilityDeclaration`).
 
+### Cadeias, mudança de raiz e mesma raiz (#71)
+
+**A cadeia.** A herança pode atravessar uma tela que também herda: lançamento → lote → empresa. A tela
+guarda, resolvidos, o campo do salto imediato (`rootField`), a raiz ÚLTIMA (`rootCollection`) e a fonte
+imediata (`viaCollection`), quando ela também herda. O registro guarda o id da raiz última, copiado da
+fonte na criação — a entrada leva a empresa do lote. A regra de leitura não muda: ela lê a raiz última,
+e por isso custa o mesmo a qualquer profundidade. Na criação e ao mover, a regra confere que o carimbo é
+o da fonte (`expectedRootOf`, uma leitura). Até três saltos (`MEMBER_VISIBILITY_MAX_DEPTH`); ciclo ou mais
+que isso não resolve, e a tela fecha.
+
+**Quem resolve é o servidor.** A instalação só enxerga o salto imediato; a conferência que roda a cada
+gravação de tela (`reconcileVisibilityRoots`) segue a cadeia com todas as telas à vista
+(`resolveVisibilityChains`) e regrava a tela cuja resolução mudou — inclusive quando é a tela do MEIO que
+muda de onde herda. A regravação dispara a conferência de novo, e é nela que a passada da tela começa.
+
+**A propagação.** Quando o carimbo de um registro muda — ele foi movido, ou o backfill acabou de
+carimbá-lo —, quem herda ATRAVÉS dele precisa do novo. O gatilho da busca (`deriveRecordSearchOnEntityChange`)
+compara os dois carimbos ANTES de descartar a gravação de contabilidade e, se mudou e a coleção tem
+dependentes, abre um job `p:<coleção>:<id>` em `visibility_root_jobs`, que desce uma coleção dependente por
+vez em páginas de 200. Cada carimbo gravado num dependente dispara o nível seguinte. Mora no gatilho da
+busca, e não num sétimo gatilho curinga, porque cada um a mais acorda uma instância a cada gravação de
+registro; o caso comum compara dois valores e sai. A passada de uma cadeia copia o carimbo da fonte; a
+fonte ainda sem carimbo dá `null`, e o dependente é acertado quando ela for carimbada.
+
+**A mesma raiz.** Um registro que herda não aponta, num campo, um registro de OUTRA raiz da mesma cadeia —
+o lançamento da empresa A com o centro de custo da empresa B (`sameRootReferences`, `crossRootReference`).
+Entram as referências a coleções que herdam da mesma raiz última; ficam fora a referência à fonte (o
+carimbo sai dela) e a referência à própria raiz (apontar outra empresa é dado legítimo). O formulário
+(`CrossRootReferenceError`) e `runWorkflowUpsert` (`mutation.upsert.visibility-cross-root`) recusam, e
+só os campos que a gravação TOCA são conferidos. É integridade, não segurança: a regra não a cobra (custaria
+uma leitura por campo), e quem lê continua governado pela regra.
+
 ### O que NÃO esconde — dito com todas as letras
 
 - **Agregado gravado no pai** (`aggregation`): é calculado sobre todos os filhos e é um valor do PAI. A

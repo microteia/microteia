@@ -1318,6 +1318,7 @@ export const CORE_AUTOMATION_MESSAGES: Record<string, string> = {
   'mutation.upsert.key-required': 'The key "{key}" needs a value: {fields}.',
   'mutation.upsert.visibility-root-required': 'The record needs "{field}": the screen takes who can see each record from the record it points to there.',
   'mutation.upsert.visibility-root-unseen': 'The record that "{field}" points to does not exist, or you cannot see it.',
+  'mutation.upsert.visibility-cross-root': 'The record that "{field}" points to belongs to another root: a record can only point inside the root it belongs to.',
   'mutation.upsert.required': 'The field "{field}" is required.',
   'mutation.upsert.sequence-parent-required': 'The number in "{field}" is counted per parent record, and "{parent}" is empty.',
   'mutation.upsert.unwritable-ignored':

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL } from '../../schema/memberVisibility';
+import { MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL, MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL, MEMBER_VISIBILITY_SINCE_KERNEL } from '../../schema/memberVisibility';
 import { packageMemberVisibilityIssues } from './pluginMemberVisibility';
 import { packageIssues } from './pluginReferences';
 
@@ -96,13 +96,11 @@ describe('memberVisibility.inheritFrom no pacote', () => {
     expect(packageMemberVisibilityIssues(inheriting({ userFields: ['handler'] }))).toEqual([]);
   });
 
-  it('a raiz do pacote sem restrição, ou que também herda, é recusa', () => {
-    const refusal = {
+  it('a raiz do pacote sem restrição é recusa', () => {
+    expect(packageMemberVisibilityIssues(inheriting(undefined))).toContainEqual({
       message: '@core.marketplace/issue.member-visibility.inherit-target',
       messageParams: { screen: 'invoices', subject: 'clients', max: '' },
-    };
-    expect(packageMemberVisibilityIssues(inheriting(undefined))).toContainEqual(refusal);
-    expect(packageMemberVisibilityIssues(inheriting({ userFields: [], inheritFrom: 'parent' }))).toContainEqual(refusal);
+    });
   });
 
   it('o kernel anterior à herança é recusa: ele fecharia a tela para todos', () => {
@@ -110,5 +108,46 @@ describe('memberVisibility.inheritFrom no pacote', () => {
       message: '@core.marketplace/issue.member-visibility.inherit-kernel',
       messageParams: { screen: 'invoices', minimum: MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL },
     }]);
+  });
+});
+
+describe('memberVisibility.inheritFrom em cadeia no pacote (#71)', () => {
+  const chained = (kernel: string, batchVisibility: unknown = { inheritFrom: { field: 'company' } }): MarketplacePlugin => ({
+    summary: 'x',
+    manifest: { id: 'com.acme.books', version: '1.0.0', kernel, name: 'Books', contributes: [] },
+    workflows: [],
+    screens: [
+      { key: 'companies', titleSingular: 'C', titlePlural: 'Cs', icon: 'user', titleFieldKey: 'name',
+        fields: [{ key: 'name', label: 'n', type: 'text', required: true, order: 0 }, { key: 'handler', label: 'h', type: 'reference', refEntity: 'members', required: false, order: 1 }],
+        memberVisibility: { userFields: ['handler'] } },
+      { key: 'batches', titleSingular: 'B', titlePlural: 'Bs', icon: 'file', titleFieldKey: 'code',
+        fields: [{ key: 'code', label: 'c', type: 'text', required: true, order: 0 }, { key: 'company', label: 'co', type: 'reference', refEntity: 'companies', required: true, order: 1 }],
+        memberVisibility: batchVisibility as { inheritFrom: { field: string } } },
+      { key: 'entries', titleSingular: 'E', titlePlural: 'Es', icon: 'file', titleFieldKey: 'memo', parentEntity: 'batches', parentFieldKey: 'batch',
+        fields: [{ key: 'memo', label: 'm', type: 'text', required: true, order: 0 }, { key: 'batch', label: 'b', type: 'reference', refEntity: 'batches', required: true, order: 1 }],
+        memberVisibility: { inheritFrom: 'parent' } },
+    ],
+  });
+
+  it('a cadeia até uma raiz que nomeia, com o kernel da cadeia, passa', () => {
+    expect(packageMemberVisibilityIssues(chained(`^${MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL}`))).toEqual([]);
+  });
+
+  it('o kernel anterior à cadeia é recusa', () => {
+    expect(packageMemberVisibilityIssues(chained(`^${MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL}`))).toEqual([{
+      message: '@core.marketplace/issue.member-visibility.chain-kernel',
+      messageParams: { screen: 'entries', minimum: MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL },
+    }]);
+  });
+
+  it('a cadeia que volta sobre si mesma é recusa', () => {
+    const issues = packageMemberVisibilityIssues(chained(`^${MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL}`, { inheritFrom: { field: 'company' } }))
+      .concat(packageMemberVisibilityIssues({
+        ...chained(`^${MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL}`),
+        screens: chained(`^${MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL}`).screens?.map((screen) => (screen.key === 'companies'
+          ? { ...screen, fields: [...screen.fields, { key: 'entry', label: 'e', type: 'reference' as const, refEntity: 'entries', required: false, order: 2 }], memberVisibility: { inheritFrom: { field: 'entry' } } }
+          : screen)),
+      }));
+    expect(issues).toContainEqual(expect.objectContaining({ message: '@core.marketplace/issue.member-visibility.inherit-chain' }));
   });
 });

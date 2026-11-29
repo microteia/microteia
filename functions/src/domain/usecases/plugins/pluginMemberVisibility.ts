@@ -8,13 +8,13 @@ import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import type { MemberVisibilityIssueCode } from '../../schema/memberVisibility';
 import {
   isInheritedVisibility,
+  MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
   MEMBER_VISIBILITY_INHERIT_SINCE_KERNEL,
   MEMBER_VISIBILITY_MAX_FIELDS,
   MEMBER_VISIBILITY_SINCE_KERNEL,
   memberVisibilityIssues,
   readMemberVisibility,
-  resolveVisibilityRoot,
-  visibilityRootOf,
+  resolveVisibilityChains,
 } from '../../schema/memberVisibility';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import type { LocalizedIssue } from './pluginReferences';
@@ -34,6 +34,7 @@ const ISSUE_MESSAGE: Record<MemberVisibilityIssueCode, string> = {
   'inherit-field-multi': '@core.marketplace/issue.member-visibility.inherit-field-multi',
   'inherit-parent-missing': '@core.marketplace/issue.member-visibility.inherit-parent-missing',
   'inherit-target': '@core.marketplace/issue.member-visibility.inherit-target',
+  'inherit-chain': '@core.marketplace/issue.member-visibility.inherit-chain',
 };
 
 /**
@@ -61,19 +62,32 @@ export const packageMemberVisibilityIssues = (pkg: MarketplacePlugin): Localized
       },
     })));
 
-  // A raiz que mora no PRÓPRIO pacote tem de nomear os próprios membros: herdar de uma tela sem
-  // restrição não restringe nada, e herdar de quem também herda é a cadeia, que ainda não existe (#61,
-  // fase 2) — na regra, as duas fechariam ou abririam calado. Raiz de fora do pacote é conferida em
-  // tempo de leitura, e a herança que não resolve FECHA.
+  // A cadeia dentro do PRÓPRIO pacote é seguida até a raiz última (#71): ela tem de nomear os próprios
+  // membros — herdar de uma tela sem restrição não restringe nada —, e a cadeia não pode dar volta nem
+  // passar de três saltos. Na regra, as duas coisas fechariam ou abririam caladas. A raiz de fora do
+  // pacote é conferida em tempo de leitura, e a herança que não resolve FECHA.
   const byKey = new Map((pkg.screens ?? []).map((screen) => [screen.key, screen]));
+  const chainScreens = (pkg.screens ?? []).map((screen) => ({
+    collection: screen.key,
+    spec: readMemberVisibility(screen.memberVisibility),
+    fields: screen.fields,
+    parentEntity: screen.parentEntity ?? null,
+    parentFieldKey: screen.parentFieldKey ?? null,
+  }));
+  const chains = resolveVisibilityChains(chainScreens);
   const targets = declared.flatMap((screen): LocalizedIssue[] => {
-    if (!isInheritedVisibility(readMemberVisibility(screen.memberVisibility))) return [];
-    const root = visibilityRootOf(readMemberVisibility(resolveVisibilityRoot(screen.memberVisibility, screen)));
-    const target = root ? byKey.get(root.collection) : undefined;
-    if (!target) return [];
-    const targetSpec = readMemberVisibility(target.memberVisibility);
-    return targetSpec === null || isInheritedVisibility(targetSpec)
-      ? [{ message: ISSUE_MESSAGE['inherit-target'], messageParams: { screen: screen.key, subject: target.key, max: '' } }]
+    if (!chains.has(screen.key)) return [];
+    const resolved = chains.get(screen.key);
+    if (resolved === null) {
+      // Só acusa a cadeia quando o salto imediato existe — o campo errado já foi acusado acima.
+      const firstOk = memberVisibilityIssues(screen.memberVisibility, screen.fields, screen).length === 0;
+      return firstOk ? [{ message: ISSUE_MESSAGE['inherit-chain'], messageParams: { screen: screen.key, subject: '', max: '3' } }] : [];
+    }
+    const root = resolved ? byKey.get(resolved.rootCollection) : undefined;
+    if (!root) return [];
+    const rootSpec = readMemberVisibility(root.memberVisibility);
+    return rootSpec === null || isInheritedVisibility(rootSpec)
+      ? [{ message: ISSUE_MESSAGE['inherit-target'], messageParams: { screen: screen.key, subject: root.key, max: '' } }]
       : [];
   });
 
@@ -92,5 +106,14 @@ export const packageMemberVisibilityIssues = (pkg: MarketplacePlugin): Localized
     }]
     : [];
 
-  return [...shape, ...targets, ...kernel, ...inheritKernel];
+  const chaining = declared.find((screen) => chains.get(screen.key)?.viaCollection !== undefined);
+  const chainKernel = chaining && kernel.length === 0 && inheritKernel.length === 0
+    && !rangeExcludesBelow(pkg.manifest.kernel ?? '', MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL)
+    ? [{
+      message: '@core.marketplace/issue.member-visibility.chain-kernel',
+      messageParams: { screen: chaining.key, minimum: MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL },
+    }]
+    : [];
+
+  return [...shape, ...targets, ...kernel, ...inheritKernel, ...chainKernel];
 };

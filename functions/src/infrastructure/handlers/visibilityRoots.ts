@@ -26,13 +26,14 @@ export const reconcileVisibilityRootsOnScreenChange = onDocumentWritten(
 );
 
 /**
- * Uma rodada por gravação no job; a rodada fecha gravando o avanço, e é essa gravação que acorda a
+ * Uma rodada por gravação no job — da passada de uma coleção ou da propagação de um registro (#71); a
+ * rodada fecha gravando o avanço, e é essa gravação que acorda a
  * seguinte. A que falha é reentregue (`retry`); a que passou do teto de idade é acordada pela próxima
  * conferência.
  */
 export const runVisibilityRootJob = onDocumentWritten(
   {
-    document: `tenants/{tenantId}/${VISIBILITY_ROOT_JOBS_COLLECTION}/{collection}`,
+    document: `tenants/{tenantId}/${VISIBILITY_ROOT_JOBS_COLLECTION}/{jobId}`,
     region: REGION,
     retry: true,
     timeoutSeconds: 300,
@@ -42,7 +43,7 @@ export const runVisibilityRootJob = onDocumentWritten(
     if (!after?.exists) return;
     if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
     const round = (after.data() as { round?: unknown }).round;
-    const { tenantId, collection } = event.params;
-    await runVisibilityRootRound(tenantId, collection, typeof round === 'number' ? round : 0, getDI().getVisibilityRootDeps());
+    const { tenantId, jobId } = event.params;
+    await runVisibilityRootRound(tenantId, jobId, typeof round === 'number' ? round : 0, getDI().getVisibilityRootDeps());
   },
 );

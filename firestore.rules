@@ -1188,14 +1188,23 @@ service cloud.firestore {
       // seria pôr o registro na raiz que se quer, não na que ele aponta. Quem grava tem de ver a raiz —
       // senão plantaria dado numa raiz alheia, que ele próprio não leria depois. A automação grava pelo
       // servidor, com a mesma derivação (`visibilityRootStamp`).
+      //
+      // Na CADEIA (#71), a referência aponta a fonte imediata (`viaCollection`), que também herda: o
+      // carimbo tem de ser o DELA — a entrada leva a empresa do lote. Custa a leitura da fonte, e só na
+      // gravação que cria ou move.
       function stampsVisibleRoot(spec, data) {
         let field = spec.get('rootField', null);
         let rootName = spec.get('rootCollection', null);
         return field is string
           && rootName is string
           && data.get('visibilityRoot', null) is string
-          && data.get('visibilityRoot', null) == data.get(field, null)
+          && data.get('visibilityRoot', null) == expectedRootOf(spec, data.get(field, null))
           && seesRootRecord(rootName, data.get('visibilityRoot', null));
+      }
+      function expectedRootOf(spec, reference) {
+        return spec.get('viaCollection', null) is string
+          ? get(/databases/$(database)/documents/tenants/$(tenantId)/$(spec.get('viaCollection', null))/$(reference)).data.get('visibilityRoot', null)
+          : reference;
       }
       function respectsVisibilityRootOnCreate(name) {
         let spec = memberVisibilityOf(name);

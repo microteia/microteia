@@ -1102,6 +1102,7 @@ class DIContainer {
     if (!this.visibilityRootDeps) {
       this.visibilityRootDeps = {
         repository: new FirebaseVisibilityRootRepository(getDb()),
+        schemaContext: (tenantId: string) => this.getScreenDefinitionCache().getSchemaContext(tenantId),
         freshSchemaContext: (tenantId: string) => this.getFreshSchemaContext(tenantId),
         now: () => Date.now(),
         logger: { warn: (message: string) => console.warn(`[visibility-root] ${message}`) },

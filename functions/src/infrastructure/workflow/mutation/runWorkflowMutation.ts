@@ -40,12 +40,14 @@ import {
   resolveEditWindow,
 } from '../../../domain/schema/editWindow';
 import {
+  crossRootReference,
+  deriveVisibilityRoot,
   readerSeesRecordThrough,
   resolveMemberVisibility,
+  sameRootReferences,
   VISIBILITY_ROOT_FIELD,
   visibilityLookupOf,
   visibilityRootOf,
-  visibilityRootStamp,
 } from '../../../domain/schema/memberVisibility';
 import type { VisibilityRootLoader } from '../../../domain/schema/memberVisibility';
 import { RecordKeyTakenError } from '../../../domain/repositories/IWorkflowMutationRepository';
@@ -262,6 +264,12 @@ const rootLoaderOf = (tenantId: string, deps: WorkflowMutationDeps): VisibilityR
   async (rootCollection, ids) => new Map(await Promise.all(ids.map(async (id) =>
     [id, await deps.mutationRepository.getById(tenantId, rootCollection, id)] as const)));
 
+/** O `visibilityRoot` gravado num registro — o que a cadeia copia e a conferência de mesma raiz compara. */
+const storedRootOf = (record: Record<string, unknown> | null): string | null => {
+  const value = record?.[VISIBILITY_ROOT_FIELD];
+  return typeof value === 'string' && value !== '' ? value : null;
+};
+
 /** O rótulo do campo, como `missingRequiredField` o devolve — o catálogo resolve o parâmetro. */
 const fieldLabel = (ctx: SchemaContext, collection: string, key: string): string => {
   const field = (resolveEntity(ctx, collection)?.fields ?? []).find((spec) => spec.key === key);
@@ -392,23 +400,26 @@ export async function runWorkflowUpsert(
   const numbered = resolveRecordSequences(ctx, collection);
   const fieldPayload = omitSequenceFields(buildFieldPayload(ruledSpec, target, ctx), numbered);
 
-  // A raiz da visibilidade herdada (#66) sai do PRÓPRIO registro — a referência à raiz —, nunca de quem
-  // grava: a automação sem pessoa, o agente, o portal e a semente chegam ao mesmo carimbo. Criar sem
-  // raiz é recusado; alterar só recusa quando esvazia a referência. Ao alterar, o carimbo vai sempre
-  // que difere do gravado — é também o que acerta o registro antigo que o backfill ainda não alcançou.
+  // A raiz da visibilidade herdada (#66) sai do PRÓPRIO registro — a referência à raiz, ou, na cadeia
+  // (#71), o carimbo da fonte imediata —, nunca de quem grava: a automação sem pessoa, o agente, o
+  // portal e a semente chegam ao mesmo carimbo. Criar sem raiz é recusado; alterar só recusa quando mexe
+  // na referência. Ao alterar, o carimbo vai sempre que difere do gravado — é também o que acerta o
+  // registro antigo que o backfill ainda não alcançou.
   const visibility = resolveMemberVisibility(ctx, collection);
   const visibilityRoot = visibilityRootOf(visibility);
-  const stamp = visibilityRootStamp(visibility, { ...(existing ?? {}), ...fieldPayload });
   const creating = !(id && existing);
   const touchesRoot = visibilityRoot !== null && visibilityRoot.field in fieldPayload;
-  if (stamp === null && (creating || touchesRoot)) {
+  const root = await deriveVisibilityRoot(visibility, { ...(existing ?? {}), ...fieldPayload }, async (source, sourceId) =>
+    storedRootOf(await deps.mutationRepository.getById(tenantId, source, sourceId)));
+  if (root === null && (creating || touchesRoot)) {
     return {
       ok: false,
       error: '@core.automation/mutation.upsert.visibility-root-required',
       errorParams: { field: fieldLabel(ctx, collection, visibilityRoot?.field ?? '') },
     };
   }
-  const restamps = !!stamp && (creating || existing?.[VISIBILITY_ROOT_FIELD] !== stamp[VISIBILITY_ROOT_FIELD]);
+  const stamp = typeof root === 'string' ? { [VISIBILITY_ROOT_FIELD]: root } : null;
+  const restamps = !!stamp && (creating || existing?.[VISIBILITY_ROOT_FIELD] !== root);
   // A pessoa por quem se grava (o agente) não põe o registro numa raiz que ela não vê — a regra do
   // Firestore recusa o mesmo ao formulário. A resposta não conta se a raiz existe.
   if (restamps && stamp && context.reader
@@ -418,6 +429,24 @@ export async function runWorkflowUpsert(
       error: '@core.automation/mutation.upsert.visibility-root-unseen',
       errorParams: { field: fieldLabel(ctx, collection, visibilityRoot?.field ?? '') },
     };
+  }
+  // A integridade de mesma raiz (#71): o campo tocado que aponta outra coleção da MESMA raiz tem de
+  // apontar para dentro dela. Vale também para a automação — é dado misturado, não sigilo.
+  if (typeof root === 'string') {
+    const crossing = await crossRootReference(
+      sameRootReferences(visibilityLookupOf(ctx), collection, resolveEntity(ctx, collection)?.fields ?? []),
+      fieldPayload,
+      root,
+      async (target, ids) => new Map(await Promise.all(ids.map(async (targetId) =>
+        [targetId, storedRootOf(await deps.mutationRepository.getById(tenantId, target, targetId))] as const))),
+    );
+    if (crossing) {
+      return {
+        ok: false,
+        error: '@core.automation/mutation.upsert.visibility-cross-root',
+        errorParams: { field: fieldLabel(ctx, collection, crossing) },
+      };
+    }
   }
   const payload = restamps && stamp ? { ...fieldPayload, ...stamp } : fieldPayload;
 

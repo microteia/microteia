@@ -17,7 +17,7 @@ afterAll(async () => { await env.cleanup(); });
 
 const NOTAS = ['notas.read', 'notas.create', 'notas.update'];
 const CLIENTES = ['clientes.read'];
-const OUTRAS = ['semraiz.read', 'cadeia.read', 'abertas.read'];
+const OUTRAS = ['semraiz.read', 'cadeia.read', 'abertas.read', 'itens.read', 'itens.create', 'itens.update'];
 
 /** A declaração como a instalação a grava: a herança e, ao lado, a raiz já resolvida. */
 const herdaDeCliente = { inheritFrom: { field: 'cliente' }, rootField: 'cliente', rootCollection: 'clientes' };
@@ -50,6 +50,13 @@ beforeEach(async () => {
           fields: [],
           memberVisibility: { inheritFrom: { field: 'nota' }, rootField: 'nota', rootCollection: 'notas' },
         },
+        // A cadeia RESOLVIDA (#71): o item herda da nota, que herda do cliente — a raiz é o cliente, e o
+        // carimbo do item é copiado da nota (`viaCollection`).
+        itens: {
+          titleSingular: 'Item',
+          fields: [],
+          memberVisibility: { inheritFrom: 'parent', rootField: 'nota', rootCollection: 'clientes', viaCollection: 'notas' },
+        },
         // Raiz sem restrição nenhuma: ler a raiz é ler o registro.
         livres: { titleSingular: 'Livre', fields: [] },
         abertas: {
@@ -72,6 +79,8 @@ beforeEach(async () => {
         'semraiz/x': { cliente: 'A', visibilityRoot: 'A' },
         'cadeia/x': { nota: 'a1', visibilityRoot: 'a1' },
         'livres/L': {},
+        'itens/i1': { nota: 'a1', visibilityRoot: 'A' },
+        'itens/i3': { nota: 'c1', visibilityRoot: 'C' },
         'abertas/x': { livre: 'L', visibilityRoot: 'L' },
       },
     },
@@ -194,5 +203,24 @@ describe('visibilidade herdada — o que não resolve fecha, a raiz aberta abre'
 
   it('a raiz sem restrição deixa ler quem lê a coleção', async () => {
     await assertSucceeds(getDoc(record('ana', 'abertas/x')));
+  });
+});
+
+describe('visibilidade herdada pela cadeia (#71)', () => {
+  it('lê o item cuja raiz última nomeia — a regra lê o cliente direto, a qualquer profundidade', async () => {
+    await assertSucceeds(getDoc(record('ana', 'itens/i1')));
+    await assertFails(getDoc(record('ana', 'itens/i3')));
+    await assertSucceeds(getDocs(query(collection(asUser(env, 'ana'), `tenants/${TENANT}/itens`), where('visibilityRoot', '==', 'A'))));
+  });
+
+  it('cria com o carimbo da nota; recusa o carimbo que não é o da nota', async () => {
+    await assertSucceeds(setDoc(record('ana', 'itens/novo'), { nota: 'a1', visibilityRoot: 'A' }));
+    await assertFails(setDoc(record('ana', 'itens/errado'), { nota: 'a1', visibilityRoot: 'B' }));
+    await assertFails(setDoc(record('ana', 'itens/alheio'), { nota: 'c1', visibilityRoot: 'C' }));
+  });
+
+  it('move para outra nota levando o carimbo dela; recusa o carimbo que não acompanha', async () => {
+    await assertSucceeds(updateDoc(record('ana', 'itens/i1'), { nota: 'b1', visibilityRoot: 'B' }));
+    await assertFails(updateDoc(record('ana', 'itens/i1'), { nota: 'a1', visibilityRoot: 'A2' }));
   });
 });

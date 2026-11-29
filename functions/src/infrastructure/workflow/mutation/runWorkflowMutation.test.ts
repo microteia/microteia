@@ -830,6 +830,53 @@ describe('visibilidade herdada na gravação (#66)', () => {
   });
 });
 
+describe('visibilidade herdada pela cadeia e mesma raiz (#71)', () => {
+  const ref = (key: string, label: string, refEntity: string) => ({ key, label, type: 'reference' as const, refEntity, required: false, order: 1, origin: 'plugin' as const });
+  const empresas: SchemaScreen = { id: 'empresas', titleSingular: 'Empresa', titleFieldKey: 'nome', fields: [ref('responsavel', 'Responsável', 'members')], memberVisibility: { userFields: ['responsavel'] } };
+  const lotes: SchemaScreen = {
+    id: 'lotes', titleSingular: 'Lote', titleFieldKey: 'nome', fields: [ref('empresa', 'Empresa', 'empresas')],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' },
+  };
+  const centros: SchemaScreen = {
+    id: 'centros', titleSingular: 'Centro', titleFieldKey: 'nome', fields: [ref('empresa', 'Empresa', 'empresas')],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' },
+  };
+  const lancamentos: SchemaScreen = {
+    id: 'lancamentos', titleSingular: 'Lançamento', titleFieldKey: 'memo', parentFieldKey: 'lote',
+    fields: [{ key: 'memo', label: 'Memo', type: 'text', required: false, order: 0, origin: 'plugin' }, ref('lote', 'Lote', 'lotes'), ref('centro', 'Centro de custo', 'centros')],
+    memberVisibility: { userFields: [], inheritFrom: 'parent', rootField: 'lote', rootCollection: 'empresas', viaCollection: 'lotes' },
+  };
+  const chainDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({ mutationRepository: repo, screenProvider: fakeScreenProvider([empresas, lotes, centros, lancamentos]) });
+  const seeded = () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('empresas', 'E1', { responsavel: 'ana' });
+    repo.seed('empresas', 'E2', { responsavel: 'bia' });
+    repo.seed('lotes', 'L1', { empresa: 'E1', visibilityRoot: 'E1' });
+    repo.seed('lotes', 'L0', { empresa: 'E1' });
+    repo.seed('centros', 'C1', { empresa: 'E1', visibilityRoot: 'E1' });
+    repo.seed('centros', 'C2', { empresa: 'E2', visibilityRoot: 'E2' });
+    return repo;
+  };
+
+  it('criar pela cadeia copia o carimbo da fonte', async () => {
+    const repo = seeded();
+    expect((await runWorkflowUpsert({ table: 'lancamentos', data: { memo: 'x', lote: 'L1' } } as UpsertSpec, context(), chainDeps(repo))).ok).toBe(true);
+    expect(repo.createCalls[0].data).toMatchObject({ lote: 'L1', visibilityRoot: 'E1' });
+  });
+
+  it('a fonte ainda sem carimbo não deixa criar — não há raiz para herdar', async () => {
+    expect(await runWorkflowUpsert({ table: 'lancamentos', data: { memo: 'x', lote: 'L0' } } as UpsertSpec, context(), chainDeps(seeded())))
+      .toEqual({ ok: false, error: '@core.automation/mutation.upsert.visibility-root-required', errorParams: { field: 'Lote' } });
+  });
+
+  it('o centro de custo de outra empresa é recusado, mesmo para a automação', async () => {
+    const repo = seeded();
+    expect(await runWorkflowUpsert({ table: 'lancamentos', data: { memo: 'x', lote: 'L1', centro: 'C2' } } as UpsertSpec, context(), chainDeps(repo)))
+      .toEqual({ ok: false, error: '@core.automation/mutation.upsert.visibility-cross-root', errorParams: { field: 'Centro de custo' } });
+    expect((await runWorkflowUpsert({ table: 'lancamentos', data: { memo: 'x', lote: 'L1', centro: 'C1' } } as UpsertSpec, context(), chainDeps(repo))).ok).toBe(true);
+  });
+});
+
 describe('número sequencial na gravação por automação, agente e portal', () => {
   const comunicacoes: SchemaScreen = {
     id: 'comunicacoes',
