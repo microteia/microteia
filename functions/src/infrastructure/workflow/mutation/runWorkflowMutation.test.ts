@@ -877,6 +877,42 @@ describe('visibilidade herdada pela cadeia e mesma raiz (#71)', () => {
   });
 });
 
+describe('chave e número por raiz (#72)', () => {
+  const empresas: SchemaScreen = { id: 'empresas', titleSingular: 'Empresa', titleFieldKey: 'nome', fields: [], memberVisibility: { userFields: ['responsavel'] } };
+  const funcionarios: SchemaScreen = {
+    id: 'funcionarios', titleSingular: 'Funcionário', titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'cpf', label: 'CPF', type: 'text', required: false, order: 1, origin: 'plugin' },
+      { key: 'matricula', label: 'Matrícula', type: 'text', required: false, order: 2, origin: 'plugin', autoValue: { pattern: '0000', sequence: { scope: 'root' } } },
+      { key: 'empresa', label: 'Empresa', type: 'reference', refEntity: 'empresas', required: false, order: 3, origin: 'plugin' },
+    ],
+    keys: [{ name: 'cpf', kind: 'unique', fields: ['cpf'], scope: 'root' }],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' },
+  };
+  const rootDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({ mutationRepository: repo, screenProvider: fakeScreenProvider([empresas, funcionarios]) });
+  const hire = (repo: FakeMutationRepository, cpf: string, empresa: string) =>
+    runWorkflowUpsert({ table: 'funcionarios', data: { nome: cpf, cpf, empresa } } as UpsertSpec, context(), rootDeps(repo));
+
+  it('o mesmo CPF em duas empresas passa; na mesma empresa, é recusado', async () => {
+    const repo = new FakeMutationRepository();
+    expect((await hire(repo, '123', 'E1')).ok).toBe(true);
+    expect((await hire(repo, '123', 'E2')).ok).toBe(true);
+    expect(await hire(repo, '123', 'E1')).toMatchObject({ ok: false, error: '@core.automation/mutation.upsert.key-conflict' });
+  });
+
+  it('a matrícula conta por empresa — um contador por raiz', async () => {
+    const repo = new FakeMutationRepository();
+    const numbers = [];
+    for (const [cpf, empresa] of [['1', 'E1'], ['2', 'E1'], ['3', 'E2']]) {
+      const outcome = await hire(repo, cpf, empresa);
+      numbers.push(outcome.ok ? `${empresa}:${String(outcome.value.record.matricula)}` : outcome.error);
+    }
+    expect(numbers).toEqual(['E1:0001', 'E1:0002', 'E2:0001']);
+    expect(repo.createCalls[0].sequences).toMatchObject([{ field: 'matricula', counterId: 'funcionarios|matricula|E1|' }]);
+  });
+});
+
 describe('número sequencial na gravação por automação, agente e portal', () => {
   const comunicacoes: SchemaScreen = {
     id: 'comunicacoes',

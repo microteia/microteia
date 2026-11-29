@@ -205,3 +205,26 @@ describe('recordSequenceIssues', () => {
     ).map((issue) => issue.code)).toEqual(['nested']);
   });
 });
+
+describe('sequência por raiz (#72)', () => {
+  const porEmpresa = sequenceField({ scope: 'root', resetBy: 'never', pattern: '000000', parentFieldKey: 'visibilityRoot' });
+
+  it('lê o escopo root e conta pelo carimbo da raiz', () => {
+    expect(readAutoValueSequence({ sequence: { scope: 'root' } })).toEqual({ scope: 'root', resetBy: 'never' });
+    expect(recordSequenceFields([{ key: 'numero', type: 'text', autoValue: { pattern: '000000', sequence: { scope: 'root' } } as { pattern: string } }], 'lote')[0]?.parentFieldKey)
+      .toBe('visibilityRoot');
+  });
+
+  it('um contador por empresa; sem raiz, a lacuna', () => {
+    const at = new Date('2026-11-29T12:00:00Z');
+    const e1 = planRecordSequences([porEmpresa], { visibilityRoot: 'E1' }, 'notas', at, 'UTC').entries[0]?.counterId;
+    const e2 = planRecordSequences([porEmpresa], { visibilityRoot: 'E2' }, 'notas', at, 'UTC').entries[0]?.counterId;
+    expect(e1).not.toBe(e2);
+    expect(planRecordSequences([porEmpresa], {}, 'notas', at, 'UTC').gaps).toEqual([{ field: 'protocolo', parentField: 'visibilityRoot' }]);
+  });
+
+  it('a validação recusa o escopo root numa tela que não herda', () => {
+    expect(recordSequenceIssues([{ key: 'n', type: 'text', autoValue: { pattern: '000000', sequence: { scope: 'root' } } }], { hasParent: false, inheritsVisibility: false }))
+      .toEqual([{ code: 'scope-needs-root', field: 'n' }]);
+  });
+});

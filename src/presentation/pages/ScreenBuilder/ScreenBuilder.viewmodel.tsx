@@ -364,6 +364,7 @@ const SEQUENCE_ISSUE_KEYS: Record<RecordSequenceIssueCode, string> = {
   'pattern-numeric': 'field.sequence.error.invalid',
   'pattern-year': 'field.sequence.error.pattern-year',
   'scope-needs-parent': 'field.sequence.error.scope-needs-parent',
+  'scope-needs-root': 'field.sequence.error.scope-needs-root',
 };
 
 /** O que a seção "Numeração" do campo precisa para se desenhar. */

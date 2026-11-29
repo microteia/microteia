@@ -489,15 +489,16 @@ export class FirebaseRecordRepository implements IRecordRepository {
     recordId?: string,
   ): Promise<EntityRecord> {
     const sequences = recordSequencesFor(collection);
-    const ruled = applyRecordRules(collection, omitSequenceFields(stripIdentity(data), sequences));
+    const applied = applyRecordRules(collection, omitSequenceFields(stripIdentity(data), sequences));
+    // A raiz vem ANTES das chaves e dos números: o escopo `root` (#72) é delimitado pelo carimbo.
+    const loaders = visibilityLoaders(tenantId);
+    const stamp = await visibilityRootStampFor(collection, applied, applied, loaders.source, loaders.roots);
+    const ruled = { ...applied, ...stamp };
     const plan = planRecordKeysFor(collection, ruled);
     if (plan.gaps.length > 0) throw new RecordKeyMissingError(collection, plan.gaps);
 
-    const loaders = visibilityLoaders(tenantId);
-    const stamp = await visibilityRootStampFor(collection, ruled, ruled, loaders.source, loaders.roots);
     const payload = {
       ...ruled,
-      ...stamp,
       ...(plan.entries.length > 0 ? { [RECORD_KEY_REFS_FIELD]: recordKeyRefs(plan.entries) } : {}),
       [RECORD_CREATED_VIA_FIELD]: RECORD_VIA_UI,
       createdAt: serverTimestamp(),

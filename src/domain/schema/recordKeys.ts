@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import type { FieldRulePresetCatalog } from './fieldRulePresets';
+import { VISIBILITY_ROOT_FIELD } from './memberVisibility';
 import type { LocalizedMessage } from './i18n/localizedMessage';
 import { applyFormatOps, CORE_FIELD_RULE_PRESET_CATALOG, isEmptyRuleValue } from './fieldRulePresets';
 
@@ -31,7 +32,7 @@ export type RecordKeyKind = (typeof RECORD_KEY_KINDS)[number];
  * registro-pai — o item nº 1 de cada pedido, que é o caso composto mais comum e que um escopo só de
  * escritório tornaria impossível de declarar sem repetir o id do pai em toda chave.
  */
-export const RECORD_KEY_SCOPES = ['tenant', 'parent'] as const;
+export const RECORD_KEY_SCOPES = ['tenant', 'parent', 'root'] as const;
 export type RecordKeyScope = (typeof RECORD_KEY_SCOPES)[number];
 
 /**
@@ -112,7 +113,15 @@ export const scopeRecordKeys = (
   keys: readonly RecordKeySpec[],
   parentFieldKey: string | null,
 ): ScopedRecordKeySpec[] =>
-  keys.map((key) => ({ ...key, parentFieldKey: key.scope === 'parent' ? parentFieldKey : null }));
+  keys.map((key) => ({ ...key, parentFieldKey: scopeFieldOf(key.scope, parentFieldKey) }));
+
+/**
+ * O campo cujo valor delimita a chave: o vínculo com o pai no escopo `parent`, e a raiz da visibilidade
+ * herdada (`visibilityRoot`, #72) no escopo `root` — o mesmo mecanismo, com o carimbo que a gravação já
+ * põe em todo registro de uma tela que herda.
+ */
+const scopeFieldOf = (scope: RecordKeyScope | undefined, parentFieldKey: string | null): string | null =>
+  scope === 'parent' ? parentFieldKey : scope === 'root' ? VISIBILITY_ROOT_FIELD : null;
 
 /**
  * A coleção das reservas, sob o tenant. É a generalização de `/nicknames`: o valor vira o ID de um
@@ -266,7 +275,7 @@ const sameValues = (left: readonly string[], right: readonly string[]): boolean 
  * aplicado a um id de documento juntaria pais diferentes.
  */
 const recordKeyParent = (key: ScopedRecordKeySpec, data: Record<string, unknown>): string | null => {
-  if (key.scope !== 'parent') return null;
+  if (key.scope !== 'parent' && key.scope !== 'root') return null;
   const raw = key.parentFieldKey ? data[key.parentFieldKey] : undefined;
   return typeof raw === 'string' ? raw.trim() : '';
 };
@@ -388,6 +397,8 @@ export interface RecordKeyContext {
   unstoredFieldKeys?: ReadonlySet<string>;
   /** A tela tem vínculo com um pai? É o que o escopo `parent` exige. */
   hasParent?: boolean;
+  /** A tela herda a visibilidade de uma raiz? É o que o escopo `root` exige. */
+  inheritsVisibility?: boolean;
   /** As formatações que existem nesta instalação — o catálogo, com o que as extensões trouxeram. */
   presetKeys?: ReadonlySet<string>;
 }
@@ -461,6 +472,9 @@ export const recordKeyIssues = (
 
     if (key.scope === 'parent' && ctx.hasParent === false) {
       issues.push({ keyName: name, message: '@core.records/key.error.scope-needs-parent' });
+    }
+    if (key.scope === 'root' && ctx.inheritsVisibility === false) {
+      issues.push({ keyName: name, message: '@core.records/key.error.scope-needs-root' });
     }
 
     const preset = key.normalize?.formatPreset;

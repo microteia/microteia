@@ -14,6 +14,7 @@ const ISSUE_MESSAGE: Record<RecordSequenceIssueCode, string> = {
   'pattern-numeric': '@core.marketplace/issue.record-sequence.pattern-numeric',
   'pattern-year': '@core.marketplace/issue.record-sequence.pattern-year',
   'scope-needs-parent': '@core.marketplace/issue.record-sequence.scope-needs-parent',
+  'scope-needs-root': '@core.marketplace/issue.record-sequence.scope-needs-root',
 };
 
 /**
@@ -35,12 +36,13 @@ export const packageRecordSequenceIssues = (pkg: MarketplacePlugin): LocalizedIs
       screen: screen.key,
       fields: screen.fields,
       hasParent: !!screen.parentFieldKey,
+      inheritsVisibility: !!screen.memberVisibility?.inheritFrom,
     })),
-    ...(pkg.screenPatches ?? []).map((patch) => ({ screen: patch.target, fields: patch.fields, hasParent: true })),
+    ...(pkg.screenPatches ?? []).map((patch) => ({ screen: patch.target, fields: patch.fields, hasParent: true, inheritsVisibility: undefined })),
   ];
 
   const shape = owners.flatMap((owner) =>
-    recordSequenceIssues(owner.fields, { hasParent: owner.hasParent }).map((issue): LocalizedIssue => ({
+    recordSequenceIssues(owner.fields, { hasParent: owner.hasParent, inheritsVisibility: owner.inheritsVisibility }).map((issue): LocalizedIssue => ({
       message: ISSUE_MESSAGE[issue.code],
       messageParams: { screen: owner.screen, field: issue.field },
     })));

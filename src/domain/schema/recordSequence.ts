@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import { wallClockInTimeZone } from './i18n/timeZone';
+import { VISIBILITY_ROOT_FIELD } from './memberVisibility';
 
 /**
  * A SEQUÊNCIA de um campo: o número que o registro recebe ao NASCER, contado por um contador que
@@ -25,14 +26,14 @@ import { wallClockInTimeZone } from './i18n/timeZone';
  * corrida. O contador responde as duas perguntas num documento só, e a regra do Firestore impede
  * que ele recue, salte ou seja apagado.
  */
-export const RECORD_SEQUENCE_SCOPES = ['tenant', 'parent'] as const;
+export const RECORD_SEQUENCE_SCOPES = ['tenant', 'parent', 'root'] as const;
 export type RecordSequenceScope = (typeof RECORD_SEQUENCE_SCOPES)[number];
 
 export const RECORD_SEQUENCE_RESETS = ['never', 'year'] as const;
 export type RecordSequenceReset = (typeof RECORD_SEQUENCE_RESETS)[number];
 
 export interface AutoValueSequence {
-  /** `tenant` (padrão): um contador para o escritório. `parent`: um por registro-pai. */
+  /** `tenant` (padrão): um contador para o escritório. `parent`: um por registro-pai. `root`: um por raiz da visibilidade herdada. */
   scope?: RecordSequenceScope;
   /** `never` (padrão): conta para sempre. `year`: recomeça em 1 a cada ano, no fuso do escritório. */
   resetBy?: RecordSequenceReset;
@@ -73,7 +74,7 @@ export const readAutoValueSequence = (
   if (sequence === null || typeof sequence !== 'object' || Array.isArray(sequence)) return null;
   const raw = sequence as { scope?: unknown; resetBy?: unknown };
   return {
-    scope: raw.scope === 'parent' ? 'parent' : 'tenant',
+    scope: raw.scope === 'parent' || raw.scope === 'root' ? raw.scope : 'tenant',
     resetBy: raw.resetBy === 'year' ? 'year' : 'never',
   };
 };
@@ -114,7 +115,8 @@ export const recordSequenceFields = (
       scope: sequence.scope,
       resetBy: sequence.resetBy,
       numeric: spec.type === 'number',
-      parentFieldKey: sequence.scope === 'parent' ? parentFieldKey : null,
+      // No escopo `root` (#72), o contador é por raiz da visibilidade herdada: o carimbo do registro.
+      parentFieldKey: sequence.scope === 'parent' ? parentFieldKey : sequence.scope === 'root' ? VISIBILITY_ROOT_FIELD : null,
     }];
   });
 
@@ -180,7 +182,7 @@ export const planRecordSequences = (
   const gaps: RecordSequenceGap[] = [];
   for (const field of fields) {
     let parent = '';
-    if (field.scope === 'parent') {
+    if (field.scope === 'parent' || field.scope === 'root') {
       parent = field.parentFieldKey ? parentSegment(record[field.parentFieldKey]) : '';
       if (!parent) {
         gaps.push({ field: field.key, parentField: field.parentFieldKey ?? '' });
@@ -267,7 +269,8 @@ export type RecordSequenceIssueCode =
   | 'pattern-slot'
   | 'pattern-numeric'
   | 'pattern-year'
-  | 'scope-needs-parent';
+  | 'scope-needs-parent'
+  | 'scope-needs-root';
 
 export interface RecordSequenceIssue {
   code: RecordSequenceIssueCode;
@@ -287,7 +290,7 @@ const countNumberSlots = (pattern: string): number =>
  */
 export const recordSequenceIssues = (
   fields: readonly { key: string; type?: string; autoValue?: unknown }[],
-  ctx: { hasParent: boolean },
+  ctx: { hasParent: boolean; inheritsVisibility?: boolean },
 ): RecordSequenceIssue[] => {
   const issues: RecordSequenceIssue[] = [];
   for (const field of fields) {
@@ -323,6 +326,9 @@ export const recordSequenceIssues = (
     }
     if (sequence.scope === 'parent' && !ctx.hasParent) {
       issues.push({ code: 'scope-needs-parent', field: field.key });
+    }
+    if (sequence.scope === 'root' && ctx.inheritsVisibility === false) {
+      issues.push({ code: 'scope-needs-root', field: field.key });
     }
   }
   return issues;

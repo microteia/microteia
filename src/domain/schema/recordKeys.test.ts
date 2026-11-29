@@ -369,3 +369,35 @@ describe('recordKeyIssues', () => {
     expect(recordKeyIssues([key({ normalize: { formatPreset: 'cpf' } })], ctx)).toEqual([]);
   });
 });
+
+describe('planRecordKeys — escopo root (#72)', () => {
+  // O CPF do funcionário: único dentro de cada empresa cliente, repetível entre empresas.
+  const [cpf] = scopeRecordKeys([{ name: 'cpf', kind: 'unique', fields: ['cpf'], scope: 'root', sparse: false }], 'empresa');
+  const keyIdOf = (data: Record<string, unknown>) => planRecordKeys([cpf], data, 'funcionarios').entries[0]?.keyId;
+
+  it('a raiz delimitada é o carimbo da visibilidade herdada, não o vínculo com o pai', () => {
+    expect(cpf.parentFieldKey).toBe('visibilityRoot');
+  });
+
+  it('o mesmo CPF em duas empresas são duas reservas; na mesma empresa, a mesma', () => {
+    expect(keyIdOf({ cpf: '123', visibilityRoot: 'E1' })).not.toBe(keyIdOf({ cpf: '123', visibilityRoot: 'E2' }));
+    expect(keyIdOf({ cpf: '123', visibilityRoot: 'E1' })).toBe(keyIdOf({ cpf: '123', visibilityRoot: 'E1', nome: 'outro' }));
+  });
+
+  it('sem raiz carimbada, a chave está incompleta', () => {
+    expect(planRecordKeys([cpf], { cpf: '123' }, 'funcionarios').gaps).toEqual([{ name: 'cpf', fields: ['visibilityRoot'] }]);
+  });
+
+  it('mudar de raiz é outra reserva: a da raiz antiga é solta', () => {
+    const plan = planRecordKeys([cpf], { cpf: '123', visibilityRoot: 'E2' }, 'funcionarios', undefined, { cpf: '123', visibilityRoot: 'E1' });
+    expect(plan.held).toEqual([]);
+    expect(plan.entries[0]?.keyId).toBe(keyIdOf({ cpf: '123', visibilityRoot: 'E2' }));
+  });
+
+  it('a validação recusa o escopo root numa tela que não herda', () => {
+    const issues = recordKeyIssues([{ name: 'cpf', kind: 'unique', fields: ['cpf'], scope: 'root' }], {
+      fieldKeys: new Set(['cpf']), inheritsVisibility: false,
+    });
+    expect(issues.map((issue) => issue.message)).toContain('@core.records/key.error.scope-needs-root');
+  });
+});

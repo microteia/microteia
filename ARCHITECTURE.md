@@ -17419,7 +17419,7 @@ varredura de adoção conseguem ler sem que cada um remonte a verdade a partir d
 | `kind: 'unique'` | proíbe o segundo registro com o valor |
 | `kind: 'primary'` | isso, e mais: a chave vira ENDEREÇO — `upsert` idempotente por chave natural, vínculo estável. No máximo uma, e nunca esparsa |
 | `fields` | campos da própria tela, na ORDEM — que é parte do valor |
-| `scope` | `tenant` (padrão) ou `parent` — o item nº 1 de CADA pedido; exige `parentFieldKey` |
+| `scope` | `tenant` (padrão), `parent` — o item nº 1 de CADA pedido; exige `parentFieldKey` —, ou `root` (#72) — o CPF único dentro de CADA empresa cliente; exige `memberVisibility.inheritFrom` |
 | `normalize` | `trim` (padrão ligado), `caseInsensitive`, `formatPreset` (`digits` iguala `123.456` e `123456`) |
 | `sparse` | padrão ligado: sem valor não reserva nada, e quarenta cadastros de CPF vazio não colidem no vazio |
 | `status` | **ignorado** (mantido no tipo por compatibilidade). Se a chave vale sobre os registros antigos é estado da adoção, não declaração — ver "Adoção" |
@@ -17699,7 +17699,7 @@ consultar tem corrida. A tela agora **declara**, no próprio campo:
 
 | propriedade | o que decide |
 |---|---|
-| `sequence.scope` | `tenant` (padrão): um contador para o escritório. `parent`: um por registro-pai — exige `parentFieldKey` |
+| `sequence.scope` | `tenant` (padrão): um contador para o escritório. `parent`: um por registro-pai — exige `parentFieldKey`. `root` (#72): um por raiz da visibilidade herdada — exige `memberVisibility.inheritFrom`, e o contador leva o `visibilityRoot` do registro no lugar do pai |
 | `sequence.resetBy` | `never` (padrão) ou `year`: recomeça em 1 a cada ano, no fuso do escritório. Exige `YYYY` no padrão |
 | `pattern` | `YYYY` é o ano; a ÚNICA sequência de `0` é o número, com os zeros como largura MÍNIMA (nunca corta: cortar repetiria). Vazio = o número puro |
 
@@ -18226,6 +18226,19 @@ carimbo sai dela) e a referência à própria raiz (apontar outra empresa é dad
 (`CrossRootReferenceError`) e `runWorkflowUpsert` (`mutation.upsert.visibility-cross-root`) recusam, e
 só os campos que a gravação TOCA são conferidos. É integridade, não segurança: a regra não a cobra (custaria
 uma leitura por campo), e quem lê continua governado pela regra.
+
+### Chave e número por raiz (#72)
+
+`keys[].scope: 'root'` e `autoValue.sequence.scope: 'root'` delimitam pela raiz da visibilidade herdada: o
+CPF único dentro de cada empresa cliente (a mesma pessoa pode ser funcionária de duas), a matrícula
+contada por empresa. É o mesmo mecanismo do escopo `parent`, com outro campo: `scopeRecordKeys` e
+`recordSequenceFields` apontam `visibilityRoot` no lugar do vínculo com o pai, e o id da reserva e o do
+contador levam a raiz. Por isso a raiz é derivada ANTES de planejar chaves e números — no formulário e em
+`runWorkflowUpsert`. A validação recusa o escopo numa tela que não herda (`key.error.scope-needs-root`,
+`scope-needs-root`). Mover o registro para outra raiz reserva a chave na nova (ou recusa a duplicata ali);
+o número já atribuído não muda. Um carimbo trocado pela PROPAGAÇÃO não regrava o registro, e a reserva da
+raiz antiga fica até a próxima gravação dele — a varredura de adoção a mostra como mostra a chave
+declarada sobre duplicatas.
 
 ### O que NÃO esconde — dito com todas as letras
 
