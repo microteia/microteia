@@ -15,20 +15,12 @@ export const makeSubscribeDefaultExtensionsOnboardingUseCase = (
   execute: (tenantId, onChange, onError) => repo.subscribe(tenantId, onChange, onError),
 });
 
-export type SettleDefaultExtensionUseCase = {
-  execute: (tenantId: string, pluginId: string, outcome: 'installed' | 'deferred') => Promise<void>;
+export type ResumeDefaultExtensionsOnboardingUseCase = {
+  execute: (tenantId: string) => Promise<void>;
 };
 
-export const makeSettleDefaultExtensionUseCase = (repo: IExtensionOnboardingRepository): SettleDefaultExtensionUseCase => ({
-  execute: (tenantId, pluginId, outcome) => repo.settle(tenantId, pluginId, outcome),
-});
-
-export type StartDefaultExtensionsOnboardingUseCase = {
-  execute: (tenantId: string) => Promise<{ windowEndsAt: number | null }>;
-};
-
-export const makeStartDefaultExtensionsOnboardingUseCase = (
+export const makeResumeDefaultExtensionsOnboardingUseCase = (
   repo: IExtensionOnboardingRepository,
-): StartDefaultExtensionsOnboardingUseCase => ({
-  execute: (tenantId) => repo.start(tenantId),
+): ResumeDefaultExtensionsOnboardingUseCase => ({
+  execute: (tenantId) => repo.resume(tenantId),
 });

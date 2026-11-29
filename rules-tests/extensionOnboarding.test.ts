@@ -5,8 +5,7 @@ import { OTHER_TENANT, TENANT, asUser, seed, testEnv } from './helpers';
 
 /**
  * `extension_onboarding/defaults` — as extensões PADRÃO que o escritório novo ainda tem a instalar. O
- * servidor a cria na criação do escritório; o navegador de quem instala tira dela o que concluiu. Ela
- * só NOMEIA extensões do catálogo, e instalar continua exigindo a permissão: forjá-la não dá nada.
+ * servidor a cria na criação do escritório e a instala (#59, fase 3); o navegador só a acompanha.
  */
 let env: RulesTestEnvironment;
 
@@ -41,11 +40,13 @@ describe('a lista de extensões padrão do escritório novo', () => {
     await assertFails(getDoc(onboarding('deFora')));
   });
 
-  it('quem instala extensões tira da lista o que concluiu, ou o adia', async () => {
-    await assertSucceeds(updateDoc(onboarding('gestor'), { pending: ['com.acme.b'], failed: ['com.acme.a'] }));
+  it('nem quem instala extensões grava nela — a lista é a trava da instalação do servidor', async () => {
+    await assertFails(updateDoc(onboarding('gestor'), { pending: ['com.acme.b'], failed: ['com.acme.a'] }));
+    await assertFails(updateDoc(onboarding('gestor'), { installing: null }));
+    await assertFails(deleteDoc(onboarding('gestor')));
   });
 
-  it('o membro sem a permissão não mexe nela', async () => {
+  it('o membro sem a permissão também não', async () => {
     await assertFails(updateDoc(onboarding('membro'), { pending: [] }));
   });
 
@@ -53,14 +54,5 @@ describe('a lista de extensões padrão do escritório novo', () => {
     await assertFails(setDoc(doc(asUser(env, 'deFora'), `tenants/${OTHER_TENANT}/extension_onboarding/defaults`), {
       pending: ['com.acme.a'], failed: [],
     }));
-  });
-
-  it('não aceita campo fora do formato', async () => {
-    await assertFails(updateDoc(onboarding('gestor'), { pending: 'com.acme.a' }));
-    await assertFails(updateDoc(onboarding('gestor'), { extra: true }));
-  });
-
-  it('quem instala a apaga quando acabou', async () => {
-    await assertSucceeds(deleteDoc(onboarding('gestor')));
   });
 });

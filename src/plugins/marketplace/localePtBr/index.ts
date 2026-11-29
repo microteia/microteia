@@ -53,7 +53,7 @@ const bundle = (namespace: string, messages: Record<string, string>): MessageBun
  *
  * Mudou o conteúdo, a impressão muda; o gate para e cobra o `version` junto.
  */
-export const PT_BR_MESSAGES_FINGERPRINT = '2aa167bf54e1';
+export const PT_BR_MESSAGES_FINGERPRINT = 'fc116eed44bb';
 
 export const localePtBrPlugin: MarketplacePlugin = {
   summary:

@@ -32,8 +32,8 @@ export interface DefaultExtensionsOnboarding {
   /** Na ordem de instalação: dependência antes de quem depende dela. */
   pending: string[];
   /**
-   * As que não foram instaladas — falharam e quem instalava seguiu sem elas, ou saíram do catálogo depois
-   * de o escritório nascer. Ficam como registro; instalá-las depois é pela tela de Extensões, como qualquer outra.
+   * As que não foram instaladas — a instalação recusou, ou elas saíram do catálogo depois de o
+   * escritório nascer. Ficam como registro; instalá-las depois é pela tela de Extensões, como qualquer outra.
    */
   failed: string[];
   /**
@@ -42,7 +42,30 @@ export interface DefaultExtensionsOnboarding {
    * vale para o dono: ver `onboardingPlanWindowEnd`. Ausente enquanto ninguém começou.
    */
   startedAt?: number;
+  /**
+   * A extensão que o servidor está instalando agora, e desde quando (epoch em ms) — #59, fase 3. É a
+   * trava da corrente: cada passo instala UMA e grava o documento, e essa gravação dispara o passo
+   * seguinte. Um segundo disparo do mesmo evento encontra a trava e sai, em vez de instalar a mesma
+   * extensão em paralelo (o "id já em uso" que o portão do navegador conheceu).
+   */
+  installing?: { id: string; at: number };
+  /**
+   * Por que cada extensão de `failed` não entrou, como REFERÊNCIA de mensagem — o servidor não espera
+   * ninguém decidir "tentar de novo", então o motivo fica gravado para quem chega depois.
+   */
+  failures?: Record<string, LocalizedMessage>;
 }
+
+/**
+ * Depois de quanto tempo a trava de um passo é dada por abandonada: o teto da instalação no servidor
+ * (`INSTALL_EXTENSION_TIMEOUT_SECONDS`, 540 s) com folga. Antes disso, um passo que caiu no meio só é
+ * retomado quando o prazo vence e alguém do escritório reabre o portão.
+ */
+export const ONBOARDING_LOCK_STALE_MS = 10 * 60 * 1000;
+
+/** A trava ainda vale — o passo que a gravou pode estar instalando. */
+export const onboardingLockHeld = (onboarding: DefaultExtensionsOnboarding | null, now: number): boolean =>
+  onboarding?.installing !== undefined && now - onboarding.installing.at < ONBOARDING_LOCK_STALE_MS;
 
 /**
  * Quanto dura, no máximo, a janela de instalação (#28).
@@ -51,6 +74,10 @@ export interface DefaultExtensionsOnboarding {
  * ações e relatórios — o que o plano padrão pode justamente negar. O normal é ela fechar em minutos,
  * quando a lista esvazia. O prazo é o teto para o caso em que ela não esvazia: a instalação abandonada
  * no meio, ou alguém segurando a lista cheia por chamada direta à API para ficar sem o limite do plano.
+ *
+ * Desde a #59 (fase 3) a lista é instalada pelo SERVIDOR, que não passa pelas Rules nem pelo teto do
+ * plano, e nada mais grava `startedAt`: a janela só ainda se abre para o escritório que a começou antes
+ * disso, e fecha sozinha no prazo.
  */
 export const PLAN_ONBOARDING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -91,7 +118,36 @@ export const defaultExtensionsOnboardingOf = (data: unknown): DefaultExtensionsO
   const ids = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
   const startedAt = millisOf(fields.startedAt);
-  return { pending: ids(fields.pending), failed: ids(fields.failed), ...(startedAt === undefined ? {} : { startedAt }) };
+  const installing = installingOf(fields.installing);
+  const failures = failuresOf(fields.failures);
+  return {
+    pending: ids(fields.pending),
+    failed: ids(fields.failed),
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(installing ? { installing } : {}),
+    ...(failures ? { failures } : {}),
+  };
+};
+
+const installingOf = (value: unknown): { id: string; at: number } | undefined => {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { id, at } = value as Record<string, unknown>;
+  const millis = millisOf(at);
+  return typeof id === 'string' && id !== '' && millis !== undefined ? { id, at: millis } : undefined;
+};
+
+const failuresOf = (value: unknown): Record<string, LocalizedMessage> | undefined => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>).flatMap(([id, raw]): [string, LocalizedMessage][] => {
+    const fields = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
+    if (typeof fields.message !== 'string') return [];
+    const params = typeof fields.messageParams === 'object' && fields.messageParams !== null
+      ? Object.fromEntries(Object.entries(fields.messageParams as Record<string, unknown>)
+        .filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : undefined;
+    return [[id, params ? { message: fields.message, messageParams: params } : { message: fields.message }]];
+  });
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 };
 
 /** Um teto para a lista: cada uma é uma instalação que a pessoa espera, na primeira entrada. */
@@ -167,10 +223,10 @@ export const defaultUnmarkIssues = (
  * depende dela, porque a instalação recusa a extensão cuja dependência ainda não está lá. Dependência
  * embutida ou do kernel não entra na lista — quem instala a resolve.
  *
- * O id marcado que NÃO está no catálogo é embutida: o servidor não conhece o bundle, e o catálogo é o
- * único lugar de onde uma não embutida viria — as Rules recusam obsoletar ou apagar uma padrão, e
- * marcar exige aprovada. Quem confere é o navegador, que tem o bundle: o id que ele não achar é
- * adiado, como o que saiu do catálogo.
+ * O id marcado que NÃO está no catálogo é embutida: o catálogo é o único lugar de onde uma não
+ * embutida viria — as Rules recusam obsoletar ou apagar uma padrão, e marcar exige aprovada. Quem
+ * confere é o passo que a instala, com a cópia dos embutidos que viaja com as functions: o id que ele
+ * não achar é adiado, como o que saiu do catálogo.
  *
  * As embutidas vêm PRIMEIRO, e o motivo é o pacote de tradução: a semente é resolvida no servidor no
  * instante em que é gravada, e uma extensão do catálogo cujos textos ele traduz semearia sem a

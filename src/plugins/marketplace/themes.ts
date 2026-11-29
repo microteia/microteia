@@ -1,6 +1,6 @@
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
-import type { ThemeSpec } from '../../domain/schema/theme';
-import { themeContribution } from '../../domain/schema/theme';
+import type { ThemeSpec } from '../../domain/schema/theme/themeSpec';
+import { themeContribution } from '../../domain/schema/theme/extensionPoints';
 
 /**
  * As paletas que o sistema já tinha, agora como EXTENSÕES.

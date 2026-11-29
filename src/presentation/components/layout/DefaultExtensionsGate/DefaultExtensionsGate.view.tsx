@@ -29,21 +29,28 @@ const GateCard: React.FC<{ vm: DefaultExtensionsGateViewModel }> = ({ vm }) => {
   return (
     <S.Page>
       <S.Card role="status" aria-live="polite">
-        <S.Header><RiPuzzle2Line size={22} /><S.Title>{t('onboarding.title')}</S.Title></S.Header>
-        <S.Lead>{t('onboarding.lead')}</S.Lead>
-        {vm.failure ? (
+        <S.Header>
+          <RiPuzzle2Line size={22} />
+          <S.Title>{vm.finished ? t('onboarding.done.title') : t('onboarding.title')}</S.Title>
+        </S.Header>
+        {vm.finished ? (
           <>
-            <S.Error role="alert">{t('onboarding.failed', { ...vm.failure.params, name: vm.failure.name })}</S.Error>
+            <S.Lead>{t('onboarding.done.lead')}</S.Lead>
+            {vm.failures.map((failure) => (
+              <S.Error key={failure.id} role="alert">{t('onboarding.failed', { ...failure.params, name: failure.name })}</S.Error>
+            ))}
             <S.Actions>
-              <Button type="button" variant="ghost" onClick={() => void vm.skip()}>{t('onboarding.skip')}</Button>
-              <Button type="button" onClick={vm.retry}>{t('onboarding.retry')}</Button>
+              <Button type="button" onClick={vm.dismiss}>{t('onboarding.continue')}</Button>
             </S.Actions>
           </>
         ) : (
-          <S.Progress>
-            <Spinner size={18} />
-            {t('onboarding.progress', { done: String(vm.done + 1), total: String(vm.total), name: vm.currentName })}
-          </S.Progress>
+          <>
+            <S.Lead>{t('onboarding.lead')}</S.Lead>
+            <S.Progress>
+              <Spinner size={18} />
+              {t('onboarding.progress', { done: String(vm.done + 1), total: String(vm.total), name: vm.currentName })}
+            </S.Progress>
+          </>
         )}
       </S.Card>
     </S.Page>

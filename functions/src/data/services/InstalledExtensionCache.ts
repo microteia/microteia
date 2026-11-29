@@ -26,6 +26,7 @@ import {
 } from '../../domain/schema/dataExtensionPoints';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
 import type { LookupProviderSpec } from '../../domain/schema/lookupProviderSpec';
+import { RevisionedTenantCache, SCHEMA_CACHE_TTL_MS, SCHEMA_REVISION_CHECK_MS } from './schemaRevision';
 
 const THEME_POINTS = new Set([THEME_DEFINITION_POINT, THEME_TOKENS_POINT]);
 
@@ -59,12 +60,9 @@ interface CacheEntry {
   extensionSteps: ExtensionStep[];
   /** TODAS as instaladas, ligadas ou não: é o que separa "extensão desligada" de "extensão ausente". */
   installedPluginIds: Set<string>;
-  loadedAt: number;
 }
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
-
-const DEFAULT_TTL_MS = 5 * 60_000;
 
 /**
  * Os namespaces do KERNEL que o portal desenha, e cuja tradução ele recebe de qualquer extensão ligada
@@ -93,16 +91,25 @@ export const PORTAL_KERNEL_MESSAGE_NAMESPACES: ReadonlySet<string> = new Set(['c
  * bifurcar a extensão para um pacote próprio continua sendo atendido sem alterar o núcleo.
  */
 export class InstalledExtensionCache {
-  private readonly entries = new Map<string, CacheEntry>();
+  /**
+   * Conferido contra o carimbo de revisão, que sobe também a cada gravação de `installed_extensions`
+   * (#59, fase 3). Só pelo TTL, a extensão recém-instalada levava até cinco minutos para existir aqui:
+   * o pacote de idioma que acabara de entrar não traduzia a semente da extensão seguinte, e o agente
+   * recusava o acesso da extensão de agente instalada um minuto antes.
+   */
+  private readonly cache: RevisionedTenantCache<CacheEntry>;
 
   constructor(
     private readonly db: Firestore,
-    private readonly ttlMs = DEFAULT_TTL_MS,
-  ) {}
+    ttlMs = SCHEMA_CACHE_TTL_MS,
+    checkMs = SCHEMA_REVISION_CHECK_MS,
+  ) {
+    this.cache = new RevisionedTenantCache(db, (tenantId) => this.read(tenantId), ttlMs, checkMs);
+  }
 
   /**
    * O interruptor, e ele é imediato: desativar a extensão na aplicação faz a function deixar de
-   * atender no fim do TTL, sem depender de ninguém rodar o Console para retirá-la do projeto.
+   * atender em segundos (o carimbo de revisão), sem depender de ninguém rodar o Console para retirá-la do projeto.
    */
   async claimsFunction(tenantId: string, functionName: string): Promise<boolean> {
     return (await this.load(tenantId)).claimedFunctions.has(functionName);
@@ -203,13 +210,14 @@ export class InstalledExtensionCache {
   }
 
   invalidate(tenantId: string): void {
-    this.entries.delete(tenantId);
+    this.cache.invalidate(tenantId);
   }
 
-  private async load(tenantId: string): Promise<CacheEntry> {
-    const cached = this.entries.get(tenantId);
-    if (cached && Date.now() - cached.loadedAt < this.ttlMs) return cached;
+  private load(tenantId: string): Promise<CacheEntry> {
+    return this.cache.get(tenantId);
+  }
 
+  private async read(tenantId: string): Promise<CacheEntry> {
     const snapshot = await this.db.collection(`tenants/${tenantId}/installed_extensions`).get();
 
     const claimedFunctions = new Set<string>();
@@ -286,9 +294,7 @@ export class InstalledExtensionCache {
         .filter((provider): provider is LookupProviderSpec => provider !== undefined),
       extensionSteps,
       installedPluginIds,
-      loadedAt: Date.now(),
     };
-    this.entries.set(tenantId, entry);
     return entry;
   }
 }

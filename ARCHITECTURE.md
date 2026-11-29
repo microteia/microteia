@@ -933,7 +933,12 @@ nome e limite, nenhuma restrição) e põe `solo` como padrão quando foi ela qu
 não ganha plano nenhum — semear nossos nomes comerciais seria o defeito que tirar o plano do código
 corrige. Escritório sem plano, ou apontando para um que não existe, não tem restrição.
 
-**A janela de instalação do escritório novo (#28).** As extensões padrão são instaladas pelo navegador do
+**A janela de instalação do escritório novo (#28) — desligada pela #59, fase 3.** Desde que o SERVIDOR
+instala as extensões padrão (ver "Quem instala é o servidor"), nada mais grava `startedAt`, e a janela só
+se abre para o escritório que a começou antes disso, fechando sozinha no prazo. As peças abaixo continuam
+no código até essa última janela vencer; retirá-las é uma limpeza à parte. O registro do porquê:
+
+As extensões padrão eram instaladas pelo navegador do
 DONO, e gravam telas, automações, ações e relatórios — justamente o que o plano padrão pode negar. Com o
 teto valendo desde o primeiro segundo, a instalação esbarrava na primeira automação, e o portão nem
 aparecia quando o plano negava `extensions.manage`. Por isso, enquanto o escritório ainda tem extensão
@@ -941,7 +946,7 @@ padrão pendente, o teto do plano não vale para o dono:
 
 | Peça | O que faz |
 |---|---|
-| `startDefaultExtensionsOnboarding` (callable) | o portão chama antes de instalar; só o dono; grava `startedAt` na lista UMA vez e recompõe o dono antes de responder |
+| `startDefaultExtensionsOnboarding` (callable) | ERA: o portão chamava antes de instalar; gravava `startedAt` UMA vez. Hoje só retoma a instalação no servidor |
 | `onboardingPlanWindowEnd` (`schema/plugin/defaultExtensions.ts`) | a janela vale com pendente, depois de `startedAt` e por no máximo `PLAN_ONBOARDING_WINDOW_MS` (24 h) |
 | `MaterializeMemberPermissionsUseCase` | grava `planDeferredUntil` no membro do dono; as entradas `!<id>` CONTINUAM gravadas |
 | `can()` / `memberDataCan` / `requirePermission` | ignoram as entradas `!<id>` enquanto `request.time < planDeferredUntil` — mesmo documento, zero leitura a mais |
@@ -8751,9 +8756,12 @@ tela de antes: o filho gravado logo depois de a tela ganhar um agregado não rec
 backfill, que roda na gravação da tela, não o cobria, porque o pai ainda não existia), e o agente
 recusava a coleção recém-criada. O carimbo é lido ANTES das telas, nunca em paralelo, para que uma
 cópia velha nunca fique marcada com o número novo. O TTL continua sendo o teto para o que não move o
-carimbo: as listas (`lookupDefinitions`) e os presets das extensões ligadas. A conferência mora em
-`RevisionedTenantCache` (`schemaRevision.ts`), e o `PermissionCatalogCache` a usa também — o catálogo
-de permissões deriva das mesmas telas. Caminho que não resolve no schema gera `WARN`
+carimbo: as listas (`lookupDefinitions`). A conferência mora em `RevisionedTenantCache`
+(`schemaRevision.ts`), e o `PermissionCatalogCache` a usa também — o catálogo de permissões deriva das
+mesmas telas. Desde a #59 (fase 3) o `InstalledExtensionCache` também: toda gravação de
+`installed_extensions` sobe o mesmo carimbo (`stampSchemaRevisionOnExtensionChange`), e a extensão
+recém-instalada — a tradução dela, a function que ela reivindica, o acesso de agente que ela habilita —
+vale em segundos, não em até cinco minutos. Caminho que não resolve no schema gera `WARN`
 no log (fim da falha silenciosa); documento inexistente materializa `{ id }`. O log da execução
 registra a `SCHEMA_VERSION` usada na hidratação. Profundidade além do limite é rejeitada no
 plano e também protegida no editor.
@@ -9931,7 +9939,7 @@ em todo escritório que instalou.
 grava `active: false` em `installed_extensions`; as automações dela continuam como documentos do
 escritório (é o que permite religar sem reinstalar) — e continuavam disparando. Agora
 `RunWorkflowsForEventUseCase` descarta a automação cujas donas (`ownerPluginIds`) estão TODAS desligadas
-(`InstalledExtensionCache.deactivatedPluginIds`, a mesma leitura e o mesmo TTL de `claimsFunction`). A
+(`InstalledExtensionCache.deactivatedPluginIds`, a mesma leitura e o mesmo carimbo de `claimsFunction`). A
 compartilhada continua devida enquanto uma dona estiver ligada; a do escritório nunca para por aqui; e a
 dona que não aparece entre as instaladas não para nada, porque continuar rodando é o que ela já fazia. As
 portas SÍNCRONAS (`runAction`, `call-workflow` esperando) não passam por aqui — o botão da extensão
@@ -11600,9 +11608,9 @@ procuraria no catálogo e não a acharia. Tira-se a marca antes.
 `openOwnedTenant` — o mesmo caminho do autocadastro e do "Novo escritório" do `SYSTEM`). Ele lê a marca,
 confere o catálogo (`defaultInstallPlan`: só aprovada e comprovada, dependência antes de quem depende
 dela) e grava `tenants/{id}/extension_onboarding/defaults = { pending, failed }`. O id marcado que NÃO
-está no catálogo é tratado como embutida e vai para o INÍCIO da lista: o servidor não conhece o bundle,
-e o catálogo é o único outro lugar de onde a padrão viria (marcar exige aprovada; as Rules recusam
-obsoletar ou apagar a padrão). Quem confere que ela existe é o navegador. Duas decisões:
+está no catálogo é tratado como embutida e vai para o INÍCIO da lista: o catálogo é o único outro lugar
+de onde a padrão viria (marcar exige aprovada; as Rules recusam obsoletar ou apagar a padrão). Quem
+confere que ela existe é o passo que a instala. Duas decisões:
 
 - **Antes de o dono entrar como membro.** O navegador dá o provisionamento por concluído quando o
   membro aparece (`waitForProvisioning`), e lê a lista na primeira carga; gravada depois, ela poderia
@@ -11611,37 +11619,49 @@ obsoletar ou apagar a padrão). Quem confere que ela existe é o navegador. Duas
   ainda instala pela tela), não a entrada no sistema.
 
 A lista é fixada na criação: marcar ou desmarcar depois não alcança escritório que já existe. A
-coleção é reservada (`RESERVED_COLLECTIONS` e `isReservedCollection`), todo membro a lê, só quem tem
-`extensions.manage` a altera, e nenhum cliente a cria.
+coleção é reservada (`RESERVED_COLLECTIONS` e `isReservedCollection`), todo membro a lê, e só o servidor
+a grava.
 
-**Quem instala é o navegador**, no `DefaultExtensionsGate` (em volta das `Routes`, dentro de toda a pilha
-de providers do escritório): enquanto há pendência e quem entrou pode `extensions.manage` — ou é o DONO,
-que antes de instalar abre a janela em que o teto do plano não vale para ele (ver "A janela de instalação
-do escritório novo") —, a tela é
-"Aguarde… adicionando extensões — 2 de 5: Nome". A instalação passa pela MESMA `install()` da tela de
-Extensões, com `source: 'public'` — instalar no servidor exigiria uma segunda porta, e ela divergiria
-das recusas de dependência, prefixo e colisão que só a primeira tem.
+**Quem instala é o servidor** (#59, fase 3), pela MESMA `installExtension` da tela de Extensões e da
+ferramenta `install_extension` — uma porta só, com as recusas de dependência, prefixo e colisão. Até a
+fase 3 era o navegador do dono, e o escritório só ficava pronto com alguém olhando para ele: o
+escritório que o `SYSTEM` abre em nome de alguém agora já está montado quando essa pessoa entra.
 
-- **Uma instalação por rodada.** `install()` decide com as instaladas que o store conhece na
-  renderização em que foi criada; a segunda instalação de um mesmo laço não enxergaria a primeira e
-  recusaria a dependência que acabou de entrar. A rodada seguinte nasce de um estado que muda quando a
-  anterior TERMINA (`round`) — o store muda antes, e a renderização que isso provoca encontra a rodada
-  ainda em curso. A marca de rodada em curso só é liberada por quem a pôs: a lista nova chega pelo
-  `onSnapshot` antes de a escrita que a mudou se confirmar, a rodada seguinte já começou, e liberar às
-  cegas abria uma segunda instalação da mesma extensão em paralelo.
-- **A dependência embutida** de uma extensão da lista entra numa rodada própria, antes de quem depende
-  dela. **A embutida que é ela mesma padrão** vem na lista e é instalada do bundle (`source: 'builtin'`);
-  a que o bundle não traz vai para `failed`, como a que saiu do catálogo.
+| Peça | O que faz |
+|---|---|
+| `installDefaultExtensions` (gatilho em `extension_onboarding/defaults`) | um passo por disparo: trava a primeira da lista, instala, tira — e a gravação que a tira é o disparo seguinte. A criação da lista é o primeiro |
+| `installNextDefaultExtension` (`domain/usecases/plugins/installDefaultExtension.ts`) | o passo: do catálogo se aprovada (`public`), senão do bundle (`builtin`); a dependência embutida que falta entra antes; em nome do DONO |
+| `functions/lib/builtin-extensions/<id>.json` | os embutidos, da mesma versão do kernel (`scripts/stage-builtin-extensions.cjs`, chamado pelo `build:functions` e pelo `build` das functions; o `pack` leva `functions/lib` inteiro). Os temas chegam como código sincronizado (`plugins/marketplace/themes.ts`). `builtinExtensions.test.ts` cobra que a lista é o catálogo embutido e que cada pacote é o MESMO do bundle |
+| `startDefaultExtensionsOnboarding` (callable) | retoma a corrente parada; o portão a chama ao abrir e a cada minuto |
+| `DefaultExtensionsGate` | só acompanha: "2 de 5: Nome", e no fim o que não entrou e por quê |
+
+- **Um passo por disparo, e não um laço.** A lista tem até 30 itens, e o pacote de idioma sozinho passa
+  de meio megabyte: cada passo cabe no teto de uma function (540 s), e um passo lento não derruba a lista.
+- **A trava** (`installing: { id, holder, at }`) é o que impede dois passos de instalarem a mesma
+  extensão — a gravação da própria trava também dispara, e o disparo que ela acorda a encontra e sai.
+  Sem `retry`: repetir o evento às cegas instalaria em paralelo. Um passo que cai no meio deixa a trava;
+  ela vence em `ONBOARDING_LOCK_STALE_MS` (10 min), e o portão de quem entra pede a retomada.
+- **Recusa e falha saem da lista com o motivo** (`failed` + `failures[id]`). Quem instalava pelo
+  navegador podia escolher "Tentar de novo"; aqui não há quem escolha, e parar a lista inteira por uma
+  extensão deixaria o escritório sem as outras. A que saiu do catálogo, ou o embutido que este kernel não
+  traz, vai com `onboarding.unavailable`. Instalar depois é pela tela de Extensões.
+- **A faixa de dependência é aceita** (`acceptDependencyRanges`): quem escolheu foi o `SYSTEM`, e não há
+  ninguém presente para consentir.
+- **Migração com código roda com `['*']`**: o dono pode tudo dentro do próprio escritório, e o teto do
+  plano nunca valeu para as padrão — era o que a janela da #28 garantia.
 - **O portão fala o idioma do que ele vai instalar** (`useProspectiveCatalog` + `PackageLocaleProvider`).
   O idioma em vigor é negociado contra o que está INSTALADO; sem o pacote de tradução ele é o
-  idioma-fonte, e a tela que instala o pacote falaria inglês enquanto o instala. O catálogo do portão
-  renegocia o idioma como se os pacotes da lista já estivessem lá, e é REMONTADO, não completado: o
-  kernel já traz algum texto em português (login, licença), então o idioma em vigor pode já ser
-  `pt-BR` com o resto preenchido em inglês — e completar deixava o preenchimento vencer.
-- **Retomável.** A extensão sai da lista só depois de instalada (`arrayRemove`); fechar a aba no meio
-  continua da próxima vez, e a já instalada numa passada interrompida só sai da lista.
-- **A que saiu do catálogo** depois de o escritório nascer vai para `failed` sem pergunta. **A que
-  falha** espera a pessoa: "Tentar de novo" ou "Continuar sem ela" (também vai para `failed`).
+  idioma-fonte, e a tela que acompanha a instalação do pacote falaria inglês enquanto ele entra. O
+  catálogo do portão renegocia o idioma como se os pacotes da lista já estivessem lá, e é REMONTADO, não
+  completado: o kernel já traz algum texto em português (login, licença), então o idioma em vigor pode já
+  ser `pt-BR` com o resto preenchido em inglês — e completar deixava o preenchimento vencer.
+- **A tradução recém-instalada vale em segundos para a semente seguinte.** O catálogo com que o servidor
+  resolve a semente de tela vem de `InstalledExtensionCache`, que até a fase 3 só tinha o TTL de 5 min:
+  o pacote de idioma instalado no passo anterior podia não estar lá, e a extensão que só ele traduz
+  semeava em inglês. Agora toda gravação de `installed_extensions` sobe o carimbo de revisão
+  (`stampSchemaRevisionOnExtensionChange`, o mesmo da #58), e o cache o confere como os de tela.
+- **As Rules fecham a lista para o cliente** (`allow write: if false`): ela é a trava e a corrente da
+  instalação, e tirar um item ou apagar a trava pelo navegador instalaria em paralelo ou pararia tudo.
 
 #### O idioma do escritório novo — `system/registration.defaultLocale`
 
@@ -11678,8 +11698,12 @@ Arquivos: `domain/schema/plugin/defaultExtensions.ts` · `domain/schema/registra
 `domain/usecases/registration/SetDefaultExtensionUseCase.ts` ·
 `domain/usecases/plugins/DefaultExtensionsOnboardingUseCases.ts` · `presentation/pages/Marketplace/` ·
 `presentation/components/layout/DefaultExtensionsGate/` · `presentation/shared/i18n/useProspectiveCatalog.ts` ·
-`functions/src/domain/usecases/{StageOfficeDefaultsUseCase,BootstrapUserUseCase,CreateOrganizationUseCase}.ts` ·
-`functions/src/data/repositories/FirebaseOfficeDefaultsRepository.ts` · `firestore.rules` ·
+`domain/usecases/plugins/installDefaultExtension.ts` · `scripts/stage-builtin-extensions.cjs` ·
+`functions/src/domain/usecases/{StageOfficeDefaultsUseCase,ResumeDefaultExtensionsOnboardingUseCase,BootstrapUserUseCase,CreateOrganizationUseCase}.ts` ·
+`functions/src/data/repositories/FirebaseOfficeDefaultsRepository.ts` ·
+`functions/src/data/repositories/extensionInstall/AdminDefaultExtensionsOnboardingRepository.ts` ·
+`functions/src/infrastructure/handlers/installDefaultExtensions.ts` ·
+`functions/src/infrastructure/extensions/builtinExtensions.ts` · `firestore.rules` ·
 `rules-tests/{registration,publicExtensions,extensionOnboarding}.test.ts`.
 
 ### Reputação no catálogo — imagem, instalações, estrelas e publicador verificado

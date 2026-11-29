@@ -10,8 +10,8 @@ export const NO_OFFICE_DEFAULTS: StageOfficeDefaultsUseCase = { execute: async (
 
 /**
  * Fixa, na criação do escritório, o que a instalação decidiu que ele recebe: o idioma e as extensões
- * padrão. A instalação das extensões é do navegador de quem entra — a mesma porta da tela de
- * Extensões —, e a lista gravada aqui é o que ele lê.
+ * padrão. A lista gravada aqui é o primeiro disparo da instalação, que é do SERVIDOR
+ * (`installDefaultExtensions`, #59 fase 3) — a mesma porta da tela de Extensões.
  *
  * O IDIOMA VEM PRIMEIRO, e não por estética: a semente de tela é resolvida no idioma GRAVADO do
  * escritório no instante em que o servidor a grava. Com o idioma ainda ausente, a primeira extensão

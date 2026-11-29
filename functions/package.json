@@ -3,7 +3,7 @@
   "private": true,
   "license": "AGPL-3.0-or-later",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node ../scripts/stage-builtin-extensions.cjs",
     "deploy": "npm run build && firebase deploy --only functions"
   },
   "engines": {

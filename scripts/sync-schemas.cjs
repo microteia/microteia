@@ -28,7 +28,10 @@ const SHARED_FILES = [
   'domain/schema/time/businessDays.ts',
   'domain/schema/time/businessDaysGate.ts',
   'domain/schema/time/extensionPoints.ts',
+  'domain/schema/theme/extensionPoints.ts',
   'domain/schema/theme/themePoints.ts',
+  'domain/schema/theme/themeSpec.ts',
+  'domain/schema/theme/themeTokens.ts',
   'domain/schema/expressionSyntax.ts',
   'domain/schema/expressionEvaluation.ts',
   'domain/schema/fieldExpression.ts',
@@ -290,6 +293,7 @@ const SHARED_FILES = [
   'domain/usecases/plugins/documentStepIntegrity.ts',
   'domain/usecases/plugins/extensionStepIntegrity.ts',
   'domain/usecases/plugins/httpConnectionIntegrity.ts',
+  'domain/usecases/plugins/installDefaultExtension.ts',
   'domain/usecases/plugins/installExtension.ts',
   'domain/usecases/plugins/installExtensionBatch.ts',
   'domain/usecases/plugins/extensionOrigin.ts',
@@ -301,6 +305,9 @@ const SHARED_FILES = [
   'domain/usecases/plugins/slotKernelGate.ts',
   'domain/usecases/plugins/workflowIntegrity.ts',
   'sdk/validate.ts',
+  // Os temas embutidos, para que o servidor instale um tema marcado como padrão (#59, fase 3). Os
+  // outros embutidos chegam como `.json` (`stage-builtin-extensions.cjs`); estes são só dado.
+  'plugins/marketplace/themes.ts',
   'plugins/messages/coreAccess.ts',
   'plugins/messages/coreAdmin.ts',
   'plugins/messages/coreAssistant.ts',
@@ -311,6 +318,7 @@ const SHARED_FILES = [
   'plugins/messages/coreRecords.ts',
   'plugins/messages/coreReports.ts',
   'plugins/messages/coreTenant.ts',
+  'plugins/messages/coreTheme.ts',
   'plugins/messages/coreUi.ts',
   'plugins/messages/coreWorkspace.ts',
 ];

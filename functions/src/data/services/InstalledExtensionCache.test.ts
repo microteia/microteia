@@ -7,6 +7,7 @@ const installed = (docs: Record<string, Record<string, unknown>>): Firestore => 
   collection: () => ({
     get: async () => ({ docs: Object.entries(docs).map(([id, data]) => ({ id, data: () => data })) }),
   }),
+  doc: () => ({ get: async () => ({ exists: false, get: () => undefined }) }),
 }) as unknown as Firestore;
 
 const withBundles = (...bundles: Array<{ namespace: string; messages: Record<string, string> }>) => ({

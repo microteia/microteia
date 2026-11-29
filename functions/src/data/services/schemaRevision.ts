@@ -18,7 +18,8 @@ export const schemaRevisionPath = (tenantId: string): string => `tenants/${tenan
 
 /**
  * O teto da cópia em memória. Continua valendo porque nem tudo o que os caches leem move o carimbo:
- * as listas, as etiquetas, as extensões ligadas e as portas restritas ainda esperam por ele.
+ * as listas, as etiquetas e as portas restritas ainda esperam por ele. Telas (#58) e extensões
+ * instaladas (#59) movem.
  */
 export const SCHEMA_CACHE_TTL_MS = 5 * 60_000;
 
@@ -38,9 +39,10 @@ interface Entry<T> {
 }
 
 /**
- * Uma cópia por escritório do que deriva das telas, conferida contra o carimbo. Uma classe só para os
- * dois caches que dependem da declaração: a ordem das leituras abaixo é o que impede a cópia velha de
- * ficar marcada como atual, e duas implementações dela divergiriam na primeira correção.
+ * Uma cópia por escritório do que deriva da declaração, conferida contra o carimbo. Uma classe só para
+ * os caches que dependem dela — telas, permissões e extensões instaladas: a ordem das leituras abaixo
+ * é o que impede a cópia velha de ficar marcada como atual, e duas implementações dela divergiriam na
+ * primeira correção.
  */
 export class RevisionedTenantCache<T> {
   private readonly entries = new Map<string, Entry<T>>();

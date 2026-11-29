@@ -189,11 +189,11 @@ describe('a janela de instalação das extensões padrão (#28)', () => {
     await assertSucceeds(uploadString(ref(storageOf('dono'), `tenants/${TENANT}/pet1/r1/1700000003_janela.png`), 'x'));
   });
 
-  it('o navegador só tira itens da lista — nunca devolve, nem mexe no começo', async () => {
+  it('o navegador não mexe na lista — nem no começo da janela', async () => {
     await withWindow(Date.now() + 60 * 60 * 1000);
     await assertFails(updateDoc(onboarding('dono'), { pending: arrayUnion('com.acme.outra') }));
     await assertFails(updateDoc(onboarding('dono'), { startedAt: Timestamp.now() }));
-    await assertSucceeds(updateDoc(onboarding('dono'), { pending: arrayRemove('com.acme.crm'), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(onboarding('dono'), { pending: arrayRemove('com.acme.crm'), updatedAt: serverTimestamp() }));
   });
 
   it('ninguém grava o prazo da janela no próprio documento de membro', async () => {

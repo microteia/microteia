@@ -12,6 +12,7 @@ import { CORE_RECORDS_MESSAGES } from '../../plugins/messages/coreRecords';
 import { CORE_REPORTS_MESSAGES } from '../../plugins/messages/coreReports';
 import { CORE_DOCUMENTS_MESSAGES } from '../../plugins/messages/coreDocuments';
 import { CORE_TENANT_MESSAGES } from '../../plugins/messages/coreTenant';
+import { CORE_THEME_MESSAGES } from '../../plugins/messages/coreTheme';
 import { CORE_UI_MESSAGES } from '../../plugins/messages/coreUi';
 import { CORE_WORKSPACE_MESSAGES } from '../../plugins/messages/coreWorkspace';
 
@@ -38,6 +39,7 @@ export const KERNEL_MESSAGE_NAMESPACES: Readonly<Record<string, Record<string, s
   'core.reports': CORE_REPORTS_MESSAGES,
   'core.documents': CORE_DOCUMENTS_MESSAGES,
   'core.tenant': CORE_TENANT_MESSAGES,
+  'core.theme': CORE_THEME_MESSAGES,
   'core.ui': CORE_UI_MESSAGES,
   'core.workspace': CORE_WORKSPACE_MESSAGES,
 };

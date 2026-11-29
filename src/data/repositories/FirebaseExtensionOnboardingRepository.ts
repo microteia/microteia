@@ -1,4 +1,4 @@
-import { arrayRemove, arrayUnion, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../infrastructure/firebase/config';
 import type { IExtensionOnboardingRepository } from '../../domain/repositories/IExtensionOnboardingRepository';
@@ -25,16 +25,8 @@ export class FirebaseExtensionOnboardingRepository implements IExtensionOnboardi
     );
   }
 
-  async settle(tenantId: string, pluginId: string, outcome: 'installed' | 'deferred'): Promise<void> {
-    await updateDoc(onboardingRef(tenantId), {
-      pending: arrayRemove(pluginId),
-      ...(outcome === 'deferred' ? { failed: arrayUnion(pluginId) } : {}),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  async start(tenantId: string): Promise<{ windowEndsAt: number | null }> {
-    const call = httpsCallable<{ tenantId: string }, { windowEndsAt: number | null }>(functions, 'startDefaultExtensionsOnboarding');
-    return (await call({ tenantId })).data;
+  /** A callable guarda o nome de quando abria a janela do plano (#28); hoje ela só retoma. */
+  async resume(tenantId: string): Promise<void> {
+    await httpsCallable<{ tenantId: string }, { running: boolean }>(functions, 'startDefaultExtensionsOnboarding')({ tenantId });
   }
 }

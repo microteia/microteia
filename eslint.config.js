@@ -178,6 +178,10 @@ export default defineConfig([
       'src/plugins/*/messages*.ts',
       // O mesmo, para a extensão que carrega o próprio par de catálogos ao lado do arquivo de plugin.
       'src/plugins/marketplace/*MessagesPtBr.ts',
+      // A CÓPIA gerada dos temas embutidos (#59, fase 3). A fonte, `src/plugins/marketplace/themes.ts`,
+      // está fora da zona; a cópia cairia nela só por morar em `functions/src/plugins`, e seria cobrada
+      // por um texto que ninguém edita ali.
+      'functions/src/plugins/marketplace/**/*.ts',
     ],
     rules: {
       'no-restricted-syntax': ['error',

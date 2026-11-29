@@ -617,23 +617,12 @@ service cloud.firestore {
       }
 
       // As extensões PADRÃO que o escritório novo ainda tem a instalar — fixadas pelo servidor na
-      // criação dele (`openOwnedTenant`). Quem instala é o navegador de quem tem `extensions.manage`,
-      // pela mesma porta da tela de Extensões, e é ele que tira da lista o que concluiu. A lista só
-      // nomeia extensões do catálogo, e instalar continua exigindo a permissão: forjá-la não dá nada.
+      // criação dele (`openOwnedTenant`) e instaladas por ele, uma por disparo (#59, fase 3). O navegador
+      // só acompanha: a lista é a trava e a corrente da instalação, e uma gravação de fora dela — tirar
+      // um item, apagar a trava — instalaria em paralelo ou pararia a corrente.
       match /extension_onboarding/{document} {
         allow read: if isMember(tenantId);
-        allow create: if false;
-        // Pelo navegador a lista só DIMINUI, e o começo da instalação (`startedAt`) é do servidor (#28):
-        // enquanto há pendente, o teto do plano não vale para o dono — quem pudesse devolver itens à
-        // lista, ou reescrever o começo, ficaria sem limite pelo tempo que quisesse.
-        allow update: if can(tenantId, 'extensions.manage')
-          && request.resource.data.keys().hasOnly(['pending', 'failed', 'stagedAt', 'startedAt', 'updatedAt'])
-          && request.resource.data.pending is list
-          && request.resource.data.failed is list
-          && request.resource.data.pending.toSet().difference(resource.data.get('pending', []).toSet()).size() == 0
-          && request.resource.data.get('startedAt', null) == resource.data.get('startedAt', null)
-          && request.resource.data.get('stagedAt', null) == resource.data.get('stagedAt', null);
-        allow delete: if can(tenantId, 'extensions.manage');
+        allow write: if false;
       }
 
       // O recálculo dos agregados sobre os registros que já existiam (um documento por tela pai).

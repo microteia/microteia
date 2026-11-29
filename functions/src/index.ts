@@ -98,7 +98,7 @@ export {
   reconcileAggregates,
 } from './infrastructure/handlers/aggregateBackfill';
 export { seedExtensionRecords } from './infrastructure/handlers/screenSeeds';
-export { stampSchemaRevisionOnScreenChange } from './infrastructure/handlers/schemaRevision';
+export { stampSchemaRevisionOnScreenChange, stampSchemaRevisionOnExtensionChange } from './infrastructure/handlers/schemaRevision';
 export {
   deriveRecordSearchOnEntityChange,
   runRecordSearchJob,
@@ -118,3 +118,4 @@ export { getExpressionFunctions } from './infrastructure/handlers/getExpressionF
 export { countExtensionInstalls, aggregateExtensionRatings } from './infrastructure/handlers/extensionStats';
 export { publishExtension } from './infrastructure/handlers/publishExtension';
 export { installExtension } from './infrastructure/handlers/installExtension';
+export { installDefaultExtensions } from './infrastructure/handlers/installDefaultExtensions';
