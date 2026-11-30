@@ -4,6 +4,7 @@ import { useRecords } from '../../../stores/useRecords';
 import { useRecordDemand } from '../../../stores/useRecordDemand';
 import { useWorkingContainer } from '../../../stores/useWorkingContainer';
 import { readMemberVisibility, VISIBILITY_ROOT_FIELD, visibilityRootOf } from '../../../domain/schema/memberVisibility';
+import { hideFieldInForm } from '../../../domain/schema/fieldVisibility';
 import { useTenant } from '../../../stores/useTenant';
 import { useAuthorization } from '../../../stores/useAuthorization';
 import { PERMISSION_DOCUMENT_TYPES_MANAGE, annotatePermissionId, attachPermissionId, tagPermissionId } from '../../../domain/schema/access';
@@ -296,12 +297,15 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
       : undefined;
   }, [parentContext, definition, recordId, recordsByCollection, collection]);
 
-  // O campo de vínculo não vai ao formulário aberto de dentro do pai (já vem preenchido), mas segue
-  // em `sortedFields` para ser gravado normalmente. Aberto pela tela própria do filho, o pai não é
-  // conhecido, e o campo aparece como declarado — ver `hiddenParentFieldKey`.
+  // O campo de vínculo não é DESENHADO no formulário aberto de dentro do pai (já vem preenchido).
+  // Aberto pela tela própria do filho, o pai não é conhecido, e o campo aparece como declarado — ver
+  // `hiddenParentFieldKey`. Ele fica no formulário sem ser desenhado, e não fora dele: tirado da
+  // lista, deixava de ser origem do `optionsFilter` de outro campo, e o seletor "itens do mesmo
+  // pedido" passava a oferecer a coleção inteira (#65).
   const hiddenFieldKey = definition ? hiddenParentFieldKey(definition, parentContext) : null;
   const formFields = useMemo(
-    () => sortedFields.filter((f) => f.key !== hiddenFieldKey && f.key !== prefilledContainerField),
+    () => sortedFields.map((f) =>
+      f.key === hiddenFieldKey || f.key === prefilledContainerField ? hideFieldInForm(f) : f),
     [sortedFields, hiddenFieldKey, prefilledContainerField],
   );
 

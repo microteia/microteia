@@ -137,9 +137,13 @@ export interface OptionsFilterField {
 }
 
 /**
- * O filtro que vale para um campo NESTE formulário. Um filtro que depende de campo ausente do
- * formulário não é aplicado: é o caso do átomo `FieldInput`, que desenha um campo sozinho — esconder
+ * O filtro que vale para um campo NESTE formulário. A condição que depende de campo ausente do
+ * formulário não é aplicada: é o caso do átomo `FieldInput`, que desenha um campo sozinho — esconder
  * todas as opções porque o formulário não tem a origem seria responder por um valor que ninguém leu.
+ *
+ * Só ELA cai, e não o filtro inteiro (#65): a condição `literal` e a que lê um campo presente não
+ * dependem do que falta, e descartá-las oferecia toda a coleção — o filtro existe para tirar escolhas
+ * erradas, e falhar aberto é a direção insegura.
  */
 export const formOptionsFilter = (
   field: OptionsFilterField,
@@ -149,8 +153,9 @@ export const formOptionsFilter = (
   if (field.type !== 'reference' && field.type !== 'select') return null;
   const spec = field.optionsFilter;
   if (!spec?.where?.length) return null;
-  if (optionsFilterSourceKeys(spec).some((key) => !formKeys.has(key))) return null;
-  return resolveOptionsFilter(spec, scope);
+  const answerable = spec.where.filter((predicate) =>
+    !('field' in predicate.value) || formKeys.has(topLevelKey(predicate.value.field)));
+  return resolveOptionsFilter({ ...spec, where: answerable }, scope);
 };
 
 /**

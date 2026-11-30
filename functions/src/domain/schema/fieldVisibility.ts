@@ -49,6 +49,18 @@ export const fieldShownIn = (field: Partial<VisibilityFields>, surface: FieldSur
 };
 
 /**
+ * O campo que o formulário CARREGA e não desenha — o vínculo com o pai e o contêiner que já vêm
+ * preenchidos. Continua em `fields`, e por isso segue sendo origem de `optionsFilter` e de expressão de
+ * outro campo (#65); tirá-lo da lista o apagava também dali. Tira `form` das duas declarações, porque
+ * `visibleIn`, quando há, vence `hiddenInForm`.
+ */
+export const hideFieldInForm = <F extends VisibilityFields>(field: F): F => ({
+  ...field,
+  hiddenInForm: true,
+  ...(Array.isArray(field.visibleIn) ? { visibleIn: field.visibleIn.filter((surface) => surface !== 'form') } : {}),
+});
+
+/**
  * O campo chega ao cartão por QUALQUER caminho — o bloco de adicionais ou a meta-linha do `listIcon`. Sem
  * `visibleIn`, o ícone basta (é o que `listIcon` promete); com ele, `card` fora tira as duas.
  */

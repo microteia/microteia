@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { fieldListedOnCard, fieldShownIn, fieldVisibilityDeclaration, fieldVisibilityIssues } from './fieldVisibility';
+import { fieldListedOnCard, fieldShownIn, fieldVisibilityDeclaration, fieldVisibilityIssues, hideFieldInForm } from './fieldVisibility';
 import { fieldDefinitionToNativeSpec } from './screenEntity';
 import type { FieldDefinition } from '../entities/entitySchemas';
 
 const field = (extra: Partial<FieldDefinition> = {}): FieldDefinition =>
   ({ key: 'code', label: 'Code', type: 'text', required: false, order: 0, origin: 'plugin', ...extra }) as FieldDefinition;
+
+describe('hideFieldInForm — o campo que o formulário carrega e não desenha (#65)', () => {
+  it('some do formulário pelos dois caminhos, e só dele', () => {
+    expect(fieldShownIn(hideFieldInForm(field()), 'form')).toBe(false);
+    const declared = hideFieldInForm(field({ visibleIn: ['form', 'card'] }));
+    expect(fieldShownIn(declared, 'form')).toBe(false);
+    expect(fieldShownIn(declared, 'card')).toBe(true);
+    expect(hideFieldInForm(field({ showInList: true })).showInList).toBe(true);
+  });
+});
 
 describe('visibleIn — onde o campo é desenhado (#12)', () => {
   it('ausente, valem os atalhos de sempre', () => {

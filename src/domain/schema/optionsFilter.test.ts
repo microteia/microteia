@@ -134,6 +134,34 @@ describe('optionsFilter — no formulário', () => {
     expect(formOptionsFilter(breed, new Set(['breedId', 'petType']), { petType: 'dog' })).not.toBeNull();
   });
 
+  it('sem a origem de uma condição, aplica as outras em vez de oferecer tudo (#65)', () => {
+    const parentItem = field({
+      key: 'parentItem', type: 'reference', refEntity: 'items',
+      optionsFilter: { where: [
+        { path: 'order', op: 'eq', value: { field: 'order' } },
+        { path: 'kind', op: 'eq', value: { literal: 'G' } },
+      ] },
+    });
+    const filter = formOptionsFilter(parentItem, new Set(['parentItem', 'kind']), { order: 'o1' });
+    expect(filter).toEqual({ blocked: false, predicates: [{ path: 'kind', op: 'eq', value: 'G' }] });
+    expect(matchesOptionsFilter({ order: 'o2', kind: 'G' }, filter!)).toBe(true);
+    expect(matchesOptionsFilter({ order: 'o1', kind: 'L' }, filter!)).toBe(false);
+  });
+
+  it('com a origem no formulário, mesmo sem desenhá-la, aplica todas as condições (#65)', () => {
+    const parentItem = field({
+      key: 'parentItem', type: 'reference', refEntity: 'items',
+      optionsFilter: { where: [
+        { path: 'order', op: 'eq', value: { field: 'order' } },
+        { path: 'kind', op: 'eq', value: { literal: 'G' } },
+      ] },
+    });
+    const filter = formOptionsFilter(parentItem, new Set(['parentItem', 'order']), { order: 'o1' })!;
+    expect(matchesOptionsFilter({ order: 'o1', kind: 'G' }, filter)).toBe(true);
+    expect(matchesOptionsFilter({ order: 'o2', kind: 'G' }, filter)).toBe(false);
+    expect(matchesOptionsFilter({ order: 'o1', kind: 'L' }, filter)).toBe(false);
+  });
+
   it('não aplica o filtro num tipo de campo que não oferece opções', () => {
     const text = field({ key: 'note', optionsFilter: breed.optionsFilter });
     expect(formOptionsFilter(text, new Set(['note', 'petType']), { petType: 'dog' })).toBeNull();
