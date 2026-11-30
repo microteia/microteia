@@ -152,7 +152,7 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({ controller: vm, 
                   </S.DocMeta>
                 </S.DocUploaderRow>
               </S.DocContent>
-              {docItem.type && <S.DocTypeBadge>{docItem.type}</S.DocTypeBadge>}
+              {docItem.type && <S.DocTypeBadge>{vm.documentTypeLabel(docItem.type)}</S.DocTypeBadge>}
               {docItem.portalShared && <S.PortalBadge>{t('documents.portal.badge')}</S.PortalBadge>}
               <S.DocActions>
                 {vm.canShareInPortal && (

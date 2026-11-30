@@ -166,6 +166,12 @@ export const useEntityDocuments = ({
     () => typeConfigs.filter((c) => c.isStatic === false).map((c) => ({ value: c.key, label: c.label })),
     [typeConfigs],
   );
+  // O documento guarda a CHAVE do tipo. A do tipo semeado por extensão é identificador
+  // (`acme_signed_receipt`), e só o rótulo da lista diz algo a quem lê (#69).
+  const documentTypeLabel = useCallback((type: string) => {
+    const declared = typeConfigs.find((config) => config.key === type)?.label;
+    return declared ? label(declared) : type;
+  }, [typeConfigs, label]);
   const handleAddDocumentType = useCallback(async (name: string) => { await addOption('documentTypes', name); }, [addOption]);
   const handleDeleteDocumentType = useCallback(async (key: string) => { await removeOption('documentTypes', key); }, [removeOption]);
 
@@ -185,6 +191,7 @@ export const useEntityDocuments = ({
     cancelDeleteDoc,
     documentTypeOptions,
     documentTypeDynamicOptions,
+    documentTypeLabel,
     handleAddDocumentType,
     handleDeleteDocumentType,
     canShareInPortal: canShareInPortal && !!port.setPortalShared,

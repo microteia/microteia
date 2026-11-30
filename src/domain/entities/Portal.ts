@@ -189,6 +189,8 @@ export interface PortalContext {
   /** Os temas das extensões ligadas — o convidado não lê as extensões instaladas. */
   themes?: QualifiedContribution[];
   home: PortalHome;
+  /** O nome, já no idioma do convidado, dos tipos de documento declarados por extensão — chave → nome. */
+  documentTypeLabels?: Record<string, string>;
 }
 
 /**

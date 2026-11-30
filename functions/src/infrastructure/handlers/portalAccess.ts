@@ -8,7 +8,7 @@ import { parsePortalSubjectKey } from '../../domain/schema/portal';
 import { domainErrorCode } from '../../domain/errors/DomainError';
 import { PortalSubmissionInvalid } from '../../domain/usecases/PortalAccessUseCases';
 import { agentCatalog, agentText } from '../agent/agentMessages';
-import { documentTypeOptions } from '../agent/agentDocuments';
+import { declaredDocumentTypes, documentTypeOptions } from '../agent/agentDocuments';
 import { identifyActor } from '../workflow/identifyActor';
 import { tenantTimeZone } from '../settings/tenantTimeZone';
 import { configuredLocale } from '../../domain/services/tenantSettings';
@@ -155,7 +155,7 @@ export const getPortalContext = onCall({ region: REGION, cors: true }, async (re
       extensionViews: await extensions.portalViews(tenantId),
       content: { bundles, locale: guestLocale },
       themes: await extensions.themes(tenantId),
-      documentTypes: await documentTypeOptions(tenantId, catalog),
+      documentTypes: await declaredDocumentTypes(tenantId),
       fieldInputs: await extensions.fieldInputCatalogs(tenantId),
     });
   } catch (error) {

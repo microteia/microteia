@@ -72,14 +72,17 @@ const resolveDocumentOwner = async (
 export const documentTypeOptions = async (
   tenantId: string,
   catalog: MessageCatalog,
-): Promise<DocumentTypeOption[]> => {
+): Promise<DocumentTypeOption[]> =>
+  (await declaredDocumentTypes(tenantId))
+    .map((option) => ({ key: option.key, label: resolveLabel(catalog, option.label) }));
+
+/** Os tipos como a lista os guarda: o rótulo é texto do escritório ou REFERÊNCIA de uma extensão. */
+export const declaredDocumentTypes = async (tenantId: string): Promise<DocumentTypeOption[]> => {
   const snapshot = await getDb().collection(`tenants/${tenantId}/${DOCUMENT_TYPES_COLLECTION}`).get();
-  const office = snapshot.docs
+  return snapshot.docs
     .map((doc) => doc.data())
     .filter((data) => typeof data.key === 'string' && typeof data.label === 'string')
     .map((data) => ({ key: data.key as string, label: data.label as string }));
-  return office
-    .map((option) => ({ key: option.key, label: resolveLabel(catalog, option.label) }));
 };
 
 /** O que `describe_screen` acrescenta numa tela com a aba Documentos. */

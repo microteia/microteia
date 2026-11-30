@@ -108,6 +108,8 @@ export interface EntityDocumentsController {
   cancelDeleteDoc: () => void;
   documentTypeOptions: DynamicSelectOption[];
   documentTypeDynamicOptions: DynamicSelectOption[];
+  /** O nome do tipo que o documento guarda pela chave, no idioma de quem lê. */
+  documentTypeLabel: (type: string) => string;
   handleAddDocumentType: (name: string) => Promise<void>;
   handleDeleteDocumentType: (key: string) => Promise<void>;
   /** A tela expõe documentos no portal, e quem vê pode editar o registro. */

@@ -2931,9 +2931,12 @@ an extension adds its vocabulary there the same way, without declaring the list:
 
 \`\`\`ts
 lookups: [{ collection: 'documentTypes', label: label('lookup.document-types'), seed: 'required', options: [
-  { key: 'Invoice', label: 'Invoice' },
+  { key: 'acme_signed_receipt', label: label('document-type.signed-receipt') },
 ] }]
 \`\`\`
+
+An attached document stores the type's \`key\`; the Documents tab — in the office and in the portal —
+shows the option's \`label\` in the reader's language, so the key can be an identifier.
 
 \`seed: 'required'\` and seeding a platform list require kernel \`^${LOOKUP_SEED_SINCE_KERNEL}\`. Keep the
 option \`key\` stable — it is what every record already stores. \`tagLists\` declares tag collections the same

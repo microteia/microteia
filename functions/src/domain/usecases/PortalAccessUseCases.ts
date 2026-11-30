@@ -10,6 +10,7 @@ import type {
   PortalUserRecord,
 } from '../repositories/IPortalRepository';
 import { isLookupCollection } from '../schema/lookupRegistry';
+import { parseMessageRef } from '../schema/i18n/messageRef';
 import { RESERVED_COLLECTIONS } from '../schema/screenEntity';
 import { failedPrecondition, invalidArgument, permissionDenied } from '../errors/DomainError';
 import type { QualifiedContribution } from '../schema/plugin/contribution';
@@ -749,6 +750,11 @@ export interface PortalContext {
   /** Os temas das extensões ligadas — o convidado não lê as extensões instaladas. */
   themes: QualifiedContribution[];
   home: PortalHome;
+  /**
+   * O nome, no idioma do convidado, dos tipos de documento que uma EXTENSÃO declara — o documento
+   * guarda a chave, e `acme_signed_receipt` não diz nada a quem lê (#69). Ver `guestDocumentTypeLabels`.
+   */
+  documentTypeLabels?: Record<string, string>;
 }
 
 export type GetPortalContextUseCase = {
@@ -778,7 +784,7 @@ export type GetPortalContextUseCase = {
      */
     content?: { bundles: MessageBundle[]; locale: string };
     themes?: QualifiedContribution[];
-    /** Os tipos de documento do escritório — os fixos mais os cadastrados, já com rótulo. */
+    /** Os tipos de documento do escritório como a lista os guarda — o rótulo pode ser referência. */
     documentTypes?: Array<{ key: string; label: string }>;
     /** O que as extensões LIGADAS declaram de máscara e de busca externa — o portal não as carrega. */
     fieldInputs?: { fieldRulePresets: FieldRulePreset[]; lookupProviders: LookupProviderSpec[] };
@@ -844,6 +850,30 @@ const withoutOrder = <T extends { order?: number }>(value: T): Omit<T, 'order'> 
   const copy = { ...value };
   delete copy.order;
   return copy;
+};
+
+/**
+ * Só os tipos cujo rótulo é REFERÊNCIA — vocabulário que uma extensão publicou e semeou na lista. O
+ * rótulo digitado não vai: qualquer membro cria um tipo escrevendo no seletor da aba Documentos, e a
+ * lista inteira entregaria ao convidado texto do escritório que ninguém compartilhou com ele. Nem
+ * precisa ir: o tipo criado assim nasce com a chave igual ao texto, e é a chave que o documento guarda.
+ */
+export const guestDocumentTypeLabels = (
+  documentTypes: ReadonlyArray<{ key: string; label: string }>,
+  resolve: (value: string) => string,
+): Record<string, string> => Object.fromEntries(documentTypes
+  .filter((option) => parseMessageRef(option.label) !== null)
+  .map((option) => [option.key, resolve(option.label)]));
+
+/** Sem tela que mostre documentos ao convidado, não há tipo nenhum a nomear. */
+const withDocumentTypeLabels = (
+  screens: readonly PortalScreen[],
+  documentTypes: ReadonlyArray<{ key: string; label: string }>,
+  resolve: (value: string) => string,
+): { documentTypeLabels?: Record<string, string> } => {
+  if (!screens.some((screen) => screen.portal?.documents === true)) return {};
+  const labels = guestDocumentTypeLabels(documentTypes, resolve);
+  return Object.keys(labels).length > 0 ? { documentTypeLabels: labels } : {};
 };
 
 export const makeGetPortalContextUseCase = (repo: IPortalRepository): GetPortalContextUseCase => ({
@@ -981,6 +1011,7 @@ export const makeGetPortalContextUseCase = (repo: IPortalRepository): GetPortalC
       },
       locale,
       ...(timeZone ? { timeZone } : {}),
+      ...withDocumentTypeLabels(screens, documentTypes, resolve),
       tenantName: tenant.name,
       logoURL: tenant.logoURL,
       screens: screens.map((screen) => {
@@ -1018,7 +1049,7 @@ export const makeGetPortalContextUseCase = (repo: IPortalRepository): GetPortalC
           id: screen.id,
           ...(isPortalPublicScreen(screen) ? { public: true as const } : {}),
           uploads: screen.portal?.uploads && screen.portal.documents === true
-            ? { types: portalUploadTypes(screen, documentTypes) }
+            ? { types: portalUploadTypes(screen, documentTypes).map((option) => ({ key: option.key, label: resolve(option.label) })) }
             : null,
           parent: linkTarget?.portal ? { collection: linkTarget.collection } : null,
           collection: screen.collection,

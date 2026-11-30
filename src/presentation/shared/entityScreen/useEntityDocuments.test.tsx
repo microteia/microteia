@@ -9,8 +9,10 @@ const notified: { text: string; kind: string }[] = [];
 vi.mock('../../../stores/useNotification', () => ({
   useNotification: () => ({ notify: (text: string, kind: string) => { notified.push({ text, kind }); } }),
 }));
+const tipos = vi.hoisted(() => [] as { key: string; label: string }[]);
+
 vi.mock('../../../stores/useLookups', () => ({
-  useLookups: () => ({ getOptions: () => [], addOption: vi.fn(), removeOption: vi.fn() }),
+  useLookups: () => ({ getOptions: () => tipos, addOption: vi.fn(), removeOption: vi.fn() }),
 }));
 vi.mock('../i18n/useT', () => ({
   useT: () => (key: string, params?: Record<string, unknown>) => (
@@ -132,5 +134,19 @@ describe('fila de envio de documentos', () => {
 
     act(() => { result.current.handleCancelPendingUpload(); });
     expect(result.current.pendingUploads).toEqual([]);
+  });
+});
+
+describe('o tipo do documento anexado (#69)', () => {
+  it('aparece pelo rótulo da lista, e não pela chave que o documento guarda', () => {
+    tipos.splice(0, tipos.length, { key: 'acme_signed_receipt', label: '@acme.crm/option.signed-receipt' });
+    const { result } = montar();
+    expect(result.current.documentTypeLabel('acme_signed_receipt')).toBe('@acme.crm/option.signed-receipt');
+  });
+
+  it('o tipo que saiu da lista continua aparecendo pela chave — é o texto com que nasceu', () => {
+    tipos.splice(0, tipos.length);
+    const { result } = montar();
+    expect(result.current.documentTypeLabel('Contrato')).toBe('Contrato');
   });
 });

@@ -464,6 +464,44 @@ describe('contexto do portal', () => {
     expect(context.screens.find((screen) => screen.id === 'companies')).not.toHaveProperty('titleNew');
   });
 
+  describe('o nome dos tipos de documento (#69)', () => {
+    const TYPES = [
+      { key: 'acme_signed_receipt', label: '@acme.crm/option.signed-receipt' },
+      { key: 'Contrato', label: 'Contrato' },
+      { key: 'Parecer', label: 'Parecer interno do sócio' },
+    ];
+    const resolve = (value: string) => (value === '@acme.crm/option.signed-receipt' ? 'Recibo assinado' : value);
+    const contextOf = async (documents: boolean) => {
+      const screens = CITY_SCREENS.map((one) => (one.id === 'invoices' ? { ...one, portal: { ...one.portal!, documents } } : one));
+      const fake = makeFakePortalRepository(screens);
+      fake.users.set('ana', { userId: 'ana', email: 'ana@acme.com', displayName: 'Ana', subjectKeys: ['companies/acme'] });
+      return makeGetPortalContextUseCase(fake.repo).execute({
+        tenantId: TENANT, userId: 'ana', tenant: { name: 'Salvador', logoURL: null }, locale: 'pt-BR', resolve, documentTypes: TYPES,
+      });
+    };
+
+    it('vai só o tipo de rótulo REFERÊNCIA, traduzido — o texto que o escritório digitou não sai para o convidado', async () => {
+      expect((await contextOf(true)).documentTypeLabels).toEqual({ acme_signed_receipt: 'Recibo assinado' });
+    });
+
+    it('sem tela que mostre documentos ao convidado, não vai nada', async () => {
+      expect(await contextOf(false)).not.toHaveProperty('documentTypeLabels');
+    });
+
+    it('o seletor de upload continua recebendo os rótulos traduzidos', async () => {
+      const screens = CITY_SCREENS.map((one) => (one.id === 'invoices'
+        ? { ...one, portal: { ...one.portal!, documents: true, uploads: { types: ['acme_signed_receipt'] } } }
+        : one));
+      const fake = makeFakePortalRepository(screens);
+      fake.users.set('ana', { userId: 'ana', email: 'ana@acme.com', displayName: 'Ana', subjectKeys: ['companies/acme'] });
+      const context = await makeGetPortalContextUseCase(fake.repo).execute({
+        tenantId: TENANT, userId: 'ana', tenant: { name: 'Salvador', logoURL: null }, locale: 'pt-BR', resolve, documentTypes: TYPES,
+      });
+      expect(context.screens.find((screen) => screen.id === 'invoices')?.uploads)
+        .toEqual({ types: [{ key: 'acme_signed_receipt', label: 'Recibo assinado' }] });
+    });
+  });
+
   it('o campo de título vai à casca só quando está entre os expostos (#55)', async () => {
     const screens = CITY_SCREENS.map((one) => {
       if (one.id === 'invoices') return { ...one, titleFieldKey: 'number' };

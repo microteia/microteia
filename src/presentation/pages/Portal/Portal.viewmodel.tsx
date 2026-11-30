@@ -236,6 +236,7 @@ export const usePortalViewModel = (): PortalViewModel => {
     memberships, membershipsLoading, selectTenant, getDocuments, getDocumentUrl, recordView, recordsByCollection, isCollectionLoading,
   } = portal;
   const screens = useMemo(() => portal.context?.screens ?? [], [portal.context]);
+  const documentTypeLabels = useMemo(() => portal.context?.documentTypeLabels ?? {}, [portal.context]);
 
   useEffect(() => {
     if (routeTenantId) {
@@ -335,7 +336,8 @@ export const usePortalViewModel = (): PortalViewModel => {
       documents: documents.map((document) => ({
         id: document.id,
         name: document.name,
-        meta: [document.type, document.createdAt ? formatDate(document.createdAt) : '']
+        // A chave sem nome conhecido é o próprio texto: é assim que nasce o tipo digitado no escritório.
+        meta: [document.type ? documentTypeLabels[document.type] ?? document.type : '', document.createdAt ? formatDate(document.createdAt) : '']
           .filter((part) => !!part)
           .join(' · '),
         hash: document.sha256 ? t('portal.document.sha256', { hash: document.sha256 }) : '',
@@ -354,7 +356,7 @@ export const usePortalViewModel = (): PortalViewModel => {
       placesEdit: portalTemplatePlaces(detailBody, 'edit'),
       placesActions: portalTemplatePlaces(detailBody, 'actions'),
     };
-  }, [topRecord, topScreen, documents, documentsLoading, screens, formatValue, formatDate, t, portal.userId, tabChoice, answersOf]);
+  }, [topRecord, topScreen, documents, documentsLoading, documentTypeLabels, screens, formatValue, formatDate, t, portal.userId, tabChoice, answersOf]);
 
   const openDocument = useCallback(async (documentId: string) => {
     if (!topRecord) return;
