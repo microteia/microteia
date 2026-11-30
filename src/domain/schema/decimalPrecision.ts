@@ -39,6 +39,27 @@ export const settleIfNumber = (value: unknown): unknown =>
 export const sumDecimal = (values: readonly number[]): number =>
   values.reduce((total, value) => settleDecimal(total + value), 0);
 
+/** As casas decimais com que o número está ESCRITO — `null` na notação exponencial, que não diz casas. */
+const writtenPlaces = (value: number): number | null => {
+  const text = String(settleDecimal(value));
+  if (/e/i.test(text)) return null;
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : text.length - dot - 1;
+};
+
+/**
+ * A soma de dois valores assentada nas casas dos PRÓPRIOS operandos. `sumDecimal` assenta em 15 dígitos
+ * significativos do resultado, e isso não basta quando um saldo é mantido por somas e subtrações: `10.55 -
+ * 10.25` dá `0.30000000000000071`, e os 15 dígitos de 0,3 ainda guardam o resíduo que veio dos 10. Somar
+ * valores de N casas nunca produz mais que N casas — é o arredondamento que a conta à mão faria.
+ */
+export const addDecimal = (left: number, right: number): number => {
+  const total = left + right;
+  const places = [writtenPlaces(left), writtenPlaces(right)];
+  if (places.some((one) => one === null)) return settleDecimal(total);
+  return roundDecimal(total, Math.max(...(places as number[])));
+};
+
 /**
  * Arredonda em `places` casas como se arredonda dinheiro: no decimal ESCRITO, metade para longe do
  * zero. `Math.round(1.005 * 100) / 100` dá `1`, porque `1.005` é guardado como `1.00499999…`; aqui

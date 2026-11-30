@@ -25,20 +25,19 @@ import type { AggregateBackfillPlan, AggregateBackfillState } from './aggregateB
  * dupla somava duas vezes, gravação concorrente perdia uma parcela, o registro que mudava de mês não
  * saía do mês antigo.
  *
- * O desenho troca a soma por RECONTAGEM: a cada gravação de um registro, o grupo de antes e o de depois
- * são recontados pelo banco (`count`/`sum` sobre igualdades) e o resultado substitui o que
- * estava gravado. Recontar é idempotente — entrega dupla dá o mesmo número — e é exato em qualquer
- * volume, porque quem conta é o Firestore, não a memória da function. As restrições da declaração saem
- * daí:
+ * O kernel mantém o grupo num RAZÃO (`functions/src/domain/services/rollupLedger.ts`): cada registro guarda
+ * quanto contribui e para qual grupo, e a cada gravação uma transação parte do registro como está agora,
+ * desconta a contribuição antiga e soma a nova. Partir do registro, e não do evento, é o que torna a
+ * entrega dupla, a gravação concorrente e a fora de ordem inofensivas. As restrições da declaração:
  *
  * - **agrupa só por campo GRAVADO, por igualdade.** O mês de uma data é um campo `compute` do autor
- *   (`YYYY-MM`), não uma granularidade: faixa de data com igualdade nas outras chaves pediria um índice
- *   composto por rollup, que uma tela criada em tempo de execução não tem como declarar;
- * - **mede só `count` e `sum`.** O Firestore não agrega mínimo nem máximo, e mantê-los à mão deixaria de
- *   ser idempotente no dia em que o mínimo fosse excluído. E a média fica de fora porque o grupo é LIDO
- *   de novo por um relatório que junta grupos: média de médias não é a média. Quem a quer divide a soma
- *   pela contagem, numa medida calculada do relatório — que vale em qualquer nível de agrupamento;
- * - **filtra só por igualdade** (`where`), pela mesma razão do agrupamento.
+ *   (`YYYY-MM`), não uma granularidade: o grupo é um valor, e um valor calculado na leitura não existe na
+ *   gravação que o razão acompanha;
+ * - **mede só `count` e `sum`.** Mínimo e máximo não se mantêm por desconto — excluído o mínimo, o novo
+ *   só sairia relendo o grupo inteiro. E a média fica de fora porque o grupo é LIDO de novo por um
+ *   relatório que junta grupos: média de médias não é a média. Quem a quer divide a soma pela contagem,
+ *   numa medida calculada do relatório — que vale em qualquer nível de agrupamento;
+ * - **filtra só por igualdade** (`where`), o mesmo idioma das chaves do grupo.
  */
 
 /** O primeiro kernel que mantém os rollups. Um anterior descartaria a declaração sem aviso. */
@@ -47,6 +46,12 @@ export const ROLLUPS_SINCE_KERNEL = '2.157.0';
 /** Os grupos — um documento por (coleção, rollup, assinatura, valores do grupo). Só o servidor lê e grava. */
 export const RECORD_ROLLUPS_COLLECTION = 'record_rollups';
 
+/**
+ * O razão: quanto cada registro contribui para o grupo dele, um documento por (rollup, registro). É o que
+ * faz a transação saber o que descontar quando o registro muda. Só o servidor lê e grava.
+ */
+export const ROLLUP_CONTRIBUTIONS_COLLECTION = 'rollup_contributions';
+
 /** O preenchimento sobre os registros que já existiam — um documento por coleção, como `aggregate_backfills`. */
 export const ROLLUP_BACKFILL_COLLECTION = 'rollup_backfills';
 
@@ -54,12 +59,6 @@ export const ROLLUP_BACKFILL_COLLECTION = 'rollup_backfills';
 export const ROLLUP_MAX_PER_SCREEN = 5;
 export const ROLLUP_MAX_GROUP_FIELDS = 4;
 export const ROLLUP_MAX_MEASURES = 6;
-/**
- * Somas por rollup. O Firestore responde até cinco agregações numa consulta, e a contagem é uma delas:
- * com quatro, o grupo inteiro sai de UMA leitura, no mesmo instante — duas consultas dariam a soma de um
- * momento e a contagem de outro.
- */
-export const ROLLUP_MAX_FIELD_MEASURES = 4;
 export const ROLLUP_MAX_CONDITIONS = 4;
 
 export const ROLLUP_MEASURE_OPS = ['count', 'sum'] as const;
@@ -137,7 +136,6 @@ const ISSUE_KEYS = {
   'group-duplicate': '@core.records/rollup.issue.group-duplicate',
   'measure-empty': '@core.records/rollup.issue.measure-empty',
   'measure-too-many': '@core.records/rollup.issue.measure-too-many',
-  'measure-field-too-many': '@core.records/rollup.issue.measure-field-too-many',
   'measure-key': '@core.records/rollup.issue.measure-key',
   'measure-duplicate': '@core.records/rollup.issue.measure-duplicate',
   'measure-op': '@core.records/rollup.issue.measure-op',
@@ -241,10 +239,6 @@ const oneRollupIssues = (
   } else {
     if (measures.length > ROLLUP_MAX_MEASURES) {
       issues.push(issue('measure-too-many', `${where}.measures`, { max: String(ROLLUP_MAX_MEASURES) }));
-    }
-    const fieldMeasures = measures.filter((entry) => isPlainObject(entry) && entry.op !== 'count').length;
-    if (fieldMeasures > ROLLUP_MAX_FIELD_MEASURES) {
-      issues.push(issue('measure-field-too-many', `${where}.measures`, { max: String(ROLLUP_MAX_FIELD_MEASURES) }));
     }
     const seen = new Set<string>();
     measures.forEach((entry, index) => {
@@ -404,8 +398,9 @@ const isGroupValue = (value: unknown): value is string | number | boolean =>
  * vazia. O valor vai CRU, como está no documento — é com ele que a recontagem compara no banco, e a
  * igualdade do Firestore distingue `"5"` de `5`.
  *
- * O registro de chave vazia fica fora, e não num grupo "sem valor", porque a recontagem não o
- * alcançaria: `== null` no Firestore não acha o documento que nunca gravou o campo.
+ * O registro de chave vazia fica fora, e não num grupo "sem valor": o vazio tem três formas no documento
+ * (ausente, `null`, `''`), e um grupo que juntasse as três seria um número que nenhum filtro do relatório
+ * sobre a chave reproduz. O preenchimento conta quantos ficaram fora, e a listagem o diz.
  */
 export const rollupGroupOf = (rollup: RollupSpec, data: Record<string, unknown>): RollupGroupValues | null => {
   for (const condition of rollup.where ?? []) {

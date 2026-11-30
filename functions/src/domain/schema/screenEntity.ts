@@ -25,7 +25,7 @@ import type { EditWindowSpec } from './editWindow';
 import type { MemberVisibilitySpec } from './memberVisibility';
 import type { QueryOrderBy } from './querySpec';
 import type { RollupSpec } from './rollupSpec';
-import { RECORD_ROLLUPS_COLLECTION, ROLLUP_BACKFILL_COLLECTION } from './rollupSpec';
+import { RECORD_ROLLUPS_COLLECTION, ROLLUP_BACKFILL_COLLECTION, ROLLUP_CONTRIBUTIONS_COLLECTION } from './rollupSpec';
 import { RECORD_KEYS_COLLECTION, scopeRecordKeys } from './recordKeys';
 import { AGENT_GRANTS_COLLECTION } from './agent/agentGrant';
 import { ASSISTANT_CONVERSATIONS_COLLECTION } from './assistant/assistantConversation';
@@ -671,6 +671,7 @@ export const RESERVED_COLLECTIONS: ReadonlySet<string> = new Set<string>([
   EXTENSION_ONBOARDING_COLLECTION,
   AGGREGATE_BACKFILL_COLLECTION,
   RECORD_ROLLUPS_COLLECTION,
+  ROLLUP_CONTRIBUTIONS_COLLECTION,
   ROLLUP_BACKFILL_COLLECTION,
   RECORD_KEY_ADOPTION_COLLECTION,
   RECORD_SEQUENCES_COLLECTION,

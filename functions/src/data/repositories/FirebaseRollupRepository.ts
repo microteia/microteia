@@ -1,25 +1,30 @@
-import { AggregateField, FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import type { AggregateSpec, DocumentData, Firestore, Query } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore, Query } from 'firebase-admin/firestore';
 import type {
   IRollupReader,
   IRollupRepository,
-  RollupGroupRef,
+  RollupContribution,
   RollupGroupRow,
-  RollupRecountOutcome,
-  RollupStoredGroup,
+  RollupGroupState,
+  RollupLedgerEntry,
+  RollupLedgerKind,
+  RollupLedgerPlanner,
 } from '../../domain/repositories/IRollupRepository';
+import type { RollupLedgerPlan, RollupLedgerTarget } from '../../domain/services/rollupLedger';
 import { readAggregateBackfillState } from '../../domain/schema/aggregateBackfill';
 import type { AggregateBackfillState } from '../../domain/schema/aggregateBackfill';
-import { settleDecimal } from '../../domain/schema/decimalPrecision';
-import { RECORD_ROLLUPS_COLLECTION, ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
-import type { RollupMeasure } from '../../domain/schema/rollupSpec';
+import {
+  RECORD_ROLLUPS_COLLECTION,
+  ROLLUP_BACKFILL_COLLECTION,
+  ROLLUP_CONTRIBUTIONS_COLLECTION,
+} from '../../domain/schema/rollupSpec';
 
-/** Do mais velho para o mais novo, até o nanossegundo: dois instantes no mesmo milissegundo não empatam. */
-const isAfter = (left: Timestamp, right: Timestamp): boolean =>
-  left.seconds !== right.seconds ? left.seconds > right.seconds : left.nanoseconds > right.nanoseconds;
+const asNumbers = (value: unknown): Record<string, number> =>
+  Object.fromEntries(Object.entries((value ?? {}) as Record<string, unknown>)
+    .map(([key, entry]) => [key, typeof entry === 'number' && Number.isFinite(entry) ? entry : 0]));
 
-const settleNullable = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? settleDecimal(value) : null;
+const asKeys = (value: unknown): Record<string, string | number | boolean> =>
+  (value ?? {}) as Record<string, string | number | boolean>;
 
 export class FirebaseRollupRepository implements IRollupRepository, IRollupReader {
   constructor(private readonly db: Firestore) {}
@@ -28,101 +33,89 @@ export class FirebaseRollupRepository implements IRollupRepository, IRollupReade
     return this.db.collection(`tenants/${tenantId}/${RECORD_ROLLUPS_COLLECTION}`);
   }
 
-  async recountGroup(
+  private contributions(tenantId: string) {
+    return this.db.collection(`tenants/${tenantId}/${ROLLUP_CONTRIBUTIONS_COLLECTION}`);
+  }
+
+  private ledger(tenantId: string, kind: RollupLedgerKind) {
+    return kind === 'groups' ? this.groups(tenantId) : this.contributions(tenantId);
+  }
+
+  async applyLedger(
     tenantId: string,
-    group: RollupGroupRef,
-    filters: ReadonlyArray<{ path: string; value: string | number | boolean }>,
-    measures: readonly RollupMeasure[],
-    pass?: number,
-  ): Promise<RollupRecountOutcome> {
-    let query: Query<DocumentData> = this.db.collection(`tenants/${tenantId}/${group.collection}`);
-    for (const filter of filters) query = query.where(new FieldPath(filter.path), '==', filter.value);
+    target: RollupLedgerTarget,
+    recordIds: readonly string[],
+    planner: RollupLedgerPlanner,
+  ): Promise<RollupLedgerPlan> {
+    if (recordIds.length === 0) return { contributions: [], groups: [] };
+    const records = this.db.collection(`tenants/${tenantId}/${target.collection}`);
+    return this.db.runTransaction(async (tx) => {
+      // Todas as leituras antes de qualquer gravação, como a transação exige.
+      const recordSnaps = await tx.getAll(...recordIds.map((id) => records.doc(id)));
+      const contributionSnaps = await tx.getAll(
+        ...recordIds.map((id) => this.contributions(tenantId).doc(planner.contributionId(id))),
+      );
 
-    // Apelidos posicionais: a chave da medida é do autor, e o apelido de uma agregação tem regras de nome
-    // que ela não precisa conhecer.
-    const spec: AggregateSpec = { records: AggregateField.count() };
-    measures.forEach((measure, index) => {
-      if (measure.op === 'count' || !measure.field) return;
-      spec[`m${index}`] = AggregateField.sum(new FieldPath(measure.field));
-    });
+      const input = {
+        records: recordSnaps.map((snap) => ({ id: snap.id, data: snap.exists ? (snap.data() as Record<string, unknown>) : null })),
+        stored: new Map(contributionSnaps.map((snap, index): [string, RollupContribution | null] => {
+          const data = snap.exists ? snap.data() : undefined;
+          return [recordIds[index], data
+            ? { group: String(data.group ?? ''), keys: asKeys(data.keys), values: asNumbers(data.values) }
+            : null];
+        })),
+      };
 
-    const snapshot = await query.aggregate(spec).get();
-    const data = snapshot.data() as Record<string, unknown>;
-    const count = typeof data.records === 'number' ? data.records : 0;
-    const values = Object.fromEntries(measures.map((measure, index) => [
-      measure.key,
-      // A soma de nenhum registro é zero — a mesma regra do agregado de campo.
-      measure.op === 'count' ? count : settleNullable(data[`m${index}`]) ?? 0,
-    ]));
-    const readTime = snapshot.readTime;
+      const touched = planner.touched(input);
+      const groupSnaps = touched.length > 0 ? await tx.getAll(...touched.map((id) => this.groups(tenantId).doc(id))) : [];
+      const groups = new Map(groupSnaps.map((snap): [string, RollupGroupState | null] => {
+        const data = snap.exists ? snap.data() : undefined;
+        return [snap.id, data
+          ? { keys: asKeys(data.keys), values: asNumbers(data.values), count: typeof data.count === 'number' ? data.count : 0 }
+          : null];
+      }));
 
-    const ref = this.groups(tenantId).doc(group.id);
-    return this.db.runTransaction(async (tx): Promise<RollupRecountOutcome> => {
-      const current = await tx.get(ref);
-      const asOf = current.exists ? current.get('asOf') : undefined;
-      if (asOf instanceof Timestamp && !isAfter(readTime, asOf)) {
-        // Uma recontagem mais nova já está gravada. A marca da passada ainda vale: o grupo está certo.
-        if (pass !== undefined) tx.update(ref, { pass });
-        return 'stale';
+      const plan = planner.plan(input, groups);
+      const identity = { collection: target.collection, rollup: target.rollup.name, signature: target.signatureHash };
+      for (const group of plan.groups) {
+        const ref = this.groups(tenantId).doc(group.id);
+        if (!group.next) tx.delete(ref);
+        else tx.set(ref, { ...identity, keys: group.next.keys, values: group.next.values, count: group.next.count, updatedAt: FieldValue.serverTimestamp() });
       }
-      // O grupo que ficou vazio continua como LÁPIDE, com o instante dele: apagar o documento deixaria uma
-      // recontagem mais velha, ainda em voo, gravar por cima o número de antes.
-      tx.set(ref, {
-        collection: group.collection,
-        rollup: group.rollup,
-        signature: group.signatureHash,
-        keys: Object.fromEntries(group.groupBy.map((key, index) => [key, group.values[index]])),
-        values,
-        count,
-        empty: count === 0,
-        asOf: readTime,
-        updatedAt: FieldValue.serverTimestamp(),
-        ...(pass !== undefined ? { pass } : {}),
-      }, { merge: pass === undefined });
-      return 'written';
+      for (const contribution of plan.contributions) {
+        const ref = this.contributions(tenantId).doc(planner.contributionId(contribution.recordId));
+        if (!contribution.next) tx.delete(ref);
+        else tx.set(ref, { ...identity, recordId: contribution.recordId, ...contribution.next });
+      }
+      return plan;
     });
   }
 
-  async passesOf(tenantId: string, ids: readonly string[]): Promise<Map<string, number | null>> {
-    const passes = new Map<string, number | null>();
-    if (ids.length === 0) return passes;
-    const snapshots = await this.db.getAll(...ids.map((id) => this.groups(tenantId).doc(id)));
-    for (const snapshot of snapshots) {
-      const pass = snapshot.exists ? snapshot.get('pass') : undefined;
-      passes.set(snapshot.id, typeof pass === 'number' ? pass : null);
-    }
-    return passes;
-  }
-
-  async listGroups(
+  async listLedger(
     tenantId: string,
+    kind: RollupLedgerKind,
     collection: string,
     afterId: string | null,
     limit: number,
-  ): Promise<RollupStoredGroup[]> {
+  ): Promise<RollupLedgerEntry[]> {
     // Igualdade num campo e ordem pelo id: servida pelo índice de campo único, sem índice composto.
-    let query = this.groups(tenantId)
+    let query = this.ledger(tenantId, kind)
       .where('collection', '==', collection)
       .orderBy(FieldPath.documentId())
       .limit(limit);
     if (afterId) query = query.startAfter(afterId);
     const snapshot = await query.get();
-    return snapshot.docs.map((doc) => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        rollup: typeof data.rollup === 'string' ? data.rollup : '',
-        signatureHash: typeof data.signature === 'string' ? data.signature : '',
-        empty: data.empty === true,
-        asOfMs: data.asOf instanceof Timestamp ? data.asOf.toMillis() : 0,
-      };
-    });
+    return snapshot.docs.map((doc) => ({
+      id: doc.id,
+      rollup: typeof doc.get('rollup') === 'string' ? doc.get('rollup') : '',
+      signatureHash: typeof doc.get('signature') === 'string' ? doc.get('signature') : '',
+    }));
   }
 
-  async deleteGroups(tenantId: string, ids: readonly string[]): Promise<void> {
+  async deleteLedger(tenantId: string, kind: RollupLedgerKind, ids: readonly string[]): Promise<void> {
     for (let start = 0; start < ids.length; start += 400) {
       const batch = this.db.batch();
-      for (const id of ids.slice(start, start + 400)) batch.delete(this.groups(tenantId).doc(id));
+      for (const id of ids.slice(start, start + 400)) batch.delete(this.ledger(tenantId, kind).doc(id));
       await batch.commit();
     }
   }
@@ -140,8 +133,7 @@ export class FirebaseRollupRepository implements IRollupRepository, IRollupReade
     let read: Query<DocumentData> = this.groups(tenantId)
       .where('collection', '==', query.collection)
       .where('rollup', '==', query.rollup)
-      .where('signature', '==', query.signatureHash)
-      .where('empty', '==', false);
+      .where('signature', '==', query.signatureHash);
     for (const filter of query.filters) read = read.where(new FieldPath('keys', filter.path), '==', filter.value);
     const snapshot = await read.limit(query.limit).get();
     return snapshot.docs.map((doc) => {

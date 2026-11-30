@@ -37,7 +37,7 @@ import {
 import { rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
 import { readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
-import { rollupSignatureHash } from '../../domain/services/recountRollups';
+import { rollupSignatureHash } from '../../domain/services/rollupLedger';
 import { aggregateReportRows, drillReportRows } from '../../domain/schema/report/aggregateRows';
 import type { ReportDrillResult, ReportDrillTarget } from '../../domain/schema/report/aggregateRows';
 import { filterReportRows, filterRowsByExpression } from '../../domain/schema/report/reportRowFilter';

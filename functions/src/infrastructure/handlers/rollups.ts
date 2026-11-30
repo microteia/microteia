@@ -2,7 +2,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { getDI } from '../di/container';
 import { getWorkflowEventPrefix } from '../../domain/services/workflowEventEntities';
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
-import { recountRollupsForRecordChange } from '../../domain/services/recountRollups';
+import { updateRollupsForRecordChange } from '../../domain/services/rollupLedger';
 import { reconcileRollupBackfills, runRollupBackfillRound } from '../../domain/services/rollupBackfill';
 import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 
@@ -10,29 +10,28 @@ const REGION = 'southamerica-east1';
 
 /**
  * Entrega mais velha que isto não é refeita. Com `retry`, o Firebase reentrega uma falha por dias, e uma
- * recontagem que falha sempre do mesmo jeito viraria custo sem fim. Menor que a vida da lápide de um
- * grupo vazio (`ROLLUP_TOMBSTONE_TTL_MS`): é essa margem que deixa a limpeza apagá-la sem risco.
+ * transação que falha sempre do mesmo jeito viraria custo sem fim.
  */
-const MAX_RECOUNT_EVENT_AGE_MS = 30 * 60_000;
+const MAX_LEDGER_EVENT_AGE_MS = 30 * 60_000;
 const MAX_BACKFILL_EVENT_AGE_MS = 15 * 60_000;
 
 const isTooOld = (time: string, maxAge: number): boolean => Date.now() - new Date(time).getTime() > maxAge;
 
 /**
- * Reconta os grupos dos rollups quando um registro muda (#62).
+ * Leva o razão dos rollups ao estado do registro quando ele muda (#62).
  *
  * Gatilho PRÓPRIO, e não um passo de `recomputeAggregatesOnEntityChange`, por causa do `retry`: o grupo
- * que ficasse com o número de antes só seria corrigido na próxima gravação dele, e recontar de novo é
- * seguro — a recontagem é idempotente e a mais velha nunca grava por cima da mais nova. O agregado de
- * campo não tem `retry`, e acrescentá-lo lá refaria também a publicação dos pais.
+ * que ficasse com o número de antes só seria corrigido na próxima gravação do registro, e refazer é seguro —
+ * a transação parte do registro como está agora, e o razão já igual a ele não muda nada. O agregado de campo
+ * não tem `retry`, e acrescentá-lo lá refaria também a publicação dos pais.
  */
-export const recountRollupsOnRecordChange = onDocumentWritten(
+export const updateRollupsOnRecordChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION, retry: true },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
     if (!getWorkflowEventPrefix(collection)) return;
-    if (isTooOld(event.time, MAX_RECOUNT_EVENT_AGE_MS)) {
-      console.error(`[rollup] Entrega de ${tenantId}/${collection}/${docId} abandonada depois de ${MAX_RECOUNT_EVENT_AGE_MS / 60_000} min de falhas.`);
+    if (isTooOld(event.time, MAX_LEDGER_EVENT_AGE_MS)) {
+      console.error(`[rollup] Entrega de ${tenantId}/${collection}/${docId} abandonada depois de ${MAX_LEDGER_EVENT_AGE_MS / 60_000} min de falhas.`);
       return;
     }
 
@@ -43,7 +42,7 @@ export const recountRollupsOnRecordChange = onDocumentWritten(
     if (!beforeData && !afterData) return;
     if (isBookkeepingWrite(beforeData, afterData)) return;
 
-    await recountRollupsForRecordChange(tenantId, collection, beforeData, afterData, getDI().getRollupRecountDeps());
+    await updateRollupsForRecordChange(tenantId, collection, docId, beforeData, afterData, getDI().getRollupLedgerDeps());
   },
 );
 

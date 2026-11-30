@@ -63,7 +63,6 @@ import {
 import {
   ROLLUP_GROUP_FIELD_TYPES,
   ROLLUP_MAX_CONDITIONS,
-  ROLLUP_MAX_FIELD_MEASURES,
   ROLLUP_MAX_GROUP_FIELDS,
   ROLLUP_MAX_MEASURES,
   ROLLUP_MAX_PER_SCREEN,
@@ -2558,25 +2557,26 @@ screens: [{
 }]
 \`\`\`
 
-On every write of a record — form, import, automation, script, agent — the kernel RECOUNTS the group the
-record left and the group it entered, with the database's own count and sum. It never adds deltas, so a
-duplicate event, two concurrent writes and a record moved to another month all end in the exact number.
+On every write of a record — form, import, automation, script, agent — the kernel updates the group the
+record left and the group it entered in one transaction. It keeps, per record, what that record adds to
+its group, and starts from the record AS IT IS NOW, not from the event: a duplicate event, two concurrent
+writes and a record moved to another month all end in the exact number. No index is needed.
 Declaring (or changing) a rollup on a collection that already has records fills it in on the server.
 
-What follows from recounting by equality, and what \`check\` refuses:
+What follows from groups that are values of the record, and what \`check\` refuses:
 
 - \`groupBy\`: 1 to ${ROLLUP_MAX_GROUP_FIELDS} STORED fields of the screen, of type ${inlineList([...ROLLUP_GROUP_FIELD_TYPES])},
   never \`multi\` nor \`derive\`. There is no date granularity: the month (or the year) is a \`compute\`
   field you declare, which is stored. A record with any grouping field empty stays OUTSIDE the rollup —
   the list screen tells how many.
-- \`measures\`: ${inlineList([...ROLLUP_MEASURE_OPS])}; at most ${ROLLUP_MAX_MEASURES}, of which at most
-  ${ROLLUP_MAX_FIELD_MEASURES} sums (one read of the database answers the whole group). A sum takes a field of
-  type ${inlineList([...ROLLUP_NUMERIC_FIELD_TYPES])}; a count takes none. There is no average, min or max: an
-  average is a calculated measure of the report (sum ÷ count), which stays right at any level of grouping.
+- \`measures\`: ${inlineList([...ROLLUP_MEASURE_OPS])}; at most ${ROLLUP_MAX_MEASURES}. A sum takes a field of
+  type ${inlineList([...ROLLUP_NUMERIC_FIELD_TYPES])} (a value stored as text is not summed); a count takes none.
+  There is no average, min or max: an average is a calculated measure of the report (sum ÷ count), which
+  stays right at any level of grouping, and a minimum cannot be kept by subtraction.
 - \`where\`: up to ${ROLLUP_MAX_CONDITIONS} equalities (\`{ field, equals }\`, text, number or boolean, in the
   field's own type).
 - at most ${ROLLUP_MAX_PER_SCREEN} rollups per screen, each with a unique \`name\`. Changing a rollup (its
-  keys, measures or conditions — not its label) recounts it from scratch; removing it deletes its groups.
+  keys, measures or conditions — not its label) counts it again from scratch; removing it deletes its groups.
 
 A report reads it with \`dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }\`: one row
 per group, already summed. Group and filter by the rollup's keys, and SUM its measures — a report \`count\`

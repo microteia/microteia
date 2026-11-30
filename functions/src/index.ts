@@ -98,7 +98,7 @@ export {
   reconcileAggregates,
 } from './infrastructure/handlers/aggregateBackfill';
 export {
-  recountRollupsOnRecordChange,
+  updateRollupsOnRecordChange,
   reconcileRollupsOnScreenChange,
   runRollupBackfill,
 } from './infrastructure/handlers/rollups';

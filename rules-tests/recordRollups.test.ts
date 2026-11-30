@@ -29,6 +29,7 @@ beforeEach(async () => {
     records: {
       [TENANT]: {
         'record_rollups/g1': { collection: 'lancamentos', rollup: 'by-account', signature: 's', keys: { account: '1.1' }, values: { debit: 10 }, count: 1 },
+        'rollup_contributions/c1': { collection: 'lancamentos', rollup: 'by-account', signature: 's', recordId: 'r1', group: 'g1', values: { debit: 10 } },
         'rollup_backfills/lancamentos': { status: 'running', pending: { 'by-account': 'x' }, reconciled: {} },
       },
     },
@@ -51,6 +52,17 @@ describe('os grupos dos rollups', () => {
     await assertFails(updateDoc(group('dono'), { values: { debit: 999 } }));
     await assertFails(setDoc(doc(asUser(env, 'dono'), `tenants/${TENANT}/record_rollups/g2`), { count: 1 }));
     await assertFails(deleteDoc(group('dono')));
+  });
+});
+
+describe('o razão dos rollups', () => {
+  const contribution = (uid: string) => doc(asUser(env, uid), `tenants/${TENANT}/rollup_contributions/c1`);
+
+  it('ninguém lê nem grava do cliente — uma contribuição forjada faria o grupo descontar o que nunca somou', async () => {
+    await assertFails(getDoc(contribution('gestor')));
+    await assertFails(getDoc(contribution('dono')));
+    await assertFails(updateDoc(contribution('dono'), { values: { debit: 999 } }));
+    await assertFails(deleteDoc(contribution('dono')));
   });
 });
 

@@ -1,36 +1,34 @@
 import type { IAggregateBackfillRepository } from '../repositories/IAggregateBackfillRepository';
-import type { IRollupRepository } from '../repositories/IRollupRepository';
+import type { IRollupRepository, RollupLedgerKind } from '../repositories/IRollupRepository';
 import type { AggregateBackfillPlan, AggregateBackfillState } from '../schema/aggregateBackfill';
 import { resolveWritableTable } from '../schema/mutationSpec';
 import type { SchemaContext } from '../schema/pathResolver';
-import { declaredRollupSignatures, planRollupBackfill, rollupGroupIdentity, rollupGroupOf, rollupSignature } from '../schema/rollupSpec';
-import type { RollupGroupValues, RollupSpec } from '../schema/rollupSpec';
+import { declaredRollupSignatures, planRollupBackfill, rollupGroupOf, rollupSignature } from '../schema/rollupSpec';
+import type { RollupSpec } from '../schema/rollupSpec';
 import type { AggregateBackfillRoundResult } from './aggregateBackfill';
 import { reconcileBackfillJobs, runBackfillRound } from './aggregateBackfill';
-import { recountRollupGroup, rollupGroupRef, rollupSignatureHash } from './recountRollups';
+import { applyRollupLedger, rollupLedgerTarget, rollupSignatureHash } from './rollupLedger';
 
 export { planRollupBackfill };
 
-/** Registros lidos por rodada. A rodada reconta cada grupo uma vez só, então a página pode ser maior que a dos pais. */
+/** Registros lidos por rodada. */
 export const ROLLUP_BACKFILL_PAGE_SIZE = 300;
 
-/** Grupos conferidos por rodada na limpeza — só leitura do documento do grupo e, se for o caso, exclusão. */
+/**
+ * Registros por transação do razão. A transação grava a contribuição de cada um e os grupos tocados — até
+ * dois por registro —, e 100 deixa folga no teto de 500 gravações dela.
+ */
+export const ROLLUP_LEDGER_CHUNK = 100;
+
+/** Documentos do razão conferidos por rodada na limpeza. */
 export const ROLLUP_CLEANUP_PAGE_SIZE = 500;
 
-/** Grupos recontados ao mesmo tempo dentro de uma rodada. */
-const GROUP_CONCURRENCY = 8;
-
 /**
- * O cursor da fase de limpeza. Começa com `/`, que nenhum id de documento do Firestore tem: um cursor
- * de registro nunca é confundido com ele.
+ * Os cursores da limpeza: primeiro os grupos, depois as contribuições. Começam com `/`, que nenhum id de
+ * documento do Firestore tem — um cursor de registro nunca é confundido com eles.
  */
-export const ROLLUP_CLEANUP_CURSOR = '/cleanup';
-
-/**
- * Por quanto tempo a lápide de um grupo vazio fica. Ela existe para barrar uma recontagem mais velha
- * ainda em voo — e nenhuma vive mais que a idade máxima de uma entrega do gatilho.
- */
-export const ROLLUP_TOMBSTONE_TTL_MS = 24 * 60 * 60_000;
+export const ROLLUP_CLEANUP_GROUPS_CURSOR = '/cleanup-groups';
+export const ROLLUP_CLEANUP_CONTRIBUTIONS_CURSOR = '/cleanup-contributions';
 
 export interface RollupBackfillDeps {
   jobRepository: Pick<IAggregateBackfillRepository, 'listStates' | 'update' | 'listParents'>;
@@ -44,18 +42,6 @@ export interface RollupBackfillDeps {
 const rollupsOf = (ctx: SchemaContext, collection: string): RollupSpec[] =>
   ctx.screens.get(collection)?.rollups ?? [];
 
-const runPool = async <T>(items: readonly T[], size: number, work: (item: T) => Promise<void>): Promise<void> => {
-  let next = 0;
-  const lanes = Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) {
-      const item = items[next];
-      next += 1;
-      await work(item);
-    }
-  });
-  await Promise.all(lanes);
-};
-
 const emptyResult = (): AggregateBackfillRoundResult => ({
   processed: 0,
   written: 0,
@@ -66,14 +52,21 @@ const emptyResult = (): AggregateBackfillRoundResult => ({
   blocked: [],
 });
 
-/** O id depois do qual a limpeza continua, ou `null` no começo dela. */
-const cleanupAfterId = (cursor: string): string | null =>
-  cursor.length > ROLLUP_CLEANUP_CURSOR.length ? cursor.slice(ROLLUP_CLEANUP_CURSOR.length + 1) : null;
+const chunksOf = <T>(items: readonly T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let start = 0; start < items.length; start += size) chunks.push(items.slice(start, start + size));
+  return chunks;
+};
+
+/** O id depois do qual a fase da limpeza continua, ou `null` no começo dela. */
+const afterIdOf = (cursor: string, prefix: string): string | null =>
+  cursor.length > prefix.length ? cursor.slice(prefix.length + 1) : null;
 
 /**
- * Apaga os grupos que não valem mais: de um rollup que saiu da tela, de uma declaração anterior (a
- * assinatura mudou) ou a lápide velha de um grupo vazio. A leitura já ignora os dois primeiros — a
- * consulta pede a assinatura de agora —, então isto é economia de armazenamento, não correção.
+ * Apaga o que não vale mais no razão: o de um rollup que saiu da tela e o de uma declaração anterior (a
+ * assinatura mudou). A leitura do relatório já ignora os dois — ela pede a assinatura de agora —, mas uma
+ * contribuição antiga também é um documento por registro, e o razão de uma declaração morta não pode ficar
+ * para sempre.
  */
 const cleanupRound = async (
   ctx: SchemaContext,
@@ -83,29 +76,27 @@ const cleanupRound = async (
   deps: RollupBackfillDeps,
 ): Promise<AggregateBackfillRoundResult> => {
   const result = emptyResult();
+  const groupsPhase = cursor.startsWith(ROLLUP_CLEANUP_GROUPS_CURSOR);
+  const kind: RollupLedgerKind = groupsPhase ? 'groups' : 'contributions';
+  const prefix = groupsPhase ? ROLLUP_CLEANUP_GROUPS_CURSOR : ROLLUP_CLEANUP_CONTRIBUTIONS_CURSOR;
   const current = new Map(rollupsOf(ctx, collection).map((rollup) => [rollup.name, rollupSignatureHash(rollup)]));
-  const groups = await deps.rollupRepository.listGroups(
-    tenantId,
-    collection,
-    cleanupAfterId(cursor),
-    ROLLUP_CLEANUP_PAGE_SIZE,
-  );
-  const now = deps.now();
-  const stale = groups.filter((group) =>
-    current.get(group.rollup) !== group.signatureHash
-    || (group.empty && now - group.asOfMs > ROLLUP_TOMBSTONE_TTL_MS),
-  );
-  await deps.rollupRepository.deleteGroups(tenantId, stale.map((group) => group.id));
-  result.nextCursor = groups.length < ROLLUP_CLEANUP_PAGE_SIZE
-    ? null
-    : `${ROLLUP_CLEANUP_CURSOR}:${groups[groups.length - 1].id}`;
+
+  const entries = await deps.rollupRepository.listLedger(tenantId, kind, collection, afterIdOf(cursor, prefix), ROLLUP_CLEANUP_PAGE_SIZE);
+  const stale = entries.filter((entry) => current.get(entry.rollup) !== entry.signatureHash);
+  await deps.rollupRepository.deleteLedger(tenantId, kind, stale.map((entry) => entry.id));
+
+  if (entries.length === ROLLUP_CLEANUP_PAGE_SIZE) {
+    result.nextCursor = `${prefix}:${entries[entries.length - 1].id}`;
+  } else {
+    result.nextCursor = groupsPhase ? ROLLUP_CLEANUP_CONTRIBUTIONS_CURSOR : null;
+  }
   return result;
 };
 
 /**
- * Uma página de registros: os grupos distintos que ela toca, em cada rollup pendente, são recontados
- * no banco — e cada grupo leva a marca da passada, para que a página seguinte, que encontra o mesmo
- * grupo de novo, não pague outra recontagem.
+ * Uma página de registros: o razão de cada rollup pendente é levado ao estado deles, em transações de
+ * `ROLLUP_LEDGER_CHUNK`. Idempotente — o registro cuja contribuição já está certa não muda nada —, então uma
+ * página refeita depois de uma falha não conta nada duas vezes.
  *
  * `truncated` conta aqui os registros que ficaram FORA de algum rollup por ter uma chave do grupo vazia.
  * Não é falha: é o que a declaração diz. Mas é o número que explica um total menor que o esperado.
@@ -121,44 +112,36 @@ const recordsRound = async (
   const pending = rollupsOf(ctx, collection).filter((rollup) => state.pending[rollup.name] === rollupSignature(rollup));
   const outcome = resolveWritableTable(collection, ctx);
   if (pending.length === 0 || !outcome.ok || outcome.value.kind === 'lookup') {
-    result.nextCursor = ROLLUP_CLEANUP_CURSOR;
+    result.nextCursor = ROLLUP_CLEANUP_GROUPS_CURSOR;
     return result;
   }
 
   const records = await deps.jobRepository.listParents(tenantId, collection, state.cursor, ROLLUP_BACKFILL_PAGE_SIZE);
-  const groups = new Map<string, { rollup: RollupSpec; values: RollupGroupValues; id: string }>();
   for (const record of records) {
-    let leftOut = false;
-    for (const rollup of pending) {
-      const values = rollupGroupOf(rollup, record.data);
-      if (!values) {
-        // Fora pela condição não conta: o registro que não é "lançado" não falta no balancete.
-        if (rollup.where?.every((condition) => record.data[condition.field] === condition.equals) ?? true) leftOut = true;
-        continue;
-      }
-      const key = `${rollup.name}\u0000${rollupGroupIdentity(values)}`;
-      if (!groups.has(key)) groups.set(key, { rollup, values, id: rollupGroupRef(collection, rollup, values).id });
-    }
+    const leftOut = pending.some((rollup) =>
+      rollupGroupOf(rollup, record.data) === null
+      // Fora pela condição não conta: o registro que não é "lançado" não falta no balancete.
+      && (rollup.where ?? []).every((condition) => record.data[condition.field] === condition.equals));
     if (leftOut) result.truncated += 1;
   }
 
-  const passes = await deps.rollupRepository.passesOf(tenantId, [...groups.values()].map((group) => group.id));
-  const toRecount = [...groups.values()].filter((group) => passes.get(group.id) !== state.generation);
-
-  await runPool(toRecount, GROUP_CONCURRENCY, async (group) => {
-    try {
-      await recountRollupGroup(deps.rollupRepository, tenantId, collection, group.rollup, group.values, state.generation);
-      result.written += 1;
-    } catch (error) {
-      result.failed += 1;
-      result.failedIds.push(`${group.rollup.name}:${rollupGroupIdentity(group.values)}`);
-      deps.logger?.warn(`Recontagem do rollup ${collection}#${group.rollup.name} falhou: ${String(error)}`);
+  for (const rollup of pending) {
+    const target = rollupLedgerTarget(collection, rollup);
+    for (const chunk of chunksOf(records.map((record) => record.id), ROLLUP_LEDGER_CHUNK)) {
+      try {
+        const plan = await applyRollupLedger(deps.rollupRepository, tenantId, target, chunk);
+        result.written += plan.groups.length;
+      } catch (error) {
+        result.failed += 1;
+        result.failedIds.push(`${rollup.name}:${chunk[0]}`);
+        deps.logger?.warn(`Razão do rollup ${collection}#${rollup.name} falhou a partir de ${chunk[0]}: ${String(error)}`);
+      }
     }
-  });
+  }
 
   result.processed = records.length;
   result.nextCursor = records.length < ROLLUP_BACKFILL_PAGE_SIZE
-    ? ROLLUP_CLEANUP_CURSOR
+    ? ROLLUP_CLEANUP_GROUPS_CURSOR
     : records[records.length - 1].id;
   return result;
 };
@@ -171,7 +154,7 @@ export const runRollupBackfillRound = async (
 ): Promise<void> =>
   runBackfillRound(deps.jobRepository, tenantId, collection, deps.now, async (claimed) => {
     const ctx = await deps.freshSchemaContext(tenantId);
-    return claimed.cursor?.startsWith(ROLLUP_CLEANUP_CURSOR)
+    return claimed.cursor?.startsWith('/')
       ? cleanupRound(ctx, tenantId, collection, claimed.cursor, deps)
       : recordsRound(ctx, tenantId, collection, claimed, deps);
   });

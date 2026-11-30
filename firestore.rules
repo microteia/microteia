@@ -643,6 +643,13 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // O razão dos rollups: quanto cada registro contribui para o grupo dele. Contabilidade do servidor,
+      // pela mesma razão dos grupos — e uma contribuição gravada do cliente faria o grupo descontar o que
+      // nunca somou.
+      match /rollup_contributions/{contributionId} {
+        allow read, write: if false;
+      }
+
       // O preenchimento dos rollups sobre os registros que já existiam (um documento por coleção). Todo
       // membro lê, pelo motivo de `aggregate_backfills`: é daqui que a tela tira o aviso de uma passada
       // em curso, e o que ele expõe — nomes de rollup, contagens — não é dado de registro.
@@ -949,7 +956,7 @@ service cloud.firestore {
         // escritórios, e liberar o nome deixaria uma tela nova nascer por cima deles.
         'tagDefinitions', 'plugin_installations',
         'recordKeys', 'record_key_adoptions', 'recordSequences', 'record_imports', 'record_search_jobs', 'visibility_root_jobs',
-        'record_rollups', 'rollup_backfills',
+        'record_rollups', 'rollup_contributions', 'rollup_backfills',
         'httpConnections', 'http_dispatches', 'mailboxes', 'mail_messages', 'screenDefinitions', 'scripts', 'secrets', 'settings', 'tags', 'tenant', 'workflow_clock',
         'workflow_definitions', 'workflow_events', 'workflow_executions', 'workflow_tasks', 'workflow_trigger_marks', 'workflow_webhooks'
         ];

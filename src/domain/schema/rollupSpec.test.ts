@@ -65,14 +65,11 @@ describe('rollupIssues', () => {
     expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'sum', field: 'account' }] }])).toEqual(['measure-field-type']);
     expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'sum' }] }])).toEqual(['measure-field-missing']);
     expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'avg', field: 'debit' }] }])).toEqual(['measure-op']);
+    expect(codes([{ ...trialBalance, measures: Array.from({ length: 7 }, (_, i) => ({ key: `m${i}`, op: 'count' })) }])).toEqual(['measure-too-many']);
     expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'count', field: 'debit' }] }])).toEqual(['measure-count-field']);
     expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'max', field: 'debit' }] }])).toEqual(['measure-op']);
   });
 
-  it('limita as somas ao que uma única leitura de agregação responde', () => {
-    const measures = ['a', 'b', 'c', 'd', 'e'].map((key) => ({ key, op: 'sum', field: 'debit' }));
-    expect(codes([{ ...trialBalance, measures }])).toEqual(['measure-field-too-many']);
-  });
 
   it('a condição compara campo gravado com texto, número ou booleano', () => {
     expect(codes([{ ...trialBalance, where: [{ field: 'status', equals: '' }] }])).toEqual(['where-shape']);

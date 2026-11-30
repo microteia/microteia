@@ -1,59 +1,51 @@
 import type { AggregateBackfillState } from '../schema/aggregateBackfill';
-import type { RollupGroupValues, RollupMeasure } from '../schema/rollupSpec';
+import type { RollupLedgerPlan, RollupLedgerTarget } from '../services/rollupLedger';
+import type { RollupContribution, RollupGroupState, RollupLedgerInput } from '../services/rollupLedger';
 
-/** Um grupo de um rollup: onde ele mora e por quais igualdades se reconta. */
-export interface RollupGroupRef {
-  /** O id do documento — resumo de (coleção, rollup, assinatura, valores). */
-  id: string;
-  collection: string;
-  rollup: string;
-  /** Resumo da assinatura da declaração: grupos de uma declaração anterior não se misturam aos de agora. */
-  signatureHash: string;
-  groupBy: readonly string[];
-  values: RollupGroupValues;
+/** O que o razão faz dentro da transação: quais grupos ler, e o que gravar depois de lê-los. */
+export interface RollupLedgerPlanner {
+  touched: (input: RollupLedgerInput) => string[];
+  plan: (input: RollupLedgerInput, groups: ReadonlyMap<string, RollupGroupState | null>) => RollupLedgerPlan;
+  contributionId: (recordId: string) => string;
 }
 
-/** O grupo como está gravado, só com o que a limpeza precisa para decidir se ele ainda vale. */
-export interface RollupStoredGroup {
+/** Um documento do razão como está gravado — o que a limpeza precisa para decidir se ele ainda vale. */
+export interface RollupLedgerEntry {
   id: string;
   rollup: string;
   signatureHash: string;
-  /** A última recontagem achou zero registros — o documento ficou como lápide. */
-  empty: boolean;
-  /** O instante da última recontagem (ms). */
-  asOfMs: number;
 }
 
-export type RollupRecountOutcome = 'written' | 'stale';
+export type RollupLedgerKind = 'groups' | 'contributions';
 
 /**
- * Os grupos dos rollups em `tenants/{id}/record_rollups`.
+ * O razão dos rollups: os grupos em `record_rollups` e as contribuições em `rollup_contributions`.
  *
- * `recountGroup` é a ÚNICA forma de mudar um grupo: reconta no banco e grava na mesma chamada, só se a
- * recontagem for mais nova que a gravada. É o que deixa duas recontagens concorrentes do mesmo grupo
- * chegarem em qualquer ordem — a mais velha é descartada, em vez de sobrescrever a mais nova.
+ * `applyLedger` é a ÚNICA forma de mudar um e outro: numa transação, lê os registros como estão agora, as
+ * contribuições gravadas e os grupos tocados, e grava o que o planejador (domínio) decidiu. É o que deixa duas
+ * gravações concorrentes do mesmo grupo se encontrarem no documento em vez de pisarem uma na outra.
  */
 export interface IRollupRepository {
-  recountGroup: (
+  applyLedger: (
     tenantId: string,
-    group: RollupGroupRef,
-    filters: ReadonlyArray<{ path: string; value: string | number | boolean }>,
-    measures: readonly RollupMeasure[],
-    pass?: number,
-  ) => Promise<RollupRecountOutcome>;
-  /** A passada do preenchimento que recontou cada grupo por último; `null` = nenhuma (ou o grupo não existe). */
-  passesOf: (tenantId: string, ids: readonly string[]) => Promise<Map<string, number | null>>;
-  /** Uma página dos grupos de uma coleção, em ordem de id de documento. */
-  listGroups: (
+    target: RollupLedgerTarget,
+    recordIds: readonly string[],
+    planner: RollupLedgerPlanner,
+  ) => Promise<RollupLedgerPlan>;
+  /** Uma página do razão de uma coleção — grupos ou contribuições —, em ordem de id de documento. */
+  listLedger: (
     tenantId: string,
+    kind: RollupLedgerKind,
     collection: string,
     afterId: string | null,
     limit: number,
-  ) => Promise<RollupStoredGroup[]>;
-  deleteGroups: (tenantId: string, ids: readonly string[]) => Promise<void>;
+  ) => Promise<RollupLedgerEntry[]>;
+  deleteLedger: (tenantId: string, kind: RollupLedgerKind, ids: readonly string[]) => Promise<void>;
 }
 
-/** Um grupo como o relatório o lê: as chaves e as medidas, já sem lápide. */
+export type { RollupContribution, RollupGroupState };
+
+/** Um grupo como o relatório o lê: as chaves e as medidas. */
 export interface RollupGroupRow {
   id: string;
   keys: Record<string, unknown>;
@@ -62,12 +54,12 @@ export interface RollupGroupRow {
 
 /**
  * A LEITURA dos grupos, para o relatório. Separada da escrita porque quem lê é outro caminho (o executor
- * do relatório), e nada ali pode recontar um grupo.
+ * do relatório), e nada ali pode mexer no razão.
  */
 export interface IRollupReader {
   /**
-   * Os grupos de UM rollup, na assinatura de agora, sem lápides — com as igualdades sobre as chaves do grupo
-   * resolvidas no banco. Tudo igualdade: o índice de campo único serve, sem índice composto.
+   * Os grupos de UM rollup, na assinatura de agora — com as igualdades sobre as chaves do grupo resolvidas no
+   * banco. Tudo igualdade e sem agregação: o índice de campo único serve, sem índice composto.
    */
   readGroups: (
     tenantId: string,

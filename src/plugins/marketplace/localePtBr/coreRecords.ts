@@ -442,7 +442,7 @@ export const CORE_RECORDS: Record<string, string> = {
   'rollup.backfill.running':
     'Os totais desta tela estão sendo contados sobre os registros que já existiam ({count} lidos até agora). Até lá, os relatórios sobre eles saem parciais.',
   'rollup.backfill.failed':
-    'Alguns totais desta tela não puderam ser contados ({count}). Eles serão contados de novo na próxima vez que um registro do grupo mudar.',
+    'Alguns totais desta tela não puderam ser contados ({count}). Eles se corrigem na próxima vez que esses registros mudarem, ou quando a tela for salva de novo.',
   'rollup.backfill.left-out':
     '{count} registros estão fora dos totais porque um campo pelo qual eles são agrupados está vazio.',
   'aggregate.backfill.running':
@@ -887,7 +887,6 @@ export const CORE_RECORDS: Record<string, string> = {
   'rollup.issue.group-duplicate': '{where}: o campo "{field}" já agrupa este rollup.',
   'rollup.issue.measure-empty': '{where}: declare ao menos uma medida.',
   'rollup.issue.measure-too-many': '{where}: declare no máximo {max} medidas.',
-  'rollup.issue.measure-field-too-many': '{where}: declare no máximo {max} somas — o banco conta um grupo numa leitura de até cinco agregações, e a contagem é uma delas.',
   'rollup.issue.measure-key': '{where}: "{value}" não é uma chave de medida válida. Use letras, dígitos e sublinhado, começando por letra (até 40).',
   'rollup.issue.measure-duplicate': '{where}: a chave "{value}" já é usada por outra medida deste rollup.',
   'rollup.issue.measure-op': '{where}: "{value}" não é aceito. Use um destes: {allowed}.',

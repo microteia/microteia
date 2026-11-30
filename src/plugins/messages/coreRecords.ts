@@ -445,7 +445,7 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'rollup.backfill.running':
     'The totals of this screen are being counted over the records that already existed ({count} read so far). Until then, reports over them are partial.',
   'rollup.backfill.failed':
-    'Some totals of this screen could not be counted ({count}). They will be counted again the next time a record of the group changes.',
+    'Some totals of this screen could not be counted ({count}). They are corrected the next time those records change, or when the screen is saved again.',
   'rollup.backfill.left-out':
     '{count} records are outside the totals because a field they are grouped by is empty.',
   'aggregate.backfill.running':
@@ -889,7 +889,6 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'rollup.issue.group-duplicate': '{where}: the field "{field}" already groups this rollup.',
   'rollup.issue.measure-empty': '{where}: declare at least one measure.',
   'rollup.issue.measure-too-many': '{where}: declare at most {max} measures.',
-  'rollup.issue.measure-field-too-many': '{where}: declare at most {max} sums — the database counts a group in one read of up to five aggregations, and the count is one of them.',
   'rollup.issue.measure-key': '{where}: "{value}" is not a valid measure key. Use letters, digits and underscores, starting with a letter (up to 40).',
   'rollup.issue.measure-duplicate': '{where}: the key "{value}" is already used by another measure of this rollup.',
   'rollup.issue.measure-op': '{where}: "{value}" is not accepted. Use one of: {allowed}.',

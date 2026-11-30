@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { roundDecimal, settleDecimal, sumDecimal } from './decimalPrecision';
+import { addDecimal, roundDecimal, settleDecimal, sumDecimal } from './decimalPrecision';
 import { evaluateFieldExpression } from './fieldExpression';
 import { applyAggregationOp } from './aggregationSpec';
 
@@ -70,5 +70,25 @@ describe('campo agregado: o total é a soma das linhas ao centavo (#48)', () => 
     expect(applyAggregationOp('sum', [0.1, 0.2, 0.3])).toBe(0.6);
     expect(applyAggregationOp('sum', Array.from({ length: 5000 }, () => 0.01))).toBe(50);
     expect(applyAggregationOp('avg', [0.1, 0.2])).toBe(0.15);
+  });
+});
+
+describe('addDecimal — o saldo mantido por somas e subtrações', () => {
+  it('a subtração não leva o resíduo do valor grande para o pequeno', () => {
+    expect(addDecimal(10.55, -10.25)).toBe(0.3);
+    expect(addDecimal(0.1, 0.2)).toBe(0.3);
+    expect(addDecimal(6150, -10.25)).toBe(6139.75);
+  });
+
+  it('mil somas e subtrações de centavos voltam exatas', () => {
+    let balance = 0;
+    for (let i = 0; i < 1000; i += 1) balance = addDecimal(balance, 0.1);
+    for (let i = 0; i < 999; i += 1) balance = addDecimal(balance, -0.1);
+    expect(balance).toBe(0.1);
+  });
+
+  it('inteiro continua inteiro; notação exponencial cai no assentamento de sempre', () => {
+    expect(addDecimal(2, 3)).toBe(5);
+    expect(addDecimal(1e-20, 1e-20)).toBe(2e-20);
   });
 });

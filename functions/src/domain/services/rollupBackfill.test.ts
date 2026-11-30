@@ -3,18 +3,18 @@ import type { FieldDefinition } from '../entities/entitySchemas';
 import type { SchemaScreen } from '../schema/pathResolver';
 import { createSchemaContext } from '../schema/pathResolver';
 import type { AggregateBackfillState } from '../schema/aggregateBackfill';
-import type { IRollupRepository, RollupStoredGroup } from '../repositories/IRollupRepository';
 import type { RollupSpec } from '../schema/rollupSpec';
 import { rollupSignature } from '../schema/rollupSpec';
+import { fakeRollupRepository } from '../repositories/fakeRollupRepository';
 import type { RollupBackfillDeps } from './rollupBackfill';
 import {
   planRollupBackfill,
   reconcileRollupBackfills,
   ROLLUP_BACKFILL_PAGE_SIZE,
-  ROLLUP_TOMBSTONE_TTL_MS,
+  ROLLUP_LEDGER_CHUNK,
   runRollupBackfillRound,
 } from './rollupBackfill';
-import { rollupGroupRef, rollupSignatureHash } from './recountRollups';
+import { rollupSignatureHash } from './rollupLedger';
 
 const field = (key: string, type: FieldDefinition['type']): FieldDefinition => ({
   key, label: key, type, required: false, order: 0, origin: 'design',
@@ -36,27 +36,11 @@ const screenWith = (rollups: RollupSpec[]): SchemaScreen => ({
 
 const NOW = 1_800_000_000_000;
 
-const harness = (records: Array<{ id: string; data: Record<string, unknown> }>, rollups: RollupSpec[]) => {
+const harness = (seed: Array<[string, Record<string, unknown>]>, rollups: RollupSpec[]) => {
   let schema = [screenWith(rollups)];
+  const records = new Map(seed);
   const jobs = new Map<string, AggregateBackfillState>();
-  const groups = new Map<string, RollupStoredGroup & { pass: number | null }>();
-  const recounts: Array<{ id: string; pass?: number }> = [];
-
-  const rollupRepository: IRollupRepository = {
-    recountGroup: async (_tenantId, group, _filters, _measures, pass) => {
-      recounts.push({ id: group.id, pass });
-      groups.set(group.id, {
-        id: group.id, rollup: group.rollup, signatureHash: group.signatureHash, empty: false, asOfMs: NOW, pass: pass ?? null,
-      });
-      return 'written';
-    },
-    passesOf: async (_tenantId, ids) => new Map(ids.map((id) => [id, groups.get(id)?.pass ?? null])),
-    listGroups: async (_tenantId, _collection, afterId, limit) =>
-      [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)).filter((group) => !afterId || group.id > afterId).slice(0, limit),
-    deleteGroups: async (_tenantId, ids) => {
-      for (const id of ids) groups.delete(id);
-    },
-  };
+  const fake = fakeRollupRepository(records);
 
   const deps: RollupBackfillDeps = {
     jobRepository: {
@@ -67,9 +51,10 @@ const harness = (records: Array<{ id: string; data: Record<string, unknown> }>, 
         return next;
       },
       listParents: async (_tenantId, _collection, afterId, limit) =>
-        records.filter((record) => !afterId || record.id > afterId).slice(0, limit),
+        [...records.entries()].sort(([a], [b]) => a.localeCompare(b))
+          .filter(([id]) => !afterId || id > afterId).slice(0, limit).map(([id, data]) => ({ id, data })),
     },
-    rollupRepository,
+    rollupRepository: fake.repository,
     freshSchemaContext: async () => createSchemaContext(schema),
     now: () => NOW,
   };
@@ -82,37 +67,45 @@ const harness = (records: Array<{ id: string; data: Record<string, unknown> }>, 
   };
 
   return {
-    deps, jobs, groups, recounts, drain,
+    deps, fake, records, drain,
     redeclare: (next: RollupSpec[]) => {
       schema = [screenWith(next)];
     },
   };
 };
 
-const record = (id: string, account: unknown, debit = 10) => ({ id, data: { account, debit } });
+const record = (id: string, account: unknown, debit = 10): [string, Record<string, unknown>] => [id, { account, debit }];
 
 describe('preenchimento dos rollups', () => {
-  it('declarar numa coleção povoada reconta cada grupo uma vez e termina com o rollup preenchido', async () => {
-    const h = harness([record('r1', 'a'), record('r2', 'b'), record('r3', 'a')], [byAccount]);
+  it('declarar numa coleção povoada leva o razão ao estado dos registros e termina com o rollup preenchido', async () => {
+    const h = harness([record('r1', 'a'), record('r2', 'b'), record('r3', 'a', 2.5)], [byAccount]);
     expect(await reconcileRollupBackfills('t1', h.deps)).toBe(1);
 
     const done = await h.drain();
     expect(done?.status).toBe('done');
     expect(done?.reconciled).toEqual({ 'by-account': rollupSignature(byAccount) });
-    expect(h.recounts.map((recount) => recount.id).sort()).toEqual([
-      rollupGroupRef('lines', byAccount, ['a']).id,
-      rollupGroupRef('lines', byAccount, ['b']).id,
-    ].sort());
-    expect(h.recounts.every((recount) => recount.pass === done?.generation)).toBe(true);
+    expect(h.fake.groupsOf('by-account')).toEqual({ a: { debit: 12.5, count: 2 }, b: { debit: 10, count: 1 } });
   });
 
-  it('o grupo já recontado nesta passada não é recontado de novo na página seguinte', async () => {
-    const records = Array.from({ length: ROLLUP_BACKFILL_PAGE_SIZE + 5 }, (_, index) =>
-      record(`r${String(index).padStart(4, '0')}`, 'a'));
-    const h = harness(records, [byAccount]);
+  it('uma coleção maior que a página: transações de no máximo um lote, e o total exato', async () => {
+    const seed = Array.from({ length: ROLLUP_BACKFILL_PAGE_SIZE + 5 }, (_, index) =>
+      record(`r${String(index).padStart(4, '0')}`, 'a', 1));
+    const h = harness(seed, [byAccount]);
     await reconcileRollupBackfills('t1', h.deps);
     await h.drain();
-    expect(h.recounts).toHaveLength(1);
+    expect(h.fake.groupsOf('by-account').a).toEqual({ debit: ROLLUP_BACKFILL_PAGE_SIZE + 5, count: ROLLUP_BACKFILL_PAGE_SIZE + 5 });
+    expect(Math.max(...h.fake.transactions.map((ids) => ids.length))).toBeLessThanOrEqual(ROLLUP_LEDGER_CHUNK);
+  });
+
+  it('o registro que o motor vivo já contou não é contado de novo pelo preenchimento', async () => {
+    const h = harness([record('r1', 'a', 4)], [byAccount]);
+    await reconcileRollupBackfills('t1', h.deps);
+    await h.drain();
+    await reconcileRollupBackfills('t1', h.deps);
+    // Uma passada refeita (falha, reentrega) parte do mesmo razão e não muda nada.
+    h.redeclare([{ ...byAccount }]);
+    await runRollupBackfillRound('t1', 'lines', h.deps);
+    expect(h.fake.groupsOf('by-account').a).toEqual({ debit: 4, count: 1 });
   });
 
   it('conta o registro que ficou fora por ter a chave do grupo vazia', async () => {
@@ -128,22 +121,24 @@ describe('preenchimento dos rollups', () => {
     expect(await reconcileRollupBackfills('t1', h.deps)).toBe(0);
   });
 
-  it('tirar o rollup da tela apaga os grupos dele', async () => {
+  it('tirar o rollup da tela apaga os grupos E as contribuições dele', async () => {
     const h = harness([record('r1', 'a')], [byAccount]);
     await reconcileRollupBackfills('t1', h.deps);
     await h.drain();
-    expect(h.groups.size).toBe(1);
+    expect(h.fake.groups.size).toBe(1);
+    expect(h.fake.contributions.size).toBe(1);
 
     h.redeclare([]);
     expect(await reconcileRollupBackfills('t1', h.deps)).toBe(1);
     const done = await h.drain();
     expect(done?.status).toBe('done');
     expect(done?.reconciled).toEqual({});
-    expect(h.groups.size).toBe(0);
+    expect(h.fake.groups.size).toBe(0);
+    expect(h.fake.contributions.size).toBe(0);
   });
 
-  it('mudar a declaração reconta com a assinatura nova e apaga os grupos da antiga', async () => {
-    const h = harness([record('r1', 'a')], [byAccount]);
+  it('mudar a declaração refaz o razão com a assinatura nova e apaga o da antiga', async () => {
+    const h = harness([record('r1', 'a'), record('r2', 'b')], [byAccount]);
     await reconcileRollupBackfills('t1', h.deps);
     await h.drain();
 
@@ -151,17 +146,9 @@ describe('preenchimento dos rollups', () => {
     h.redeclare([withCount]);
     await reconcileRollupBackfills('t1', h.deps);
     await h.drain();
-    expect([...h.groups.values()].map((group) => group.signatureHash)).toEqual([rollupSignatureHash(withCount)]);
-  });
-
-  it('a lápide velha de um grupo vazio sai na limpeza; a recente fica', async () => {
-    const h = harness([], [byAccount]);
-    const signatureHash = rollupSignatureHash(byAccount);
-    h.groups.set('old', { id: 'old', rollup: 'by-account', signatureHash, empty: true, asOfMs: NOW - ROLLUP_TOMBSTONE_TTL_MS - 1, pass: null });
-    h.groups.set('new', { id: 'new', rollup: 'by-account', signatureHash, empty: true, asOfMs: NOW - 1000, pass: null });
-    await reconcileRollupBackfills('t1', h.deps);
-    await h.drain();
-    expect([...h.groups.keys()]).toEqual(['new']);
+    const signatures = new Set([...h.fake.groups.values(), ...h.fake.contributions.values()].map((doc) => doc.signature));
+    expect([...signatures]).toEqual([rollupSignatureHash(withCount)]);
+    expect(h.fake.groupsOf('by-account')).toEqual({ a: { debit: 10, n: 1, count: 1 }, b: { debit: 10, n: 1, count: 1 } });
   });
 });
 

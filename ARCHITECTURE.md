@@ -6825,51 +6825,62 @@ balancete parcial não serve. A saída de cada extensão era manter o saldo por 
 e cada uma errava de um jeito: entrega dupla somava duas vezes, gravação concorrente perdia uma parcela, o
 lançamento que mudava de mês não saía do mês antigo.
 
-**Recontar, nunca somar.** A cada gravação, `rollupGroupsToRecount` diz quais grupos mudaram — o de antes e
-o de depois, quando diferem; no mesmo grupo, só quando um campo medido mudou — e cada um é RECONTADO no
-banco (`count`/`sum` sobre igualdades: as condições mais uma por chave do grupo). O resultado
-substitui o que estava gravado. É a regra do "recompute por requery" dos agregados, sem o teto de 500:
-quem conta é o Firestore, não a memória da function. Idempotente — entrega dupla dá o mesmo número — e
-convergente: não há divergência a reconciliar.
+**O razão, e por que não a recontagem.** A primeira versão (a3346c93) recontava o grupo no banco a cada
+gravação (`count`/`sum` sobre igualdades). O teste em dev a derrubou: a agregação `sum` do Firestore com
+filtros de igualdade exige um ÍNDICE COMPOSTO por rollup (a contagem dispensa, a soma não), e índice não nasce
+fora do `firestore.indexes.json` — uma tela do Form Design não teria como declará-lo. Reler o grupo a cada
+gravação custaria o tamanho dele. A saída é o RAZÃO (`functions/src/domain/services/rollupLedger.ts`):
 
-**A ordem das recontagens.** Duas recontagens do mesmo grupo podem chegar fora de ordem. O documento
-guarda `asOf` = `readTime` da agregação, e `FirebaseRollupRepository.recountGroup` só grava, numa
-transação, quando a recontagem é MAIS NOVA. A mais nova inclui tudo o que foi gravado antes dela, então
-quem fica gravado está certo. Pela mesma razão o grupo que zera vira LÁPIDE (`empty: true`, com o `asOf`)
-em vez de ser apagado: sem o documento, uma recontagem mais velha ainda em voo gravaria o número de antes.
+- cada registro guarda, por rollup, um documento de contribuição em `rollup_contributions` — o grupo
+  dele e quanto ele soma a cada medida (a contagem soma 1; número gravado como texto soma 0);
+- a cada gravação, `FirebaseRollupRepository.applyLedger` abre UMA transação: lê o registro COMO ESTÁ
+  AGORA, a contribuição gravada e os grupos tocados; o planejador puro (`planRollupLedger`) desconta a
+  contribuição antiga do grupo dela, soma a nova no grupo novo e devolve o que gravar;
+- partir do registro, e não do evento, é o que dá as garantias: a entrega dupla acha o razão já igual ao
+  registro e não grava nada; dois eventos fora de ordem terminam no estado do registro; o registro que muda
+  de mês sai de um grupo e entra no outro na mesma transação. Sem índice nenhum;
+- o grupo que fica sem registro é APAGADO — com tudo em transação, não há recontagem velha em voo para
+  barrar, e por isso não há lápide nem guarda de instante;
+- os valores assentam nas casas dos próprios operandos (`addDecimal`): um saldo mantido por somas e
+  subtrações não pode acumular o resíduo binário (10,55 − 10,25 é 0,3, não 0,300000000000001).
+
+O custo é um documento de contribuição por registro e rollup, e um grupo MUITO disputado (uma rajada de
+gravações no mesmo mês da mesma conta) fica mais lento: as transações fazem fila no documento dele. O
+evento só decide SE vale abrir a transação — a gravação que não mexe em chave do grupo nem em campo medido
+não paga nada.
 
 **As restrições saem do desenho:**
 
 | Restrição | Por quê |
 |---|---|
-| agrupa só por campo GRAVADO, por igualdade, sem `granularity` | faixa de data com igualdade nas outras chaves pediria um índice composto por rollup, que uma tela criada em tempo de execução não declara. O mês é um `compute` do autor |
-| só `count` e `sum` | o Firestore não agrega mínimo nem máximo, e mantê-los à mão deixaria de ser idempotente quando o mínimo fosse excluído. A média fica de fora porque o relatório JUNTA grupos, e média de médias não é a média: ela é `soma ÷ contagem`, numa medida calculada do relatório |
-| até 4 somas por rollup | o Firestore responde até 5 agregações numa consulta, e a contagem é uma delas: o grupo sai de UMA leitura, num instante só |
+| agrupa só por campo GRAVADO, por igualdade, sem `granularity` | o grupo é um VALOR do registro, e um valor calculado na leitura não existe na gravação que o razão acompanha. O mês é um `compute` do autor |
+| só `count` e `sum` | mínimo e máximo não se mantêm por desconto — excluído o mínimo, o novo só sairia relendo o grupo. A média fica de fora porque o relatório JUNTA grupos, e média de médias não é a média: ela é `soma ÷ contagem`, numa medida calculada do relatório |
 | `where` só por igualdade (`{ field, equals }`) | pela mesma razão do agrupamento |
-| registro com chave vazia fica FORA | `== null` não acha o documento que nunca gravou o campo; um grupo "sem valor" seria um número que a recontagem não reproduz. O preenchimento conta quantos ficaram fora |
+| registro com chave vazia fica FORA | o vazio tem três formas no documento (ausente, `null`, `''`), e um grupo que juntasse as três seria um número que nenhum filtro sobre a chave reproduz. O preenchimento conta quantos ficaram fora |
 | tipos que agrupam: `text`, `masked`, `number`, `currency`, `date`, `time`, `checkbox`, `select`, `reference` — nunca `multi` nem derivado | igualdade sobre valor único gravado |
 
-**A leitura é do servidor.** `record_rollups` é negada ao navegador nas duas direções: o grupo é calculado
+**A leitura é do servidor.** `record_rollups` e `rollup_contributions` são negadas ao navegador nas duas direções: o grupo é calculado
 sobre TODOS os registros, e quem o entrega confere a leitura da coleção e — onde a tela restringe quem lê
 cada registro — a supervisão (`<coleção>.read-all`). Lido direto, daria a quem só vê os próprios
 lançamentos o total de todos.
 
-**O gatilho é próprio** (`recountRollupsOnRecordChange`), e não um passo de
+**O gatilho é próprio** (`updateRollupsOnRecordChange`), e não um passo de
 `recomputeAggregatesOnEntityChange`, por causa do `retry`: um grupo que ficasse com o número de antes só
-seria corrigido na próxima gravação dele. Recontar de novo é seguro; entregas com mais de 30 min são
-abandonadas com log.
+seria corrigido na próxima gravação do registro. Refazer é seguro — o razão já igual ao registro não muda
+nada; entregas com mais de 30 min são abandonadas com log.
 
 **O preenchimento** (`rollup_backfills/{coleção}`) usa a MESMA máquina de estados do `aggregate_backfills`
 — plano por assinatura, reserva, rodada, `generation` — extraída em `runBackfillRound` e
 `reconcileBackfillJobs` (`functions/src/domain/services/aggregateBackfill.ts`). O que muda é a página:
 
-- a rodada lê 300 registros, junta os grupos DISTINTOS que eles tocam e reconta cada um com a marca da
-  passada (`pass = generation`); a página seguinte que encontra o mesmo grupo vê a marca e não paga outra
-  recontagem;
+- a rodada lê 300 registros e leva o razão de cada rollup pendente ao estado deles, em transações de
+  100 (`ROLLUP_LEDGER_CHUNK` — cada uma grava as contribuições e até dois grupos por registro, longe do teto
+  de 500 gravações). Idempotente: o registro que o motor vivo já contou não muda nada;
 - `truncated`, no job dos rollups, conta os registros que ficaram FORA por ter uma chave do grupo vazia;
-- depois dos registros vem a LIMPEZA (cursor `/cleanup:<id>` — nenhum id de documento começa com `/`):
-  apaga os grupos de rollup que saiu da tela, de assinatura antiga e a lápide com mais de 24 h. A leitura
-  já ignora os dois primeiros (ela pede a assinatura de agora); a limpeza é economia, não correção;
+- depois dos registros vem a LIMPEZA, primeiro dos grupos e depois das contribuições (cursores
+  `/cleanup-groups[:<id>]` e `/cleanup-contributions[:<id>]` — nenhum id de documento começa com `/`):
+  apaga o razão de rollup que saiu da tela e o de assinatura antiga. A leitura já ignora os dois (ela pede a
+  assinatura de agora); a limpeza é para que o razão de uma declaração morta não fique para sempre;
 - rollup que SAI da declaração deixa grupos gravados, coisa que o agregado de campo não deixa — por isso
   `planRollupBackfill` troca o "esquecer" do plano por uma passada só de limpeza.
 
@@ -6877,7 +6888,7 @@ A porta é a gravação da tela (`reconcileRollupsOnScreenChange`), como a dos a
 
 **Identidade.** `rollupSignature` = chaves, medidas e condições (ordenadas) — o rótulo fica fora. O id do
 grupo é um resumo de (coleção, nome, assinatura, valores): um valor pode ter `/`, e quatro textos longos
-passariam do teto de um id.
+passariam do teto de um id. O da contribuição, de (coleção, nome, assinatura, id do registro).
 
 **O relatório lê o rollup** (`dataset.kind: 'rollup'`, `dataset.table` = a coleção, `dataset.rollup` = o
 nome; `domain/schema/report/reportRollup.ts`, compartilhado). Como a série de instantâneos, ele é visto como
@@ -6921,9 +6932,9 @@ anterior é recusado (`packageRollupIssues`) — o kernel antigo descartaria a d
 |---|---|
 | `domain/schema/rollupSpec.ts` | declaração, validação, leitura tolerante, assinatura, pertencimento a grupo (compartilhado) |
 | `domain/usecases/plugins/pluginRollups.ts` | a recusa no `check` do pacote |
-| `functions/src/domain/services/recountRollups.ts` | o motor vivo e o endereço do grupo |
+| `functions/src/domain/services/rollupLedger.ts` | o razão: contribuição, planejador puro, motor vivo e os ids |
 | `functions/src/domain/services/rollupBackfill.ts` | o preenchimento e a limpeza |
-| `functions/src/data/repositories/FirebaseRollupRepository.ts` | a recontagem e a gravação com a guarda de `readTime` |
+| `functions/src/data/repositories/FirebaseRollupRepository.ts` | a transação do razão, a limpeza e a leitura dos grupos |
 | `functions/src/infrastructure/handlers/rollups.ts` | as três functions |
 | `domain/schema/report/reportRollup.ts` | a tabela sintética, a vista, as recusas e as permissões do relatório (compartilhado) |
 | `presentation/pages/ScreenBuilder/components/ScreenRollupsPanel/` | a aba "Totais" do Form Design |
