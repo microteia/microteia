@@ -635,6 +635,22 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Os totais por grupo mantidos pelo kernel (`domain/schema/rollupSpec.ts`, #62). Nenhum navegador lê:
+      // o grupo é calculado sobre TODOS os registros, e quem o entrega é o servidor, depois de conferir a
+      // leitura da coleção — e a supervisão, onde a tela restringe quem lê cada registro. Ler daqui
+      // direto daria o total de registros que a regra esconde da pessoa.
+      match /record_rollups/{groupId} {
+        allow read, write: if false;
+      }
+
+      // O preenchimento dos rollups sobre os registros que já existiam (um documento por coleção). Todo
+      // membro lê, pelo motivo de `aggregate_backfills`: é daqui que a tela tira o aviso de uma passada
+      // em curso, e o que ele expõe — nomes de rollup, contagens — não é dado de registro.
+      match /rollup_backfills/{collection} {
+        allow read: if isMember(tenantId);
+        allow write: if false;
+      }
+
       // Os jobs da busca (`domain/schema/recordSearch.ts`): a listagem lê o backfill da própria
       // coleção para saber se precisa pedir a conferência. Só o Admin SDK grava.
       match /record_search_jobs/{jobId} {
@@ -933,6 +949,7 @@ service cloud.firestore {
         // escritórios, e liberar o nome deixaria uma tela nova nascer por cima deles.
         'tagDefinitions', 'plugin_installations',
         'recordKeys', 'record_key_adoptions', 'recordSequences', 'record_imports', 'record_search_jobs', 'visibility_root_jobs',
+        'record_rollups', 'rollup_backfills',
         'httpConnections', 'http_dispatches', 'mailboxes', 'mail_messages', 'screenDefinitions', 'scripts', 'secrets', 'settings', 'tags', 'tenant', 'workflow_clock',
         'workflow_definitions', 'workflow_events', 'workflow_executions', 'workflow_tasks', 'workflow_trigger_marks', 'workflow_webhooks'
         ];

@@ -18,6 +18,7 @@ import type { PortalDeclaration } from '../schema/portal';
 import type { EditWindowSpec } from '../schema/editWindow';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
+import type { RollupSpec } from '../schema/rollupSpec';
 import type { MemberVisibilityDeclaration } from '../schema/memberVisibility';
 import type { CustomFieldOption, FieldDefinition, RecordKeySpec, ScreenListAction } from './entitySchemas';
 
@@ -119,6 +120,8 @@ export interface ScreenModuleTemplate {
   cardTemplate?: CardTemplate | null;
   /** A ordem da listagem e da aba no pai. Ver `ScreenDefinition.listOrder`. */
   listOrder?: QueryOrderBy[] | null;
+  /** Os totais por grupo que o kernel mantém. Ver `ScreenDefinition.rollups`. */
+  rollups?: RollupSpec[] | null;
   /**
    * Registros que a extensão entrega prontos — o catálogo com atributos que uma lista de opções não
    * comporta. Não é declaração da tela: viaja só no pacote, e quem o aplica é o servidor, depois da

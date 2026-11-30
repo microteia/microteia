@@ -444,6 +444,9 @@ const upsertPluginScreens = async (
           cardTemplate: input.cardTemplate ?? existing.cardTemplate ?? null,
           // A ordem que o escritório escolheu sobrevive à atualização que não declara ordem nenhuma.
           listOrder: input.listOrder ?? existing.listOrder ?? null,
+          // A versão que declara rollups vence; a que não diz nada mantém os que já eram mantidos — apagar
+          // um total que relatórios leem não pode ser efeito colateral de atualizar a extensão.
+          rollups: input.rollups ?? existing.rollups ?? null,
         }
       : input;
     await deps.screenRepository.upsert(tenantId, screenKey, merged);

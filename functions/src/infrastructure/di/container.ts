@@ -193,6 +193,10 @@ import { ScreenDefinitionCache } from '../../data/services/ScreenDefinitionCache
 import type { AggregateRecomputeDeps } from '../../domain/services/recomputeAggregates';
 import type { AggregateBackfillDeps } from '../../domain/services/aggregateBackfill';
 import { FirebaseAggregateBackfillRepository } from '../../data/repositories/FirebaseAggregateBackfillRepository';
+import { FirebaseRollupRepository } from '../../data/repositories/FirebaseRollupRepository';
+import type { RollupRecountDeps } from '../../domain/services/recountRollups';
+import type { RollupBackfillDeps } from '../../domain/services/rollupBackfill';
+import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 import { FirebaseRecordSearchRepository } from '../../data/repositories/FirebaseRecordSearchRepository';
 import type { RecordSearchDeps } from '../../domain/services/recordSearchEngine';
 import type { VisibilityRootDeps } from '../../domain/services/visibilityRootBackfill';
@@ -369,6 +373,8 @@ class DIContainer {
   private screenDefinitionCache?: ScreenDefinitionCache;
   private aggregateRecomputeDeps?: AggregateRecomputeDeps;
   private aggregateBackfillDeps?: AggregateBackfillDeps;
+  private rollupRecountDeps?: RollupRecountDeps;
+  private rollupBackfillDeps?: RollupBackfillDeps;
   private recordSearchDeps?: RecordSearchDeps;
   private visibilityRootDeps?: VisibilityRootDeps;
   private recordCreatedAtDeps?: RecordCreatedAtDeps;
@@ -1226,6 +1232,29 @@ class DIContainer {
       };
     }
     return this.aggregateBackfillDeps;
+  }
+
+  getRollupRecountDeps(): RollupRecountDeps {
+    if (!this.rollupRecountDeps) {
+      this.rollupRecountDeps = {
+        screenProvider: this.getScreenDefinitionCache(),
+        rollupRepository: new FirebaseRollupRepository(getDb()),
+      };
+    }
+    return this.rollupRecountDeps;
+  }
+
+  getRollupBackfillDeps(): RollupBackfillDeps {
+    if (!this.rollupBackfillDeps) {
+      this.rollupBackfillDeps = {
+        jobRepository: new FirebaseAggregateBackfillRepository(getDb(), ROLLUP_BACKFILL_COLLECTION),
+        rollupRepository: this.getRollupRecountDeps().rollupRepository,
+        freshSchemaContext: (tenantId: string) => this.getFreshSchemaContext(tenantId),
+        now: () => Date.now(),
+        logger: { warn: (message: string) => console.warn(`[rollup-backfill] ${message}`) },
+      };
+    }
+    return this.rollupBackfillDeps;
   }
 
   getRecordKeyAdoptionDeps(): RecordKeyAdoptionDeps {

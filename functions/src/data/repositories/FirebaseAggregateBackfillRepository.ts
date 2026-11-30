@@ -16,10 +16,17 @@ import { normalizeFirestoreValue } from '../../domain/services/normalizeFirestor
 const NOT_FOUND = 5;
 
 export class FirebaseAggregateBackfillRepository implements IAggregateBackfillRepository {
-  constructor(private readonly db: Firestore) {}
+  /**
+   * `jobCollection` serve ao preenchimento dos rollups (`rollup_backfills`), que usa a MESMA máquina de
+   * estados: só o que uma página faz é diferente.
+   */
+  constructor(
+    private readonly db: Firestore,
+    private readonly jobCollection: string = AGGREGATE_BACKFILL_COLLECTION,
+  ) {}
 
   private jobs(tenantId: string) {
-    return this.db.collection(`tenants/${tenantId}/${AGGREGATE_BACKFILL_COLLECTION}`);
+    return this.db.collection(`tenants/${tenantId}/${this.jobCollection}`);
   }
 
   async listStates(tenantId: string): Promise<Map<string, AggregateBackfillState>> {

@@ -97,6 +97,11 @@ export {
   runAggregateBackfill,
   reconcileAggregates,
 } from './infrastructure/handlers/aggregateBackfill';
+export {
+  recountRollupsOnRecordChange,
+  reconcileRollupsOnScreenChange,
+  runRollupBackfill,
+} from './infrastructure/handlers/rollups';
 export { seedExtensionRecords } from './infrastructure/handlers/screenSeeds';
 export { stampSchemaRevisionOnScreenChange, stampSchemaRevisionOnExtensionChange } from './infrastructure/handlers/schemaRevision';
 export {

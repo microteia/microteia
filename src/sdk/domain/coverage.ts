@@ -367,6 +367,7 @@ const SCREEN_REACH: Record<keyof ScreenModuleTemplate, string | null> = {
   allowImport: null,
   cardTemplate: null,
   listOrder: null,
+  rollups: null,
   seed: null,
 };
 
@@ -404,6 +405,8 @@ const SCREEN_NOTES: Record<string, string> = {
     + 'presentation decision, and the model says what a record is, never how it looks',
   listOrder: 'HUMAN: the order of the list and of the tab inside the parent. Which record a person wants to see '
     + 'first is a decision about how they work, and no rule implies it',
+  rollups: 'HUMAN: the exact totals per group the kernel keeps over this collection — which questions are asked of '
+    + 'the data in aggregate is a reporting decision, and no rule of the model implies one',
   seed: 'HUMAN: the records the extension delivers ready to use — a catalog. Content the author chooses, not something a '
     + 'rule implies',
 };

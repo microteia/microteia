@@ -18,6 +18,8 @@ import type { RecordKeySpec, ScopedRecordKeySpec } from './recordKeys';
 import type { EditWindowSpec } from './editWindow';
 import type { MemberVisibilitySpec } from './memberVisibility';
 import type { QueryOrderBy } from './querySpec';
+import type { RollupSpec } from './rollupSpec';
+import { RECORD_ROLLUPS_COLLECTION, ROLLUP_BACKFILL_COLLECTION } from './rollupSpec';
 import { RECORD_KEYS_COLLECTION, scopeRecordKeys } from './recordKeys';
 import { AGENT_GRANTS_COLLECTION } from './agent/agentGrant';
 import { ASSISTANT_CONVERSATIONS_COLLECTION } from './assistant/assistantConversation';
@@ -133,6 +135,11 @@ export interface SchemaScreen {
    * que apresenta os registros de uma tela deve apresentá-los na ordem em que uma pessoa os vê.
    */
   listOrder?: QueryOrderBy[] | null;
+  /**
+   * Os totais por grupo, já lidos como o motor os mantém (`readRollups`). Estão no schema porque é o
+   * servidor quem os recalcula a cada gravação, venha ela de onde vier.
+   */
+  rollups?: RollupSpec[] | null;
 }
 
 /** A lista de opções como o schema a enxerga. `collection` é o nome da coleção sob o tenant. */
@@ -220,11 +227,17 @@ const mergeSchemaScreens = (base: SchemaScreen, next: SchemaScreen, collection: 
   const byKeyName = new Map((base.keys ?? []).map((key) => [key.name, key]));
   for (const key of next.keys ?? []) byKeyName.set(key.name, key);
   const keys = [...byKeyName.values()];
+  // Os rollups se somam por NOME, como as chaves: duas telas que descrevem a mesma coleção mantêm os
+  // totais das duas, e a dona do nome desempata.
+  const rollupByName = new Map((base.rollups ?? []).map((rollup) => [rollup.name, rollup]));
+  for (const rollup of next.rollups ?? []) rollupByName.set(rollup.name, rollup);
+  const rollups = [...rollupByName.values()];
   return {
     ...owner,
     collection,
     fields: [...byKey.values()],
     ...(keys.length > 0 ? { keys } : {}),
+    ...(rollups.length > 0 ? { rollups } : {}),
     tagCollection: owner.tagCollection ?? base.tagCollection ?? next.tagCollection,
     // O prefixo dos eventos é da COLEÇÃO, não da tela que o declarou: quem declara é a extensão que
     // trouxe a entidade para fora do kernel, enquanto a dona do nome é um documento de baseline que
@@ -651,6 +664,8 @@ export const RESERVED_COLLECTIONS: ReadonlySet<string> = new Set<string>([
   EXTENSION_SEEDS_COLLECTION,
   EXTENSION_ONBOARDING_COLLECTION,
   AGGREGATE_BACKFILL_COLLECTION,
+  RECORD_ROLLUPS_COLLECTION,
+  ROLLUP_BACKFILL_COLLECTION,
   RECORD_KEY_ADOPTION_COLLECTION,
   RECORD_SEQUENCES_COLLECTION,
   RECORD_IMPORTS_COLLECTION,

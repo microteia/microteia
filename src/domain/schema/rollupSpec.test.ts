@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+import {
+  declaredRollupSignatures,
+  readRollups,
+  rollupFieldInfoOf,
+  rollupGroupFilters,
+  rollupGroupOf,
+  rollupGroupsToRecount,
+  rollupIssues,
+  rollupSignature,
+} from './rollupSpec';
+import type { RollupFieldInfo, RollupSpec } from './rollupSpec';
+
+const fields: RollupFieldInfo[] = [
+  { key: 'company', type: 'reference' },
+  { key: 'account', type: 'select' },
+  { key: 'period', type: 'text' },
+  { key: 'status', type: 'select' },
+  { key: 'debit', type: 'currency' },
+  { key: 'credit', type: 'number' },
+  { key: 'memo', type: 'textarea' },
+  { key: 'tags', type: 'select', multi: true },
+  { key: 'age', type: 'number', derived: true },
+];
+
+const trialBalance: RollupSpec = {
+  name: 'by-account-month',
+  groupBy: ['company', 'account', 'period'],
+  measures: [
+    { key: 'debit', op: 'sum', field: 'debit' },
+    { key: 'credit', op: 'sum', field: 'credit' },
+    { key: 'lines', op: 'count' },
+  ],
+  where: [{ field: 'status', equals: 'posted' }],
+};
+
+const codes = (raw: unknown): string[] => rollupIssues(raw, fields).map((issue) => issue.code);
+
+describe('rollupIssues', () => {
+  it('aceita o balancete por conta e mês', () => {
+    expect(rollupIssues([trialBalance], fields)).toEqual([]);
+  });
+
+  it('ausente não é problema; o que não é lista é', () => {
+    expect(rollupIssues(undefined, fields)).toEqual([]);
+    expect(rollupIssues(null, fields)).toEqual([]);
+    expect(codes({})).toEqual(['not-list']);
+  });
+
+  it('recusa nome inválido e nome repetido', () => {
+    expect(codes([{ ...trialBalance, name: 'By Account' }])).toContain('name');
+    expect(codes([trialBalance, trialBalance])).toContain('name-duplicate');
+  });
+
+  it('recusa agrupar por campo inexistente, derivado, de texto longo ou múltiplo', () => {
+    expect(codes([{ ...trialBalance, groupBy: ['nope'] }])).toEqual(['field-unknown']);
+    expect(codes([{ ...trialBalance, groupBy: ['age'] }])).toEqual(['field-derived']);
+    expect(codes([{ ...trialBalance, groupBy: ['memo'] }])).toEqual(['field-type']);
+    expect(codes([{ ...trialBalance, groupBy: ['tags'] }])).toEqual(['field-type']);
+    expect(codes([{ ...trialBalance, groupBy: [] }])).toEqual(['group-empty']);
+    expect(codes([{ ...trialBalance, groupBy: ['account', 'account'] }])).toEqual(['group-duplicate']);
+  });
+
+  it('a soma pede campo numérico; a contagem não leva campo', () => {
+    expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'sum', field: 'account' }] }])).toEqual(['measure-field-type']);
+    expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'sum' }] }])).toEqual(['measure-field-missing']);
+    expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'avg', field: 'debit' }] }])).toEqual(['measure-op']);
+    expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'count', field: 'debit' }] }])).toEqual(['measure-count-field']);
+    expect(codes([{ ...trialBalance, measures: [{ key: 'x', op: 'max', field: 'debit' }] }])).toEqual(['measure-op']);
+  });
+
+  it('limita as somas ao que uma única leitura de agregação responde', () => {
+    const measures = ['a', 'b', 'c', 'd', 'e'].map((key) => ({ key, op: 'sum', field: 'debit' }));
+    expect(codes([{ ...trialBalance, measures }])).toEqual(['measure-field-too-many']);
+  });
+
+  it('a condição compara campo gravado com texto, número ou booleano', () => {
+    expect(codes([{ ...trialBalance, where: [{ field: 'status', equals: '' }] }])).toEqual(['where-shape']);
+    expect(codes([{ ...trialBalance, where: [{ field: 'status', equals: ['a'] }] }])).toEqual(['where-shape']);
+    expect(codes([{ ...trialBalance, where: [{ field: 'age', equals: 3 }] }])).toEqual(['field-derived']);
+  });
+});
+
+describe('readRollups', () => {
+  it('descarta o rollup inteiro quando um campo dele deixou de existir', () => {
+    const read = readRollups([trialBalance, { ...trialBalance, name: 'old', groupBy: ['gone'] }], fields);
+    expect(read.map((rollup) => rollup.name)).toEqual(['by-account-month']);
+  });
+
+  it('normaliza a forma: a contagem perde o campo, o rótulo vazio sai', () => {
+    const [rollup] = readRollups([{ ...trialBalance, label: '  ', measures: [{ key: 'n', op: 'count' }] }], fields);
+    expect(rollup.label).toBeUndefined();
+    expect(rollup.measures).toEqual([{ key: 'n', op: 'count' }]);
+  });
+
+  it('lê os campos da tela pela forma do FieldDefinition', () => {
+    expect(rollupFieldInfoOf({ key: 'x', type: 'number', logic: { derive: 'today()' } })).toMatchObject({ derived: true });
+    expect(rollupFieldInfoOf({ key: 'x', type: 'number', logic: { compute: 'a + b' } })).toMatchObject({ derived: false });
+  });
+});
+
+describe('rollupSignature', () => {
+  it('o rótulo e a ordem das condições não mudam a identidade; a medida muda', () => {
+    const base = rollupSignature(trialBalance);
+    expect(rollupSignature({ ...trialBalance, label: 'Balancete' })).toBe(base);
+    expect(rollupSignature({
+      ...trialBalance,
+      where: [{ field: 'status', equals: 'posted' }, { field: 'account', equals: '1.1' }],
+    })).toBe(rollupSignature({
+      ...trialBalance,
+      where: [{ field: 'account', equals: '1.1' }, { field: 'status', equals: 'posted' }],
+    }));
+    expect(rollupSignature({ ...trialBalance, measures: [{ key: 'lines', op: 'count' }] })).not.toBe(base);
+    expect(declaredRollupSignatures([trialBalance])).toEqual({ 'by-account-month': base });
+  });
+});
+
+describe('pertencimento a grupo', () => {
+  const line = { company: 'c1', account: '1.1', period: '2026-03', status: 'posted', debit: 100, credit: 0 };
+
+  it('o grupo é o valor cru das chaves, na ordem declarada', () => {
+    expect(rollupGroupOf(trialBalance, line)).toEqual(['c1', '1.1', '2026-03']);
+    expect(rollupGroupFilters(trialBalance, ['c1', '1.1', '2026-03'])).toEqual([
+      { path: 'status', value: 'posted' },
+      { path: 'company', value: 'c1' },
+      { path: 'account', value: '1.1' },
+      { path: 'period', value: '2026-03' },
+    ]);
+  });
+
+  it('fica fora quem falha na condição ou tem chave vazia', () => {
+    expect(rollupGroupOf(trialBalance, { ...line, status: 'draft' })).toBeNull();
+    expect(rollupGroupOf(trialBalance, { ...line, period: '' })).toBeNull();
+    expect(rollupGroupOf(trialBalance, { ...line, period: null })).toBeNull();
+    expect(rollupGroupOf(trialBalance, { company: 'c1', account: '1.1', status: 'posted' })).toBeNull();
+  });
+
+  it('criar e excluir recontam o grupo do registro', () => {
+    expect(rollupGroupsToRecount(trialBalance, null, line)).toEqual([['c1', '1.1', '2026-03']]);
+    expect(rollupGroupsToRecount(trialBalance, line, null)).toEqual([['c1', '1.1', '2026-03']]);
+  });
+
+  it('mudar de mês reconta o mês que ele deixou e o mês em que entrou', () => {
+    expect(rollupGroupsToRecount(trialBalance, line, { ...line, period: '2026-04' })).toEqual([
+      ['c1', '1.1', '2026-03'],
+      ['c1', '1.1', '2026-04'],
+    ]);
+  });
+
+  it('no mesmo grupo, só reconta quando um campo medido muda', () => {
+    expect(rollupGroupsToRecount(trialBalance, line, { ...line, memo: 'x' })).toEqual([]);
+    expect(rollupGroupsToRecount(trialBalance, line, { ...line, debit: 150 })).toEqual([['c1', '1.1', '2026-03']]);
+  });
+
+  it('sair da condição reconta o grupo de onde saiu', () => {
+    expect(rollupGroupsToRecount(trialBalance, line, { ...line, status: 'draft' })).toEqual([['c1', '1.1', '2026-03']]);
+    expect(rollupGroupsToRecount(trialBalance, { ...line, status: 'draft' }, { ...line, status: 'draft', debit: 9 })).toEqual([]);
+  });
+});

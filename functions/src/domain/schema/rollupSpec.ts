@@ -1,0 +1,454 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚠️  ARQUIVO GERADO POR scripts/sync-schemas.cjs — NÃO EDITE.
+// Fonte única: src/domain/schema/rollupSpec.ts
+// Para alterar, edite a fonte e rode: npm run sync-schemas
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FONTE ÚNICA — a cópia em functions/src/domain/schema/rollupSpec.ts é
+// GERADA por scripts/sync-schemas.cjs (npm run sync-schemas). Nunca edite a cópia.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import type { FieldDefinition } from '../entities/entitySchemas';
+
+/**
+ * O TOTAL POR GRUPO mantido pelo kernel (`ScreenDefinition.rollups`, #62): a soma e a contagem dos
+ * registros de uma coleção, agrupados por campos dela, gravadas num documento por grupo e lidas sem
+ * varrer os registros.
+ *
+ * Existe porque todo caminho que soma tinha um teto — 500 filhos no `aggregation`, 300 na consulta,
+ * 2.000 na varredura do relatório — e acima dele o número por grupo saía parcial. Um balancete, um
+ * estoque por produto e um saldo por conta só servem exatos. A saída de cada extensão era manter o
+ * total por automação (`.saved` somando no documento do saldo), e cada uma errava de um jeito: entrega
+ * dupla somava duas vezes, gravação concorrente perdia uma parcela, o registro que mudava de mês não
+ * saía do mês antigo.
+ *
+ * O desenho troca a soma por RECONTAGEM: a cada gravação de um registro, o grupo de antes e o de depois
+ * são recontados pelo banco (`count`/`sum` sobre igualdades) e o resultado substitui o que
+ * estava gravado. Recontar é idempotente — entrega dupla dá o mesmo número — e é exato em qualquer
+ * volume, porque quem conta é o Firestore, não a memória da function. As restrições da declaração saem
+ * daí:
+ *
+ * - **agrupa só por campo GRAVADO, por igualdade.** O mês de uma data é um campo `compute` do autor
+ *   (`YYYY-MM`), não uma granularidade: faixa de data com igualdade nas outras chaves pediria um índice
+ *   composto por rollup, que uma tela criada em tempo de execução não tem como declarar;
+ * - **mede só `count` e `sum`.** O Firestore não agrega mínimo nem máximo, e mantê-los à mão deixaria de
+ *   ser idempotente no dia em que o mínimo fosse excluído. E a média fica de fora porque o grupo é LIDO
+ *   de novo por um relatório que junta grupos: média de médias não é a média. Quem a quer divide a soma
+ *   pela contagem, numa medida calculada do relatório — que vale em qualquer nível de agrupamento;
+ * - **filtra só por igualdade** (`where`), pela mesma razão do agrupamento.
+ */
+
+/** O primeiro kernel que mantém os rollups. Um anterior descartaria a declaração sem aviso. */
+export const ROLLUPS_SINCE_KERNEL = '2.157.0';
+
+/** Os grupos — um documento por (coleção, rollup, assinatura, valores do grupo). Só o servidor lê e grava. */
+export const RECORD_ROLLUPS_COLLECTION = 'record_rollups';
+
+/** O preenchimento sobre os registros que já existiam — um documento por coleção, como `aggregate_backfills`. */
+export const ROLLUP_BACKFILL_COLLECTION = 'rollup_backfills';
+
+/** Cada rollup custa, por gravação de registro, até duas recontagens: o teto limita o que uma tela pede. */
+export const ROLLUP_MAX_PER_SCREEN = 5;
+export const ROLLUP_MAX_GROUP_FIELDS = 4;
+export const ROLLUP_MAX_MEASURES = 6;
+/**
+ * Somas por rollup. O Firestore responde até cinco agregações numa consulta, e a contagem é uma delas:
+ * com quatro, o grupo inteiro sai de UMA leitura, no mesmo instante — duas consultas dariam a soma de um
+ * momento e a contagem de outro.
+ */
+export const ROLLUP_MAX_FIELD_MEASURES = 4;
+export const ROLLUP_MAX_CONDITIONS = 4;
+
+export const ROLLUP_MEASURE_OPS = ['count', 'sum'] as const;
+export type RollupMeasureOp = typeof ROLLUP_MEASURE_OPS[number];
+
+/**
+ * Tipos que agrupam: valor único, gravado como texto, número ou booleano, comparável por igualdade.
+ * `textarea` e `markdown` ficam de fora porque um grupo por parágrafo não é grupo; `file` grava um
+ * objeto; e todo campo `multi` grava uma lista, que a igualdade não alcança.
+ */
+export const ROLLUP_GROUP_FIELD_TYPES: readonly string[] = [
+  'text', 'masked', 'number', 'currency', 'date', 'time', 'checkbox', 'select', 'reference',
+];
+
+/** O que se soma: o que o kernel grava como NÚMERO. */
+export const ROLLUP_NUMERIC_FIELD_TYPES: readonly string[] = ['number', 'currency'];
+
+export interface RollupMeasure {
+  /** A chave da medida no grupo e no relatório que o lê. */
+  key: string;
+  op: RollupMeasureOp;
+  /** O campo somado. Ausente em `count`, que conta os registros do grupo. */
+  field?: string;
+  /** Referência `@ns/chave` numa extensão; ausente, o relatório usa o rótulo do campo somado. */
+  label?: string;
+}
+
+/** Só os registros cujo campo é IGUAL ao valor entram no rollup. */
+export interface RollupCondition {
+  field: string;
+  equals: string | number | boolean;
+}
+
+export interface RollupSpec {
+  /** Identidade do rollup dentro da tela — é por ela que um relatório o lê (`<coleção>#<nome>`). */
+  name: string;
+  /** Referência `@ns/chave` numa extensão; o que o escritório digitou passa intacto. */
+  label?: string;
+  /** As chaves do grupo, na ordem. Um registro com qualquer uma delas vazia fica FORA do rollup. */
+  groupBy: string[];
+  measures: RollupMeasure[];
+  where?: RollupCondition[];
+}
+
+/** O que a validação precisa saber de um campo da tela. */
+export interface RollupFieldInfo {
+  key: string;
+  type: string;
+  multi?: boolean | null;
+  /** Campo `derive`: existe só na leitura, e o banco não o conta. */
+  derived?: boolean;
+}
+
+export const rollupFieldInfoOf = (
+  field: Pick<FieldDefinition, 'key' | 'type' | 'multi' | 'logic'>,
+): RollupFieldInfo => ({
+  key: field.key,
+  type: field.type,
+  multi: field.multi ?? null,
+  derived: typeof field.logic?.derive === 'string' && field.logic.derive.trim() !== '',
+});
+
+// ─── Validação ────────────────────────────────────────────────────────────────
+
+/** As frases de cada problema — literais, para que `verify-messages` confira que existem. */
+const ISSUE_KEYS = {
+  'not-list': '@core.records/rollup.issue.not-list',
+  'too-many': '@core.records/rollup.issue.too-many',
+  shape: '@core.records/rollup.issue.shape',
+  name: '@core.records/rollup.issue.name',
+  'name-duplicate': '@core.records/rollup.issue.name-duplicate',
+  label: '@core.records/rollup.issue.label',
+  'group-empty': '@core.records/rollup.issue.group-empty',
+  'group-too-many': '@core.records/rollup.issue.group-too-many',
+  'group-duplicate': '@core.records/rollup.issue.group-duplicate',
+  'measure-empty': '@core.records/rollup.issue.measure-empty',
+  'measure-too-many': '@core.records/rollup.issue.measure-too-many',
+  'measure-field-too-many': '@core.records/rollup.issue.measure-field-too-many',
+  'measure-key': '@core.records/rollup.issue.measure-key',
+  'measure-duplicate': '@core.records/rollup.issue.measure-duplicate',
+  'measure-op': '@core.records/rollup.issue.measure-op',
+  'measure-field-missing': '@core.records/rollup.issue.measure-field-missing',
+  'measure-count-field': '@core.records/rollup.issue.measure-count-field',
+  'measure-field-type': '@core.records/rollup.issue.measure-field-type',
+  'where-too-many': '@core.records/rollup.issue.where-too-many',
+  'where-shape': '@core.records/rollup.issue.where-shape',
+  'field-unknown': '@core.records/rollup.issue.field-unknown',
+  'field-derived': '@core.records/rollup.issue.field-derived',
+  'field-type': '@core.records/rollup.issue.field-type',
+} as const;
+
+export type RollupIssueCode = keyof typeof ISSUE_KEYS;
+
+/** Um problema da declaração, já como frase do catálogo; `code` é para quem escreve a própria frase. */
+export interface RollupIssue {
+  code: RollupIssueCode;
+  message: string;
+  messageParams: Record<string, string>;
+}
+
+const issue = (code: RollupIssueCode, where: string, params: Record<string, string> = {}): RollupIssue => ({
+  code,
+  message: ISSUE_KEYS[code],
+  messageParams: { where, ...params },
+});
+
+const NAME_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+/** A chave da medida vira chave de mapa no documento do grupo e chave de medida no relatório. */
+const MEASURE_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const fieldKeyOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * O campo serve ao papel pedido? `group` (e a condição) exige tipo de valor único comparável por
+ * igualdade; `measure`, número gravado. Campo derivado nunca serve: não existe no documento.
+ */
+const fieldIssue = (
+  key: string,
+  fields: ReadonlyMap<string, RollupFieldInfo>,
+  role: 'group' | 'measure',
+  where: string,
+): RollupIssue | null => {
+  const field = fields.get(key);
+  if (!field) return issue('field-unknown', where, { field: key });
+  if (field.derived) return issue('field-derived', where, { field: key });
+  const allowed = role === 'measure' ? ROLLUP_NUMERIC_FIELD_TYPES : ROLLUP_GROUP_FIELD_TYPES;
+  if (!allowed.includes(field.type) || field.multi === true) {
+    return role === 'measure'
+      ? issue('measure-field-type', where, { field: key, allowed: allowed.join(', ') })
+      : issue('field-type', where, { field: key, allowed: allowed.join(', ') });
+  }
+  return null;
+};
+
+const isConditionValue = (value: unknown): value is RollupCondition['equals'] =>
+  (typeof value === 'string' && value !== '')
+  || (typeof value === 'number' && Number.isFinite(value))
+  || typeof value === 'boolean';
+
+const oneRollupIssues = (
+  raw: unknown,
+  fields: ReadonlyMap<string, RollupFieldInfo>,
+  where: string,
+): RollupIssue[] => {
+  if (!isPlainObject(raw)) return [issue('shape', where)];
+  const issues: RollupIssue[] = [];
+
+  if (typeof raw.name !== 'string' || !NAME_PATTERN.test(raw.name)) {
+    issues.push(issue('name', `${where}.name`, { value: String(raw.name ?? '') }));
+  }
+  if (raw.label !== undefined && raw.label !== null && typeof raw.label !== 'string') {
+    issues.push(issue('label', `${where}.label`));
+  }
+
+  const groupBy = raw.groupBy;
+  if (!Array.isArray(groupBy) || groupBy.length === 0) {
+    issues.push(issue('group-empty', `${where}.groupBy`));
+  } else {
+    if (groupBy.length > ROLLUP_MAX_GROUP_FIELDS) {
+      issues.push(issue('group-too-many', `${where}.groupBy`, { max: String(ROLLUP_MAX_GROUP_FIELDS) }));
+    }
+    const seen = new Set<string>();
+    groupBy.forEach((entry, index) => {
+      const at = `${where}.groupBy[${index}]`;
+      const key = fieldKeyOf(entry);
+      const problem = fieldIssue(key, fields, 'group', at);
+      if (problem) issues.push(problem);
+      if (seen.has(key)) issues.push(issue('group-duplicate', at, { field: key }));
+      seen.add(key);
+    });
+  }
+
+  const measures = raw.measures;
+  if (!Array.isArray(measures) || measures.length === 0) {
+    issues.push(issue('measure-empty', `${where}.measures`));
+  } else {
+    if (measures.length > ROLLUP_MAX_MEASURES) {
+      issues.push(issue('measure-too-many', `${where}.measures`, { max: String(ROLLUP_MAX_MEASURES) }));
+    }
+    const fieldMeasures = measures.filter((entry) => isPlainObject(entry) && entry.op !== 'count').length;
+    if (fieldMeasures > ROLLUP_MAX_FIELD_MEASURES) {
+      issues.push(issue('measure-field-too-many', `${where}.measures`, { max: String(ROLLUP_MAX_FIELD_MEASURES) }));
+    }
+    const seen = new Set<string>();
+    measures.forEach((entry, index) => {
+      const at = `${where}.measures[${index}]`;
+      if (!isPlainObject(entry)) {
+        issues.push(issue('shape', at));
+        return;
+      }
+      const key = typeof entry.key === 'string' ? entry.key : '';
+      if (!MEASURE_KEY_PATTERN.test(key)) issues.push(issue('measure-key', `${at}.key`, { value: key }));
+      if (seen.has(key)) issues.push(issue('measure-duplicate', `${at}.key`, { value: key }));
+      seen.add(key);
+
+      if (entry.label !== undefined && entry.label !== null && typeof entry.label !== 'string') {
+        issues.push(issue('label', `${at}.label`));
+      }
+      const op = entry.op as RollupMeasureOp;
+      if (!ROLLUP_MEASURE_OPS.includes(op)) {
+        issues.push(issue('measure-op', `${at}.op`, { value: String(entry.op ?? ''), allowed: ROLLUP_MEASURE_OPS.join(', ') }));
+        return;
+      }
+      const field = fieldKeyOf(entry.field);
+      if (op === 'count') {
+        if (field) issues.push(issue('measure-count-field', `${at}.field`));
+        return;
+      }
+      if (!field) {
+        issues.push(issue('measure-field-missing', `${at}.field`, { op }));
+        return;
+      }
+      const problem = fieldIssue(field, fields, 'measure', `${at}.field`);
+      if (problem) issues.push(problem);
+    });
+  }
+
+  if (raw.where !== undefined && raw.where !== null) {
+    if (!Array.isArray(raw.where)) {
+      issues.push(issue('where-shape', `${where}.where`));
+    } else {
+      if (raw.where.length > ROLLUP_MAX_CONDITIONS) {
+        issues.push(issue('where-too-many', `${where}.where`, { max: String(ROLLUP_MAX_CONDITIONS) }));
+      }
+      raw.where.forEach((entry, index) => {
+        const at = `${where}.where[${index}]`;
+        if (!isPlainObject(entry) || !isConditionValue(entry.equals)) {
+          issues.push(issue('where-shape', at));
+          return;
+        }
+        const problem = fieldIssue(fieldKeyOf(entry.field), fields, 'group', `${at}.field`);
+        if (problem) issues.push(problem);
+      });
+    }
+  }
+
+  return issues;
+};
+
+/**
+ * O que está ERRADO na declaração, para quem ainda pode corrigir: o `check` do pacote e o Form Design.
+ * A leitura (`readRollups`) é tolerante e descarta o rollup inválido inteiro — um rollup pela metade
+ * daria outro número com o mesmo nome.
+ */
+export const rollupIssues = (
+  raw: unknown,
+  fields: readonly RollupFieldInfo[],
+  where = 'rollups',
+): RollupIssue[] => {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return [issue('not-list', where)];
+
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  const issues: RollupIssue[] = [];
+  if (raw.length > ROLLUP_MAX_PER_SCREEN) issues.push(issue('too-many', where, { max: String(ROLLUP_MAX_PER_SCREEN) }));
+
+  const names = new Set<string>();
+  raw.forEach((entry, index) => {
+    const at = `${where}[${index}]`;
+    issues.push(...oneRollupIssues(entry, byKey, at));
+    const name = isPlainObject(entry) && typeof entry.name === 'string' ? entry.name : '';
+    if (name && names.has(name)) issues.push(issue('name-duplicate', `${at}.name`, { value: name }));
+    if (name) names.add(name);
+  });
+  return issues;
+};
+
+const normalizeRollup = (raw: Record<string, unknown>): RollupSpec => {
+  const where = Array.isArray(raw.where)
+    ? (raw.where as Record<string, unknown>[]).map((entry) => ({
+      field: fieldKeyOf(entry.field),
+      equals: entry.equals as RollupCondition['equals'],
+    }))
+    : [];
+  return {
+    name: raw.name as string,
+    ...(typeof raw.label === 'string' && raw.label.trim() !== '' ? { label: raw.label } : {}),
+    groupBy: (raw.groupBy as unknown[]).map(fieldKeyOf),
+    measures: (raw.measures as Record<string, unknown>[]).map((entry) => ({
+      key: entry.key as string,
+      op: entry.op as RollupMeasureOp,
+      ...(entry.op !== 'count' ? { field: fieldKeyOf(entry.field) } : {}),
+      ...(typeof entry.label === 'string' && entry.label.trim() !== '' ? { label: entry.label } : {}),
+    })),
+    ...(where.length > 0 ? { where } : {}),
+  };
+};
+
+/**
+ * Os rollups que o motor mantém: os válidos contra os campos que a tela TEM agora, sem repetição de
+ * nome e até o teto. Um campo apagado ou de tipo trocado tira o rollup inteiro de cena em vez de
+ * derrubar a gravação dos registros — o destino de uma chave inválida em `readListOrder`.
+ */
+export const readRollups = (raw: unknown, fields: readonly RollupFieldInfo[]): RollupSpec[] => {
+  if (!Array.isArray(raw)) return [];
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  const rollups: RollupSpec[] = [];
+  for (const entry of raw) {
+    if (rollups.length >= ROLLUP_MAX_PER_SCREEN) break;
+    if (oneRollupIssues(entry, byKey, '').length > 0) continue;
+    const rollup = normalizeRollup(entry as Record<string, unknown>);
+    if (rollups.some((known) => known.name === rollup.name)) continue;
+    rollups.push(rollup);
+  }
+  return rollups;
+};
+
+// ─── Identidade ───────────────────────────────────────────────────────────────
+
+/**
+ * A identidade do rollup: só o que muda o NÚMERO. O rótulo fica fora — renomeá-lo não pode recontar a
+ * coleção inteira. As condições entram ordenadas: a ordem em que foram escritas não muda quem entra.
+ */
+export const rollupSignature = (rollup: RollupSpec): string =>
+  JSON.stringify([
+    rollup.groupBy,
+    rollup.measures.map((measure) => [measure.key, measure.op, measure.field ?? null]),
+    [...(rollup.where ?? [])]
+      .map((condition) => [condition.field, condition.equals] as const)
+      .sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)),
+  ]);
+
+/** Nome → assinatura de cada rollup da tela. */
+export const declaredRollupSignatures = (rollups: readonly RollupSpec[]): Record<string, string> =>
+  Object.fromEntries(rollups.map((rollup) => [rollup.name, rollupSignature(rollup)]));
+
+// ─── Pertencimento ────────────────────────────────────────────────────────────
+
+/** Os valores das chaves de um grupo, na ordem de `groupBy`. */
+export type RollupGroupValues = Array<string | number | boolean>;
+
+const isGroupValue = (value: unknown): value is string | number | boolean =>
+  (typeof value === 'string' && value.trim() !== '')
+  || (typeof value === 'number' && Number.isFinite(value))
+  || typeof value === 'boolean';
+
+/**
+ * O grupo do registro, ou `null` quando ele não entra no rollup: falha numa condição ou tem uma chave
+ * vazia. O valor vai CRU, como está no documento — é com ele que a recontagem compara no banco, e a
+ * igualdade do Firestore distingue `"5"` de `5`.
+ *
+ * O registro de chave vazia fica fora, e não num grupo "sem valor", porque a recontagem não o
+ * alcançaria: `== null` no Firestore não acha o documento que nunca gravou o campo.
+ */
+export const rollupGroupOf = (rollup: RollupSpec, data: Record<string, unknown>): RollupGroupValues | null => {
+  for (const condition of rollup.where ?? []) {
+    if (data[condition.field] !== condition.equals) return null;
+  }
+  const values: RollupGroupValues = [];
+  for (const key of rollup.groupBy) {
+    const value = data[key];
+    if (!isGroupValue(value)) return null;
+    values.push(value);
+  }
+  return values;
+};
+
+/** A identidade de um grupo dentro do rollup — o que deduplica e o que o id do documento resume. */
+export const rollupGroupIdentity = (values: RollupGroupValues): string => JSON.stringify(values);
+
+const sameValue = (left: unknown, right: unknown): boolean =>
+  left === right || JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+
+/**
+ * Quais grupos uma gravação obriga a recontar: o de antes e o de depois, quando diferem — o registro
+ * que muda de mês sai de um e entra no outro. No mesmo grupo, só quando um campo medido mudou: a
+ * contagem não muda, e editar a descrição de um lançamento não pode custar uma recontagem.
+ */
+export const rollupGroupsToRecount = (
+  rollup: RollupSpec,
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+): RollupGroupValues[] => {
+  const previous = before ? rollupGroupOf(rollup, before) : null;
+  const next = after ? rollupGroupOf(rollup, after) : null;
+  if (previous && next && rollupGroupIdentity(previous) === rollupGroupIdentity(next)) {
+    const measured = rollup.measures.flatMap((measure) => (measure.field ? [measure.field] : []));
+    const changed = measured.some((field) => !sameValue(before?.[field], after?.[field]));
+    return changed ? [next] : [];
+  }
+  return [previous, next].filter((group): group is RollupGroupValues => group !== null);
+};
+
+/** As igualdades que recontam um grupo: as condições do rollup mais uma por chave do grupo. */
+export const rollupGroupFilters = (
+  rollup: RollupSpec,
+  values: RollupGroupValues,
+): Array<{ path: string; value: string | number | boolean }> => [
+  ...(rollup.where ?? []).map((condition) => ({ path: condition.field, value: condition.equals })),
+  ...rollup.groupBy.map((key, index) => ({ path: key, value: values[index] })),
+];

@@ -93,6 +93,9 @@ export const mapScreenDefinition = (
   cardTemplate: (d.cardTemplate as ScreenDefinition['cardTemplate']) ?? null,
   // Como está gravado: quem ordena passa por `readListOrder`, que descarta a chave que a tela não responde mais.
   listOrder: Array.isArray(d.listOrder) ? (d.listOrder as ScreenDefinition['listOrder']) : null,
+  // Como está gravado, pela mesma razão: quem mantém passa por `readRollups`. Descartar aqui faria o
+  // Form Design apagar os rollups da tela na primeira gravação.
+  rollups: Array.isArray(d.rollups) ? (d.rollups as ScreenDefinition['rollups']) : null,
   parentEntity: (d.parentEntity as string | null | undefined) ?? null,
   parentFieldKey: (d.parentFieldKey as string | null | undefined) ?? null,
   parentRelation: (d.parentRelation as ScreenDefinition['parentRelation']) ?? null,

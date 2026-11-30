@@ -281,43 +281,92 @@ const processRound = async (
 };
 
 /**
- * Uma rodada do recálculo de uma tela: reserva, processa uma página de pais e fecha — e é o fechamento
- * (uma gravação no job) que dispara a rodada seguinte. Sem agendador: a passada anda sozinha, sem
- * depender de ninguém com o app aberto, e retoma do cursor depois de qualquer falha.
+ * Uma rodada de um job de preenchimento: reserva, processa uma página e fecha — e é o fechamento (uma
+ * gravação no job) que dispara a rodada seguinte. Sem agendador: a passada anda sozinha, sem depender de
+ * ninguém com o app aberto, e retoma do cursor depois de qualquer falha.
+ *
+ * É a máquina dos agregados e a dos rollups: o que muda entre eles é só o que uma página faz.
  */
-export const runAggregateBackfillRound = async (
+export const runBackfillRound = async (
+  repository: Pick<IAggregateBackfillRepository, 'update'>,
   tenantId: string,
   table: string,
-  deps: AggregateBackfillDeps,
+  now: () => number,
+  process: (claimed: AggregateBackfillState) => Promise<AggregateBackfillRoundResult>,
+  onFinished?: (state: AggregateBackfillState) => Promise<void>,
 ): Promise<void> => {
-  const repository = deps.backfillRepository;
   const claimed = await repository.update(tenantId, table, (current) =>
-    current ? claimAggregateBackfillRound(current, deps.now()) : null,
+    current ? claimAggregateBackfillRound(current, now()) : null,
   );
   if (!claimed) return;
 
   const identity: AggregateBackfillRoundIdentity = { generation: claimed.generation, round: claimed.round };
   try {
-    const ctx = await deps.freshSchemaContext(tenantId);
-    const result = await processRound(ctx, tenantId, table, claimed, deps);
+    const result = await process(claimed);
     const completed = await repository.update(tenantId, table, (current) =>
-      current ? completeAggregateBackfillRound(current, identity, result, deps.now()) : null,
+      current ? completeAggregateBackfillRound(current, identity, result, now()) : null,
     );
-    if (completed?.status === 'done') await deps.recordPassFinished?.(tenantId, table, completed);
+    if (completed?.status === 'done') await onFinished?.(completed);
   } catch (error) {
     await repository
       .update(tenantId, table, (current) =>
-        current ? releaseAggregateBackfillRound(current, identity, deps.now()) : null,
+        current ? releaseAggregateBackfillRound(current, identity, now()) : null,
       )
       .catch(() => undefined);
     throw error;
   }
 };
 
+/** Uma rodada do recálculo dos agregados de uma tela. */
+export const runAggregateBackfillRound = async (
+  tenantId: string,
+  table: string,
+  deps: AggregateBackfillDeps,
+): Promise<void> => {
+  const finished = deps.recordPassFinished;
+  await runBackfillRound(
+    deps.backfillRepository,
+    tenantId,
+    table,
+    deps.now,
+    async (claimed) => processRound(await deps.freshSchemaContext(tenantId), tenantId, table, claimed, deps),
+    finished ? (state) => finished(tenantId, table, state) : undefined,
+  );
+};
+
 /**
- * Confere o que cada tela declara contra o que já foi recalculado e põe em marcha o que falta. Lê as
- * telas e os jobs; só abre transação para a tela cujo plano muda alguma coisa — chamada repetida custa
- * duas leituras de coleção e nenhuma gravação.
+ * Confere, job a job, o que cada tabela declara contra o que já foi preenchido, e põe em marcha o que
+ * falta. Só abre transação para o job cujo plano muda alguma coisa — chamada repetida custa duas leituras
+ * de coleção e nenhuma gravação.
+ */
+export const reconcileBackfillJobs = async (
+  repository: Pick<IAggregateBackfillRepository, 'listStates' | 'update'>,
+  tenantId: string,
+  declared: ReadonlyMap<string, Record<string, string>>,
+  plan: (declared: Record<string, string>, state: AggregateBackfillState | null, now: number) => AggregateBackfillPlan,
+  now: () => number,
+  onlyKinds?: ReadonlySet<AggregateBackfillPlan['kind']>,
+): Promise<number> => {
+  const states = await repository.listStates(tenantId);
+  const allows = (candidate: AggregateBackfillPlan): boolean =>
+    candidate.kind !== 'none' && (!onlyKinds || onlyKinds.has(candidate.kind));
+
+  let changed = 0;
+  for (const table of new Set([...declared.keys(), ...states.keys()])) {
+    const signatures = declared.get(table) ?? {};
+    if (!allows(plan(signatures, states.get(table) ?? null, now()))) continue;
+
+    const written = await repository.update(tenantId, table, (current) => {
+      const next = plan(signatures, current, now());
+      return allows(next) ? applyAggregateBackfillPlan(current, next, now()) : null;
+    });
+    if (written) changed += 1;
+  }
+  return changed;
+};
+
+/**
+ * Confere o que cada tela declara contra o que já foi recalculado e põe em marcha o que falta.
  *
  * `onlyKinds` restringe o que esta chamada pode fazer: a callable que o front chama não precisa
  * conferir de novo uma passada bloqueada, que só a gravação de uma tela desbloqueia.
@@ -328,7 +377,6 @@ export const reconcileAggregateBackfills = async (
   onlyKinds?: ReadonlySet<AggregateBackfillPlan['kind']>,
 ): Promise<number> => {
   const ctx = await deps.freshSchemaContext(tenantId);
-  const states = await deps.backfillRepository.listStates(tenantId);
 
   const declared = new Map<string, Record<string, string>>();
   // A chave do job é a COLEÇÃO (a chave do mapa), a mesma que `pendingTargets` e o gatilho leem —
@@ -338,21 +386,7 @@ export const reconcileAggregateBackfills = async (
     if (Object.keys(signatures).length > 0) declared.set(table, signatures);
   }
 
-  const allows = (plan: AggregateBackfillPlan): boolean =>
-    plan.kind !== 'none' && (!onlyKinds || onlyKinds.has(plan.kind));
-
-  let changed = 0;
-  for (const table of new Set([...declared.keys(), ...states.keys()])) {
-    const signatures = declared.get(table) ?? {};
-    if (!allows(planAggregateBackfill(signatures, states.get(table) ?? null, deps.now()))) continue;
-
-    const written = await deps.backfillRepository.update(tenantId, table, (current) => {
-      const plan = planAggregateBackfill(signatures, current, deps.now());
-      return allows(plan) ? applyAggregateBackfillPlan(current, plan, deps.now()) : null;
-    });
-    if (written) changed += 1;
-  }
-  return changed;
+  return reconcileBackfillJobs(deps.backfillRepository, tenantId, declared, planAggregateBackfill, deps.now, onlyKinds);
 };
 
 const sameJson = (left: unknown, right: unknown): boolean =>

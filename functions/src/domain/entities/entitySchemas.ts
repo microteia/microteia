@@ -29,6 +29,7 @@ import type { EditWindowSpec } from '../schema/editWindow';
 import type { MemberVisibilitySpec } from '../schema/memberVisibility';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
+import type { RollupSpec } from '../schema/rollupSpec';
 import type { ContactKind } from '../schema/notificationContacts';
 
 // ─── Tipos de Campos Customizados ─────────────────────────────────────────────
@@ -396,6 +397,14 @@ export interface ScreenDefinition {
    * meta-linha no cartão, e não a ordem dos registros.
    */
   listOrder?: QueryOrderBy[] | null;
+  /**
+   * Os totais por grupo que o kernel mantém sobre os registros desta coleção — ver
+   * `domain/schema/rollupSpec.ts`. Ausente (o normal) = nenhum.
+   *
+   * Guardado COMO ESTÁ gravado; quem o mantém passa por `readRollups`, que descarta o rollup que os
+   * campos da tela já não sustentam em vez de recusar a gravação dos registros.
+   */
+  rollups?: RollupSpec[] | null;
   /**
    * Quando presente, a tela é FILHA de outra: sai do menu lateral e da busca ⌘K, e seus registros
    * aparecem como uma aba do registro-pai. Aceita a chave de uma tela fixa ('contracts', 'persons'…)
