@@ -558,6 +558,10 @@ Then import the \`.json\` from \`dist/\` on the **Extensions** screen. Every ext
 in that one folder — \`--out <dir>\` sends it elsewhere — and \`.gitignore\` keeps it out of version
 control.
 
+Importing several? The order only matters when one package uses another's automations, actions,
+scripts or events: then the owner goes first. Any other order works — a package that only declares a
+dependency installs and waits for it (§3).
+
 **From a pipeline, without the screen.** The installation's MCP endpoint has an \`install_extension\`
 tool: give it the \`dist/*.json\` files (up to ${INSTALL_BATCH_MAX_PACKAGES} per call) with an agent access
 that holds \`extensions.manage\`, and it does what the screen does — imports and installs, with the same
@@ -803,9 +807,21 @@ Two conditions, and both are refused when unmet:
 exports: ['normalize-tax-id', 'notify-customer'],
 \`\`\`
 
-If the owning extension is not installed, installation is refused and names it. Nothing is resolved
-at packaging time: the reference travels as written and the engine resolves it by name on every run,
+If the owning extension is not installed, installation of a package that *references* it is refused
+and names it: the platform never writes a step whose target does not exist. Nothing is resolved at
+packaging time: the reference travels as written and the engine resolves it by name on every run,
 so it survives the owner being updated or reinstalled.
+
+**Declaring a dependency without using its artifacts does not refuse the install.** An extension that
+lists another in \`dependencies\` but references none of its automations, actions, scripts or events
+(pointing at its screens included, since a screen is found by its collection name) installs while that
+dependency is missing, and stays **inactive**. The Extensions screen names the dependency. The same
+happens when the dependency is installed but could not be loaded. When its installed version is outside
+the range you declared, the install asks for confirmation first (on the screen, or \`acceptDependencyRanges\`
+in \`install_extension\`), and once confirmed the extension stays inactive the same way. Nothing has to be
+redone: the extension comes up by itself once the dependency is installed, loads, or is updated into
+range. So the import order matters only for references: the owner first, on the screen as through
+\`install_extension\`. Otherwise any order works.
 
 **You do not have to know the name of anything to write one.** Read \`microteia://referenceable\` — it
 lists every artifact this directory can see another extension exporting, already in the form the
