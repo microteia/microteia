@@ -4311,8 +4311,10 @@ compilação ÚNICA: quem chama compila uma vez e passa `--config` com uma cópi
 | Decisão | Por quê |
 |---|---|
 | o lote que falha devolve ao caminho de uma a uma SÓ as que não subiram | o `firebase` declara no ar cada function que terminou (`functions[nome(região)] Successful update operation.`); não achar a linha nunca vira "subiu" |
-| a function que sobra é tentada sozinha, na mesma passada | é ali que a falha tem nome e motivo, e é ali que a política de repetição se confirma com `--force` naquela function e só nela — no lote, o `--force` valeria para todas |
-| um lote recusado por inteiro (cópia em outra região, política de repetição) cai no mesmo caminho | o `firebase` recusa ANTES de deployar, então nada subiu e todas são tentadas sozinhas |
+| a function que sobra é tentada sozinha, na mesma passada | é ali que a falha tem nome e motivo |
+| um lote recusado só para confirmar a política de repetição vira DOIS comandos: as functions que a recusa nomeia, com `--force`, e as demais, sem ele (#83) | o `firebase` recusa ANTES de deployar e nomeia no aviso as que passam a ter `retry` (`newlyRetried`); forçar o lote inteiro aplicaria às outras o que o `--force` também confirma — migração de tipo de evento, custo de instâncias mínimas, exclusão de cópia em outra região. Uma a uma, eram ~20 deploys de ~2 min em série, e cada function com `retry` subia duas vezes |
+| a nomeada com cópia em outra região (ou com `standingCopies` desconhecido) nunca é forçada | o mesmo `--force` apagaria a cópia sem perguntar; ela segue sozinha e falha com a dica de `--prune` |
+| um lote recusado por outro motivo (cópia em outra região) cai no caminho de uma a uma | nada subiu, e é sozinha que cada function diz por quê |
 | o tamanho vem de medição, não de palpite | o lote inteiro (`--only functions`) é o que estoura a quota; o número ficou registrado abaixo, com o que se viu no `microteia-dev` |
 
 **Medido no `microteia-dev` em 27/11/2026** (109 functions, `southamerica-east1`):

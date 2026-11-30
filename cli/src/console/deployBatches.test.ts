@@ -22,6 +22,7 @@ vi.mock('../shared/ui.js', () => ({
 const {
   batchesOf,
   deployFunctionList,
+  newlyRetried,
   succeededIn,
   withoutFunctionsPredeploy,
 } = await import('./deployFunctions.js');
@@ -42,6 +43,29 @@ const successLine = (name: string, op = 'update'): string =>
 const onlyOf = (args: string[]): string[] =>
   args[args.indexOf('--only') + 1].split(',').map((entry) => entry.replace('functions:', ''));
 
+const forced = (args: string[]): string[] => [...onlyOf(args), args.includes('--force') ? 'force' : ''];
+
+const refusal = 'Error: Pass the --force option to deploy functions with a failure policy';
+
+/** O aviso que o `firebase` imprime antes da recusa (`prompts.js`), com a cor e o rótulo dele. */
+const retryWarning = (names: string[]): string =>
+  '\u001b[33m\u001b[1m⚠  functions:\u001b[22m\u001b[39m The following functions will newly be retried in case of failure: '
+  + `\u001b[1m${names.map((name) => `${name}(southamerica-east1)`).join(', ')}\u001b[22m. Retried executions are billed`
+  + ' as any other execution, and functions are retried repeatedly until they either successfully execute.';
+
+/**
+ * O `firebase` diante de functions que passam a ter `retry`: recusa o comando inteiro, sem deployar
+ * nada, enquanto ele tiver alguma delas e não tiver `--force`.
+ */
+const retryRefusal = (newlyRetried: string[]) => (args: string[]) => {
+  const names = onlyOf(args);
+  const pending = names.filter((name) => newlyRetried.includes(name));
+  if (pending.length > 0 && !args.includes('--force')) {
+    return { code: 1, stdout: `${retryWarning(pending)}\n${refusal}`, stderr: '' };
+  }
+  return { code: 0, stdout: names.map((name) => successLine(name)).join('\n'), stderr: '' };
+};
+
 beforeEach(() => {
   calls.length = 0;
   respond = () => ({ code: 0, stdout: '', stderr: '' });
@@ -59,6 +83,17 @@ describe('a leitura de quem subiu num lote que terminou em erro', () => {
 
   it('não confunde a falha com sucesso', () => {
     expect(succeededIn('functions[a(southamerica-east1)]: Deployment error.', ['a'])).toEqual([]);
+  });
+});
+
+describe('as functions que a recusa da política de repetição nomeia', () => {
+  it('lê o aviso do firebase, atravessando cor, quebra de linha e codebase', () => {
+    const output = `${retryWarning(['b'])}\n`.replace('b(southamerica-east1)', 'b(southamerica-east1),\n custom:c(us-central1)');
+    expect(newlyRetried(output, ['a', 'b', 'c'])).toEqual(['b', 'c']);
+  });
+
+  it('sem o aviso, não nomeia ninguém', () => {
+    expect(newlyRetried(refusal, ['a', 'b'])).toEqual([]);
   });
 });
 
@@ -117,8 +152,7 @@ describe('o deploy em lotes', () => {
     expect(report.deployed.sort()).toEqual(['a', 'b', 'c']);
   });
 
-  it('um lote recusado por inteiro cai no caminho de uma a uma, que confirma a política de repetição', async () => {
-    const refusal = 'Error: Pass the --force option to deploy functions with a failure policy';
+  it('sem o aviso que nomeia as functions, o lote recusado cai no caminho de uma a uma, que confirma a política', async () => {
     respond = (args) => {
       const names = onlyOf(args);
       if (names.length > 1) return { code: 1, stdout: refusal, stderr: '' };
@@ -128,13 +162,62 @@ describe('o deploy em lotes', () => {
 
     const report = await deployFunctionList(['a', 'b'], { ...options, batchSize: 2 });
 
-    expect(calls.map((args) => [...onlyOf(args), args.includes('--force') ? 'force' : ''])).toEqual([
+    expect(calls.map(forced)).toEqual([
       ['a', 'b', ''],
       ['a', ''],
       ['b', ''],
       ['b', 'force'],
     ]);
     expect(report.deployed).toEqual(['a', 'b']);
+  });
+
+  it('um lote recusado só pela política de repetição força as nomeadas num comando e sobe o resto noutro (#83)', async () => {
+    respond = retryRefusal(['b', 'd']);
+
+    const report = await deployFunctionList(['a', 'b', 'c', 'd'], { ...options, batchSize: 4 });
+
+    expect(calls.map(forced)).toEqual([
+      ['a', 'b', 'c', 'd', ''],
+      ['b', 'd', 'force'],
+      ['a', 'c', ''],
+    ]);
+    expect(report.deployed.sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(report.failed).toEqual([]);
+  });
+
+  it('a que tem cópia em outra região não é forçada: segue sozinha e falha com a dica de --prune', async () => {
+    respond = retryRefusal(['b', 'd']);
+
+    const report = await deployFunctionList(
+      ['a', 'b', 'c', 'd'],
+      { ...options, batchSize: 4, standingCopies: new Set(['d']) },
+    );
+
+    expect(calls.map(forced)).toEqual([
+      ['a', 'b', 'c', 'd', ''],
+      ['b', 'force'],
+      ['a', 'c', ''],
+      ['d', ''],
+    ]);
+    expect(report.deployed.sort()).toEqual(['a', 'b', 'c']);
+    expect(report.failed.map((entry) => [entry.name, entry.terminal])).toEqual([['d', true]]);
+  });
+
+  it('sem saber das cópias em outra região, nada é forçado', async () => {
+    respond = retryRefusal(['b']);
+
+    const report = await deployFunctionList(['a', 'b'], { ...options, batchSize: 2, standingCopies: null });
+
+    expect(calls.map(forced)).toEqual([['a', 'b', ''], ['a', ''], ['b', '']]);
+    expect(report.failed.map((entry) => entry.name)).toEqual(['b']);
+  });
+
+  it('uma única function sem retry que sobra no lote vai direto ao caminho de uma a uma', async () => {
+    respond = retryRefusal(['b']);
+
+    await deployFunctionList(['a', 'b'], { ...options, batchSize: 2 });
+
+    expect(calls.map(forced)).toEqual([['a', 'b', ''], ['b', 'force'], ['a', '']]);
   });
 
   it('com lote de um, é o deploy uma a uma de sempre', async () => {

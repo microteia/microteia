@@ -322,6 +322,57 @@ export const mayConfirmRetryPolicy = (
   && !options.standingCopies.has(name)
   && FAILURE_POLICY_REFUSAL.test(stripVTControlCharacters(output));
 
+/**
+ * As functions que a recusa da política de repetição NOMEIA, tiradas do aviso que o `firebase` imprime
+ * logo antes dela (`prompts.js`, `promptForFailurePolicies`): "will newly be retried in case of failure:
+ * a(região), b(região). Retried executions...".
+ *
+ * É o que deixa a recusa de um LOTE ser respondida sem forçar o lote: o `--force` também aplica a
+ * migração de tipo de evento, aceita o custo de instâncias mínimas e apaga cópias em outra região, e
+ * nada disso foi perguntado sobre as outras functions. Sem o aviso legível (outra versão do `firebase`),
+ * a lista sai vazia e o lote volta ao caminho de uma a uma, que já sabia responder a recusa.
+ */
+const NEWLY_RETRIED = /will newly be retried in case of failure: (.+?)\. Retried executions/;
+
+export const newlyRetried = (output: string, names: readonly string[]): string[] => {
+  const listed = NEWLY_RETRIED.exec(stripVTControlCharacters(output).replace(/\s+/g, ' '))?.[1];
+  if (listed === undefined) return [];
+  const ids = new Set(listed.split(',').map((label) => label.trim().replace(/\(.*\)$/, '').replace(/^.*:/, '')));
+  return names.filter((name) => ids.has(name));
+};
+
+/**
+ * Como responder um lote recusado só para confirmar a política de repetição: um comando com `--force`
+ * para as functions que a recusa nomeia, e outro sem ele para as demais — em vez de uma a uma, cada
+ * function de gatilho com `retry` deployada duas vezes (#83).
+ *
+ * As mesmas condições de `mayConfirmRetryPolicy`, e pela mesma razão: com cópia em outra região, o
+ * `--force` a apagaria sem perguntar. Essa function não está em nenhum dos dois e segue sozinha, que é
+ * onde a recusa vira falha com a dica de `--prune`. `null`: o lote segue o caminho de sempre.
+ */
+export interface RetryPolicySplit {
+  confirm: string[];
+  rest: string[];
+}
+
+export const splitRetryPolicyRefusal = (
+  names: readonly string[],
+  output: string,
+  options: FunctionDeployOptions,
+): RetryPolicySplit | null => {
+  const standing = options.standingCopies;
+  if (options.force || standing === null || !FAILURE_POLICY_REFUSAL.test(stripVTControlCharacters(output))) return null;
+
+  const named = newlyRetried(output, names);
+  const confirm = named.filter((name) => !standing.has(name));
+  if (confirm.length === 0) return null;
+
+  return {
+    confirm,
+    rest: names.filter((name) => !named.includes(name)),
+  };
+};
+
 /** Tamanho que não é um inteiro positivo (`--batch abc`, `--batch 0`) vira uma a uma. */
 export const batchSizeOf = (size: number | undefined): number =>
   size !== undefined && Number.isFinite(size) && size >= 1 ? Math.floor(size) : 1;
@@ -337,10 +388,10 @@ export const batchesOf = <T>(items: readonly T[], size: number): T[][] => {
  * O deploy de uma lista de functions: em lotes de `batchSize`, e o que um lote não subiu é tentado
  * SOZINHO, na mesma passada.
  *
- * Sozinho porque é ali que cada falha tem nome e motivo: a saída de um lote mistura as functions, e a
- * recusa da política de repetição, que se contorna com `--force` naquela function e só nela, não tem
- * como ser contornada no lote sem forçar as outras. O lote é o atalho do caso comum; o caminho de uma
- * function é o que sabe lidar com o resto.
+ * Sozinho porque é ali que cada falha tem nome e motivo: a saída de um lote mistura as functions. A
+ * exceção é a recusa da política de repetição, que o `firebase` faz ANTES de deployar e nomeando as
+ * functions: ela é respondida no próprio lote, com `--force` só nas nomeadas (`splitRetryPolicyRefusal`).
+ * O lote é o atalho do caso comum; o caminho de uma function é o que sabe lidar com o resto.
  */
 export const deployFunctionList = async (
   names: string[],
@@ -424,15 +475,38 @@ export const deployFunctionList = async (
         const result = await deployCommand(batch, options);
         for (const notice of result.notices) notices.add(notice);
 
-        const left = batch.filter((name) => !result.succeeded.includes(name));
+        let left = batch.filter((name) => !result.succeeded.includes(name));
+        deployed.push(...result.succeeded);
+        position += result.succeeded.length;
+        const split = splitRetryPolicyRefusal(left, result.output, options);
+
         if (left.length === 0) success(`${label} (${result.seconds}s)`);
-        else {
+        else if (split !== null) {
+          failure(`${label}: refused until the retry policy is confirmed (${result.seconds}s)`);
+          info(`        ${split.confirm.join(', ')} now retry failed deliveries, as their source declares: confirming it`);
+          const groups: Array<{ names: string[]; force: boolean }> = [
+            { names: split.confirm, force: true },
+            { names: split.rest, force: false },
+          ];
+          // A que sobra sozinha sem `--force` vai direto para o caminho de uma a uma: lá é o mesmo comando.
+          for (const group of groups.filter((entry) => entry.names.length > (entry.force ? 0 : 1))) {
+            const groupLabel = `${group.names.length} function(s)${group.force ? ', confirming retries' : ''}`;
+            pending(`${groupLabel}: ${group.names.join(', ')}`);
+            const again = await deployCommand(group.names, options, group.force);
+            for (const notice of again.notices) notices.add(notice);
+            const up = group.names.filter((name) => again.succeeded.includes(name));
+            if (up.length === group.names.length) success(`${groupLabel} (${again.seconds}s)`);
+            else failure(`${groupLabel}: ${up.length} up, ${group.names.length - up.length} not (${again.seconds}s)`);
+            deployed.push(...up);
+            position += up.length;
+            left = left.filter((name) => !up.includes(name));
+          }
+          if (left.length > 0) info('        deploying the rest one at a time, to tell why');
+        } else {
           failure(`${label}: ${result.succeeded.length} up, ${left.length} not (${result.seconds}s)`);
           info(`        ${failureReason(result.output)}`);
           info('        deploying those one at a time, to tell why');
         }
-        deployed.push(...result.succeeded);
-        position += result.succeeded.length;
 
         for (const name of left) {
           position += 1;
