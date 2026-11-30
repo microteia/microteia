@@ -93,6 +93,9 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
   // A série de instantâneos depende de uma automação que tire as fotos: o rascunho descreve uma pergunta
   // sobre os registros, e propor uma série sem fotos seria um relatório vazio.
   'dataset.snapshot': null,
+  // O rollup é declarado na TELA, e o rascunho não vê quais rollups o escritório tem: propor um seria inventar
+  // o nome. A pergunta sobre os registros continua sendo o caminho do rascunho.
+  'dataset.rollup': null,
   // Quem pode abrir é decisão de quem administra o escritório, com aval no salvamento (#33) — nunca de um
   // rascunho que a IA propõe a partir de uma frase.
   'access.restricted': null,

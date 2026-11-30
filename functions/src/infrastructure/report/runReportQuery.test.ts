@@ -14,6 +14,9 @@ import { reportRequiredPermissions } from '../../domain/schema/report/reportSpec
 import { requireReportAccess, runReportQuery } from './runReportQuery';
 import { REPORT_MAX_SCAN } from './reportLimits';
 import type { ReportSnapshot } from '../../domain/schema/report/reportSnapshot';
+import { readAggregateBackfillState } from '../../domain/schema/aggregateBackfill';
+import { rollupSignature } from '../../domain/schema/rollupSpec';
+import type { RollupSpec } from '../../domain/schema/rollupSpec';
 
 const permissionsByUser: Record<string, string[]> = {};
 
@@ -1231,5 +1234,98 @@ describe('runReportQuery — a série de instantâneos', () => {
 
     const semLeitor = await denied(requireReportAccess(seriesSpec, schema, 't1', { uid: 'ana', token: {} }));
     expect(semLeitor.code).toBe('permission-denied');
+  });
+});
+
+describe('runReportQuery — o rollup (#62)', () => {
+  const porContaMes: RollupSpec = {
+    name: 'por-conta-mes',
+    groupBy: ['conta', 'mes'],
+    measures: [{ key: 'debito', op: 'sum', field: 'debito' }, { key: 'linhas', op: 'count' }],
+  };
+  const linhasScreen: SchemaScreen = {
+    id: 'linhas',
+    titleSingular: 'Linha',
+    titleFieldKey: 'conta',
+    fields: [
+      { key: 'conta', label: 'Conta', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'mes', label: 'Mês', type: 'text', required: false, order: 1, origin: 'design' },
+      { key: 'debito', label: 'Débito', type: 'currency', required: false, order: 2, origin: 'design' },
+      { key: 'dono', label: 'Dono', type: 'reference', refEntity: 'members', required: false, order: 3, origin: 'design' },
+    ],
+    rollups: [porContaMes],
+  };
+  const rollupSpec: ReportSpec = {
+    v: 1,
+    dataset: {
+      kind: 'rollup',
+      table: 'linhas',
+      rollup: 'por-conta-mes',
+      where: [{ path: 'conta', op: 'eq', value: { kind: 'Literal', value: '1.1' } }],
+      dimensions: [{ key: 'mes', path: 'mes' }],
+      measures: [{ key: 'debito', op: 'sum', path: 'debito' }, { key: 'linhas', op: 'sum', path: 'linhas' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'mes' }], values: ['debito', 'linhas'], grandTotal: true },
+  };
+  const groups = [
+    { id: 'g1', keys: { conta: '1.1', mes: '2026-03' }, values: { debito: 187300, linhas: 4200 } },
+    { id: 'g2', keys: { conta: '1.1', mes: '2026-04' }, values: { debito: 90000, linhas: 1800 } },
+    { id: 'g3', keys: { conta: '2.1', mes: '2026-03' }, values: { debito: 5, linhas: 1 } },
+  ];
+  const reconciled = { 'por-conta-mes': rollupSignature(porContaMes) };
+  const reader = (state: { reconciled: Record<string, string> } | null = { reconciled }) => {
+    const reads: { filters: unknown; limit: number }[] = [];
+    return {
+      reads,
+      readGroups: async (_t: string, query: { filters: ReadonlyArray<{ path: string; value: unknown }>; limit: number }) => {
+        reads.push({ filters: query.filters, limit: query.limit });
+        return groups.filter((group) => query.filters.every((filter) => (group.keys as Record<string, unknown>)[filter.path] === filter.value));
+      },
+      readJobState: async () => (state ? readAggregateBackfillState({ status: 'done', reconciled: state.reconciled }) : null),
+    };
+  };
+  const rollupDeps = (screen: SchemaScreen = linhasScreen) => ({ ...deps([]), screenProvider: fakeScreenProvider([screen]) });
+
+  it('lê os grupos já somados — exato, sem varrer registro nenhum — e a chave filtrada desce ao banco', async () => {
+    const fake = reader();
+    const outcome = await runReportQuery({ spec: rollupSpec, context: context(), deps: rollupDeps(), rollups: fake });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.rows.map((row) => [row.keys[0].key, row.values.debito, row.values.linhas])).toEqual([
+      ['2026-03', 187300, 4200], ['2026-04', 90000, 1800],
+    ]);
+    expect(outcome.value.totals?.values).toMatchObject({ debito: 277300, linhas: 6000 });
+    expect(outcome.value.complete).toBe(true);
+    expect(fake.reads[0].filters).toEqual([{ path: 'conta', value: '1.1' }]);
+  });
+
+  it('com o preenchimento em curso, sai parcial e avisa', async () => {
+    const outcome = await runReportQuery({ spec: rollupSpec, context: context(), deps: rollupDeps(), rollups: reader({ reconciled: {} }) });
+    expect(outcome.ok && outcome.value.complete).toBe(false);
+    expect(outcome.ok && outcome.issues.map((issue) => issue.error)).toContain('@core.reports/rollup.filling');
+  });
+
+  it('recusa o leitor que não vê todos os registros — o grupo somou o que a regra lhe esconde', async () => {
+    const restrita = { ...linhasScreen, memberVisibility: { userFields: ['dono'] } };
+    const leitor = { ...context(), reader: { uid: 'ana', permissions: ['linhas.read'] } };
+    const outcome = await runReportQuery({ spec: rollupSpec, context: leitor, deps: rollupDeps(restrita), rollups: reader() });
+    expect(outcome).toMatchObject({ ok: false, error: '@core.reports/rollup.restricted' });
+    const supervisor = { ...context(), reader: { uid: 'bia', permissions: ['linhas.read', 'linhas.read-all'] } };
+    expect((await runReportQuery({ spec: rollupSpec, context: supervisor, deps: rollupDeps(restrita), rollups: reader() })).ok).toBe(true);
+  });
+
+  it('recusa o rollup que a tela não declara mais, e o executor sem leitor de grupos', async () => {
+    const gone = { ...rollupSpec, dataset: { ...rollupSpec.dataset, rollup: 'nenhum' } };
+    expect(await runReportQuery({ spec: gone, context: context(), deps: rollupDeps(), rollups: reader() }))
+      .toMatchObject({ ok: false, error: '@core.reports/rollup.missing' });
+    expect(await runReportQuery({ spec: rollupSpec, context: context(), deps: rollupDeps() }))
+      .toMatchObject({ ok: false, error: '@core.reports/rollup.unavailable' });
+  });
+
+  it('contar as linhas é recusa: contaria grupos, não registros', async () => {
+    const counting = { ...rollupSpec, dataset: { ...rollupSpec.dataset, measures: [{ key: 'n', op: 'count' as const }] }, shape: { ...rollupSpec.shape, values: ['n'] } } as ReportSpec;
+    const outcome = await runReportQuery({ spec: counting, context: context(), deps: rollupDeps(), rollups: reader() });
+    expect(outcome.ok).toBe(false);
+    expect(!outcome.ok && outcome.issues?.map((issue) => issue.error)).toContain('@core.reports/rollup.measure-count');
   });
 });

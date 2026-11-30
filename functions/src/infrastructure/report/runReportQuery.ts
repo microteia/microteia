@@ -18,6 +18,7 @@ import {
   isSnapshotReport,
   reportAccessPermissions,
   reportSeriesInfo,
+  reportSourceMissing,
   snapshotReportView,
   snapshotSchemaContext,
   snapshotSeriesRows,
@@ -26,6 +27,17 @@ import type { IReportDefinitionReader } from '../../domain/repositories/IReportD
 import { reportOpenPermissions } from '../../domain/schema/report/reportDoor';
 import type { ReportDoorSource } from '../../domain/schema/report/reportDoor';
 import type { IReportSnapshotRepository } from '../../domain/repositories/IReportSnapshotRepository';
+import type { IRollupReader } from '../../domain/repositories/IRollupRepository';
+import {
+  isRollupReport,
+  rollupOfReport,
+  rollupReportView,
+  rollupSchemaContext,
+} from '../../domain/schema/report/reportRollup';
+import { rollupSignature } from '../../domain/schema/rollupSpec';
+import type { RollupSpec } from '../../domain/schema/rollupSpec';
+import { readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
+import { rollupSignatureHash } from '../../domain/services/recountRollups';
 import { aggregateReportRows, drillReportRows } from '../../domain/schema/report/aggregateRows';
 import type { ReportDrillResult, ReportDrillTarget } from '../../domain/schema/report/aggregateRows';
 import { filterReportRows, filterRowsByExpression } from '../../domain/schema/report/reportRowFilter';
@@ -52,6 +64,7 @@ import {
   REPORT_MAX_GROUPS,
   REPORT_MAX_RECORDS,
   REPORT_MAX_SCAN,
+  REPORT_ROLLUP_MAX_GROUPS,
 } from './reportLimits';
 
 export type ReportOutcome =
@@ -93,7 +106,8 @@ export const requireReportAccess = async (
   // O relatório SALVO pode ser uma porta (#33); o spec cru da autoria nunca é — ninguém o avalizou.
   const required = stored ? reportOpenPermissions({ ...stored, spec }, ctx, source) : reportAccessPermissions(spec, ctx, source);
   if (required === null) {
-    throw new HttpsError('permission-denied', '@core.reports/snapshot.source-missing', { messageParams: { report: spec.dataset.table } });
+    const missing = reportSourceMissing(spec);
+    throw new HttpsError('permission-denied', missing.error, { messageParams: missing.errorParams });
   }
   let granted: string[] = [];
   for (const permission of required) {
@@ -238,6 +252,8 @@ export interface RunReportInput {
   drill?: ReportDrillTarget;
   /** De onde vem a série de um relatório de instantâneos. Sem isto, o relatório da série é recusado. */
   series?: ReportSeriesDeps;
+  /** De onde vêm os grupos de um relatório de rollup. Sem isto, ele é recusado. */
+  rollups?: IRollupReader;
 }
 
 export interface ReportSeriesDeps {
@@ -259,6 +275,7 @@ export const runReportQuery = async ({
   prompts,
   drill,
   series: seriesDeps,
+  rollups: rollupReader,
 }: RunReportInput): Promise<ReportOutcome> => {
   const tenantId = context.execution.tenantId;
   const baseSchema = await deps.screenProvider.getSchemaContext(tenantId);
@@ -281,6 +298,28 @@ export const runReportQuery = async ({
     schema = snapshotSchemaContext(baseSchema, requested.dataset.table, source.spec, source.title);
     spec = snapshotReportView(requested);
     snapshots = await seriesDeps.snapshots.series(tenantId, source.key, REPORT_SNAPSHOT_MAX_SERIES);
+  }
+
+  /*
+   * O ROLLUP (#62): os grupos que o kernel mantém, vistos como uma coleção sintética. O grupo foi somado
+   * sobre TODOS os registros, e por isso o leitor que não vê a coleção inteira — restrito pela visibilidade
+   * por registro, ou um agente com teto de containers — é RECUSADO: não há como tirar da soma o que a regra
+   * lhe esconde, e entregar a soma inteira contaria o sigilo dele.
+   */
+  let rollupRead: { collection: string; rollup: RollupSpec } | null = null;
+  if (isRollupReport(requested)) {
+    if (!rollupReader) return { ok: false, error: '@core.reports/rollup.unavailable' };
+    const collection = requested.dataset.table;
+    const rollup = rollupOfReport(requested, baseSchema);
+    if (!rollup) {
+      return { ok: false, error: '@core.reports/rollup.missing', errorParams: { collection, rollup: requested.dataset.rollup ?? '' } };
+    }
+    if (!readerSeesWholeCollection(visibilityLookupOf(baseSchema), collection, context.reader)) {
+      return { ok: false, error: '@core.reports/rollup.restricted', errorParams: { collection } };
+    }
+    schema = rollupSchemaContext(baseSchema, collection, rollup);
+    spec = rollupReportView(requested);
+    rollupRead = { collection, rollup };
   }
 
   const issues = validateReportSpec(spec, { schema, scanCeiling: REPORT_MAX_SCAN });
@@ -316,13 +355,24 @@ export const runReportQuery = async ({
 
   // Os dois tetos são o MESMO número: quem corta o resultado é a agregação, não a consulta. Cortar
   // antes de agregar somaria as primeiras cem linhas e chamaria isso de total.
-  const outcome: { ok: true; value: WorkflowQueryResult } | { ok: false; error: string; errorParams?: Record<string, string> } = snapshots
-    ? seriesScan(snapshots, query, context)
-    : await runWorkflowQuery(query, context, deps, {
+  let filling = false;
+  let outcome: { ok: true; value: WorkflowQueryResult } | { ok: false; error: string; errorParams?: Record<string, string> };
+  if (snapshots) {
+    outcome = seriesScan(snapshots, query, context);
+  } else if (rollupRead && rollupReader) {
+    const scanned = await rollupScan(rollupReader, tenantId, rollupRead, query, context);
+    filling = scanned.filling;
+    outcome = scanned;
+  } else {
+    outcome = await runWorkflowQuery(query, context, deps, {
       maxScan: REPORT_MAX_SCAN,
       maxResults: REPORT_MAX_SCAN,
     });
+  }
   if (!outcome.ok) return { ok: false, error: outcome.error, errorParams: outcome.errorParams, issues };
+  if (filling) {
+    issues.push({ field: 'dataset.rollup', error: '@core.reports/rollup.filling', severity: 'warning' });
+  }
   if (snapshots && reportSeriesInfo(snapshots).definitionChanged) {
     issues.push({ field: 'dataset.table', error: '@core.reports/snapshot.definition-changed', severity: 'warning' });
   }
@@ -438,6 +488,52 @@ export const runReportQuery = async ({
  * a série inteira já é pequena (`REPORT_SNAPSHOT_MAX_SERIES` fotos de no máximo
  * `REPORT_SNAPSHOT_MAX_GROUPS` grupos). Completa quando não ficou foto mais antiga para trás.
  */
+const isGroupKeyValue = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean';
+
+/**
+ * Os grupos do rollup como linhas. A igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`);
+ * todo filtro é aplicado de novo em memória, como na série — o que desceu só poupa leitura.
+ *
+ * É COMPLETO só quando o preenchimento já passou por esta declaração: antes disso, os grupos dos registros
+ * que já existiam ainda estão sendo contados, e o número sairia menor com o mesmo rótulo.
+ */
+const rollupScan = async (
+  reader: IRollupReader,
+  tenantId: string,
+  read: { collection: string; rollup: RollupSpec },
+  query: QuerySpec,
+  context: WorkflowContext,
+): Promise<{ ok: true; value: WorkflowQueryResult; filling: boolean }> => {
+  const filters = resolvedFilters(query.where ?? [], context);
+  const groupKeys = new Set(read.rollup.groupBy);
+  const pushdown = filters.flatMap((filter) =>
+    filter.op === 'eq' && groupKeys.has(filter.path) && isGroupKeyValue(filter.value)
+      ? [{ path: filter.path, value: filter.value }]
+      : []);
+  const [groups, job] = await Promise.all([
+    reader.readGroups(tenantId, {
+      collection: read.collection,
+      rollup: read.rollup.name,
+      signatureHash: rollupSignatureHash(read.rollup),
+      filters: pushdown,
+      limit: REPORT_ROLLUP_MAX_GROUPS + 1,
+    }),
+    reader.readJobState(tenantId, read.collection),
+  ]);
+  const capped = groups.length > REPORT_ROLLUP_MAX_GROUPS;
+  // As chaves vencem uma medida de mesmo nome: é a chave que a tela sintética descreve.
+  const rows = groups.slice(0, REPORT_ROLLUP_MAX_GROUPS).map((group) => ({ ...group.values, ...group.keys, id: group.id }));
+  const results = rows.filter((row) => matchesResolvedPredicates(row, filters));
+  const filling = job?.reconciled[read.rollup.name] !== rollupSignature(read.rollup);
+  const complete = !capped && !filling;
+  return {
+    ok: true,
+    filling,
+    value: { count: results.length, results, first: results[0] ?? null, scanned: rows.length, complete, hasMore: capped, cursor: null },
+  };
+};
+
 const seriesScan = (
   snapshots: Parameters<typeof snapshotSeriesRows>[0],
   query: QuerySpec,

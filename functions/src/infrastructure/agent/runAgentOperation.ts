@@ -3,11 +3,12 @@ import type { QueryPredicate, QuerySpec } from '../../domain/schema/querySpec';
 import { QUERY_OPERATORS_WITHOUT_VALUE } from '../../domain/schema/querySpec';
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
 import type { ReportSpec } from '../../domain/schema/report/reportSpec';
-import { isSnapshotReport } from '../../domain/schema/report/reportSnapshot';
+import { isSnapshotReport, reportSourceMissing } from '../../domain/schema/report/reportSnapshot';
 import { isReportDoor, reportOpenPermissions, reportVouchOf } from '../../domain/schema/report/reportDoor';
 import type { ReportDoorSource } from '../../domain/schema/report/reportDoor';
 import { FirestoreReportDefinitionReader } from '../../data/repositories/FirestoreReportDefinitionReader';
 import { FirestoreReportSnapshotRepository } from '../../data/repositories/FirestoreReportSnapshotRepository';
+import { FirebaseRollupRepository } from '../../data/repositories/FirebaseRollupRepository';
 import { grants } from '../../domain/schema/access/memberPermissions';
 import { workflowRunPermissions } from '../../domain/schema/access/artifactAccess';
 import type { WorkflowDoor } from '../../domain/schema/access/artifactAccess';
@@ -710,7 +711,10 @@ const runAgentReport = async (
   const reports = new FirestoreReportDefinitionReader(getDb());
   const source = isSnapshotReport(spec) ? (await reports.find(session.tenantId, spec.dataset.table))?.spec : undefined;
   const required = reportOpenPermissions(door, schema, source);
-  if (required === null) return refuse(catalog, '@core.reports/snapshot.source-missing', { report: spec.dataset.table });
+  if (required === null) {
+    const missing = reportSourceMissing(spec);
+    return refuse(catalog, missing.error, missing.errorParams);
+  }
   for (const permission of required) {
     if (!grants(session.permissions, permission)) {
       return refuse(catalog, '@core.access/permission.denied', { permission });
@@ -744,6 +748,7 @@ const runAgentReport = async (
   const outcome = await runReportQuery({
     spec, context, deps: queryDeps(), prompts,
     series: { reports, snapshots: new FirestoreReportSnapshotRepository(getDb()) },
+    rollups: new FirebaseRollupRepository(getDb()),
   });
   return outcome.ok
     ? { ok: true, value: outcome.value }

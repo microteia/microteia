@@ -69,6 +69,15 @@ import {
   snapshotReportView,
   snapshotSeriesTable,
 } from '../../../domain/schema/report/reportSnapshot';
+import {
+  REPORT_ROLLUP_DATASET_KIND,
+  isRollupReport,
+  parseRollupReportTable,
+  rollupDatasetOf,
+  rollupReportTable,
+  rollupReportView,
+  rollupSchemaContext,
+} from '../../../domain/schema/report/reportRollup';
 import type { ReportResult } from '../../../domain/schema/report/reportResult';
 import { NUMERIC_AGGREGATION_OPS, type NumericAggregationOp } from '../../../domain/schema/fieldRules';
 import type { WorkflowVariable } from '../../components/ui/ExpressionEditor/autocompleteHelpers';
@@ -842,8 +851,11 @@ const groupDimensionsOf = (spec: ReportSpec): string[] => {
  * para os dois: o rascunho proposto passa pelo MESMO caminho de quem abre um relatório gravado.
  */
 const draftFromSpec = (spec: ReportSpec, title: string): ReportDraft => ({
-  // A série de instantâneos é editada como a coleção sintética das fotos — é por ela que os campos aparecem.
-  table: isSnapshotReport(spec) ? snapshotSeriesTable(spec.dataset.table) : spec.dataset.table,
+  // A série de instantâneos e o rollup são editados como a coleção sintética deles — é por ela que os campos
+  // aparecem.
+  table: isSnapshotReport(spec)
+    ? snapshotSeriesTable(spec.dataset.table)
+    : isRollupReport(spec) ? rollupReportTable(spec.dataset.table, spec.dataset.rollup ?? '') : spec.dataset.table,
   title,
   dimensions: spec.dataset.dimensions ?? [],
   measures: spec.dataset.measures ?? [],
@@ -956,6 +968,26 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     [reports, editing],
   );
 
+  /**
+   * Os totais por grupo que as telas declaram (#62): cada rollup é uma fonte, com os grupos já somados pelo
+   * kernel. Uma coleção descrita por duas telas aparece uma vez — o rollup é da coleção.
+   */
+  const rollupOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return dynamicScreens.flatMap((screen) => {
+      const collection = screenDataCollection(screen);
+      if (seen.has(collection)) return [];
+      seen.add(collection);
+      return (schema.screens.get(collection)?.rollups ?? []).map((rollup) => ({
+        value: rollupReportTable(collection, rollup.name),
+        label: t('design.source.rollup', {
+          name: label(rollup.label || rollup.name),
+          screen: label(screen.titlePlural || screen.titleSingular),
+        }),
+      }));
+    });
+  }, [dynamicScreens, schema, label, t]);
+
   const tableOptions = useMemo(
     () => [
       ...dynamicScreens.map((screen) => ({
@@ -966,8 +998,9 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
         value: snapshotSeriesTable(report.key),
         label: t('design.source.snapshot', { name: label(report.title) }),
       })),
+      ...rollupOptions,
     ],
-    [dynamicScreens, snapshotSources, label, t],
+    [dynamicScreens, snapshotSources, rollupOptions, label, t],
   );
 
   /** O rascunho SEMEADO: o relatório carregado, ou um em branco sobre a primeira coleção. */
@@ -1038,12 +1071,17 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     () => snapshotSources.find((report) => snapshotSeriesTable(report.key) === draft.table) ?? null,
     [snapshotSources, draft.table],
   );
-  const designSchema = useMemo(
-    () => (seriesSource
-      ? snapshotSchemaContext(schema, seriesSource.key, seriesSource.spec, seriesSource.title)
-      : schema),
-    [seriesSource, schema],
-  );
+  /** O rollup é desenhado sobre a tabela sintética dos grupos, como a série sobre a das fotos. */
+  const rollupSource = useMemo(() => {
+    const parsed = parseRollupReportTable(draft.table);
+    const rollup = parsed ? schema.screens.get(parsed.collection)?.rollups?.find((one) => one.name === parsed.rollup) : undefined;
+    return parsed && rollup ? { collection: parsed.collection, rollup } : null;
+  }, [draft.table, schema]);
+  const designSchema = useMemo(() => {
+    if (seriesSource) return snapshotSchemaContext(schema, seriesSource.key, seriesSource.spec, seriesSource.title);
+    if (rollupSource) return rollupSchemaContext(schema, rollupSource.collection, rollupSource.rollup);
+    return schema;
+  }, [seriesSource, rollupSource, schema]);
   const pathOptions = useReportPathOptions(draft.table, designSchema);
   const promptPathOptions = useReportPathOptions(draft.table, designSchema, { hopReferences: true });
   const valueLabel = useReportValueLabel(pathOptions);
@@ -1643,8 +1681,12 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
         // discriminante de outro tipo que esta tela não conhece é levado como estava.
         ...(seriesSource
           ? { kind: REPORT_SNAPSHOT_DATASET_KIND, table: seriesSource.key }
-          : {
-              ...(original?.dataset.kind && original.dataset.kind !== REPORT_SNAPSHOT_DATASET_KIND ? { kind: original.dataset.kind } : {}),
+          : rollupDatasetOf(draft.table) ?? {
+              ...(original?.dataset.kind
+                && original.dataset.kind !== REPORT_SNAPSHOT_DATASET_KIND
+                && original.dataset.kind !== REPORT_ROLLUP_DATASET_KIND
+                ? { kind: original.dataset.kind }
+                : {}),
               table: draft.table,
             }),
         ...(draft.filters.length > 0 ? { where: draft.filters } : {}),
@@ -1686,7 +1728,7 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
   }, [spec, visibility, isManaged, schema, seriesSource, can]);
 
   const issues = useMemo(
-    () => [...validateReportSpec(snapshotReportView(spec), { schema: designSchema }), ...doorIssues],
+    () => [...validateReportSpec(rollupReportView(snapshotReportView(spec)), { schema: designSchema }), ...doorIssues],
     [spec, designSchema, doorIssues],
   );
 
@@ -1937,7 +1979,7 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     setColumnDimension: (columnDimension) => change({ columnDimension }),
     groupDimensions: draft.groupDimensions,
     setGroupDimensions: (groupDimensions) => change({ groupDimensions }),
-    drillAvailable: !seriesSource,
+    drillAvailable: !seriesSource && !rollupSource,
     drillEnabled: draft.drillEnabled,
     setDrillEnabled: (drillEnabled) => change({ drillEnabled }),
     drillColumns: draft.drillColumns,

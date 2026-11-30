@@ -16,3 +16,11 @@ export const REPORT_MAX_COLUMNS = 50;
 
 /** Teto de registros do relatório tabular. */
 export const REPORT_MAX_RECORDS = 500;
+
+/**
+ * Teto de GRUPOS de um rollup lidos por execução (#62). Maior que o da varredura porque o documento do grupo
+ * é pequeno e já é uma soma: o balancete de um ano de uma empresa com 200 contas são 2.400 grupos, e cortá-lo
+ * em 2.000 deixaria o resultado parcial justamente no caso que o rollup existe para resolver. Acima disto,
+ * o resultado sai parcial e diz — um filtro sobre uma chave do grupo desce ao banco e estreita a leitura.
+ */
+export const REPORT_ROLLUP_MAX_GROUPS = 5000;

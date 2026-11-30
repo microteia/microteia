@@ -26,6 +26,7 @@ import type { SchemaContext } from '../../../domain/schema/pathResolver';
 import { reportFileText } from '../../../domain/services/reportFileText';
 import type { ReportFileTextSources } from '../../../domain/services/reportFileText';
 import { runReportQuery } from '../../report/runReportQuery';
+import type { IRollupReader } from '../../../domain/repositories/IRollupRepository';
 import type { IReportSnapshotRepository } from '../../../domain/repositories/IReportSnapshotRepository';
 import {
   REPORT_SNAPSHOT_RETENTION_YEARS,
@@ -54,6 +55,8 @@ export interface RunReportStepDeps {
   file?: RunReportFileDeps;
   /** Onde a foto é guardada (`snapshot`) e de onde a série é lida. Sem isto, os dois são recusados. */
   snapshots?: IReportSnapshotRepository;
+  /** De onde vêm os grupos de um relatório de rollup. Sem isto, ele é recusado. */
+  rollups?: IRollupReader;
 }
 
 const WORKFLOW_ACTOR = 'workflow-engine';
@@ -126,6 +129,7 @@ export const makeRunReportStepDefinition = (deps: RunReportStepDeps): StepDefini
         deps: deps.query,
         prompts,
         ...(deps.snapshots ? { series: { reports: deps.reports, snapshots: deps.snapshots } } : {}),
+        ...(deps.rollups ? { rollups: deps.rollups } : {}),
       });
       if (!outcome.ok) return { success: false, message: outcome.error, messageParams: outcome.errorParams };
 

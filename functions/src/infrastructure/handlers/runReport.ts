@@ -18,6 +18,7 @@ import { isReportDoor, reportVouchOf } from '../../domain/schema/report/reportDo
 import type { ReportSeriesDeps } from '../report/runReportQuery';
 import { FirestoreReportDefinitionReader } from '../../data/repositories/FirestoreReportDefinitionReader';
 import { FirestoreReportSnapshotRepository } from '../../data/repositories/FirestoreReportSnapshotRepository';
+import { FirebaseRollupRepository } from '../../data/repositories/FirebaseRollupRepository';
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
 import { tenantTimeZone } from '../settings/tenantTimeZone';
 import { tenantBusinessCalendars } from '../settings/tenantBusinessCalendars';
@@ -159,7 +160,9 @@ export const runReport = onCall(
       input: prompts ?? {},
     };
 
-    const outcome = await runReportQuery({ spec, context, deps, prompts, drill, series });
+    const outcome = await runReportQuery({
+      spec, context, deps, prompts, drill, series, rollups: new FirebaseRollupRepository(db),
+    });
 
     return outcome.ok
       ? { result: outcome.value, issues: outcome.issues, error: null, ...(outcome.drill ? { drill: outcome.drill } : {}) }

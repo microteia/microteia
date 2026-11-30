@@ -1,13 +1,17 @@
 import { AggregateField, FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { AggregateSpec, DocumentData, Firestore, Query } from 'firebase-admin/firestore';
 import type {
+  IRollupReader,
   IRollupRepository,
   RollupGroupRef,
+  RollupGroupRow,
   RollupRecountOutcome,
   RollupStoredGroup,
 } from '../../domain/repositories/IRollupRepository';
+import { readAggregateBackfillState } from '../../domain/schema/aggregateBackfill';
+import type { AggregateBackfillState } from '../../domain/schema/aggregateBackfill';
 import { settleDecimal } from '../../domain/schema/decimalPrecision';
-import { RECORD_ROLLUPS_COLLECTION } from '../../domain/schema/rollupSpec';
+import { RECORD_ROLLUPS_COLLECTION, ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 import type { RollupMeasure } from '../../domain/schema/rollupSpec';
 
 /** Do mais velho para o mais novo, até o nanossegundo: dois instantes no mesmo milissegundo não empatam. */
@@ -17,7 +21,7 @@ const isAfter = (left: Timestamp, right: Timestamp): boolean =>
 const settleNullable = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? settleDecimal(value) : null;
 
-export class FirebaseRollupRepository implements IRollupRepository {
+export class FirebaseRollupRepository implements IRollupRepository, IRollupReader {
   constructor(private readonly db: Firestore) {}
 
   private groups(tenantId: string) {
@@ -121,5 +125,37 @@ export class FirebaseRollupRepository implements IRollupRepository {
       for (const id of ids.slice(start, start + 400)) batch.delete(this.groups(tenantId).doc(id));
       await batch.commit();
     }
+  }
+
+  async readGroups(
+    tenantId: string,
+    query: {
+      collection: string;
+      rollup: string;
+      signatureHash: string;
+      filters: ReadonlyArray<{ path: string; value: string | number | boolean }>;
+      limit: number;
+    },
+  ): Promise<RollupGroupRow[]> {
+    let read: Query<DocumentData> = this.groups(tenantId)
+      .where('collection', '==', query.collection)
+      .where('rollup', '==', query.rollup)
+      .where('signature', '==', query.signatureHash)
+      .where('empty', '==', false);
+    for (const filter of query.filters) read = read.where(new FieldPath('keys', filter.path), '==', filter.value);
+    const snapshot = await read.limit(query.limit).get();
+    return snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        keys: (data.keys ?? {}) as Record<string, unknown>,
+        values: (data.values ?? {}) as Record<string, unknown>,
+      };
+    });
+  }
+
+  async readJobState(tenantId: string, collection: string): Promise<AggregateBackfillState | null> {
+    const snapshot = await this.db.doc(`tenants/${tenantId}/${ROLLUP_BACKFILL_COLLECTION}/${collection}`).get();
+    return snapshot.exists ? readAggregateBackfillState(snapshot.data() ?? {}) : null;
   }
 }

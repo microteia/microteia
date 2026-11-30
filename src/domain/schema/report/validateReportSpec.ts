@@ -7,6 +7,7 @@ import { isValidAccessPermissionId } from '../access/permission';
 import { extractFieldExpressionPaths, fieldExpressionSyntaxError } from '../fieldExpression';
 import { NUMERIC_AGGREGATION_OPS } from '../fieldRules';
 import { relatedIssues } from './reportRelated';
+import { rollupReportIssues } from './reportRollup';
 import { parsePath, resolvePath } from '../pathResolver';
 import type { PathRoot, SchemaContext } from '../pathResolver';
 import { checkQueryPath, checkQueryPredicates, QUERY_OPERATORS, resolveQueryTable } from '../querySpec';
@@ -124,6 +125,8 @@ export const validateReportSpecShape = (
   if (datasetKind === REPORT_SNAPSHOT_DATASET_KIND && (spec.dataset.related ?? []).length > 0) {
     issues.push({ field: 'dataset.related', error: '@core.reports/snapshot.related' });
   }
+  // A linha do rollup é um GRUPO: contar linhas contaria grupos, e a média delas seria média de somas.
+  issues.push(...rollupReportIssues(spec));
 
   /*
    * A SINTAXE do filtro por expressão — a única checagem sobre ele que dispensa o esquema, e por isso

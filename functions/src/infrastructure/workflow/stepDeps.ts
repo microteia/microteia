@@ -1,4 +1,5 @@
 import type { IReportSnapshotRepository } from '../../domain/repositories/IReportSnapshotRepository';
+import type { IRollupReader } from '../../domain/repositories/IRollupRepository';
 import type { IWorkflowQueryRepository } from '../../domain/repositories/IWorkflowQueryRepository';
 import type { IWorkflowRecordFetcher } from '../../domain/repositories/IWorkflowRecordFetcher';
 import type { IWorkflowMutationRepository } from '../../domain/repositories/IWorkflowMutationRepository';
@@ -51,6 +52,8 @@ export interface RegisterStepsDeps {
   reportFile?: RunReportFileDeps;
   /** As fotos dos relatórios — o `snapshot` do mesmo passo e a série que ele lê. */
   reportSnapshots?: IReportSnapshotRepository;
+  /** Os grupos dos rollups — o relatório de rollup do mesmo passo. */
+  reportRollups?: IRollupReader;
   /** As caixas de e-mail, dos passos "Buscar e-mails" e "Salvar anexo do e-mail". */
   mail: { search: MailSearchDeps; saveAttachment: SaveMailAttachmentUseCase };
   /** O texto de um documento da aba Documentos, do passo "Ler documento". */

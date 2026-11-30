@@ -13,6 +13,13 @@ import type { FieldDefinition } from '../../entities/entitySchemas';
 import { contentFingerprint } from '../contentFingerprint';
 import type { SchemaContext, SchemaScreen } from '../screenEntity';
 import { REPORT_SNAPSHOT_DATASET_KIND, reportRequiredPermissions } from './reportSpec';
+import {
+  isRollupReport,
+  rollupOfReport,
+  rollupReportPermissions,
+  rollupReportTable,
+  rollupSchemaContext,
+} from './reportRollup';
 import type { ReportSpec } from './reportSpec';
 
 /**
@@ -198,11 +205,21 @@ export const reportAccessPermissions = (
   ctx: SchemaContext,
   source: ReportSpec | null | undefined,
 ): string[] | null => {
+  if (isRollupReport(spec)) return rollupReportPermissions(spec, ctx);
   if (!isSnapshotReport(spec)) return reportRequiredPermissions(spec, ctx);
   if (!source || isSnapshotReport(source)) return null;
   const own = spec.access?.permission?.trim();
   return [...new Set([...(own ? [own] : []), ...reportRequiredPermissions(source, ctx)])];
 };
+
+/**
+ * A recusa de quando `reportAccessPermissions` devolve `null`: a série perdeu o relatório de origem, ou o
+ * rollup saiu da tela. Uma frase só para as portas que recusam — callable, aval e agente.
+ */
+export const reportSourceMissing = (spec: ReportSpec): { error: string; errorParams: Record<string, string> } =>
+  isRollupReport(spec)
+    ? { error: '@core.reports/rollup.missing', errorParams: { collection: spec.dataset.table, rollup: spec.dataset.rollup ?? '' } }
+    : { error: '@core.reports/snapshot.source-missing', errorParams: { report: spec.dataset.table } };
 
 /** Um relatório que pode ser ORIGEM de uma série — o que a tela tem à mão de cada um. */
 export interface SnapshotSourceReport {
@@ -223,6 +240,13 @@ export const reportSchemaOf = (
   sources: readonly SnapshotSourceReport[],
 ): { ctx: SchemaContext; table: string } => {
   if (!spec) return { ctx, table: '' };
+  if (isRollupReport(spec)) {
+    // O rollup é lido como a tabela sintética dos grupos; sem a declaração, a validação diz por quê.
+    const rollup = rollupOfReport(spec, ctx);
+    return rollup
+      ? { ctx: rollupSchemaContext(ctx, spec.dataset.table, rollup), table: rollupReportTable(spec.dataset.table, rollup.name) }
+      : { ctx, table: rollupReportTable(spec.dataset.table, spec.dataset.rollup ?? '') };
+  }
   if (!isSnapshotReport(spec)) return { ctx, table: spec.dataset.table };
   const source = sources.find((one) => one.key === spec.dataset.table);
   if (!source || isSnapshotReport(source.spec)) return { ctx, table: spec.dataset.table };

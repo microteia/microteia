@@ -36,7 +36,14 @@ export type ReportDatasetKind = string;
 /** A série de INSTANTÂNEOS de outro relatório — `table` é a chave dele. Ver `reportSnapshot.ts`. */
 export const REPORT_SNAPSHOT_DATASET_KIND = 'snapshot';
 
-export const REPORT_DATASET_KINDS: readonly ReportDatasetKind[] = ['collection', REPORT_SNAPSHOT_DATASET_KIND];
+/** Os GRUPOS de um rollup da coleção (#62) — `table` é a coleção, `rollup` o nome. Ver `reportRollup.ts`. */
+export const REPORT_ROLLUP_DATASET_KIND = 'rollup';
+
+export const REPORT_DATASET_KINDS: readonly ReportDatasetKind[] = [
+  'collection',
+  REPORT_SNAPSHOT_DATASET_KIND,
+  REPORT_ROLLUP_DATASET_KIND,
+];
 
 export const DEFAULT_REPORT_DATASET_KIND = 'collection';
 
@@ -244,6 +251,8 @@ export interface ReportDataset {
    * juntas (E). Ver `ReportRelated`.
    */
   related?: ReportRelated[];
+  /** Com `kind: 'rollup'`, o NOME do rollup que a tela de `table` declara. */
+  rollup?: string;
   dimensions?: ReportDimension[];
   measures?: ReportMeasure[];
   /** Teto de registros VARRIDOS. Pedido acima do teto do executor é grampeado, nunca recusado. */
@@ -692,5 +701,9 @@ const defaultDrillColumns = (spec: ReportSpec, dimensions: ReportDimension[]): R
 
 /** O detalhamento vale para este relatório? Ligado salvo quando o spec o desliga explicitamente. */
 export const reportDrillEnabled = (spec: ReportSpec): boolean =>
-  // A linha da série é uma FOTO, não um registro: não há o que abrir atrás dela.
-  spec.dataset.kind !== REPORT_SNAPSHOT_DATASET_KIND && spec.presentation?.drillDown?.enabled !== false;
+  // A linha da série é uma FOTO, e a do rollup um GRUPO — nenhuma das duas é registro, e não há o que
+  // abrir atrás dela. O rollup é reconhecido também pela tabela sintética: o servidor detalha a VISTA.
+  spec.dataset.kind !== REPORT_SNAPSHOT_DATASET_KIND
+  && spec.dataset.kind !== REPORT_ROLLUP_DATASET_KIND
+  && !String(spec.dataset.table ?? '').startsWith(`${REPORT_ROLLUP_DATASET_KIND}:`)
+  && spec.presentation?.drillDown?.enabled !== false;

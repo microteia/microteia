@@ -52,6 +52,7 @@ const factories: Record<string, StepFactory> = {
     query: queryDepsOf(deps),
     ...(deps.reportFile ? { file: deps.reportFile } : {}),
     ...(deps.reportSnapshots ? { snapshots: deps.reportSnapshots } : {}),
+    ...(deps.reportRollups ? { rollups: deps.reportRollups } : {}),
   }),
   RenderDocument: (deps) => makeRenderDocumentStepDefinition(deps.renderDocumentUseCase),
   ShareDocuments: (deps) => makeShareDocumentsStepDefinition(deps.shareRecordDocumentsUseCase),

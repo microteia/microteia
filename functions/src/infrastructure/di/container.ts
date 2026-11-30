@@ -1531,6 +1531,7 @@ class DIContainer {
       },
       reportReader: new FirestoreReportDefinitionReader(getDb()),
       reportSnapshots: new FirestoreReportSnapshotRepository(getDb()),
+      reportRollups: new FirebaseRollupRepository(getDb()),
       reportFile: {
         sources: this.getRecordSearchDeps().repository,
         catalog: (tenantId) => this.getRecordSearchDeps().catalog(tenantId),

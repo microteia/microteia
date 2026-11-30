@@ -1,3 +1,4 @@
+import type { AggregateBackfillState } from '../schema/aggregateBackfill';
 import type { RollupGroupValues, RollupMeasure } from '../schema/rollupSpec';
 
 /** Um grupo de um rollup: onde ele mora e por quais igualdades se reconta. */
@@ -50,4 +51,34 @@ export interface IRollupRepository {
     limit: number,
   ) => Promise<RollupStoredGroup[]>;
   deleteGroups: (tenantId: string, ids: readonly string[]) => Promise<void>;
+}
+
+/** Um grupo como o relatório o lê: as chaves e as medidas, já sem lápide. */
+export interface RollupGroupRow {
+  id: string;
+  keys: Record<string, unknown>;
+  values: Record<string, unknown>;
+}
+
+/**
+ * A LEITURA dos grupos, para o relatório. Separada da escrita porque quem lê é outro caminho (o executor
+ * do relatório), e nada ali pode recontar um grupo.
+ */
+export interface IRollupReader {
+  /**
+   * Os grupos de UM rollup, na assinatura de agora, sem lápides — com as igualdades sobre as chaves do grupo
+   * resolvidas no banco. Tudo igualdade: o índice de campo único serve, sem índice composto.
+   */
+  readGroups: (
+    tenantId: string,
+    query: {
+      collection: string;
+      rollup: string;
+      signatureHash: string;
+      filters: ReadonlyArray<{ path: string; value: string | number | boolean }>;
+      limit: number;
+    },
+  ) => Promise<RollupGroupRow[]>;
+  /** O job do preenchimento da coleção, ou `null` quando nunca houve. */
+  readJobState: (tenantId: string, collection: string) => Promise<AggregateBackfillState | null>;
 }

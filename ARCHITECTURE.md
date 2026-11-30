@@ -6879,6 +6879,27 @@ A porta é a gravação da tela (`reconcileRollupsOnScreenChange`), como a dos a
 grupo é um resumo de (coleção, nome, assinatura, valores): um valor pode ter `/`, e quatro textos longos
 passariam do teto de um id.
 
+**O relatório lê o rollup** (`dataset.kind: 'rollup'`, `dataset.table` = a coleção, `dataset.rollup` = o
+nome; `domain/schema/report/reportRollup.ts`, compartilhado). Como a série de instantâneos, ele é visto como
+relatório de COLEÇÃO sobre uma tabela sintética (`rollup:<coleção>#<nome>`, `rollupSchemaScreen`): as chaves
+do grupo herdam a definição do campo de origem (a lista de opções, a referência — o grupo aparece pelo
+rótulo), e as medidas são números (a soma de moeda continua moeda). Dali em diante é o caminho de sempre:
+filtros, dimensões calculadas, agregador, gráficos, CSV.
+
+| Ponto | Decisão |
+|---|---|
+| Leitura | `rollupScan` (`runReportQuery.ts`): a igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`), o resto é aplicado em memória. Lê até `REPORT_ROLLUP_MAX_GROUPS` (5.000) grupos — o documento é pequeno e já é uma soma, e o balancete de um ano com 200 contas são 2.400 |
+| Completo | só quando o job do preenchimento já reconciliou ESTA assinatura; antes disso o resultado sai parcial com o aviso `rollup.filling` |
+| Medidas do relatório | a linha é um GRUPO: `count` contaria grupos (recusa — some a contagem do rollup), `avg` seria média de somas (recusa — medida calculada soma ÷ contagem). `count` distinto vale. `rollupReportIssues`, chamada pela validação de forma: vale na autoria, no servidor e no pacote |
+| Caminho com salto | recusado (`rollup.path-hop`): o grupo guarda o id do apontado, não o registro |
+| Relacionados e detalhamento | fora: não há registro atrás da linha |
+| Quem lê | `rollupReportPermissions`: a leitura da coleção e, onde a tela restringe por registro, a supervisão (`governingBypass` — numa tela que herda, a da raiz). No servidor, `readerSeesWholeCollection` recusa também o agente com teto de containers (`rollup.restricted`). A porta avalizada (#33) lê sem o leitor, como sempre |
+| Rollup que saiu da tela | falha fechada: `reportAccessPermissions` devolve `null`, e `reportSourceMissing` dá a frase às três portas (callable, aval, agente) |
+| Autoria | a lista de fontes oferece "Totais de …" para cada rollup declarado; o esquema do app (`toSchemaScreens`) lê os rollups pela mesma `readRollups` do servidor |
+| Rascunho por IA | não propõe (`dataset.rollup: null` na gramática): ele não vê quais rollups o escritório declarou |
+
+Capacidade `dataset.rollup`; kernel ≥ `REPORT_ROLLUPS_SINCE_KERNEL` (`2.158.0`).
+
 **Kernel `2.157.0`** (`ROLLUPS_SINCE_KERNEL`): o pacote que declara rollups com um `kernel` que admita um
 anterior é recusado (`packageRollupIssues`) — o kernel antigo descartaria a declaração.
 
@@ -6890,6 +6911,7 @@ anterior é recusado (`packageRollupIssues`) — o kernel antigo descartaria a d
 | `functions/src/domain/services/rollupBackfill.ts` | o preenchimento e a limpeza |
 | `functions/src/data/repositories/FirebaseRollupRepository.ts` | a recontagem e a gravação com a guarda de `readTime` |
 | `functions/src/infrastructure/handlers/rollups.ts` | as três functions |
+| `domain/schema/report/reportRollup.ts` | a tabela sintética, a vista, as recusas e as permissões do relatório (compartilhado) |
 | `rules-tests/recordRollups.test.ts` | as duas coleções, contra o emulador |
 
 ### Origem de tela e de campo (`origin`)

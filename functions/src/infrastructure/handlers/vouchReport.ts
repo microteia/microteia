@@ -5,7 +5,7 @@ import { getDb } from '../firebase/initFirebase';
 import { requireAllPermissions, requirePermission } from './shared/requirePermission';
 import { PERMISSION_EXTENSIONS_MANAGE, PERMISSION_REPORTS_MANAGE } from '../../domain/schema/access';
 import { isRestrictedReport, reportExtensionOwner as extensionOwnerOf, reportVouchPermissions } from '../../domain/schema/report/reportDoor';
-import { isSnapshotReport } from '../../domain/schema/report/reportSnapshot';
+import { isSnapshotReport, reportSourceMissing } from '../../domain/schema/report/reportSnapshot';
 import type { ReportSpec } from '../../domain/schema/report/reportSpec';
 import { FirestoreReportDefinitionReader } from '../../data/repositories/FirestoreReportDefinitionReader';
 
@@ -58,7 +58,8 @@ export const vouchReport = onCall(
         const source = isSnapshotReport(spec) ? (await reports.find(tenantId, spec.dataset.table))?.spec : undefined;
         const required = reportVouchPermissions(spec, schema, source);
         if (required === null) {
-          throw new HttpsError('failed-precondition', '@core.reports/snapshot.source-missing', { messageParams: { report: spec.dataset.table } });
+          const missing = reportSourceMissing(spec);
+          throw new HttpsError('failed-precondition', missing.error, { messageParams: missing.errorParams });
         }
         await requireAllPermissions(tenantId, auth, required);
         by = auth.uid;

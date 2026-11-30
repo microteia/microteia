@@ -21,6 +21,7 @@ export const REPORT_CAPABILITIES: readonly string[] = [
   'dataset.dimension.expression',
   'dataset.includeWhen',
   'dataset.related',
+  'dataset.rollup',
   'dataset.snapshot',
   'dimension.buckets',
   'dimension.granularity',
