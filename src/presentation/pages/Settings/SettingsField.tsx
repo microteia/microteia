@@ -45,7 +45,7 @@ export const SettingsField: React.FC<SettingsFieldProps> = ({ property, pluginId
       return (
         <Checkbox
           checked={value === true}
-          label={property.label}
+          label={label(property.label)}
           disabled={disabled}
           onChange={(checked) => onChange(checked)}
         />
@@ -151,7 +151,7 @@ export const SettingsField: React.FC<SettingsFieldProps> = ({ property, pluginId
         <TagInput
           value={Array.isArray(value) ? (value as string[]) : []}
           disabled={disabled}
-          placeholder={property.itemPlaceholder ?? t('settings.list.item.placeholder')}
+          placeholder={property.itemPlaceholder ? label(property.itemPlaceholder) : t('settings.list.item.placeholder')}
           hint={t('settings.list.hint')}
           validator={pattern ? (item) => pattern.test(item) : undefined}
           onChange={(items) => onChange(items)}

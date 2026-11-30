@@ -202,8 +202,8 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
 
   const mailWorkflows = useMemo(() => workflows.filter((workflow) => workflow.eventName === MAIL_RECEIVED_EVENT), [workflows]);
   const workflowName = useCallback(
-    (id: string) => mailWorkflows.find((workflow) => workflow.id === id)?.name ?? id,
-    [mailWorkflows],
+    (id: string) => label(mailWorkflows.find((workflow) => workflow.id === id)?.name ?? id),
+    [mailWorkflows, label],
   );
 
   // A caixa de um membro só assina o que o escritório marcou como assinável; a do escritório, qualquer uma.
@@ -211,8 +211,8 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     const personal = editing ? editing.ownerId !== null : form.scope === 'own';
     return mailWorkflows
       .filter((workflow) => !personal || workflow.subscribable === true || form.subscriptions.includes(workflow.id))
-      .map((workflow) => ({ value: workflow.id, label: workflow.name, ...(workflow.enabled ? {} : { meta: t('mailbox.workflow-disabled') }) }));
-  }, [mailWorkflows, editing, form.scope, form.subscriptions, t]);
+      .map((workflow) => ({ value: workflow.id, label: label(workflow.name), ...(workflow.enabled ? {} : { meta: t('mailbox.workflow-disabled') }) }));
+  }, [mailWorkflows, editing, form.scope, form.subscriptions, t, label]);
 
   const cardOf = useCallback((mailbox: MailboxView): MailboxCard => {
     const failure = mailbox.health.failure;
