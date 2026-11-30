@@ -480,11 +480,13 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
       deps.tenantName(request.tenantId),
     ]);
     // As variáveis de um modelo, no idioma de cada destinatário: título e mensagem já resolvidos,
-    // os parâmetros do aviso, e o nome do escritório.
+    // os parâmetros do aviso, e o nome do escritório. Um parâmetro pode ser ele próprio uma
+    // referência — o nome de uma tela de extensão (#68) — e o modelo do escritório que o cita como
+    // `{screen}` precisa do texto, não da chave; o que não é referência passa intacto.
     const variablesFor = async (recipient: NotificationRecipient): Promise<Record<string, string>> => {
       const resolve = await resolverFor(recipient.locale);
       return {
-        ...request.params,
+        ...Object.fromEntries(Object.entries(request.params).map(([name, value]) => [name, resolve(value, request.params)])),
         title: resolve(request.title, request.params),
         message: resolve(request.message, request.params),
         tenant,

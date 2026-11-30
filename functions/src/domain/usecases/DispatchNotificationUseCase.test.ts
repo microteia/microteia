@@ -100,7 +100,8 @@ const setup = (
         return { delivered: new Set(payloads.keys()), failed: new Set<string>() };
       },
     },
-    catalog: { resolverFor: async (_tenantId, locale) => (value, params) => `${locale}:${value}:${params.name ?? ''}` },
+    // Como o de verdade (`agentText`): só a referência é traduzida; o texto pronto passa intacto.
+    catalog: { resolverFor: async (_tenantId, locale) => (value, params) => (value.startsWith('@') ? `${locale}:${value}:${params.name ?? ''}` : value) },
     appearance: { get: async () => look },
     dispatches: { claim: async (_tenantId, id) => { if (claimed.has(id)) return false; claimed.add(id); return true; } },
     contacts: contactLog,
@@ -328,6 +329,24 @@ describe('DispatchNotificationUseCase', () => {
     expect(sent[0].html).toContain('Rodapé de Acme');
     expect(pushed.get('u1')).toMatchObject({ title: 'Pedido', body: 'de [clique](https://evil.test)' });
     expect(delivered[0]).toMatchObject({ title: '[clique](https://evil.test) pediu', message: 'no escritório Acme', params: {} });
+  });
+
+  it('o parâmetro que é referência chega ao modelo traduzido no idioma de quem recebe (#68)', async () => {
+    const { uc, look, sent, delivered } = setup([recipient('u1', { locale: 'pt-BR' })]);
+    look.templates = {
+      'core.automation/portal-activity': {
+        email: { subject: 'Novo {screen}', body: '{record}' },
+        inApp: { title: '{screen}: {record}', message: '' },
+      },
+    };
+    await uc.execute(request({
+      category: 'core.automation/portal-activity',
+      params: { screen: '@acme.crm/representative.singular', record: 'Jane Roe' },
+      channels: { audit: false, inApp: true, email: true, push: false },
+      recipientIds: ['u1'],
+    }));
+    expect(sent[0].subject).toBe('Novo pt-BR:@acme.crm/representative.singular:');
+    expect(delivered[0]).toMatchObject({ title: 'pt-BR:@acme.crm/representative.singular:: Jane Roe' });
   });
 
   it('sem modelo do tipo, vale o Geral; sem nenhum, o texto de sempre', async () => {
