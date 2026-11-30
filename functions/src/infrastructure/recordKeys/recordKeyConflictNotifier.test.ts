@@ -27,8 +27,6 @@ const deps = () => {
     execute,
     deps: {
       schemaContext: async () => ctx,
-      messageBundles: async () => [],
-      officeLocale: async () => 'pt-BR',
       dispatch: { execute } as unknown as DispatchNotificationUseCase,
     },
   };
@@ -42,6 +40,27 @@ describe('notifyRecordKeyConflicts', () => {
       params: { screen: 'Movimentações', keys: 'Data + Hora + Tipo', count: '2' },
       link: 'dyn:movimentacoes',
     }));
+  });
+
+  it('não traduz nada: manda os rótulos DECLARADOS, e quem entrega os traduz para cada leitor (#87)', async () => {
+    const declared = createSchemaContext([{
+      id: 'acme_contacts',
+      titleSingular: '@acme.crm/contact.singular',
+      titlePlural: '@acme.crm/contact.plural',
+      titleFieldKey: 'taxId',
+      fields: [field('taxId', '@acme.crm/contact.taxid')],
+      keys: [{ name: 'taxid', kind: 'unique', fields: ['taxId'] }],
+    }]);
+    const { deps: d, execute } = deps();
+    await notifyRecordKeyConflicts({ ...d, schemaContext: async () => declared }, 't1', 'acme_contacts', {
+      ...state(1), pending: { taxid: 'sig' },
+    });
+    const request = (execute.mock.calls[0] as unknown[])[0] as {
+      params: Record<string, string>;
+      localizedParams: (resolve: (value: string) => string) => Record<string, string>;
+    };
+    expect(request.params.screen).toBe('@acme.crm/contact.plural');
+    expect(request.localizedParams((value) => (value === '@acme.crm/contact.taxid' ? 'CPF' : value))).toEqual({ keys: 'CPF' });
   });
 
   it('sem conflito, não lê nada e não avisa', async () => {

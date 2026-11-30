@@ -349,6 +349,25 @@ describe('DispatchNotificationUseCase', () => {
     expect(delivered[0]).toMatchObject({ title: 'pt-BR:@acme.crm/representative.singular:: Jane Roe' });
   });
 
+  it('o parâmetro calculado por leitor sai no idioma de cada um — no sino, no e-mail e no modelo (#87)', async () => {
+    const { uc, look, sent, delivered } = setup([recipient('u1', { locale: 'pt-BR' }), recipient('u2', { locale: 'en' })]);
+    look.templates = { 'ext/keys': { email: { subject: 'Chaves: {keys}', body: '{message}' } } };
+    await uc.execute(request({
+      category: 'ext/keys',
+      params: { keys: '@acme/taxid' },
+      localizedParams: (resolve) => ({ keys: `${resolve('@acme/date')} + ${resolve('@acme/taxid')}` }),
+      channels: { audit: false, inApp: true, email: true, push: false },
+      recipientIds: ['u1', 'u2'],
+    }));
+    const inbox = Object.fromEntries(delivered.map((one) => [one.recipientId, one.params]));
+    expect(inbox.u1).toEqual({ keys: 'pt-BR:@acme/date: + pt-BR:@acme/taxid:' });
+    expect(inbox.u2).toEqual({ keys: 'en:@acme/date: + en:@acme/taxid:' });
+    expect(sent.map((one) => one.subject).sort()).toEqual([
+      'Chaves: en:@acme/date: + en:@acme/taxid:',
+      'Chaves: pt-BR:@acme/date: + pt-BR:@acme/taxid:',
+    ]);
+  });
+
   it('sem modelo do tipo, vale o Geral; sem nenhum, o texto de sempre', async () => {
     const { uc, look, sent, delivered } = setup([recipient('u1')]);
     look.templates = { '': { email: { subject: 'Aviso: {title}', body: '{message}' } } };

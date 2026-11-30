@@ -77,6 +77,13 @@ export interface DispatchNotificationRequest {
   title: string;
   message: string;
   params: Record<string, string>;
+  /**
+   * Os parâmetros que só existem no idioma de quem lê — os que JUNTAM várias referências num texto só,
+   * como os rótulos dos campos de uma chave (`Data + Hora + Tipo`), e por isso não viajam como uma
+   * referência que a tela resolve. Calculados para cada destinatário com o tradutor do idioma dele, e
+   * por cima de `params`. A Auditoria guarda `params`: ela não tem leitor só.
+   */
+  localizedParams?: (resolve: (value: string) => string) => Record<string, string>;
   /** Uma aba qualquer, para o que não é registro. `target` vence quando os dois vêm. */
   link: string;
   /** O registro de que o aviso fala — o clique o abre, no app, no push e no e-mail. */
@@ -341,6 +348,7 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
     recipients: NotificationRecipient[],
     look: Appearance,
     variablesFor: (recipient: NotificationRecipient) => Promise<Record<string, string>>,
+    paramsFor: (recipient: NotificationRecipient) => Promise<Record<string, string>>,
   ): Promise<boolean> => {
     const createdAt = deps.now();
     const expiresAt = new Date(createdAt.getTime() + NOTIFICATION_INBOX_RETENTION_DAYS * DAY_MS);
@@ -359,7 +367,7 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
         recipientId: recipient.userId,
         title: clip(title, NOTIFICATION_TITLE_MAX_LENGTH),
         message: clip(message, NOTIFICATION_MESSAGE_MAX_LENGTH),
-        params: resolved ? {} : request.params,
+        params: resolved ? {} : await paramsFor(recipient),
       link: portal ? '' : request.link,
       target: request.target ?? null,
       category: request.category ?? '',
@@ -483,16 +491,22 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
     // os parâmetros do aviso, e o nome do escritório. Um parâmetro pode ser ele próprio uma
     // referência — o nome de uma tela de extensão (#68) — e o modelo do escritório que o cita como
     // `{screen}` precisa do texto, não da chave; o que não é referência passa intacto.
+    const paramsFor = async (recipient: NotificationRecipient): Promise<Record<string, string>> => {
+      if (!request.localizedParams) return request.params;
+      const resolve = await resolverFor(recipient.locale);
+      return { ...request.params, ...request.localizedParams((value) => resolve(value, request.params)) };
+    };
     const variablesFor = async (recipient: NotificationRecipient): Promise<Record<string, string>> => {
       const resolve = await resolverFor(recipient.locale);
+      const params = await paramsFor(recipient);
       return {
-        ...Object.fromEntries(Object.entries(request.params).map(([name, value]) => [name, resolve(value, request.params)])),
-        title: resolve(request.title, request.params),
-        message: resolve(request.message, request.params),
+        ...Object.fromEntries(Object.entries(params).map(([name, value]) => [name, resolve(value, params)])),
+        title: resolve(request.title, params),
+        message: resolve(request.message, params),
         tenant,
       };
     };
-    return { resolverFor, appearance, variablesFor };
+    return { resolverFor, appearance, variablesFor, paramsFor };
   };
 
   /**
@@ -737,7 +751,7 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
         return { recipients: 0, delivered, failed, optedOut: 0, issues };
       }
 
-      const { resolverFor, appearance, variablesFor } = await presentationFor(request);
+      const { resolverFor, appearance, variablesFor, paramsFor } = await presentationFor(request);
       const category = request.category ?? '';
       const wants = (channel: 'inApp' | 'email' | 'push') =>
         request.channels[channel]
@@ -752,7 +766,7 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
       }
 
       const [inboxDelivered, emailResult, pushResult] = await Promise.all([
-        inApp.length > 0 ? toInbox(request, inApp, appearance, variablesFor) : Promise.resolve(true),
+        inApp.length > 0 ? toInbox(request, inApp, appearance, variablesFor, paramsFor) : Promise.resolve(true),
         email.length > 0
           ? deps.emailConfig.get(request.tenantId)
             .then((credential) => toEmail(request, credential, email, resolverFor, issues, appearance, variablesFor))

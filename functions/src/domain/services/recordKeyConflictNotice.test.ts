@@ -29,7 +29,7 @@ const input = (over: Partial<RecordKeyAdoptionState> = {}) => ({
   state: state(over),
   screenId: 'pessoas',
   screenTitle: 'Pessoa',
-  keyLabels: ['CPF', 'CNPJ'],
+  keyFieldLabels: [['CPF'], ['CNPJ']],
 });
 
 describe('aviso de valores repetidos encontrados pela adoção', () => {
@@ -42,6 +42,17 @@ describe('aviso de valores repetidos encontrados pela adoção', () => {
       recipientPermissions: ['screens.manage'],
       channels: { audit: false, inApp: true, email: true, push: true },
     });
+  });
+
+  it('a tela vai como declarada, e os campos de cada chave se juntam no idioma de quem lê (#87)', () => {
+    const notice = recordKeyConflictNotice({
+      ...input(),
+      screenTitle: '@acme.crm/contact.plural',
+      keyFieldLabels: [['@acme.crm/contact.date', 'Hora'], ['@acme.crm/contact.taxid']],
+    });
+    expect(notice?.params.screen).toBe('@acme.crm/contact.plural');
+    const pt: Record<string, string> = { '@acme.crm/contact.date': 'Data', '@acme.crm/contact.taxid': 'CPF' };
+    expect(notice?.localizedParams?.((value) => pt[value] ?? value)).toEqual({ keys: 'Data + Hora, CPF' });
   });
 
   it('um aviso por passada, não por gatilho', () => {

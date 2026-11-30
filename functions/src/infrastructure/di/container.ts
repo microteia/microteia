@@ -1301,11 +1301,6 @@ class DIContainer {
           try {
             await notifyRecordKeyConflicts({
               schemaContext: (id) => this.getScreenDefinitionCache().getSchemaContext(id),
-              messageBundles: (id) => this.getInstalledExtensionCache().messageBundles(id),
-              officeLocale: async (id) => {
-                const office = await getDb().collection('tenants').doc(id).collection('settings').doc('tenant').get();
-                return configuredLocale({}, settingsValuesOf(office.data())) ?? undefined;
-              },
               dispatch: this.getDispatchNotificationUseCase(),
             }, tenantId, collection, state);
           } catch (error) {

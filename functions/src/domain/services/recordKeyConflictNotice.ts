@@ -11,10 +11,14 @@ export interface RecordKeyConflictNoticeInput {
   state: RecordKeyAdoptionState;
   /** A tela que o escritório abre para a coleção — o clique leva à listagem dela, onde está o aviso. */
   screenId: string;
-  /** O nome da tela, já no idioma do escritório: parâmetro de aviso é texto. */
+  /** O nome da tela como declarado — referência ou texto; quem entrega o traduz para cada leitor (#87). */
   screenTitle: string;
-  /** As chaves pendentes como a pessoa as reconhece — os rótulos dos campos, `Data + Hora + Tipo`. */
-  keyLabels: readonly string[];
+  /**
+   * As chaves pendentes como a pessoa as reconhece: os rótulos DECLARADOS dos campos de cada uma, que
+   * viram `Data + Hora + Tipo` no idioma de quem lê. Juntam várias referências num texto só, e por isso
+   * vão como parâmetro calculado por leitor (`localizedParams`), e não como referência.
+   */
+  keyFieldLabels: ReadonlyArray<readonly string[]>;
 }
 
 /**
@@ -35,12 +39,15 @@ export interface RecordKeyConflictNoticeInput {
 export const recordKeyConflictNotice = (input: RecordKeyConflictNoticeInput): DispatchNotificationRequest | null => {
   const { state } = input;
   if (Object.keys(state.pending).length === 0 || state.issueCount === 0) return null;
+  const keysIn = (resolve: (value: string) => string): string =>
+    input.keyFieldLabels.map((fields) => fields.map(resolve).join(' + ')).join(', ');
   return {
     tenantId: input.tenantId,
     source: 'core.records/record-key-adoption',
     title: '@core.records/key.adoption.notice.title',
     message: '@core.records/key.adoption.notice.message',
-    params: { screen: input.screenTitle, keys: input.keyLabels.join(', '), count: String(state.issueCount) },
+    params: { screen: input.screenTitle, keys: keysIn((value) => value), count: String(state.issueCount) },
+    localizedParams: (resolve) => ({ keys: keysIn(resolve) }),
     link: `dyn:${input.screenId}`,
     category: RECORD_KEY_CONFLICTS_CATEGORY,
     dedupKey: `record-key-conflicts:${input.collection}:${state.generation}`,
