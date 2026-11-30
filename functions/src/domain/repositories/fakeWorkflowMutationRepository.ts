@@ -60,15 +60,15 @@ export class FakeMutationRepository implements IWorkflowMutationRepository {
   }
 
   /**
-   * A trava do backend é `create`, que FALHA se o documento já existe. O fake reproduz isso e mais
-   * nada: é a única propriedade do Firestore de que a corretude depende aqui.
+   * A trava do backend é `create`, que FALHA se o documento já existe — dentro de uma transação, que
+   * não deixa reserva nenhuma para trás quando falha. O fake reproduz as duas coisas e mais nada.
    */
   private applyKeys(recordId: string, keys?: RecordKeyMutation): void {
-    for (const keyId of keys?.release ?? []) this.keys.delete(keyId);
+    const released = new Set(keys?.release ?? []);
+    const taken = (keys?.create ?? []).find((reservation) => this.keys.has(reservation.keyId) && !released.has(reservation.keyId));
+    if (taken) throw new RecordKeyTakenError(taken.keyName, taken.values);
+    for (const keyId of released) this.keys.delete(keyId);
     for (const reservation of keys?.create ?? []) {
-      if (this.keys.has(reservation.keyId)) {
-        throw new RecordKeyTakenError(reservation.keyName, reservation.values);
-      }
       this.keys.set(reservation.keyId, {
         keyName: reservation.keyName,
         recordId,

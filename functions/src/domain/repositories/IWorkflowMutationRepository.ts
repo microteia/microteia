@@ -11,6 +11,8 @@ export interface RecordKeyReservation {
   keyId: string;
   keyName: string;
   values: string[];
+  /** A referência que a chave declara para o conflito — a mesma que o formulário do escritório mostra. */
+  message?: string;
 }
 
 export interface RecordKeyMutation {

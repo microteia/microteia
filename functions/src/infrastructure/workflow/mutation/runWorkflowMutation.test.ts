@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { runWorkflowRemove, runWorkflowUpsert } from './runWorkflowMutation';
 import type { WorkflowMutationDeps } from './runWorkflowMutation';
 import { FakeMutationRepository } from '../../../domain/repositories/fakeWorkflowMutationRepository';
+import { RecordKeyTakenError } from '../../../domain/repositories/IWorkflowMutationRepository';
+import type { RecordKeyMutation } from '../../../domain/repositories/IWorkflowMutationRepository';
 import type { IScreenDefinitionProvider } from '../../../domain/repositories/IScreenDefinitionProvider';
 import type { SchemaScreen } from '../../../domain/schema/pathResolver';
 import type { UpsertSpec, RemoveSpec } from '../../../domain/schema/mutationSpec';
@@ -478,6 +480,71 @@ describe('chaves de registro na gravação por automação', () => {
     expect(result).toMatchObject({
       error: '@core.automation/mutation.upsert.key-conflict',
       errorParams: { key: 'sku', value: 'ab-1' },
+    });
+  });
+
+  describe('a mensagem que a chave declara (#67)', () => {
+    const messagedScreen: SchemaScreen = {
+      ...keyedScreen,
+      keys: [
+        { name: 'sku', kind: 'unique', fields: ['sku'], normalize: { caseInsensitive: true }, message: '@acme.shop/sku.taken' },
+        { name: 'linha-nome', kind: 'unique', fields: ['linha', 'nome'], message: '@acme.shop/line-name.taken' },
+      ],
+    };
+    const messagedDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({
+      mutationRepository: repo,
+      screenProvider: fakeScreenProvider([messagedScreen]),
+    });
+
+    /** Como a transação do Firestore: a recusa não diz qual reserva existia, e o repositório nomeia a primeira. */
+    class FirstReservationBlamed extends FakeMutationRepository {
+      override async create(
+        tenantId: string,
+        collection: string,
+        data: Record<string, unknown>,
+        id?: string,
+        keys?: RecordKeyMutation,
+      ) {
+        try {
+          return await super.create(tenantId, collection, data, id, keys);
+        } catch (error) {
+          const first = keys?.create[0];
+          if (error instanceof RecordKeyTakenError && first) throw new RecordKeyTakenError(first.keyName, first.values);
+          throw error;
+        }
+      }
+    }
+
+    it('recusa com a mensagem declarada, mantendo a chave e o valor como parâmetros', async () => {
+      const repo = new FakeMutationRepository();
+      await runWorkflowUpsert(upsert({ nome: 'A', sku: 'AB-1' }), context(), messagedDeps(repo));
+      const result = await runWorkflowUpsert(upsert({ nome: 'B', sku: 'AB-1' }), context(), messagedDeps(repo));
+      expect(result).toMatchObject({ ok: false, error: '@acme.shop/sku.taken', errorParams: { key: 'sku', value: 'ab-1' } });
+    });
+
+    it('a simulação (dryRun) recusa com a mesma mensagem', async () => {
+      const repo = new FakeMutationRepository();
+      await runWorkflowUpsert(upsert({ nome: 'A', sku: 'AB-1' }), context(), messagedDeps(repo));
+      const result = await runWorkflowUpsert(upsert({ nome: 'B', sku: 'AB-1' }), context(), messagedDeps(repo), { dryRun: true });
+      expect(result).toMatchObject({ ok: false, error: '@acme.shop/sku.taken' });
+    });
+
+    it('com duas chaves, a mensagem é a da chave que de fato colidiu, mesmo que a recusa nomeie a primeira', async () => {
+      const repo = new FirstReservationBlamed();
+      await runWorkflowUpsert(upsert({ nome: 'Cadeira', sku: 'AB-1', linha: 'casa' }), context(), messagedDeps(repo));
+      const result = await runWorkflowUpsert(upsert({ nome: 'Cadeira', sku: 'XY-9', linha: 'casa' }), context(), messagedDeps(repo));
+      expect(result).toMatchObject({
+        ok: false,
+        error: '@acme.shop/line-name.taken',
+        errorParams: { key: 'linha-nome', value: 'casa + Cadeira' },
+      });
+    });
+
+    it('sem mensagem declarada, continua a recusa do núcleo', async () => {
+      const repo = new FakeMutationRepository();
+      await runWorkflowUpsert(upsert({ nome: 'A', sku: 'AB-1' }), context(), keyedDeps(repo));
+      const result = await runWorkflowUpsert(upsert({ nome: 'B', sku: 'AB-1' }), context(), keyedDeps(repo));
+      expect(result).toMatchObject({ ok: false, error: '@core.automation/mutation.upsert.key-conflict' });
     });
   });
 

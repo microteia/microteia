@@ -51,7 +51,7 @@ import {
 } from '../../../domain/schema/memberVisibility';
 import type { VisibilityRootLoader } from '../../../domain/schema/memberVisibility';
 import { RecordKeyTakenError } from '../../../domain/repositories/IWorkflowMutationRepository';
-import type { RecordKeyMutation } from '../../../domain/repositories/IWorkflowMutationRepository';
+import type { RecordKeyMutation, RecordKeyReservation } from '../../../domain/repositories/IWorkflowMutationRepository';
 import { collectionPermissionId } from '../../../domain/schema/access/permission';
 import { grants } from '../../../domain/schema/access/memberPermissions';
 import type { SchemaContext } from '../../../domain/schema/pathResolver';
@@ -497,6 +497,7 @@ export async function runWorkflowUpsert(
         keyId: entry.keyId,
         keyName: entry.name,
         values: entry.values,
+        ...(entry.message ? { message: entry.message } : {}),
       })),
       release: diff.release,
     };
@@ -535,19 +536,8 @@ export async function runWorkflowUpsert(
 
   if (options.dryRun) {
     // A reserva que a gravação tentaria criar, já de OUTRO registro, é a recusa que o `tx.create` daria.
-    const wanted = keyMutation?.create ?? [];
-    const holders = await deps.mutationRepository.findKeyHolders(tenantId, wanted.map((entry) => entry.keyId));
-    const taken = wanted.find((entry) => {
-      const holder = holders.get(entry.keyId);
-      return holder !== undefined && holder !== id;
-    });
-    if (taken) {
-      return {
-        ok: false,
-        error: '@core.automation/mutation.upsert.key-conflict',
-        errorParams: { key: taken.keyName, value: taken.values.join(' + ') },
-      };
-    }
+    const taken = await takenKeyReservation(deps, tenantId, keyMutation, id);
+    if (taken) return keyConflict(taken);
     const updating = Boolean(id && existing);
     return {
       ok: true,
@@ -581,11 +571,13 @@ export async function runWorkflowUpsert(
     }
   } catch (error) {
     if (error instanceof RecordKeyTakenError) {
-      return {
-        ok: false,
-        error: '@core.automation/mutation.upsert.key-conflict',
-        errorParams: { key: error.keyName, value: error.values.join(' + ') },
-      };
+      // A transação recusada não diz QUAL reserva já existia — o repositório nomeia a primeira. Com
+      // mais de uma chave, a mensagem declarada seria a da chave errada; a leitura só no caminho de
+      // falha é o que a acerta, como `describeDenial` faz no escritório.
+      const taken = await takenKeyReservation(deps, tenantId, keyMutation, id)
+        ?? keyMutation?.create.find((entry) => entry.keyName === error.keyName)
+        ?? { keyId: '', keyName: error.keyName, values: error.values };
+      return keyConflict(taken);
     }
     throw error;
   }
@@ -593,6 +585,33 @@ export async function runWorkflowUpsert(
   const stored = await deps.mutationRepository.getById(tenantId, collection, finalId);
   return { ok: true, value: { id: finalId, created, record: { id: finalId, ...(stored ?? {}) } } };
 }
+
+/**
+ * A recusa de chave diz o que a CHAVE declarou (`keys[].message`), quando declarou — o mesmo texto que o
+ * formulário do escritório mostra. Sem isso o convidado do portal lia o nome técnico da chave e o valor
+ * normalizado, e a declaração valia num caminho de gravação e não no outro.
+ */
+const keyConflict = (taken: RecordKeyReservation): { ok: false; error: string; errorParams: Record<string, string> } => ({
+  ok: false,
+  error: taken.message ?? '@core.automation/mutation.upsert.key-conflict',
+  errorParams: { key: taken.keyName, value: taken.values.join(' + ') },
+});
+
+/** A reserva que a gravação pediria e que já pertence a OUTRO registro. */
+const takenKeyReservation = async (
+  deps: WorkflowMutationDeps,
+  tenantId: string,
+  keyMutation: RecordKeyMutation | undefined,
+  id: string | undefined,
+): Promise<RecordKeyReservation | undefined> => {
+  const wanted = keyMutation?.create ?? [];
+  if (wanted.length === 0) return undefined;
+  const holders = await deps.mutationRepository.findKeyHolders(tenantId, wanted.map((entry) => entry.keyId));
+  return wanted.find((entry) => {
+    const holder = holders.get(entry.keyId);
+    return holder !== undefined && holder !== id;
+  });
+};
 
 export async function runWorkflowRemove(
   spec: RemoveSpec,
