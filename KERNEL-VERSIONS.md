@@ -20,6 +20,36 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.306.0] — 2026-11-30
+
+- feat(extensions): extensions install through the server — one door for the Extensions screen and, next, for CI (#59)
+- feat(agent): CI installs extension packages through the MCP — install_extension takes up to 10 built packages, in dependency order, with a plan mode and a per-package report (#59)
+- feat(extensions): a new organization's default extensions install on the server — the office is ready before anyone opens it, and a freshly installed language pack translates the next extension's seeds (#59)
+- feat(sdk): CI sends built packages in the right order — microteia-plugin order splits dist/ into install_extension calls with the server's own ordering, and the authoring guide carries a ready install script; a kernel dependency no longer shows as pending (#59)
+- feat(visibility): records inherit visibility from a root record — memberVisibility.inheritFrom stamps the root id once, the rules read the root at access time, so handing a client to someone else opens all its records at once with nothing rewritten (#66)
+- feat(visibility): inherited visibility follows chains — an entry takes its company from its batch, moving a batch re-stamps its entries, and a record can no longer point at a cost centre of another company (#71)
+- feat(visibility): unique keys and numbering per visibility root — scope 'root' makes a CPF unique within each client company and counts registration numbers per company (#72)
+- feat(visibility): offices declare inherited visibility in the Form Design — a screen takes who sees each record from its parent or a reference, numbering can count per root, the list notice names the root, and the authoring guide documents it all (#73)
+- feat(visibility): working container — an office marks one root screen container: true, each person picks one of its records at the top of the app and inheriting screens show only its data, new records are born in it, and the AI agent takes a container per call or is limited to some on its access (#74)
+- feat(records): a screen declares rollups — exact sums and counts per group that the kernel keeps over any number of records, recounted by the database on every write from any path and filled in over the records that already existed (#62)
+- feat(reports): a report reads a rollup as its source — every group exact, with no scan of the records, gated by reading the collection and, where the screen restricts who reads each record, by seeing all of them (#62)
+- feat(records): the Form Design edits a screen's rollups, the list tells when their totals are still being counted or leave records out, and describe_screen announces them to the agent (#62)
+- fix(agent): record tools return only the record's data — search_records, get_record, create_record and update_record no longer hand the agent the platform's search terms, key reservations and visibility root (#76)
+- fix(records): a record written outside the kernel without createdAt now shows up in the owner's list — the server stamps the document's creation time right after the write, as bookkeeping that neither audits nor publishes .saved (#77)
+- fix(authoring): the guide tells apart a reference to a missing extension, which refuses the install, from a dependency only declared, which installs inactive and comes up on its own — the import order matters only for references (#60)
+- fix(records): a field's validate rule now judges the record as it will be stored — a declared field the write leaves out is null on a create and the stored value on an update, so "required when X" refuses over create_record, the upsert step, a script's upsert() and a partial update as it does in the form (#63)
+- fix(agent): describe_screen announces a field's default only when a create that leaves the field out stores it — an empty default and a nested field's default are no longer reported, since the write path never seeds them (#81)
+- fix(records): a field's optionsFilter keeps working when it compares with the parent link and the form is opened from the parent's tab — the link stays in the form, undrawn, as a filter source; and a condition whose source is missing no longer drops the whole filter, only itself (#65)
+- fix(automation): the parameter form an action button opens shows each parameter by its label only — the technical key and the Form/JSON switch stay in the automation editor's test run (#64)
+- fix(records): rollups keep their sums in a per-record ledger, because the database sum over equalities needs one composite index per rollup — each write moves the record's contribution between groups in one transaction that starts from the record as it is now (#62)
+- fix(reports): a report asks the database for an exact total only when Firestore can answer it without an index — counts under any equality, sums and averages only with no filter — and a refused aggregation is logged instead of swallowed (#84)
+- fix(i18n): an extension's message reference in a setting's list placeholder or checkbox label, and in a mail.received workflow name offered to a mailbox, is shown translated instead of raw (#85)
+- fix(records): the record detail tab bar scrolls instead of clipping the tabs that do not fit — the active tab is brought into view and the mouse wheel scrolls it sideways — so every tab extensions add to a screen stays reachable at any window width (#82)
+- fix(records): a key collision written through the backend — portal, automations, agent, import — is refused with the key's declared message, as in the office form, and names the key that actually collided when a screen declares more than one (#67)
+- fix(portal): the notice members get when a guest creates a record or attaches a document names the screen in each reader's language — sent as a reference, not translated beforehand in an office language that may never have been saved — and a notification template's parameters that are message references are translated too (#68)
+- fix(documents): an attached document shows its type by the list's label, in the reader's language, in the office and in the portal — the portal gets only the names of types an extension declares by message reference, never the text an organization typed into its list (#69)
+- fix(records): the notice about records that repeat a unique value names the screen and the key's fields in each reader's language — a notification can carry parameters computed per recipient, for the ones that join several message references into one text (#87)
+
 #### [9.305.2] — 2026-11-28
 
 - fix(schema): the backend sees a screen change within seconds — a child saved right after its parent gains an aggregate recomputes it, and the agent accepts a just-created collection (#58)
