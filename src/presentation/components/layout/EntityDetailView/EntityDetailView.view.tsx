@@ -8,6 +8,7 @@ import {
   RiSaveLine,
 } from 'react-icons/ri';
 import { S } from './EntityDetailView.styles';
+import { useEntityDetailViewModel } from './EntityDetailView.viewmodel';
 import { Button } from '../../ui/Button';
 import { ActionParametersModal } from '../../ui/ActionParametersModal';
 import { ConfirmModal } from '../../ui/ConfirmModal';
@@ -123,6 +124,13 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
 }) => {
   const t = useT('core.ui');
   const label = useLabel();
+  const { showTabBar, tabBarRef } = useEntityDetailViewModel({
+    activeTab,
+    isNew,
+    showNotesTab,
+    showDocsTab,
+    extraTabCount: extraTabs?.length ?? 0,
+  });
 
   return (
   <S.Page>
@@ -195,17 +203,17 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
       </S.HeaderActions>
     </S.Header>
 
-    {!isNew && (showNotesTab || showDocsTab || (extraTabs?.length ?? 0) > 0) && (
-      <S.TabBar>
-        <S.TabBtn $active={activeTab === 'data'} onClick={() => setActiveTab('data')}>{t('tab.data')}</S.TabBtn>
+    {showTabBar && (
+      <S.TabBar ref={tabBarRef} role="tablist">
+        <S.TabBtn role="tab" aria-selected={activeTab === 'data'} $active={activeTab === 'data'} onClick={() => setActiveTab('data')}>{t('tab.data')}</S.TabBtn>
         {showNotesTab && (
-          <S.TabBtn $active={activeTab === 'notes'} onClick={() => setActiveTab('notes')}>{t('tab.notes')}</S.TabBtn>
+          <S.TabBtn role="tab" aria-selected={activeTab === 'notes'} $active={activeTab === 'notes'} onClick={() => setActiveTab('notes')}>{t('tab.notes')}</S.TabBtn>
         )}
         {showDocsTab && (
-          <S.TabBtn $active={activeTab === 'documents'} onClick={() => setActiveTab('documents')}>{t('tab.documents')}</S.TabBtn>
+          <S.TabBtn role="tab" aria-selected={activeTab === 'documents'} $active={activeTab === 'documents'} onClick={() => setActiveTab('documents')}>{t('tab.documents')}</S.TabBtn>
         )}
         {extraTabs?.map((tab) => (
-          <S.TabBtn key={tab.key} $active={activeTab === tab.key} onClick={() => setActiveTab(tab.key)}>
+          <S.TabBtn key={tab.key} role="tab" aria-selected={activeTab === tab.key} $active={activeTab === tab.key} onClick={() => setActiveTab(tab.key)}>
             {tab.label}
           </S.TabBtn>
         ))}

@@ -155,11 +155,31 @@ export const S = {
     flex-shrink: 0;
   `,
 
+  /**
+   * Rola em vez de cortar (#82): quantas abas a tela tem depende de quantas extensões contribuem para
+   * ela, e a `Page` corta o que transborda.
+   */
   TabBar: styled.div`
     display: flex;
     border-bottom: 1px solid ${({ theme }) => theme.colors.borderSubtle};
     flex-shrink: 0;
     padding: 0 ${({ theme }) => theme.spacing.xl};
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: ${({ theme }) => theme.colors.scrollbarThumb} transparent;
+
+    &::-webkit-scrollbar {
+      height: 3px;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      background: ${({ theme }) => theme.colors.scrollbarThumb};
+      border-radius: ${({ theme }) => theme.borderRadius.full};
+    }
   `,
 
   TabBtn: styled.button<{ $active: boolean }>`
@@ -170,6 +190,7 @@ export const S = {
     border-bottom: 2px solid ${({ $active, theme }) => $active ? theme.colors.primary : 'transparent'};
     transition: all ${({ theme }) => theme.transitions.fast};
     white-space: nowrap;
+    flex-shrink: 0;
 
     &:hover { color: ${({ theme }) => theme.colors.text}; }
   `,
