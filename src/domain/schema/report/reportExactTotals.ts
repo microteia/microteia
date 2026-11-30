@@ -26,9 +26,20 @@ export interface ReportExactTotals {
   values: Record<string, number | null>;
 }
 
+/** O que a consulta mandou ao banco — é disso que depende o que a agregação responde sem índice. */
+export interface ExactTotalsQuery {
+  /** Algum filtro de igualdade desceu ao banco (o fixo do relatório ou o do leitor). */
+  filtered: boolean;
+}
+
 /**
  * O total que o Firestore pode responder sobre TODOS os registros — ou `null` quando não pode responder
- * com o MESMO número que a agregação em memória daria.
+ * com o MESMO número que a agregação em memória daria, ou não pode responder sem índice (#84).
+ *
+ * O índice decide antes de tudo, e foi medido no Firestore de verdade (o emulador não o cobra): `count()`
+ * dispensa índice com qualquer igualdade; `sum()` e `average()` só sem filtro nenhum — com uma igualdade
+ * que seja, pedem um índice composto que relatório nenhum declara. Perguntar mesmo assim era uma consulta
+ * recusada a cada execução e um total que nunca chegava.
  *
  * Cada condição fecha uma diferença real entre os dois:
  * - o filtro por expressão e o cruzamento com relacionados só existem em memória;
@@ -41,7 +52,11 @@ export interface ReportExactTotals {
  * Quem decide se os FILTROS descem inteiros é a consulta (`runWorkflowQuery`), que é quem sabe o que ela
  * mandou ao banco; aqui é só o relatório.
  */
-export const exactTotalsPlan = (spec: ReportSpec, ctx: SchemaContext): ReportTotalsPlanItem[] | null => {
+export const exactTotalsPlan = (
+  spec: ReportSpec,
+  ctx: SchemaContext,
+  query: ExactTotalsQuery = { filtered: false },
+): ReportTotalsPlanItem[] | null => {
   if ((spec.dataset.includeWhen ?? '').trim() !== '') return null;
   if ((spec.dataset.related ?? []).length > 0) return null;
   if (spec.dataset.scanLimit !== undefined) return null;
@@ -60,6 +75,7 @@ export const exactTotalsPlan = (spec: ReportSpec, ctx: SchemaContext): ReportTot
       continue;
     }
     if (measure.op !== 'sum' && measure.op !== 'avg') return null;
+    if (query.filtered) return null;
     const path = measure.path ?? '';
     const resolution = resolvePath(ctx, table.root, parsePath(path));
     const numericOnDocument = resolution.valid

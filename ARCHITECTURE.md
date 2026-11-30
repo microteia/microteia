@@ -12501,8 +12501,12 @@ por registro, nem página), e `exactTotalsPlan` aceita o relatório quando o ban
 `includeWhen`, sem `related`, sem `scanLimit` (é decisão do autor), e cada medida contagem, ou soma/média de
 campo NUMÉRICO do próprio documento (sem salto, sem campo derivado), sem filtro de medida, `distinct`,
 `min` ou `max` — o Firestore não os sabe. A calculada não impede: `withExactTotals` a refaz sobre os
-totais exatos. O repositório pergunta por `aggregateByEquality` (`AggregateField.count/sum/average`), e
-uma agregação que falha deixa o total parcial de antes. O resultado diz `totalsExact`, a tela troca o aviso
+totais exatos. E só o que o banco responde SEM ÍNDICE (#84, medido no Firestore de verdade — o emulador
+não cobra índice): `count()` com qualquer igualdade; `sum()` e `average()` só quando NENHUM filtro desceu —
+com uma igualdade que seja, pedem um índice composto que relatório nenhum declara. A soma filtrada fica
+parcial e dita; a soma exata por grupo sobre muitos registros é o rollup (#62). O repositório pergunta por
+`aggregateByEquality` (`AggregateField.count/sum/average`), e uma agregação que ainda assim falha deixa o
+total parcial de antes — e vai para o log, em vez de sumir calada. O resultado diz `totalsExact`, a tela troca o aviso
 ("os grupos cobrem os primeiros N; o total conta todos") e o passo `run-report` publica `totalExact`.
 
 Por que só quando a varredura é parcial: a soma em memória aceita número gravado como texto (`"12.5"`) e

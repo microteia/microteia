@@ -35,6 +35,13 @@ describe('total respondido pelo banco', () => {
     ]);
   });
 
+  it('com filtro, a soma e a média não vão ao banco — pediriam um índice composto que nenhum relatório declara (#84)', () => {
+    expect(exactTotalsPlan(spec(), ctx, { filtered: true })).toBeNull();
+    expect(exactTotalsPlan(spec({ measures: [{ key: 'm', op: 'avg', path: 'valor' }] }), ctx, { filtered: true })).toBeNull();
+    // A contagem dispensa índice com qualquer igualdade: com filtro, ela continua exata.
+    expect(exactTotalsPlan(spec({ measures: [{ key: 'n', op: 'count' }] }), ctx, { filtered: true })).toEqual([{ key: 'n', op: 'count' }]);
+  });
+
   it('o que só a memória faz tira o banco da conta — nunca um número diferente do de sempre', () => {
     expect(exactTotalsPlan(spec({ includeWhen: 'valor > 1' }), ctx)).toBeNull();
     expect(exactTotalsPlan(spec({ related: [{ table: 'faturas', via: 'clienteId', mode: 'with' }] }), ctx)).toBeNull();

@@ -554,9 +554,10 @@ const seriesScan = (
  * continua exatamente como sempre foi; o que hoje sai marcado como parcial ganha o total de todos os
  * registros (`totalsExact`), com os grupos ainda da varredura.
  *
- * Só quando o banco responde com o MESMO número: os filtros desceram todos (`pushdown`) e o relatório não
- * pede nada que só a memória faz (`exactTotalsPlan`). Uma agregação que falha deixa o total parcial de
- * antes — pior seria trocar um parcial dito por um erro.
+ * Só quando o banco responde com o MESMO número e SEM ÍNDICE: os filtros desceram todos (`pushdown`), o
+ * relatório não pede nada que só a memória faz, e a soma ou a média só sem filtro (`exactTotalsPlan`, #84).
+ * Uma agregação que ainda assim falha deixa o total parcial de antes — pior seria trocar um parcial dito
+ * por um erro —, mas vai para o log: calada, ela escondeu por meses que a soma filtrada nunca chegava.
  */
 const withTotalsFromDatabase = async (
   result: ReportResult,
@@ -567,12 +568,13 @@ const withTotalsFromDatabase = async (
   deps: WorkflowQueryDeps,
 ): Promise<ReportResult> => {
   if (result.complete || !result.totals || !scan.pushdown || !deps.queryRepository.aggregateByEquality) return result;
-  const plan = exactTotalsPlan(spec, schema);
+  const plan = exactTotalsPlan(spec, schema, { filtered: scan.pushdown.filters.length > 0 });
   if (!plan) return result;
   try {
     const exact = await deps.queryRepository.aggregateByEquality(tenantId, scan.pushdown.collection, scan.pushdown.filters, plan);
     return withExactTotals(result, spec, exact);
-  } catch {
+  } catch (error) {
+    console.warn(`[report] Total pelo banco recusado em ${tenantId}/${scan.pushdown.collection}: ${String(error)}`);
     return result;
   }
 };

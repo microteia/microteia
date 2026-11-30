@@ -1329,3 +1329,51 @@ describe('runReportQuery — o rollup (#62)', () => {
     expect(!outcome.ok && outcome.issues?.map((issue) => issue.error)).toContain('@core.reports/rollup.measure-count');
   });
 });
+
+describe('runReportQuery — com filtro, só a contagem vai ao banco (#84)', () => {
+  // Pagos acima do teto: a varredura FILTRADA não alcança todos, e o total exato entra em jogo.
+  const pagosDemais: WorkflowQueryRow[] = Array.from({ length: REPORT_MAX_SCAN + 300 }, (_, index) => ({
+    id: `p${index}`,
+    data: { situacao: 'pago', valor: 3, titulo: `t${index}` },
+  }));
+  class Banco extends FakeQueryRepository {
+    aggregated: string[][] = [];
+    async aggregateByEquality(_t: string, _c: string, _filters: WorkflowEqualityFilter[], measures: { key: string; op: string }[]) {
+      this.aggregated.push(measures.map((measure) => measure.op));
+      return { count: pagosDemais.length, values: Object.fromEntries(measures.map((measure) => [measure.key, pagosDemais.length])) };
+    }
+  }
+  const filtrado = (measures: ReportSpec['dataset']['measures']): ReportSpec => ({
+    v: 1,
+    dataset: {
+      table: 'lancamentos',
+      where: [{ path: 'situacao', op: 'eq', value: { kind: 'Literal', value: 'pago' } }],
+      dimensions: [{ key: 'titulo', path: 'titulo' }],
+      measures,
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'titulo' }], values: (measures ?? []).map((measure) => measure.key) },
+  });
+  const run = async (spec: ReportSpec) => {
+    const repo = new Banco(pagosDemais);
+    const outcome = await runReportQuery({
+      spec,
+      context: context(),
+      deps: { queryRepository: repo, fetcher: new FakeFetcher(), screenProvider: fakeScreenProvider([personsScreen, lancamentosScreen, processosScreen]) },
+    });
+    return { outcome, repo };
+  };
+
+  it('a soma filtrada não vai ao banco — pediria um índice que nenhum relatório declara — e o total segue parcial e dito', async () => {
+    const { outcome, repo } = await run(filtrado([{ key: 'qtd', op: 'count' }, { key: 'total', op: 'sum', path: 'valor' }]));
+    expect(repo.aggregated).toEqual([]);
+    expect(outcome.ok && outcome.value.complete).toBe(false);
+    expect(outcome.ok && outcome.value.totalsExact).toBeFalsy();
+  });
+
+  it('a contagem filtrada continua indo ao banco, e o total sai exato', async () => {
+    const { outcome, repo } = await run(filtrado([{ key: 'qtd', op: 'count' }]));
+    expect(repo.aggregated).toEqual([['count']]);
+    expect(outcome.ok && outcome.value.totalsExact).toBe(true);
+    expect(outcome.ok && outcome.value.totals?.values.qtd).toBe(REPORT_MAX_SCAN + 300);
+  });
+});

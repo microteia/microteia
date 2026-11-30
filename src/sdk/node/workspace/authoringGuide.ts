@@ -966,9 +966,12 @@ A condition is an equality (\`{ field, value }\`, \`op\` \`'in'\` or \`'array-co
 kernel \`^${RECORD_CONDITIONS_SINCE_KERNEL}\`, a day range on a date field (\`{ field, from, to }\`, \`'YYYY-MM-DD'\`, both ends
 inclusive, either optional) — one per query. "Overdue" is \`[{ field: 'status', value: 'pending' }, { field:
 'dueDate', to: yesterday }]\`, with the days built from \`today()\` and \`dayOf()\`. An equality together with a
-range, or an \`orderBy\` on another field, needs a composite index — one per direction of the order: declare
-it in \`manifest.backend.indexes\` (\`collectionGroup\` is the collection's name, \`queryScope: 'COLLECTION'\`), and
-\`provision\` deploys it with your package.
+range, or an \`orderBy\` on another field, needs a composite index — one per direction of the order. So does a
+\`useRecordSums\` with ANY condition: the database sums over an index that holds the condition fields AND the
+summed field (\`useRecordCounts\` needs none for equalities). Declare it in \`manifest.backend.indexes\`
+(\`collectionGroup\` is the collection's name, \`queryScope: 'COLLECTION'\`), and \`provision\` deploys it with
+your package. For exact sums per group over a large collection, declare a rollup instead (see "Totals per
+group").
 
 The organization toggles and orders these tabs from Settings (\`<surface>.tabs\`). \`check\` refuses
 \`${RECORD_SURFACE_PREFIX}\` with no \`sourceId\`, and warns — without refusing — about a \`sourceId\` it
