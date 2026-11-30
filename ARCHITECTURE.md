@@ -19116,11 +19116,62 @@ fixo). Os stores entram por `vi.mock` do módulo, sem árvore de providers.
 
 ## Regra de Commit — Gate de Qualidade
 
-**Nenhum commit sem passar pelas DUAS verificações:**
+### Três níveis, rigor proporcional ao momento (#78)
 
-```bash
-npx tsc -b --force && npx eslint . --max-warnings 0
-```
+Até a #78, toda correção pagava o gate inteiro: `verify` (~3,8 min) + `npm test` (~8,6 min) +
+`tsc -b functions`, cerca de **13 min por rodada** numa máquina de 4 núcleos — e mesmo assim nada
+cobrava a rodada completa antes do push: ela dependia de alguém lembrar, e o push do dono na `main` não
+espera o CI (`enforce_admins` desligado). O loop era lento e o push, ainda assim, não era seguro.
+
+| Nível | Comando | Onde mora | Cache |
+|---|---|---|---|
+| 1. Enquanto trabalha | `npm run check` | `scripts/check.mjs` | sim (ESLint) |
+| 2. Antes do push | `npm run verify:full`, cobrado pelo `.githooks/pre-push` | `scripts/verify-full.mjs` | **não** |
+| 3. GitHub | `ci.yml` (+ `rules.yml`) | `.github/workflows/` | **não** |
+
+A decisão do que roda mora em `scripts/gate.mjs` (puro), e `scripts/gate.test.ts` a guarda.
+
+**O `check`** olha a mudança EM CURSO — o que não foi commitado e, num branch, os commits dele que a
+`main` local não tem. Não é "desde o upstream": a `main` local costuma estar vários commits à frente do
+`origin/main`, e reconferir o trabalho das outras issues a cada correção era o custo a cortar. Dali:
+
+- `eslint --cache --max-warnings 0` nos `.ts`/`.tsx` alterados (tudo, se `eslint.config.js` mudou). A
+  configuração não usa regra que dependa de tipo, então o cache não esconde erro vindo de outro arquivo;
+- `tsc -b --force` se algo fora de `functions/` mudou; `tsc -b functions` se o backend ou o schema
+  compartilhado mudou (o `sync-schemas` o copia para lá);
+- `build:sdk` + `verify-extensions` se tocou `src/sdk`, `src/domain`, `src/plugins`, a API do host ou
+  os exemplos — o `tsconfig.sdk.json` é mais estrito, e só o `build:sdk` o compila;
+- `verify-schemas`, `build:host-types` e `verify-messages` sempre (custam segundos);
+- `vitest related --run` nos arquivos alterados **mais todo teste que lê disco ou abre processo**.
+  Esses guardiões não estão no grafo de imports que o `related` segue, e são justamente os que pegam o
+  erro que atravessa arquivos (catálogo, `.json` das extensões, superfície do SDK, históricos,
+  vocabulário do kernel). São descobertos pelo CONTEÚDO a cada execução (`GUARD_PATTERN`), não por
+  lista: lista à mão envelhece no primeiro guardião novo;
+- a suíte inteira se `package-lock.json` ou `vitest.config.ts` mudou.
+
+Duas armadilhas já pisadas: `package.json`, `vite.config.*` e `vitest.config.*` são o
+`forceRerunTriggers` padrão do vitest — um deles na lista do `related` o faz rodar a suíte inteira,
+calado. Ficam fora da lista (o que quebram é coberto por guardião, pelo `tsc` ou pelo gatilho
+explícito). E o `check` **não carimba nada**: é retorno, não prova.
+
+**O `verify:full`** roda exatamente os passos do `ci.yml`, na mesma ordem (o teste reprova a
+divergência), mais o `test:rules` quando o diff toca os caminhos do `rules.yml`. Roda num `git worktree`
+temporário do commit, com as `node_modules` emprestadas por symlink — outras sessões editam este
+checkout em paralelo, e verificar a árvore de trabalho provaria o rascunho de alguém, não o que sobe. O
+worktree é limpo como o checkout do CI. Ao passar, carimba a ÁRVORE do commit em
+`<git common dir>/microteia-verified/<tree>`; empurrar o mesmo conteúdo de novo não repete a rodada.
+As variáveis `GIT_*` do hook são limpas antes dos passos: herdadas, o `git ls-files` de um guardião
+leria o índice do checkout principal.
+
+O hook é ativado pelo `prepare` (`scripts/install-hooks.mjs`) em todo `npm install` da raiz. Não sobrepõe
+um `core.hooksPath` já apontado para outro lugar nem hook próprio em `.git/hooks/` — avisa e segue. Fora
+de um checkout e no CI, não faz nada. `git push --no-verify` é a saída deliberada; o CI continua.
+
+**`--max-warnings 0` em todo nível.** O `lint` do `package.json` era `eslint .`, sem a flag — e o
+`verify` e o CI o chamam, então um warning passava nos dois. Antes de a flag existir no fluxo, o problema
+de lint aparecia depois. `gate.test.ts` reprova o `lint` sem a flag ou com `--cache`.
+
+### `tsc` e ESLint — por que os dois
 
 | Ferramenta | Pega | Não pega |
 |---|---|---|

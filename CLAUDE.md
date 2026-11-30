@@ -39,13 +39,20 @@ Se o arquivo não estiver acessível, pergunte antes de prosseguir.
 
 ## Gate de qualidade — NÃO-NEGOCIÁVEL
 
-**Nenhum commit sem passar pelas DUAS verificações, nesta ordem:**
+**O gate tem três níveis, e o rigor de cada um é fixo (#78):**
 
-```bash
-npx tsc -b --force && npx eslint . --max-warnings 0
-```
+| Quando | Comando | O que roda | Tempo |
+|---|---|---|---|
+| A cada correção, enquanto trabalha | `npm run check` | só o que os arquivos da mudança em curso podem quebrar: `eslint --cache --max-warnings 0` neles, o `tsc` do projeto atingido, `build:sdk` se tocou SDK/domínio/plugins, e `vitest related` + todos os testes que leem disco | ~1,5–3 min |
+| **Antes de todo push** — cobrado pelo hook `pre-push` | `npm run verify:full` | exatamente o que o CI roda (`build:host-types`, `verify`, `npm test`, `build:functions`; `test:rules` se as regras mudaram), **sem cache**, sobre o COMMIT, num worktree limpo | ~13 min |
+| No GitHub | CI | o mesmo, sem cache | — |
 
-Por que **duas** e não só `tsc`:
+- **`--max-warnings 0` em todo nível.** O cache do `check` só evita reler arquivo que não mudou; um warning reprova ali também. O `npm run lint` (que o `verify` e o CI chamam) é sem cache — `gate.test.ts` reprova se alguém mudar.
+- **O `check` é retorno rápido, não prova.** Não diga "o gate passou" com base nele: quem libera o push é o `verify:full`. Antes do commit, rode `npm run check`; o `verify:full` fica para o push (o hook o roda sozinho; um commit cuja árvore já passou não repete).
+- **Não rode a suíte inteira a cada correção.** Era o que levava 13 min por rodada. Ela roda no push e no CI.
+- O hook é instalado pelo `npm install` (`prepare`). `git push --no-verify` é a saída deliberada — o CI continua conferindo.
+
+Por que `tsc` **e** ESLint, e não só `tsc`:
 
 | Ferramenta | Pega | Não pega |
 |---|---|---|
@@ -56,8 +63,8 @@ Por que **duas** e não só `tsc`:
 
 O erro frequente **"Cannot access refs during render"** é a regra `react-hooks/refs` (React Compiler). A correção é **arquitetural** (ver "Hooks, refs e pureza" abaixo), nunca `// @ts-ignore` nem desabilitar a regra no arquivo. Detalhes completos: seção **"Conformidade com ESLint e React Compiler"** do `ARCHITECTURE.md`.
 
-Use o atalho do `package.json` quando existir: `npm run verify` (= `typecheck` + `lint` +
-`verify-schemas` + `build:host-types` + `build:sdk` + `verify-extensions` + `verify-messages`).
+`npm run verify` = `typecheck` + `lint` + `verify-schemas` + `build:host-types` + `build:sdk` +
+`verify-extensions` + `verify-messages`; o `verify:full` o roda junto com a suíte e o build das functions.
 
 > **Mexeu no `firestore.rules` ou no `storage.rules`?** Rode **também** `npm run test:rules`. Ele sobe
 > os emuladores do Firestore e do Storage, exercita os arquivos REAIS de regras e os derruba. Fica FORA do `npm test` de propósito:
@@ -571,8 +578,7 @@ Leia com `gh issue view <n> --comments`. Três regras valem para qualquer issue:
 - [ ] Nenhum `style={{}}` inline desnecessário; nenhum `className`
 - [ ] Nenhum comentário desnecessário no código
 - [ ] **Nenhuma frase solta destinada ao usuário, em idioma nenhum**: todo texto novo nasce como chave em inglês no catálogo `en` E ganha a tradução pt-BR no mesmo commit; texto que não puder ser traduzido não entra (ver "Idioma")
-- [ ] `npx tsc -b --force` sem erros (ou `npm run typecheck`)
-- [ ] `npx eslint . --max-warnings 0` sem erros **nem warnings**
+- [ ] `npm run check` passou (tipo, lint **sem warnings**, testes da mudança e guardiões) — a suíte inteira fica para o `verify:full` do push
 - [ ] **Mensagem do commit:** Conventional Commits **em inglês**, com `(#N)`; nenhum número de versão nem histórico de pacote tocado (é do `npm run release`)
 - [ ] **Mexeu em `hostApi.ts`?** `extensionTypeDefs.ts` atualizado na mesma alteração, **em inglês** — é o que o autor de extensão lê como API
 - [ ] **Fonte de view/startup nova?** Arquivo `.tsx` em `src/plugins/marketplace/views/<plugin>/` + import `?raw`. Nunca template literal

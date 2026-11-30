@@ -1,0 +1,5 @@
+#!/bin/sh
+# O nível 2 do gate de qualidade (#78): nenhum push sem a rodada completa do CI, sem cache, sobre o
+# commit que sobe. Instalado pelo `npm install` (`prepare` → scripts/install-hooks.mjs).
+# Saída deliberada: `git push --no-verify` — o CI continua conferindo.
+exec node "$(git rev-parse --show-toplevel)/scripts/verify-full.mjs" --pre-push
