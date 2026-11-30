@@ -268,19 +268,21 @@ export const toSchemaScreens = (
 const recordFieldLabel = (table: string, path: string): string =>
   resolveFieldSpec(schemaContext, table, path)?.label ?? path;
 
-const tableHasComputedFields = (table: string): boolean =>
-  collectFieldLogicTargets(schemaContext, table, 'compute').length > 0;
+const tableReadsRecordBaseline = (table: string): boolean =>
+  collectFieldLogicTargets(schemaContext, table, 'compute').length > 0 ||
+  collectFieldLogicTargets(schemaContext, table, 'validate').length > 0;
 
 /**
- * Lê o registro existente para servir de base ao escopo dos campos computados num update parcial.
- * Quando a tabela não tem nenhum campo computado, nada é lido — o baseline não teria uso e a
- * leitura extra sairia de graça no lugar errado.
+ * Lê o registro existente para servir de base ao escopo dos campos computados e das validações num
+ * update parcial — sem ele, a troca de `tipo` que não reenvia `ref` passava pela regra que exige `ref`
+ * quando `tipo` muda (#63). Quando a tabela não tem campo computado nem validação por expressão, nada
+ * é lido — o baseline não teria uso e a leitura extra sairia de graça no lugar errado.
  */
 export const loadRecordBaseline = async (
   table: string,
   ref: DocumentReference,
 ): Promise<Record<string, unknown> | undefined> => {
-  if (!tableHasComputedFields(table)) return undefined;
+  if (!tableReadsRecordBaseline(table)) return undefined;
   const snap = await getDoc(ref);
   return snap.exists() ? (snap.data() as Record<string, unknown>) : undefined;
 };

@@ -182,6 +182,33 @@ describe('formatAndValidateRecord — validação por expressão', () => {
     expect(outcome.issues).toHaveLength(0);
   });
 
+  it('recusa quando o campo validado está AUSENTE da escrita — ausente é vazio, não aceite (#63)', () => {
+    const outcome = formatAndValidateRecord(logicCtx, 'equipamentos', { eletrico: true });
+    expect(outcome.issues).toEqual([
+      { path: 'liberacao', label: 'Número liberação', error: 'Obrigatório para elétricos' },
+    ]);
+  });
+
+  it('no update parcial, julga o registro como ele vai ficar: o gravado por baixo da escrita (#63)', () => {
+    const baseline = { eletrico: false };
+    expect(
+      formatAndValidateRecord(logicCtx, 'equipamentos', { eletrico: true }, { baseline }).issues,
+    ).toEqual([{ path: 'liberacao', label: 'Número liberação', error: 'Obrigatório para elétricos' }]);
+    expect(
+      formatAndValidateRecord(logicCtx, 'equipamentos', { eletrico: true }, {
+        baseline: { eletrico: false, liberacao: '123' },
+      }).issues,
+    ).toHaveLength(0);
+  });
+
+  it('o update que não toca o campo enxerga o valor gravado dele, e não o vazio', () => {
+    const outcome = formatAndValidateRecord(logicCtx, 'equipamentos', { nome: 'Serra' }, {
+      baseline: { eletrico: true, liberacao: '123' },
+    });
+    expect(outcome.issues).toHaveLength(0);
+    expect(outcome.data).toEqual({ nome: 'Serra' });
+  });
+
   it('coexiste com a validação por regra (FieldRules) no mesmo registro', () => {
     const outcome = formatAndValidateRecord(ctx, 'persons', {
       registro: 'sp12',

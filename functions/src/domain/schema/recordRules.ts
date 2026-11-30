@@ -148,15 +148,45 @@ export const tableMentionsBusinessDays = (ctx: SchemaContext, table: string): bo
     collectFieldLogicTargets(ctx, table, slot).some((target) => mentionsBusinessDays(target.expr)),
   );
 
+/**
+ * O escopo do `validate` é o registro COMO ELE VAI FICAR: todo campo declarado, o gravado por baixo
+ * (num update) e o que a escrita traz por cima. Campo declarado que nenhum dos dois tem vale `null`.
+ *
+ * Só com as chaves da escrita, a regra "obrigatório quando X" lia um campo AUSENTE, a expressão
+ * estourava com variável indefinida e o estouro valia como aceite (#63): o formulário, que manda todo
+ * campo, recusava; o `create_record`, o passo `upsert`, o `upsert()` do Script e o update parcial
+ * gravavam o registro inválido. O derivado fica fora — ele não se grava, e o `validate` roda na gravação.
+ */
+const buildValidationScope = (
+  ctx: SchemaContext,
+  table: string,
+  data: Record<string, unknown>,
+  baseline?: Record<string, unknown>,
+): Record<string, unknown> => {
+  const declared: Record<string, unknown> = {};
+  const outcome = resolveWritableTable(table, ctx);
+  if (outcome.ok && outcome.value.kind !== 'lookup') {
+    for (const field of resolveEntity(ctx, outcome.value.physicalCollection)?.fields ?? []) {
+      if (!readLogicSlot(field.logic, 'derive')) declared[field.key] = null;
+    }
+  }
+  return {
+    ...declared,
+    ...(baseline ? buildRecordFieldScope(ctx, table, baseline) : {}),
+    ...buildRecordFieldScope(ctx, table, data),
+  };
+};
+
 const evaluateExpressionValidations = (
   ctx: SchemaContext,
   table: string,
   data: Record<string, unknown>,
+  baseline?: Record<string, unknown>,
 ): RuleIssue[] => {
   const targets = collectFieldLogicTargets(ctx, table, 'validate');
   if (targets.length === 0) return [];
 
-  const scope = buildRecordFieldScope(ctx, table, data);
+  const scope = buildValidationScope(ctx, table, data, baseline);
   const issues: RuleIssue[] = [];
   for (const target of targets) {
     const refusal = businessDaysRefusal(target, { value: scope[target.key], data: scope });
@@ -426,7 +456,8 @@ export interface RecordRulesOptions {
   // Caminhos cuja regra de schema deve ser ignorada — usado pelo Step "Validar Objeto", onde as
   // regras declaradas nos parâmetros SOBREPÕEM as da entidade.
   skipPaths?: ReadonlySet<string>;
-  // Registro já existente, usado como base do escopo dos campos computados quando `data` é parcial.
+  // Registro já existente: base do escopo dos campos computados e das validações quando `data` é
+  // parcial — a validação julga o registro como ele vai ficar, não só o que a escrita trouxe.
   baseline?: Record<string, unknown>;
   // Desliga a avaliação de `logic.compute` — usado pelo Step "Validar Objeto", que checa um objeto
   // avulso e não um registro que será gravado.
@@ -472,7 +503,7 @@ export const formatAndValidateRecord = (
     ? next
     : applyComputedFields(ctx, table, next, options.baseline, issues);
 
-  issues.push(...evaluateExpressionValidations(ctx, table, computed));
+  issues.push(...evaluateExpressionValidations(ctx, table, computed, options.baseline));
 
   return { data: computed, issues };
 };

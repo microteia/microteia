@@ -1271,6 +1271,49 @@ describe('valor de partida na criação — seedDefaults (portal)', () => {
   });
 });
 
+describe('validação por expressão sobre campo ausente da escrita (#63)', () => {
+  const itens: SchemaScreen = {
+    id: 'itens',
+    titleSingular: 'Item',
+    titleFieldKey: 'titulo',
+    fields: [
+      { key: 'titulo', label: 'Título', type: 'text', required: true, order: 0, origin: 'design' },
+      {
+        key: 'tipo', label: 'Tipo', type: 'select', required: true, order: 1, origin: 'design',
+        options: [{ key: 'A', label: 'Detalhe' }, { key: 'S', label: 'Resumo' }],
+      },
+      {
+        key: 'ref', label: 'Referência', type: 'text', required: false, order: 2, origin: 'design',
+        logic: { validate: 'if(tipo == "A" and isEmpty(value), "Detalhe exige referência", "")' },
+      },
+    ],
+  };
+  const itensDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({
+    mutationRepository: repo,
+    screenProvider: fakeScreenProvider([itens]),
+  });
+  const refused = { ok: false, error: '@core.automation/mutation.upsert.invalid' };
+
+  it('a criação sem o campo é recusada como a que o manda vazio', async () => {
+    const repo = new FakeMutationRepository();
+    const absent = await runWorkflowUpsert({ table: 'itens', data: { tipo: 'A', titulo: 'x' } }, context(), itensDeps(repo));
+    const empty = await runWorkflowUpsert({ table: 'itens', data: { tipo: 'A', titulo: 'y', ref: '' } }, context(), itensDeps(repo));
+    expect(absent).toMatchObject(refused);
+    expect(empty).toMatchObject(refused);
+    expect(repo.createCalls).toHaveLength(0);
+  });
+
+  it('a alteração que muda o tipo sem mandar o campo é julgada sobre o registro gravado', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('itens', 'i1', { titulo: 'x', tipo: 'S' });
+    repo.seed('itens', 'i2', { titulo: 'y', tipo: 'S', ref: 'R-1' });
+    const missing = await runWorkflowUpsert({ table: 'itens', id: 'i1', data: { tipo: 'A' } }, context(), itensDeps(repo));
+    const stored = await runWorkflowUpsert({ table: 'itens', id: 'i2', data: { tipo: 'A' } }, context(), itensDeps(repo));
+    expect(missing).toMatchObject(refused);
+    expect(stored.ok).toBe(true);
+  });
+});
+
 describe('semente de extensão — seed', () => {
   const withActor = (): WorkflowContext => ({
     ...context(),
