@@ -189,6 +189,12 @@ const buildProvidedParams = (
 export interface RunModalViewModel {
   parameters: WorkflowParameter[];
   hasParameters: boolean;
+  /**
+   * A chave técnica ao lado do rótulo e a troca Form/JSON. São de quem escreve o fluxo e o testa — no
+   * formulário que um botão de ação abre (`collectOnly`), eram ruído para quem só trabalha no registro,
+   * e o JSON pulava os controles (seletor de registro, data) que o formulário dá (#64).
+   */
+  showsAuthoringDetail: boolean;
   mode: 'form' | 'json';
   setMode: (mode: 'form' | 'json') => void;
   getValue: (key: string) => string;
@@ -341,6 +347,7 @@ export const useRunModalViewModel = (props: RunModalProps): RunModalViewModel =>
   return {
     parameters,
     hasParameters: parameters.length > 0,
+    showsAuthoringDetail: !collectOnly,
     mode,
     setMode,
     getValue,

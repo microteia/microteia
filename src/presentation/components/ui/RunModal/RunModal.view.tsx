@@ -36,14 +36,16 @@ export const RunModal: React.FC<RunModalProps> = (props) => {
             <>
               {vm.hasParameters ? (
                 <>
-                  <S.ModeTabs>
-                    <S.ModeTab $active={vm.mode === 'form'} type="button" onClick={() => vm.setMode('form')}>
-                      {t('run.mode.form')}
-                    </S.ModeTab>
-                    <S.ModeTab $active={vm.mode === 'json'} type="button" onClick={() => vm.setMode('json')}>
-                      {t('run.mode.json')}
-                    </S.ModeTab>
-                  </S.ModeTabs>
+                  {vm.showsAuthoringDetail && (
+                    <S.ModeTabs>
+                      <S.ModeTab $active={vm.mode === 'form'} type="button" onClick={() => vm.setMode('form')}>
+                        {t('run.mode.form')}
+                      </S.ModeTab>
+                      <S.ModeTab $active={vm.mode === 'json'} type="button" onClick={() => vm.setMode('json')}>
+                        {t('run.mode.json')}
+                      </S.ModeTab>
+                    </S.ModeTabs>
+                  )}
 
                   {vm.mode === 'form' ? (
                     vm.parameters.map((param) => (
@@ -51,7 +53,7 @@ export const RunModal: React.FC<RunModalProps> = (props) => {
                         <S.FieldLabel>
                           {param.label || param.key}
                           {param.required && <S.Required>*</S.Required>}
-                          <S.FieldKey>{param.key}</S.FieldKey>
+                          {vm.showsAuthoringDetail && <S.FieldKey>{param.key}</S.FieldKey>}
                         </S.FieldLabel>
                         <ParameterField
                           parameter={param}
