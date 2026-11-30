@@ -120,3 +120,40 @@ describe('portal.template atravessa build → validate → install', () => {
     }));
   });
 });
+
+describe('rollups atravessam build → validate → install (#62)', () => {
+  const lancamentos: ScreenDefinition = {
+    ...intimacoes,
+    id: 'lancamentos',
+    hideRecordsFromCommandPalette: null,
+    fields: [
+      { key: 'conta', label: 'Conta', type: 'text', required: true, order: 0, origin: 'design' },
+      { key: 'valor', label: 'Valor', type: 'currency', required: true, order: 1, origin: 'design' },
+    ],
+    titleFieldKey: 'conta',
+    rollups: [{ name: 'por-conta', groupBy: ['conta'], measures: [{ key: 'valor', op: 'sum', field: 'valor' }] }],
+  };
+  const build = (kernel: string) => {
+    const pkg = buildPackage({
+      manifest: { id: 'com.example.ledger', version: '1.0.0', kernel, name: 'Ledger' },
+      summary: 'Lançamentos com totais por conta.',
+      screens: [lancamentos], actions: [], workflows: [], scripts: [],
+    });
+    const parsed = parsePackage(serializePackage(pkg));
+    if (!parsed.ok) throw new Error('o pacote serializado não voltou');
+    const templates = parsed.package.screens ?? [];
+    const { input } = materializeScreen(templates[0], 'com.example.ledger', buildScreenKeyMap(templates), 'u1');
+    return { issues: validatePluginPackage(parsed.package), template: templates[0], input };
+  };
+
+  it('declarados, chegam ao template, passam na validação e chegam à tela instalada', () => {
+    const { issues, template, input } = build('^2.157.0');
+    expect(issues).toEqual([]);
+    expect(template.rollups).toEqual(lancamentos.rollups);
+    expect(input.rollups).toEqual(lancamentos.rollups);
+  });
+
+  it('com um kernel que ainda não os mantém, o pacote é recusado', () => {
+    expect(build('^2.25.0').issues.map((issue) => issue.message)).toContain('@core.marketplace/issue.rollup.kernel');
+  });
+});

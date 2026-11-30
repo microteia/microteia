@@ -4,6 +4,7 @@ import { getDI } from '../di/container';
 import { AGGREGATE_BACKFILL_COLLECTION } from '../../domain/schema/aggregateBackfill';
 import type { AggregateBackfillPlan } from '../../domain/schema/aggregateBackfill';
 import { reconcileAggregateBackfills, runAggregateBackfillRound } from '../../domain/services/aggregateBackfill';
+import { reconcileRollupBackfills } from '../../domain/services/rollupBackfill';
 import { isOfficeMember } from './shared/requirePermission';
 
 const REGION = 'southamerica-east1';
@@ -87,11 +88,11 @@ export const reconcileAggregates = onCall(
       });
     }
 
-    const changed = await reconcileAggregateBackfills(
-      tenantId,
-      getDI().getAggregateBackfillDeps(),
-      CLIENT_PLAN_KINDS,
-    );
-    return { changed };
+    // Os rollups (#62) usam a mesma máquina e a mesma conferência: uma callable só para os dois jobs.
+    const [aggregates, rollups] = await Promise.all([
+      reconcileAggregateBackfills(tenantId, getDI().getAggregateBackfillDeps(), CLIENT_PLAN_KINDS),
+      reconcileRollupBackfills(tenantId, getDI().getRollupBackfillDeps(), CLIENT_PLAN_KINDS),
+    ]);
+    return { changed: aggregates + rollups };
   },
 );

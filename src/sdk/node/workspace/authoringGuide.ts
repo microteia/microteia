@@ -60,6 +60,18 @@ import {
   LIST_ORDER_RECORD_PATHS,
   LIST_ORDER_SINCE_KERNEL,
 } from '../../../domain/schema/ui/listOrder';
+import {
+  ROLLUP_GROUP_FIELD_TYPES,
+  ROLLUP_MAX_CONDITIONS,
+  ROLLUP_MAX_FIELD_MEASURES,
+  ROLLUP_MAX_GROUP_FIELDS,
+  ROLLUP_MAX_MEASURES,
+  ROLLUP_MAX_PER_SCREEN,
+  ROLLUP_MEASURE_OPS,
+  ROLLUP_NUMERIC_FIELD_TYPES,
+  ROLLUPS_SINCE_KERNEL,
+} from '../../../domain/schema/rollupSpec';
+import { REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -2518,6 +2530,67 @@ direction. A kernel older than ${LIST_ORDER_SINCE_KERNEL} ignores the declaratio
 so no \`kernel\` range is required. The organization can change the order in the Form Design ("Card"
 tab); an update of your extension that declares an order replaces theirs, and one that declares none
 keeps it.
+
+### Totals per group — \`rollups\`
+
+Every way of summing has a ceiling: a field \`aggregation\` reads 500 children, a query 300 records, a
+report scans 2,000. Above them a total per group comes back partial — and a trial balance, a stock per
+product or a balance per account is useless partial. A rollup is a total per group that the KERNEL keeps,
+exact with any number of records:
+
+\`\`\`ts
+screens: [{
+  key: 'journalLines',
+  fields: [/* … company, account, date, debit, credit, status … */
+    { key: 'period', type: 'text', logic: { compute: "substring(date, 0, 7)" } }, // the month, STORED
+  ],
+  rollups: [{
+    name: 'by-account-month',
+    label: label('rollup.by-account-month'),
+    groupBy: ['company', 'account', 'period'],
+    where: [{ field: 'status', equals: 'posted' }],
+    measures: [
+      { key: 'debit', op: 'sum', field: 'debit' },
+      { key: 'credit', op: 'sum', field: 'credit' },
+      { key: 'lines', op: 'count' },
+    ],
+  }],
+}]
+\`\`\`
+
+On every write of a record — form, import, automation, script, agent — the kernel RECOUNTS the group the
+record left and the group it entered, with the database's own count and sum. It never adds deltas, so a
+duplicate event, two concurrent writes and a record moved to another month all end in the exact number.
+Declaring (or changing) a rollup on a collection that already has records fills it in on the server.
+
+What follows from recounting by equality, and what \`check\` refuses:
+
+- \`groupBy\`: 1 to ${ROLLUP_MAX_GROUP_FIELDS} STORED fields of the screen, of type ${inlineList([...ROLLUP_GROUP_FIELD_TYPES])},
+  never \`multi\` nor \`derive\`. There is no date granularity: the month (or the year) is a \`compute\`
+  field you declare, which is stored. A record with any grouping field empty stays OUTSIDE the rollup —
+  the list screen tells how many.
+- \`measures\`: ${inlineList([...ROLLUP_MEASURE_OPS])}; at most ${ROLLUP_MAX_MEASURES}, of which at most
+  ${ROLLUP_MAX_FIELD_MEASURES} sums (one read of the database answers the whole group). A sum takes a field of
+  type ${inlineList([...ROLLUP_NUMERIC_FIELD_TYPES])}; a count takes none. There is no average, min or max: an
+  average is a calculated measure of the report (sum ÷ count), which stays right at any level of grouping.
+- \`where\`: up to ${ROLLUP_MAX_CONDITIONS} equalities (\`{ field, equals }\`, text, number or boolean, in the
+  field's own type).
+- at most ${ROLLUP_MAX_PER_SCREEN} rollups per screen, each with a unique \`name\`. Changing a rollup (its
+  keys, measures or conditions — not its label) recounts it from scratch; removing it deletes its groups.
+
+A report reads it with \`dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }\`: one row
+per group, already summed. Group and filter by the rollup's keys, and SUM its measures — a report \`count\`
+would count groups, and a report \`avg\` would average sums, so both are refused; to count records, sum the
+count measure. A path through a reference (\`company.name\`) is refused too: the group keeps the id, and the
+report shows its label. The report needs the read permission of the collection and, where the screen
+restricts who reads each record, the permission that sees all of them — a total over every record would
+otherwise count what the rule hides.
+
+Rollups need kernel ${ROLLUPS_SINCE_KERNEL} — declare \`kernel: "^${ROLLUPS_SINCE_KERNEL}"\` or later, or \`check\`
+refuses the package: an older kernel would drop the declaration. A report over a rollup needs
+${REPORT_ROLLUPS_SINCE_KERNEL} (capability \`dataset.rollup\`). The organization can edit the rollups in the Form
+Design ("Totals" tab); an update of your extension that declares rollups replaces theirs, and one that
+declares none keeps them.
 
 ### Keys — what cannot repeat
 

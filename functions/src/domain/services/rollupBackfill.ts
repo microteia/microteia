@@ -1,14 +1,15 @@
 import type { IAggregateBackfillRepository } from '../repositories/IAggregateBackfillRepository';
 import type { IRollupRepository } from '../repositories/IRollupRepository';
-import { planAggregateBackfill } from '../schema/aggregateBackfill';
 import type { AggregateBackfillPlan, AggregateBackfillState } from '../schema/aggregateBackfill';
 import { resolveWritableTable } from '../schema/mutationSpec';
 import type { SchemaContext } from '../schema/pathResolver';
-import { declaredRollupSignatures, rollupGroupIdentity, rollupGroupOf, rollupSignature } from '../schema/rollupSpec';
+import { declaredRollupSignatures, planRollupBackfill, rollupGroupIdentity, rollupGroupOf, rollupSignature } from '../schema/rollupSpec';
 import type { RollupGroupValues, RollupSpec } from '../schema/rollupSpec';
 import type { AggregateBackfillRoundResult } from './aggregateBackfill';
 import { reconcileBackfillJobs, runBackfillRound } from './aggregateBackfill';
 import { recountRollupGroup, rollupGroupRef, rollupSignatureHash } from './recountRollups';
+
+export { planRollupBackfill };
 
 /** Registros lidos por rodada. A rodada reconta cada grupo uma vez só, então a página pode ser maior que a dos pais. */
 export const ROLLUP_BACKFILL_PAGE_SIZE = 300;
@@ -42,22 +43,6 @@ export interface RollupBackfillDeps {
 
 const rollupsOf = (ctx: SchemaContext, collection: string): RollupSpec[] =>
   ctx.screens.get(collection)?.rollups ?? [];
-
-/**
- * O plano dos agregados, com uma diferença: o rollup que SAIU da declaração deixa grupos gravados, e
- * alguém tem de apagá-los. O agregado de campo não tem esse problema — o valor mora no próprio pai. Aqui,
- * o "esquecer" do plano vira uma passada sem nada a recontar, que só faz a limpeza.
- */
-export const planRollupBackfill = (
-  declared: Record<string, string>,
-  state: AggregateBackfillState | null,
-  now: number,
-): AggregateBackfillPlan => {
-  const plan = planAggregateBackfill(declared, state, now);
-  if (plan.kind !== 'settle' || !state) return plan;
-  const dropped = Object.keys(state.reconciled).some((name) => plan.reconciled[name] === undefined);
-  return dropped ? { kind: 'start', pending: {}, reconciled: plan.reconciled } : plan;
-};
 
 const runPool = async <T>(items: readonly T[], size: number, work: (item: T) => Promise<void>): Promise<void> => {
   let next = 0;

@@ -59,6 +59,7 @@ import { FirebasePublicExtensionRepository } from '../../data/repositories/Fireb
 import { FirebaseExtensionReputationRepository } from '../../data/repositories/FirebaseExtensionReputationRepository';
 import { FirebaseSettingsRepository } from '../../data/repositories/FirebaseSettingsRepository';
 import { FirebaseAggregateBackfillRepository } from '../../data/repositories/FirebaseAggregateBackfillRepository';
+import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 import { FirebaseRecordSearchJobRepository } from '../../data/repositories/FirebaseRecordSearchJobRepository';
 import { FirebaseRecordKeyAdoptionRepository } from '../../data/repositories/FirebaseRecordKeyAdoptionRepository';
 import { FirebaseRecordImportRepository } from '../../data/repositories/FirebaseRecordImportRepository';
@@ -135,6 +136,7 @@ export const DIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     appliedBackendRepository: new FirebaseAppliedBackendRepository(),
     installedCatalogSourceRepository: new FirebaseInstalledCatalogSourceRepository(),
     aggregateBackfillRepository: new FirebaseAggregateBackfillRepository(),
+    rollupBackfillRepository: new FirebaseAggregateBackfillRepository(ROLLUP_BACKFILL_COLLECTION),
     recordSearchJobRepository: new FirebaseRecordSearchJobRepository(),
     recordKeyAdoptionRepository: new FirebaseRecordKeyAdoptionRepository(),
     recordImportRepository: new FirebaseRecordImportRepository(),

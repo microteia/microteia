@@ -442,6 +442,12 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
     'This custom screen is no longer available. It may have been disabled or deleted by the administrator.',
   'screen.no-read-permission':
     'You do not have permission to view the records of this screen. Ask an administrator for access.',
+  'rollup.backfill.running':
+    'The totals of this screen are being counted over the records that already existed ({count} read so far). Until then, reports over them are partial.',
+  'rollup.backfill.failed':
+    'Some totals of this screen could not be counted ({count}). They will be counted again the next time a record of the group changes.',
+  'rollup.backfill.left-out':
+    '{count} records are outside the totals because a field they are grouped by is empty.',
   'aggregate.backfill.running':
     'Calculated fields are being filled in for the records that already existed ({count} checked so far). Until then they may appear empty.',
   'aggregate.backfill.blocked':
@@ -689,6 +695,7 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
     'File {file}: {processed} of {total} rows processed — {created} created, {updated} updated, {failed} refused.',
 
   'screen.tab.card': 'Card',
+  'screen.tab.rollups': 'Totals',
   'card-template.panel.description': 'Choose how the list is arranged and, if you need to, draw the card yourself. Without a custom card, the list keeps the standard card.',
   'card-template.panel.from-extension': 'This screen came from an extension. If a later version of it declares its own card, that card replaces this one.',
   'card-template.panel.layout': 'Arrangement',
@@ -831,6 +838,30 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'template-designer.option.variant.badge': 'Badge',
   'template-designer.option.placement.hover': 'On hover',
   'template-designer.option.placement.inline': 'Always visible',
+  'rollup.panel.title': 'Totals per group',
+  'rollup.panel.description':
+    'Sums and counts the system keeps up to date for every group of records — by account and month, by product and warehouse. They stay exact with any number of records, and a report reads them without going through the records.',
+  'rollup.panel.from-extension':
+    'This screen came from an extension: the totals it declares replace these on its next update.',
+  'rollup.panel.name': 'Name',
+  'rollup.panel.label': 'Label',
+  'rollup.panel.remove': 'Remove',
+  'rollup.panel.add': 'Add totals',
+  'rollup.panel.group-by': 'Group by',
+  'rollup.panel.group-by.placeholder': 'Choose the fields',
+  'rollup.panel.group-by.hint':
+    'Only stored fields group records. For a month, add a calculated field (compute) with the month of the date. A record with one of these fields empty stays outside the totals.',
+  'rollup.panel.measures': 'Measures',
+  'rollup.panel.op.sum': 'Sum',
+  'rollup.panel.op.count': 'Count of records',
+  'rollup.panel.measure.key': 'Key',
+  'rollup.panel.measure.field': 'Field summed',
+  'rollup.panel.measure.add': 'Add measure',
+  'rollup.panel.where': 'Only records where',
+  'rollup.panel.where.field': 'Field',
+  'rollup.panel.where.equals': 'Is equal to',
+  'rollup.panel.where.add': 'Add condition',
+  'rollup.panel.invalid': 'The totals of this screen have a problem. See the Totals tab.',
   'list-order.panel.title': 'Record order',
   'list-order.panel.description':
     'The order of the records in this screen\'s list and in the tab it becomes inside the parent record. The first key decides; the next ones break ties. Records with an empty key go last.',

@@ -439,6 +439,12 @@ export const CORE_RECORDS: Record<string, string> = {
     'Esta tela personalizada não está mais disponível. Ela pode ter sido desativada ou excluída pelo administrador.',
   'screen.no-read-permission':
     'Você não tem permissão para ver os registros desta tela. Peça acesso a um administrador.',
+  'rollup.backfill.running':
+    'Os totais desta tela estão sendo contados sobre os registros que já existiam ({count} lidos até agora). Até lá, os relatórios sobre eles saem parciais.',
+  'rollup.backfill.failed':
+    'Alguns totais desta tela não puderam ser contados ({count}). Eles serão contados de novo na próxima vez que um registro do grupo mudar.',
+  'rollup.backfill.left-out':
+    '{count} registros estão fora dos totais porque um campo pelo qual eles são agrupados está vazio.',
   'aggregate.backfill.running':
     'Os campos calculados estão sendo preenchidos nos registros que já existiam ({count} conferidos até agora). Até lá, eles podem aparecer vazios.',
   'aggregate.backfill.blocked':
@@ -687,6 +693,7 @@ export const CORE_RECORDS: Record<string, string> = {
     'Arquivo {file}: {processed} de {total} linhas processadas — {created} criadas, {updated} alteradas, {failed} recusadas.',
 
   'screen.tab.card': 'Cartão',
+  'screen.tab.rollups': 'Totais',
   'card-template.panel.description': 'Escolha como a listagem se organiza e, se precisar, desenhe o cartão. Sem cartão personalizado, a listagem continua com o cartão padrão.',
   'card-template.panel.from-extension': 'Esta tela veio de uma extensão. Se uma versão futura dela declarar o próprio cartão, ele substitui este.',
   'card-template.panel.layout': 'Organização',
@@ -829,6 +836,30 @@ export const CORE_RECORDS: Record<string, string> = {
   'template-designer.option.variant.badge': 'Etiqueta',
   'template-designer.option.placement.hover': 'Ao passar o mouse',
   'template-designer.option.placement.inline': 'Sempre visível',
+  'rollup.panel.title': 'Totais por grupo',
+  'rollup.panel.description':
+    'Somas e contagens que o sistema mantém em dia para cada grupo de registros — por conta e mês, por produto e depósito. Continuam exatas com qualquer quantidade de registros, e um relatório as lê sem percorrer os registros.',
+  'rollup.panel.from-extension':
+    'Esta tela veio de uma extensão: os totais que ela declarar substituem estes na próxima atualização.',
+  'rollup.panel.name': 'Nome',
+  'rollup.panel.label': 'Rótulo',
+  'rollup.panel.remove': 'Remover',
+  'rollup.panel.add': 'Adicionar totais',
+  'rollup.panel.group-by': 'Agrupar por',
+  'rollup.panel.group-by.placeholder': 'Escolha os campos',
+  'rollup.panel.group-by.hint':
+    'Só campos gravados agrupam registros. Para um mês, acrescente um campo calculado (compute) com o mês da data. O registro com um destes campos vazio fica fora dos totais.',
+  'rollup.panel.measures': 'Medidas',
+  'rollup.panel.op.sum': 'Soma',
+  'rollup.panel.op.count': 'Contagem de registros',
+  'rollup.panel.measure.key': 'Chave',
+  'rollup.panel.measure.field': 'Campo somado',
+  'rollup.panel.measure.add': 'Adicionar medida',
+  'rollup.panel.where': 'Só os registros em que',
+  'rollup.panel.where.field': 'Campo',
+  'rollup.panel.where.equals': 'É igual a',
+  'rollup.panel.where.add': 'Adicionar condição',
+  'rollup.panel.invalid': 'Os totais desta tela têm um problema. Veja a aba Totais.',
   'list-order.panel.title': 'Ordem dos registros',
   'list-order.panel.description':
     'A ordem dos registros na lista desta tela e na aba que ela vira dentro do registro-pai. A primeira chave decide; as seguintes desempatam. Registros com a chave vazia vão para o fim.',

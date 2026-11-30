@@ -84,6 +84,12 @@ export interface AgentScreenDescription {
    * para que o agente apresente uma lista na mesma ordem da tela, e não na da busca.
    */
   listOrder?: { field: string; direction: 'asc' | 'desc' }[];
+  /**
+   * Os totais por grupo que o kernel mantém sobre esta coleção (`rollups`, #62): cada um, exato em qualquer
+   * volume. Existe para que o agente saiba que a pergunta "quanto por conta e mês" tem resposta exata num
+   * relatório sobre o rollup, em vez de somar uma busca que para no teto.
+   */
+  rollups?: { name: string; label?: string; groupBy: string[]; measures: { key: string; op: string; field?: string }[]; where?: { field: string; equals: string | number | boolean }[] }[];
   allowedOperations: string[];
 }
 
@@ -254,6 +260,19 @@ export const describeScreen = (
       : {}),
     ...(screen?.listOrder && screen.listOrder.length > 0
       ? { listOrder: screen.listOrder.map((key) => ({ field: key.path, direction: key.dir })) }
+      : {}),
+    ...(screen?.rollups && screen.rollups.length > 0
+      ? {
+        rollups: screen.rollups.map((rollup) => ({
+          name: rollup.name,
+          ...(rollup.label ? { label: resolveLabel(catalog, rollup.label) } : {}),
+          groupBy: rollup.groupBy,
+          measures: rollup.measures.map((measure) => ({
+            key: measure.key, op: measure.op, ...(measure.field ? { field: measure.field } : {}),
+          })),
+          ...(rollup.where && rollup.where.length > 0 ? { where: rollup.where } : {}),
+        })),
+      }
       : {}),
     allowedOperations: allowedOperations(ctx, session, collection),
   };

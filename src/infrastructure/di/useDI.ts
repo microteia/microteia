@@ -135,6 +135,8 @@ export interface DIContainer {
   appliedBackendRepository: IAppliedBackendRepository;
   installedCatalogSourceRepository: IInstalledCatalogSourceRepository;
   aggregateBackfillRepository: IAggregateBackfillRepository;
+  /** O job do preenchimento dos rollups (#62) — a mesma forma do dos agregados. */
+  rollupBackfillRepository: IAggregateBackfillRepository;
   recordSearchJobRepository: IRecordSearchJobRepository;
   recordKeyAdoptionRepository: IRecordKeyAdoptionRepository;
   recordImportRepository: IRecordImportRepository;

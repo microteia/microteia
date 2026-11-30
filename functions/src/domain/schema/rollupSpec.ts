@@ -10,6 +10,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import type { FieldDefinition } from '../entities/entitySchemas';
+import { planAggregateBackfill } from './aggregateBackfill';
+import type { AggregateBackfillPlan, AggregateBackfillState } from './aggregateBackfill';
 
 /**
  * O TOTAL POR GRUPO mantido pelo kernel (`ScreenDefinition.rollups`, #62): a soma e a contagem dos
@@ -452,3 +454,21 @@ export const rollupGroupFilters = (
   ...(rollup.where ?? []).map((condition) => ({ path: condition.field, value: condition.equals })),
   ...rollup.groupBy.map((key, index) => ({ path: key, value: values[index] })),
 ];
+
+// ─── Preenchimento ────────────────────────────────────────────────────────────
+
+/**
+ * O plano dos agregados, com uma diferença: o rollup que SAIU da declaração deixa grupos gravados, e
+ * alguém tem de apagá-los. O agregado de campo não tem esse problema — o valor mora no próprio pai. Aqui,
+ * o "esquecer" do plano vira uma passada sem nada a recontar, que só faz a limpeza.
+ */
+export const planRollupBackfill = (
+  declared: Record<string, string>,
+  state: AggregateBackfillState | null,
+  now: number,
+): AggregateBackfillPlan => {
+  const plan = planAggregateBackfill(declared, state, now);
+  if (plan.kind !== 'settle' || !state) return plan;
+  const dropped = Object.keys(state.reconciled).some((name) => plan.reconciled[name] === undefined);
+  return dropped ? { kind: 'start', pending: {}, reconciled: plan.reconciled } : plan;
+};

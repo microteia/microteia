@@ -38,7 +38,7 @@ const lines: SchemaScreen = {
   titleFieldKey: 'account',
   fields: [
     field('account', 'select', { lookupCollection: 'accounts' }),
-    field('period', 'text', { logic: { compute: 'substr(date, 0, 7)' } }),
+    field('period', 'text', { logic: { compute: 'substring(date, 0, 7)' } }),
     field('debit', 'currency'),
     field('owner', 'reference', { refEntity: 'members' }),
   ],

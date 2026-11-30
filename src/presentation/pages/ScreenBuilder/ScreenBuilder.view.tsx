@@ -34,6 +34,7 @@ import { ScreenPortalPanel } from './components/ScreenPortalPanel';
 import { ScreenEditWindowPanel } from './components/ScreenEditWindowPanel';
 import { ScreenCardTemplatePanel } from './components/ScreenCardTemplatePanel';
 import { ScreenListOrderPanel } from './components/ScreenListOrderPanel';
+import { ScreenRollupsPanel } from './components/ScreenRollupsPanel';
 import { ScreenMemberVisibilityPanel } from './components/ScreenMemberVisibilityPanel';
 import { FieldSequencePanel } from './components/FieldSequencePanel';
 import type { FieldDefinition } from '../../../domain/entities';
@@ -509,6 +510,17 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               maxFields={vm.memberVisibilityPanel.maxFields}
               fromExtension={vm.editWindowFromExtension}
               onChange={vm.updateMemberVisibilityForm}
+            />
+          </S.ModalForm>
+        )}
+        {vm.screenModalTab === 'rollups' && (
+          <S.ModalForm>
+            <ScreenRollupsPanel
+              rollups={vm.screenForm.rollups}
+              fields={vm.rollupFields}
+              issues={vm.rollupIssues}
+              fromExtension={vm.editWindowFromExtension}
+              onChange={vm.updateRollupsForm}
             />
           </S.ModalForm>
         )}

@@ -6900,6 +6900,20 @@ filtros, dimensões calculadas, agregador, gráficos, CSV.
 
 Capacidade `dataset.rollup`; kernel ≥ `REPORT_ROLLUPS_SINCE_KERNEL` (`2.158.0`).
 
+**Autoria e aviso.**
+
+- **Form Design**, aba "Totais" (`ScreenRollupsPanel`, só em tela que já existe): nome, rótulo, chaves do
+  grupo, medidas e condições. Gravada só quando tocada, como a ordem da lista; o valor da condição vai no
+  TIPO do campo (`fromRollupsForm`: `"2026"` vira `2026`, `"true"` vira `true` — o banco distingue). A
+  mesma `rollupIssues` do `check` impede a gravação.
+- **Listagem**: `useRollupBackfillNotice` mostra a passada em curso, as falhas e quantos registros ficaram
+  FORA por chave vazia — o número que explica um total menor que a soma das linhas. O hook dos agregados
+  virou o núcleo dos dois (`useBackfillJobNotice`), e a conferência é a MESMA callable
+  (`reconcileAggregates` confere agregados e rollups): o primeiro que abre a tela retoma uma passada parada.
+  `planRollupBackfill` mora no esquema compartilhado, porque o front planeja igual ao servidor.
+- **Agente**: `describe_screen` anuncia os rollups da tela (nome, chaves, medidas, condições).
+- **Guia de autoria**: seção "Totals per group", com os tetos e os kernels DERIVADOS das constantes.
+
 **Kernel `2.157.0`** (`ROLLUPS_SINCE_KERNEL`): o pacote que declara rollups com um `kernel` que admita um
 anterior é recusado (`packageRollupIssues`) — o kernel antigo descartaria a declaração.
 
@@ -6912,6 +6926,8 @@ anterior é recusado (`packageRollupIssues`) — o kernel antigo descartaria a d
 | `functions/src/data/repositories/FirebaseRollupRepository.ts` | a recontagem e a gravação com a guarda de `readTime` |
 | `functions/src/infrastructure/handlers/rollups.ts` | as três functions |
 | `domain/schema/report/reportRollup.ts` | a tabela sintética, a vista, as recusas e as permissões do relatório (compartilhado) |
+| `presentation/pages/ScreenBuilder/components/ScreenRollupsPanel/` | a aba "Totais" do Form Design |
+| `domain/services/rollupBackfillNotice.ts`, `useAggregateBackfillNotice.ts` | o aviso da listagem e a conferência |
 | `rules-tests/recordRollups.test.ts` | as duas coleções, contra o emulador |
 
 ### Origem de tela e de campo (`origin`)
