@@ -63,6 +63,31 @@ describe('describeScreen — o campo fora do formulário (#12)', () => {
   });
 });
 
+describe('describeScreen — o padrão anunciado é o que a criação grava (#81)', () => {
+  it('anuncia só o padrão que a criação semeia, e o tira do vazio e do campo aninhado', () => {
+    const ctx = createSchemaContext([{
+      id: 'comunicacoes',
+      titleSingular: 'Comunicação',
+      titleFieldKey: 'assunto',
+      fields: [
+        { key: 'assunto', label: 'Assunto', type: 'text', required: true, order: 0, origin: 'plugin', defaultValue: 'Sem assunto' },
+        { key: 'etiquetas', label: 'Etiquetas', type: 'select', multi: true, required: false, order: 1, origin: 'plugin', defaultValue: ['nova'] },
+        { key: 'ref', label: 'Referência', type: 'text', required: false, order: 2, origin: 'plugin', defaultValue: '' },
+        { key: 'lista', label: 'Lista', type: 'select', multi: true, required: false, order: 3, origin: 'plugin', defaultValue: [] },
+        { key: 'endereco.pais', label: 'País', type: 'text', required: false, order: 4, origin: 'plugin', defaultValue: 'BR' },
+      ],
+    }]);
+    const fields = describeScreen(ctx, { locale: 'en', messages: {} }, session, 'comunicacoes')?.fields ?? [];
+    const byKey = Object.fromEntries(fields.map((field) => [field.key, field]));
+    expect(byKey.assunto.default).toBe('Sem assunto');
+    expect(byKey.etiquetas.default).toEqual(['nova']);
+    expect(byKey.ref).not.toHaveProperty('default');
+    expect(byKey.lista).not.toHaveProperty('default');
+    expect(byKey['endereco.pais']).toBeDefined();
+    expect(byKey['endereco.pais']).not.toHaveProperty('default');
+  });
+});
+
 describe('describeScreen — a visibilidade herdada (#73)', () => {
   const screens: SchemaScreen[] = [
     { id: 'clientes', titleSingular: 'Cliente', titleFieldKey: 'nome', fields: [], memberVisibility: { userFields: ['responsavel'] } },

@@ -367,11 +367,26 @@ export const seedFieldDefaults = (
 
   const seeded = { ...data };
   for (const field of resolveEntity(ctx, outcome.value.physicalCollection)?.fields ?? []) {
-    if (data[field.key] !== undefined || isEmptyRuleValue(field.defaultValue)) continue;
-    if (field.type === 'object' || field.aggregation || isSequenceField(field) || readLogicSlot(field.logic, 'derive')) continue;
-    seeded[field.key] = Array.isArray(field.defaultValue) ? [...field.defaultValue] : field.defaultValue;
+    if (data[field.key] !== undefined) continue;
+    const value = seededDefaultOf(field);
+    if (value === undefined) continue;
+    seeded[field.key] = Array.isArray(value) ? [...value] : value;
   }
   return seeded;
+};
+
+/**
+ * O padrão que a criação de fato SEMEIA num campo de topo ausente, ou `undefined` quando não há. É a
+ * regra do `seedFieldDefaults`, exposta para quem DESCREVE a tela: o `describe_screen` repetia o
+ * `defaultValue` declarado, e anunciava ao agente `"default": ""` num campo que a criação deixa
+ * ausente (#81).
+ */
+export const seededDefaultOf = (field: NativeFieldSpec): unknown => {
+  if (isEmptyRuleValue(field.defaultValue)) return undefined;
+  if (field.type === 'object' || field.aggregation || isSequenceField(field) || readLogicSlot(field.logic, 'derive')) {
+    return undefined;
+  }
+  return field.defaultValue;
 };
 
 /**

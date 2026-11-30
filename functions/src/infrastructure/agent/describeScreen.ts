@@ -1,5 +1,6 @@
 import { resolveEditWindow } from '../../domain/schema/editWindow';
 import { isSequenceField } from '../../domain/schema/recordSequence';
+import { seededDefaultOf } from '../../domain/schema/recordRules';
 import { governingVisibility, readerSeesAll, resolveMemberVisibility, visibilityLookupOf, visibilityRootOf } from '../../domain/schema/memberVisibility';
 
 import type { MessageCatalog } from '../../domain/schema/i18n/messages';
@@ -51,7 +52,7 @@ interface AgentField {
    * preenche, e não o que uma pessoa digita. Gravá-lo continua possível — é o que separa de `readOnly`.
    */
   notInForm?: true;
-  /** O valor de partida de um registro novo. */
+  /** O valor que um registro novo GRAVA quando a criação não traz o campo — o semeado, nunca só o declarado. */
   default?: unknown;
 }
 
@@ -178,6 +179,13 @@ const exampleOf = (field: NativeFieldSpec): unknown => {
   return field.multi === true || field.list === true || field.type === 'stringArray' ? [one] : one;
 };
 
+/**
+ * O padrão anunciado é o que a criação GRAVA quando o campo não vem — e ela só semeia campo de topo.
+ * O aninhado em `objectFields` tem a chave com ponto, vinda do `flatten`.
+ */
+const announcedDefault = (field: NativeFieldSpec): unknown =>
+  field.key.includes('.') ? undefined : seededDefaultOf(field);
+
 const describeField = (catalog: MessageCatalog, field: NativeFieldSpec): AgentField => ({
   key: field.key,
   label: resolveLabel(catalog, field.label),
@@ -197,7 +205,7 @@ const describeField = (catalog: MessageCatalog, field: NativeFieldSpec): AgentFi
   ...(field.rules?.validate?.maxLength === undefined ? {} : { maxLength: field.rules.validate.maxLength }),
   ...(isWritable(field) ? {} : { readOnly: true as const }),
   ...(field.ui?.form === false ? { notInForm: true as const } : {}),
-  ...(field.defaultValue === undefined ? {} : { default: field.defaultValue }),
+  ...(announcedDefault(field) === undefined ? {} : { default: announcedDefault(field) }),
   ...(isWritable(field) && exampleOf(field) !== undefined ? { example: exampleOf(field) } : {}),
 });
 
