@@ -95,8 +95,8 @@ export const STEP_GAP_NOTES: Record<string, string> = {
   'set-variable': 'holds a value between steps. The model declares no intermediate value at all',
   script: 'runs reviewed code. Deliberately out of reach: a rule that needs code is not a rule this gate should be '
     + 'translating on its own',
-  'register-audit': 'writes an audit entry. The model cannot say a passage must be recorded, and `auditActions` on the '
-    + 'screen is the other half of the same gap',
+  'register-audit': 'writes an audit entry of its own, with a severity. Still within reach, and of little value: every '
+    + 'save is already audited, so it only adds a business event a rule asks to record',
   'ai-detect-workflow': 'picks a flow from a sentence. Nothing in the model asks for it — and it is the step whose '
     + 'candidate filter made the missing transition description matter in the first place',
   'ai-extract-parameters': 'pulls parameters out of a text. The model has no notion of an incoming message to read',
@@ -185,12 +185,13 @@ const stepInputItems = (): CoverageItem[] => {
  * como pedir.
  */
 const EVENT_GAP_NOTES: Record<string, string> = {
-  'lookup.saved': 'fires when the office edits an option of a list. A rule like "renaming a status re-labels the open '
-    + 'records" has no trigger in the model — and there is no vocabulary for "when a list changes"',
-  'lookup.deleted': 'fires when an option is removed. The records that stored that key keep it, and the model cannot '
-    + 'declare what happens to them',
-  'audit.recorded': 'fires when a person causes an Audit trail entry. A rule like "a critical deletion alerts the '
-    + 'owner" has no trigger in the model — it speaks of record states, not of the trail that watches them',
+  'lookup.saved': 'fires for the kernel\'s own lists only; a list of the model fires `<collection>.saved`. Renaming an '
+    + 'option needs no mechanism — records store the key, so every open record already shows the new label',
+  'lookup.deleted': 'fires for the kernel\'s own lists only. The case it stands for is real for a list of the model too: '
+    + 'a removed option leaves records holding its key. Moving them ("tickets of the removed priority go to high") is '
+    + 'not a transition — a list has no states — and needs a construct of its own',
+  'audit.recorded': 'fires when a person causes an Audit trail entry. Out of the model: it reacts to the trail, not to '
+    + 'a record state, sees every collection and runs with no actor',
   'mail.received': 'fires when an e-mail that matches the workflow\'s `mailFilter` arrives in a mailbox connected to '
     + 'it. A rule like "an e-mail from the court opens a task" has no trigger in the model — mailboxes are connected by '
     + 'the office and its members after installing, and the model describes records, not inboxes',
@@ -370,8 +371,9 @@ const SCREEN_NOTES: Record<string, string> = {
   subtitleFieldKey: 'HUMAN: which second field identifies a record',
   imageFieldKey: 'HUMAN: which file field replaces the icon',
   eventPrefix: 'the prefix of this collection\'s events. It changes the name every automation listens to',
-  auditActions: 'which actions of this collection write an audit entry. A collection a machine writes would flood the '
-    + 'audit, and the model cannot say the collection is machine-written',
+  auditActions: 'which actions of this collection write an audit entry. A governance decision of the organization, '
+    + 'like memberVisibility: a model that turned off the audit of deletes would be a compliance risk, so at most the '
+    + 'plan hands it back as a human decision',
   recordTabPrefix: 'the prefix of the workspace tab that opens one record of this collection',
   memberWritableFields: 'which fields any member may write regardless of permission. It is authorization, and the model '
     + 'expresses authorization only on a transition',
@@ -388,9 +390,9 @@ const SCREEN_NOTES: Record<string, string> = {
   allowImport: 'whether the list offers bulk import from a file. Which records arrive in bulk is a fact about how '
     + 'the organization brings its data in, and no rule of the model implies it',
   hideFromParentTabs: 'a child that should NOT show up as a tab. The model has one reading of "child" and it is the tab',
-  hideRecordsFromCommandPalette: 'whether the records of this collection stay out of the command palette search. Like '
-    + 'auditActions, it is what a collection a machine writes needs, and the model cannot say the collection is '
-    + 'machine-written',
+  hideRecordsFromCommandPalette: 'whether the records of this collection stay out of the command palette search. Out '
+    + 'of the model: it is presentation for a collection a machine fills, a notion the model does not have, and misused '
+    + 'it hides records from search with no symptom',
   cardTemplate: 'HUMAN: how the list card is drawn, and whether the list is a grid or one card per line. A '
     + 'presentation decision, and the model says what a record is, never how it looks',
   listOrder: 'HUMAN: the order of the list and of the tab inside the parent. Which record a person wants to see '
@@ -460,7 +462,8 @@ const WORKFLOW_REACH: Record<keyof WorkflowModuleTemplate, string | null> = {
 
 const WORKFLOW_NOTES: Record<string, string> = {
   version: 'the revision of the flow definition itself, bumped when the office edits it in the Automations screen',
-  lookupCollection: 'which list fires a `lookup.saved`. It is the other half of the missing lookup trigger',
+  lookupCollection: 'which of the kernel\'s own lists fires a `lookup.saved`. A list of the model has its own '
+    + '`<collection>.saved` event, so the model never needs it',
   changeType: 'narrows a save trigger to creation or to change. A transition fires on the move INTO its target state, '
     + 'which the guard already writes, so the model never needs it',
   changedFields: 'narrows a save trigger to a change of the named fields. Same reason as changeType: the transition '

@@ -21,10 +21,6 @@ const LACUNAS_CONFERIDAS = [
   // de outros registros continua RECUSADO em vez de traduzido.
   'workflow-step\tregister-audit',
   'workflow-step\tset-variable',
-  // Quem APROVA uma transição ainda não está no vocabulário do modelo: uma regra "o gerente aprova
-  // antes de fechar" vira hoje duas transições e nenhuma tarefa. É a próxima lacuna a fechar.
-  // Esperar um evento é o equivalente de uma transição que o modelo ainda não descreve: o estado que
-  // aguarda outro registro mudar. Fica com a aprovação, na mesma fila.
   'workflow-step\tscript',
   'workflow-step\tai-detect-workflow',
   'workflow-step\tai-extract-parameters',
@@ -50,7 +46,8 @@ const LACUNAS_CONFERIDAS = [
   // Os inputs OBRIGATÓRIOS dos passos que o modelo pede e não consegue preencher.
   'step-input\tvalidate-object.validate',
 
-  // O gatilho de lista: "quando o escritório renomeia um status".
+  // Os eventos das 30 listas do KERNEL: a lista do modelo emite `<coleção>.saved`, e renomear uma opção
+  // não pede mecanismo nenhum. O caso aberto é a opção excluída, que pede construção própria (#88).
   'workflow-event\tlookup.saved',
   'workflow-event\tlookup.deleted',
 
@@ -58,8 +55,8 @@ const LACUNAS_CONFERIDAS = [
   // token que o escritório gera —, não regra de negócio que o modelo descreva.
   'workflow-event\twebhook.received',
 
-  // O gatilho de auditoria: "quando uma exclusão crítica é registrada, avise o responsável". O modelo
-  // fala de estados de registro, não da trilha que os observa.
+  // O gatilho de auditoria fica FORA do modelo: ele reage à trilha, não a um estado de registro, vê
+  // toda coleção e roda sem ator (#88).
   'workflow-event\taudit.recorded',
   'workflow-event\tmail.received',
 
@@ -143,8 +140,7 @@ const LACUNAS_CONFERIDAS = [
   'screen-property\tseed',
 
   // As propriedades da ação. `title` é a família da descrição da transição, ainda aberta: o modelo diz
-  // o que a passagem FAZ e nunca como o botão se chama. E `confirmMessage`/`danger` dependem de uma
-  // noção que o modelo não tem — "esta passagem é irreversível".
+  // o que a passagem FAZ e nunca como o botão se chama.
   'action-property\ttitle',
   'action-property\ticon',
   'action-property\tcommand',
