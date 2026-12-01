@@ -20,6 +20,21 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.307.0] — 2026-12-01
+
+- feat(authoring): the artifact plan of an extension hands out the en message bundle and a reference in every title, label, section, option and rule message, instead of raw text (#90)
+- feat(authoring): a notify effect carries the title and the body the recipient reads, and the plan hands them to the step as message references (#90)
+- feat(authoring): a passage the model calls irreversible asks before firing and is drawn as destructive, and one that another transition undoes is refused (#91)
+- feat(authoring): an entity declares the edit window after which its records freeze, and the plan warns about every passage that would still move them (#92)
+- feat(authoring): an effect updates every record of a relationship through a paged follow-up workflow, with no ceiling, instead of being refused (#93)
+- feat(authoring): a delete reaches the children a record owns through a paged follow-up workflow, on a passage or on the delete of the parent, instead of being refused (#94)
+- feat(authoring): a transition invites the guest of its record to the portal or revokes their access, and the plan hands the portal declaration back as the organization's decision (#95)
+- feat(authoring): a passage asks the person for what it needs before it fires, and the plan opens the form of the action with the answers as workflow parameters (#96)
+- feat(authoring): a state waits for someone's approval with one branch per outcome, and a passage happens when the record stays in its state too long (#97)
+- feat(authoring): two inverse passages on one action key become a switch with activeWhen, and any other shared action key is refused instead of losing a button (#98)
+- fix(authoring): a domain model that changes or deletes records of another entity is refused instead of planning a step that never says which records (#89)
+- fix(authoring): the coverage report explains the lookup and audit gaps by where they belong, instead of reasons that are no longer true (#100)
+
 #### [9.306.0] — 2026-11-30
 
 - feat(extensions): extensions install through the server — one door for the Extensions screen and, next, for CI (#59)

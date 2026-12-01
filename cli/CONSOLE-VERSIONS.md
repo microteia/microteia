@@ -22,6 +22,11 @@
 - fix(command): what was broken, and what it did to whoever hit it.
 -->
 
+#### [2.49.2] — 2026-12-01
+
+- fix(console): a deploy batch refused only to confirm a new retry policy is answered in two commands — the functions the refusal names, with --force, and the rest without it — instead of one function at a time (#83)
+- fix(console): deploy records the kernel as deployed only when every function is running, and an unreadable function list is retried and said instead of silently refusing new retry triggers (#99)
+
 #### [2.49.1] — 2026-11-27
 
 - perf(deploy): deploy Cloud Functions in batches over a single build, instead of one firebase deploy per function (#42)
