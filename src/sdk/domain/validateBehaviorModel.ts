@@ -646,6 +646,23 @@ const documentIssues = (transition: BehaviorTransition): DomainIssue[] => transi
   });
 
 /**
+ * A notificação sem texto. O passo `notify` exige título e corpo, e o modelo era mudo sobre os dois:
+ * o plano dizia "notifica" e o autor inventava a frase — fora do catálogo, e sem ninguém conferir.
+ */
+const notifyIssues = (transition: BehaviorTransition): DomainIssue[] => transition.effects
+  .filter((effect) => effect.kind === 'notify' && (effect.title === undefined || effect.message === undefined))
+  .map((effect) => make('behavior.effect.notify-text-missing', 'error', {
+    entity: transition.entity,
+    field: transition.name,
+    message: `"${transition.name}" notifies with no ${effect.title === undefined && effect.message === undefined
+      ? 'title and no body' : effect.title === undefined ? 'title' : 'body'}. The notification step requires both, and `
+      + 'they are what the recipient reads.',
+    suggestion: '{ kind: "notify", title: "Enrollment withdrawn", message: "The enrollment was withdrawn." } — in '
+      + 'English. In an extension the plan turns both into message references and puts the text in the en bundle.',
+    howToDeclareException: 'None. A notification nobody can read is not a notification.',
+  }));
+
+/**
  * Os efeitos que ALTERAM ou EXCLUEM um registro que já existe. `create-record` fica de fora: ele
  * nasce um registro novo, e não há qual escolher.
  */
@@ -737,6 +754,7 @@ const transitionIssues = (
     issues.push(...waitIssues(transition));
     issues.push(...documentIssues(transition));
     issues.push(...recordSelectorIssues(transition, handles));
+    issues.push(...notifyIssues(transition));
 
     if (transition.trigger.kind === 'date-reached') {
       const declared = [...handle.fields.entries()].filter(([, one]) => one.type === 'date').map(([key]) => key);

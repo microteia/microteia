@@ -58,6 +58,17 @@ export interface MessagePlanLookup {
   options?: { key: string; label: string }[];
 }
 
+/**
+ * O texto de um passo `notify`, pronto para a configuração dele: referência numa extensão, a frase no
+ * escritório. `effect` é a posição do efeito na transição, para quando há mais de uma notificação.
+ */
+export interface PlannedNotification {
+  transition: string;
+  effect: number;
+  title: string;
+  message: string;
+}
+
 /** Uma regra de campo que o plano propõe: a invariante de escopo `field`, com a mensagem já no lugar. */
 export interface PlannedFieldRule {
   collection: string;
@@ -79,6 +90,7 @@ export interface MessagePlanResult<L extends MessagePlanLookup> {
   lookups: L[];
   /** `null` quando o alvo não é uma extensão. */
   messages: PlannedMessages | null;
+  notifications: PlannedNotification[];
 }
 
 export const messageReference = (namespace: string, key: string): string => `@${namespace}/${key}`;
@@ -193,6 +205,29 @@ const applyFieldRules = (screenInputs: CatalogScreenInput[], rules: readonly Pla
     };
   });
 
+/**
+ * As notificações do modelo, com o texto que `text` dá a cada uma. A chave é da TRANSIÇÃO, e a segunda
+ * notificação da mesma transição ganha sufixo — `notify.<transição>-2`.
+ */
+const plannedNotifications = (
+  model: DomainModel,
+  text: (value: string, key: string, usedBy: string) => string,
+): PlannedNotification[] => (model.behavior?.transitions ?? []).flatMap((transition) => {
+  let seen = 0;
+  return transition.effects.flatMap((effect, index): PlannedNotification[] => {
+    if (effect.kind !== 'notify' || effect.title === undefined || effect.message === undefined) return [];
+    seen += 1;
+    const base = seen === 1 ? `notify.${transition.name}` : `notify.${transition.name}-${seen}`;
+    const where = `transition "${transition.name}": the notify step`;
+    return [{
+      transition: transition.name,
+      effect: index,
+      title: text(effect.title, `${base}.title`, `${where}, input title`),
+      message: text(effect.message, `${base}.message`, `${where}, input message`),
+    }];
+  });
+});
+
 const stateOf = (model: DomainModel, lookup: string): BehaviorState | undefined =>
   model.behavior?.states.find((one) => one.lookup === lookup);
 
@@ -207,7 +242,12 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
 
   if (namespace === undefined || namespace === '') {
     const literal = plannedFieldRules(model, (invariant) => invariant.message);
-    return { ...input, screenInputs: applyFieldRules(input.screenInputs, literal), messages: null };
+    return {
+      ...input,
+      screenInputs: applyFieldRules(input.screenInputs, literal),
+      messages: null,
+      notifications: plannedNotifications(model, (value) => value),
+    };
   }
 
   const ledger = messageLedger(namespace);
@@ -294,11 +334,13 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
     ));
   }
   const rules = plannedFieldRules(model, (invariant) => invariantKey.get(invariant) ?? invariant.message);
+  const notifications = plannedNotifications(model, ledger.refer);
 
   return {
     screenInputs: applyFieldRules(screenInputs, rules),
     embeds,
     lookups,
+    notifications,
     messages: {
       namespace,
       locale: DEFAULT_LOCALE,

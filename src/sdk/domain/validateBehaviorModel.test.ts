@@ -494,7 +494,7 @@ describe('esperar no meio da passagem — o efeito wait', () => {
     effects: [
       { kind: 'create-record', entity: 'FinancialEntry', field: 'amount', value: 'total' },
       { kind: 'wait', duration: '2d' },
-      { kind: 'notify' },
+      { kind: 'notify', title: 'Payment due', message: 'The payment is due.' },
     ],
     ...patch,
   }));
@@ -575,6 +575,28 @@ describe('gerar documento na passagem — o efeito generate-document', () => {
       .toEqual(['behavior.effect.document-unsupported']);
     expect(documentCodes(generating({}, { template: 'invoice-pdf', entity: 'FinancialEntry' })))
       .toEqual(['behavior.effect.document-unsupported']);
+  });
+});
+
+describe('a notificação diz o que diz — título e corpo (#90)', () => {
+  const notifying = (effect: Record<string, unknown>) =>
+    withBehavior((behavior) => replaceTransition(behavior, 'cancel-invoiced', {
+      effects: [{ kind: 'notify', ...effect } as BehaviorTransition['effects'][number]],
+    }));
+  const textIssues = (model: DomainModel) =>
+    check(model).issues.filter((one) => one.code === 'behavior.effect.notify-text-missing');
+
+  it('recusa a notificação sem título, sem corpo, ou sem os dois', () => {
+    for (const effect of [{}, { title: 'Cancelled' }, { message: 'The sale was cancelled.' }]) {
+      const issues = textIssues(notifying(effect));
+      expect(issues.map((one) => `${one.severity} @ ${one.entity}.${one.field}`), JSON.stringify(effect))
+        .toEqual(['error @ Sale.cancel-invoiced']);
+    }
+  });
+
+  it('aceita a notificação com os dois', () => {
+    expect(textIssues(notifying({ title: 'Cancelled', message: 'The sale was cancelled.' }))).toEqual([]);
+    expect(textIssues(salesBehaviorModel())).toEqual([]);
   });
 });
 

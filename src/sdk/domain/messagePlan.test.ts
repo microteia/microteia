@@ -83,6 +83,36 @@ describe('o plano de uma extensão entrega o pacote en e só referências (#90)'
   });
 });
 
+describe('o texto da notificação (#90, fase 2)', () => {
+  it('vira referência para o passo notify, com o texto no pacote en', () => {
+    const plan = buildArtifactPlan(salesBehaviorModel(), EMPTY);
+    expect(plan.notifications).toEqual([{
+      transition: 'cancel-invoiced',
+      effect: 0,
+      title: `@${NS}/notify.cancel-invoiced.title`,
+      message: `@${NS}/notify.cancel-invoiced.message`,
+    }]);
+    expect(textOf(plan, 'notify.cancel-invoiced.title')).toBe('Invoiced sale cancelled');
+    expect(textOf(plan, 'notify.cancel-invoiced.message')).toBe('An invoiced sale was cancelled.');
+  });
+
+  it('a segunda notificação da mesma transição ganha sufixo, e nunca divide a chave da primeira', () => {
+    const model = salesBehaviorModel();
+    const cancel = model.behavior?.transitions.find((one) => one.name === 'cancel-invoiced');
+    if (cancel) cancel.effects = [...cancel.effects, { kind: 'notify', title: 'Refund', message: 'Refund the customer.' }];
+    const plan = buildArtifactPlan(model, EMPTY);
+    expect(plan.notifications.map((one) => [one.effect, one.title])).toEqual([
+      [0, `@${NS}/notify.cancel-invoiced.title`],
+      [1, `@${NS}/notify.cancel-invoiced-2.title`],
+    ]);
+  });
+
+  it('no escritório, a frase vai como está', () => {
+    const plan = buildArtifactPlan({ ...salesBehaviorModel(), target: 'screenDefinitions', extensionId: undefined }, EMPTY);
+    expect(plan.notifications[0]?.title).toBe('Invoiced sale cancelled');
+  });
+});
+
 describe('o nome da entidade', () => {
   const withLabels = (label?: string, labelPlural?: string): DomainModel => {
     const model = salesModel();

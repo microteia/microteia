@@ -136,8 +136,8 @@ const stepItems = (): CoverageItem[] => {
 const STEP_INPUT_REACH: Record<string, string | null> = {
   'upsert.upsert': null,
   'remove.remove': null,
-  'notify.title': null,
-  'notify.message': null,
+  'notify.title': 'effect "notify" (title) — a message reference in an extension',
+  'notify.message': 'effect "notify" (message) — a message reference in an extension',
   'validate-object.validate': null,
   'call-workflow.targetWorkflowId': 'effect "call-automation" (target)',
   'render-document.templateKey': 'effect "generate-document" (template)',
@@ -152,10 +152,6 @@ const STEP_INPUT_NOTES: Record<string, string> = {
     + 'it", and the plan cannot write the step without a person choosing',
   'remove.remove': 'a RemoveStepConfig: which records go. Same gap as the upsert, and worse — a delete with the wrong '
     + 'selector is not recoverable',
-  'notify.title': 'the title a person reads. The model has no text for it, and it is user-visible text, so it also has '
-    + 'to travel through the message catalog',
-  'notify.message': 'the body a person reads. Same as the title: the effect "notify" says a notification happens and '
-    + 'nothing about what it says',
   'validate-object.validate': 'a ValidateStepConfig: which object, against which schema. The record-scope invariant '
     + 'carries the expression, not the object to validate',
 };

@@ -309,7 +309,7 @@ export const salesBehaviorModel = (): DomainModel => {
           guard: { expression: 'hasPermission("sales.cancel")' },
           actor: 'the manager',
           permission: 'sales.cancel',
-          effects: [{ kind: 'notify' }],
+          effects: [{ kind: 'notify', title: 'Invoiced sale cancelled', message: 'An invoiced sale was cancelled.' }],
         },
       ],
       invariants: [

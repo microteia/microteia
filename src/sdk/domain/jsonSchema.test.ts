@@ -12,6 +12,8 @@ const EFFECT_PROPERTIES: Record<keyof BehaviorEffect, true> = {
   duration: true,
   template: true,
   output: true,
+  title: true,
+  message: true,
 };
 
 describe('domainModelJsonSchema — o esquema que o agente segue', () => {

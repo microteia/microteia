@@ -172,8 +172,9 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
   {
     concern: 'effect',
     declares: 'notify',
-    mechanism: 'the notification step',
-    declaredAs: "a step { stepDefinitionId: 'notify' }",
+    mechanism: 'the notification step, with the title and the body the recipient reads',
+    declaredAs: "a step { stepDefinitionId: 'notify', configuration: { title, message } } — in an extension both are "
+      + 'message references, translated for each recipient',
     stepIds: ['notify'],
     supported: true,
   },

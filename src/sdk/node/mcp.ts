@@ -939,6 +939,8 @@ const TOOLS: ToolDefinition[] = [
         // O pacote `en`: o texto do modelo, cada linha com a chave e onde a referência entra. Sem ele, quem
         // escreve o `plugin.ts` inventaria as chaves de novo — e a versão seguinte, outras.
         messages: plan.messages ?? undefined,
+        // O texto de cada notificação, já na forma da configuração do passo — `title` e `message`.
+        notifications: plan.notifications.length > 0 ? plan.notifications : undefined,
         // O PLANO DE TELAS. Ele vem por regra, e as regras viajam com ele: quem lê o plano tem de poder
         // conferir a decisão contra a regra que a produziu, em vez de confiar nela.
         screenPlan: {
@@ -1012,6 +1014,11 @@ const TOOLS: ToolDefinition[] = [
                 + '`messages.entries` as the `en` bundle exactly as listed — the key as it is — and copy each reference '
                 + 'verbatim; never put the text back in its place. Other languages are more bundles with the same keys '
                 + '(`messages.translations`).']),
+            ...(plan.notifications.length === 0
+              ? []
+              : ['Each notify step takes its `title` and `message` from `notifications`, matched by transition and by the '
+                + 'position of the effect. The recipients are yours to declare: the model says what the notification says, '
+                + 'not who receives it.']),
             'The relationship is already resolved above — refEntity, parentEntity, parentFieldKey and parentRelation. '
             + 'Do not read it again from the model; that is how two readings start to disagree.',
             'Copy each screen\'s `sourceId` from the screen plan verbatim, and never recompute one: it is how an '

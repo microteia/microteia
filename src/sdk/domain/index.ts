@@ -126,7 +126,7 @@ export type {
   PlannedScreen,
 } from './artifactPlan';
 export { applyPlanToCatalog, buildArtifactPlan } from './artifactPlan';
-export type { PlannedMessage, PlannedMessages } from './messagePlan';
+export type { PlannedMessage, PlannedMessages, PlannedNotification } from './messagePlan';
 
 export type {
   ActionPlacement,

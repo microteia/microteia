@@ -619,6 +619,7 @@ export type {
   PlannedMessage,
   PlannedMessages,
   PlannedMigration,
+  PlannedNotification,
   PlannedScreen,
   RelationshipStorage,
   RelationshipType,

@@ -204,7 +204,7 @@ export const supportModel = (): DomainModel => ({
         from: 'resolved',
         to: 'closed',
         trigger: { kind: 'user-action', action: 'close-ticket' },
-        effects: [{ kind: 'notify' }],
+        effects: [{ kind: 'notify', title: 'Ticket closed', message: 'Your ticket was resolved and closed.' }],
       },
     ],
     invariants: [
@@ -386,7 +386,7 @@ export const clinicModel = (): DomainModel => ({
         from: 'confirmed',
         to: 'attended',
         trigger: { kind: 'user-action', action: 'attend-appointment' },
-        effects: [{ kind: 'notify' }],
+        effects: [{ kind: 'notify', title: 'Appointment attended', message: 'The patient attended the appointment.' }],
       },
       {
         name: 'cancel-scheduled',
@@ -406,7 +406,7 @@ export const clinicModel = (): DomainModel => ({
         trigger: { kind: 'user-action', action: 'cancel-confirmed-appointment' },
         actor: 'the front desk',
         permission: 'appointments.update',
-        effects: [{ kind: 'notify' }],
+        effects: [{ kind: 'notify', title: 'Appointment cancelled', message: 'A confirmed appointment was cancelled.' }],
       },
     ],
     invariants: [
@@ -577,7 +577,7 @@ export const schoolModel = (): DomainModel => ({
         from: 'active',
         to: 'withdrawn',
         trigger: { kind: 'user-action', action: 'withdraw-enrollment' },
-        effects: [{ kind: 'notify' }],
+        effects: [{ kind: 'notify', title: 'Enrollment withdrawn', message: 'The enrollment was withdrawn.' }],
       },
       {
         name: 'complete',

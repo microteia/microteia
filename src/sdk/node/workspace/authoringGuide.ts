@@ -2395,7 +2395,8 @@ comes from the structure (\`screen.<collection>.singular\`, \`field.<collection>
 cost the translations; a reference your package already declares is kept as it is. Declare \`messages.entries\` as
 the \`en\` bundle and copy the references verbatim. Other languages are more bundles with the same keys — the plan
 does not translate. A field invariant arrives as the field's \`validate\`, with the reference in place of the
-sentence.
+sentence. A \`notify\` effect carries its \`title\` and \`message\` — both required — and the plan answers them in
+\`notifications\`, ready for the step's configuration; who receives it stays yours to declare.
 
 ### 8.1 Declaring one
 

@@ -365,6 +365,8 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           description: 'kind "generate-document": the key of the document template filled with the record of the transition.',
         },
         output: { enum: [...DOCUMENT_EFFECT_OUTPUTS], description: 'kind "generate-document": the file produced. Default: pdf.' },
+        title: { type: 'string', description: 'kind "notify": the title the recipient reads, in English. Required.' },
+        message: { type: 'string', description: 'kind "notify": the body the recipient reads, in English. Required.' },
       },
     },
     invariant: {

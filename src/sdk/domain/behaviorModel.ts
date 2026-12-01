@@ -185,6 +185,12 @@ export interface BehaviorEffect {
   template?: string;
   /** `generate-document`: `pdf` (padrão) ou `docx`. */
   output?: string;
+  /**
+   * `notify`: o título e o corpo que o destinatário lê, em inglês. O passo exige os dois; numa
+   * extensão eles viram referência e o texto vai para o pacote `en`.
+   */
+  title?: string;
+  message?: string;
 }
 
 export interface BehaviorTransition {
@@ -398,6 +404,8 @@ const readEffect = (raw: unknown, name: string, issues: DomainIssue[]): Behavior
   if (str(raw.duration) !== undefined) effect.duration = str(raw.duration) as string;
   if (str(raw.template) !== undefined) effect.template = str(raw.template) as string;
   if (str(raw.output) !== undefined) effect.output = str(raw.output) as string;
+  if (str(raw.title) !== undefined) effect.title = str(raw.title) as string;
+  if (str(raw.message) !== undefined) effect.message = str(raw.message) as string;
   if (isRecord(raw.aggregation)) {
     const from = str(raw.aggregation.from);
     const via = str(raw.aggregation.via);
