@@ -135,7 +135,7 @@ const stepItems = (): CoverageItem[] => {
  */
 const STEP_INPUT_REACH: Record<string, string | null> = {
   'upsert.upsert': 'effect "update-record" with `via` — the follow-up workflow\'s map + upsert, per record of the relationship',
-  'remove.remove': null,
+  'remove.remove': 'effect "delete-record" with `via` — the follow-up workflow\'s remove, per owned record of the relationship',
   'notify.title': 'effect "notify" (title) — a message reference in an extension',
   'notify.message': 'effect "notify" (message) — a message reference in an extension',
   'validate-object.validate': null,
@@ -147,8 +147,6 @@ const STEP_INPUT_REACH: Record<string, string | null> = {
 };
 
 const STEP_INPUT_NOTES: Record<string, string> = {
-  'remove.remove': 'a RemoveStepConfig: which records go. The update already says it with `via`; the delete waits on '
-    + 'purpose, because a delete with the wrong selector is not recoverable',
   'validate-object.validate': 'a ValidateStepConfig: which object, against which schema. The record-scope invariant '
     + 'carries the expression, not the object to validate',
 };

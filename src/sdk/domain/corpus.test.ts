@@ -261,6 +261,26 @@ describe('o que parece defeito e não é', () => {
     expect(errors[0].message).toContain('WHICH');
   });
 
+  /**
+   * O filho que o registro POSSUI vai junto (#94): o procedimento planejado sai com o cancelamento do
+   * atendimento, e a interação sai com a exclusão do chamado — a cascata que `onDelete` não tem.
+   */
+  it('a exclusão dos filhos possuídos vira fluxo de acompanhamento, e o botão que a dispara é destrutivo', () => {
+    const clinic = validateDomainModel(clinicModel(), CATALOG);
+    const cancel = clinic.transitions.find((one) => one.transition.name === 'cancel-scheduled');
+    expect(cancel?.followUps?.map((one) => `${one.kind} ${one.entity} on ${one.eventName}: ${one.body.join(',')}`))
+      .toEqual(['delete AppointmentProcedure on appointments.saved: remove']);
+    const action = buildArtifactPlan(clinicModel(), CATALOG).screenPlan.screens
+      .flatMap((screen) => screen.actions).find((one) => one.transition === 'cancel-scheduled');
+    expect(action?.danger).toBe(true);
+    expect(action?.confirmMessage).toBe('@com.example.clinic/action.cancel-appointment.confirm');
+
+    const support = validateDomainModel(supportModel(), CATALOG);
+    const discard = support.transitions.find((one) => one.transition.name === 'discard-new');
+    expect(discard?.followUps?.map((one) => `${one.kind} ${one.entity} on ${one.eventName} if ${one.workflowCondition}`))
+      .toEqual(['delete Interaction on tickets.deleted if event.status == "new"']);
+  });
+
   it('a invariante que BLOQUEIA, pendurada num gesto, passa — é o único lugar onde ela cabe', () => {
     for (const model of [supportModel, clinicModel, schoolModel]) {
       const result = validateDomainModel(model(), CATALOG);

@@ -169,9 +169,22 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
     concern: 'effect',
     declares: 'delete-record',
     mechanism: 'the data step that removes ONE record, by id: the record of the transition. Another entity\'s '
-      + 'records are refused — the model cannot say which, and a wrong delete cannot be undone',
+      + 'records only go with `via`, below — a wrong delete cannot be undone',
     declaredAs: "a step { stepDefinitionId: 'remove' } with a RemoveStepConfig",
     stepIds: ['remove'],
+    supported: true,
+  },
+  {
+    concern: 'effect',
+    declares: 'delete-record with via',
+    mechanism: 'the same FOLLOW-UP workflow as the update with `via`, removing each record instead of writing it — and only '
+      + 'for a child the record OWNS (a composition relationship). On a passage it follows the save into `to`; on a '
+      + 'delete trigger it follows the delete, which is the cascade. A person\'s gesture must ask first (`confirm`)',
+    declaredAs: "workflows: [{ eventName: '<collection>.saved' (or '<collection>.deleted', condition 'event.<state> == "
+      + "\"<from>\"'), steps: [{ type: 'Loop', loop: { query: { spec: { table, where: [{ path: <via>, op: 'eq', value: "
+      + "{ kind: 'Event', path: 'id' } }, ...where], limit, projections: [] }, pageSize }, body: [remove { table, id: "
+      + `<the item's id> }] } }] }] — and the package requires kernel ^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}`,
+    stepIds: ['Loop', 'remove'],
     supported: true,
   },
   {
@@ -393,13 +406,16 @@ export interface MappedTransition {
 /**
  * O fluxo que alcança OS registros de uma relação. Ele escuta a gravação do registro da transição
  * quando o estado faz EXATAMENTE esta passagem — `old` no `from`, agora no `to` —, então outra transição
- * para o mesmo destino não o dispara, e gravar de novo no destino também não.
+ * para o mesmo destino não o dispara, e gravar de novo no destino também não. Na transição disparada
+ * pela EXCLUSÃO, escuta a exclusão: o payload é a imagem anterior, e o estado lido é o `from`.
  */
 export interface FollowUpWorkflow {
   /** A posição do efeito na transição. */
   effect: number;
   /** A entidade alcançada. */
   entity: string;
+  /** `update` grava em cada registro; `delete` remove cada um. */
+  kind: 'update' | 'delete';
   eventName: string;
   workflowCondition: string;
   /** A consulta paginada: só igualdades, que descem ao banco e paginam pelo id, sem índice composto. */
@@ -408,8 +424,8 @@ export interface FollowUpWorkflow {
     where: { path: string; op: 'eq'; value: string }[];
     pageSize: number;
   };
-  /** O que cada registro recebe. */
-  set: { field: string; value: string };
+  /** Só em `update`: o que cada registro recebe. */
+  set?: { field: string; value: string };
   steps: string[];
   body: string[];
   requiresKernel: string;
@@ -424,12 +440,17 @@ export const followUpOf = (
   targetCollection: string,
 ): FollowUpWorkflow => {
   const effect = transition.effects[effectIndex];
+  const removes = effect.kind === 'delete-record';
+  const onDelete = transition.trigger.kind === 'entity-event' && transition.trigger.event === 'deleted';
   return {
     effect: effectIndex,
     entity: effectEntity(effect, transition),
-    eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
-    workflowCondition: `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.to}" and `
-      + `${WORKFLOW_EVENT_ROOT}.old.${stateField} == "${transition.from}"`,
+    kind: removes ? 'delete' : 'update',
+    eventName: `${collection}.${ENTITY_EVENT_ACTIONS[onDelete ? 1 : 0]}`,
+    workflowCondition: onDelete
+      ? `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.from}"`
+      : `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.to}" and `
+        + `${WORKFLOW_EVENT_ROOT}.old.${stateField} == "${transition.from}"`,
     loop: {
       table: targetCollection,
       where: [
@@ -438,9 +459,11 @@ export const followUpOf = (
       ],
       pageSize: PAGED_LOOP_DEFAULT_PAGE_SIZE,
     },
-    set: { field: effect.field ?? '', value: effect.value ?? '' },
+    ...(removes ? {} : { set: { field: effect.field ?? '', value: effect.value ?? '' } }),
     steps: [CONTROL_STEP_TYPES[1]],
-    body: ['map', 'upsert'],
+    // O id de cada registro vem do item do laço; a página seguinte começa depois do último id, então
+    // remover dentro da página não desloca nada.
+    body: removes ? ['remove'] : ['map', 'upsert'],
     requiresKernel: WORKFLOW_PAGED_LOOP_SINCE_KERNEL,
   };
 };

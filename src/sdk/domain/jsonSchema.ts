@@ -375,9 +375,8 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         kind: { enum: [...EFFECT_KINDS] },
         entity: {
           type: 'string',
-          description: 'The entity touched. Omitted = the entity of the transition. Only kind "create-record" may name '
-            + 'another entity: set-field, update-record and delete-record act on the record of the transition, because '
-            + 'the model cannot say WHICH record of another entity.',
+          description: 'The entity touched. Omitted = the entity of the transition. Kind "create-record" may name '
+            + 'another entity; update-record and delete-record only with `via`, which says WHICH records; set-field never.',
         },
         field: { type: 'string' },
         value: { type: 'string', description: 'The value or expression written. On kind "total" it is an ERROR: a total is not an expression.' },
@@ -393,9 +392,11 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         message: { type: 'string', description: 'kind "notify": the body the recipient reads, in English. Required.' },
         via: {
           type: 'string',
-          description: 'kind "update-record" on ANOTHER entity: the reference field of that entity that points at the record '
-            + 'of the transition — "every Enrollment whose classId is this class". It becomes a follow-up workflow that pages '
-            + 'through them, with no ceiling. Without it, updating another entity is refused: nothing says which records.',
+          description: 'kind "update-record" or "delete-record" on ANOTHER entity: the reference field of that entity that '
+            + 'points at the record of the transition — "every Enrollment whose classId is this class". It becomes a '
+            + 'follow-up workflow that pages through them, with no ceiling. A delete only reaches a COMPOSITION child, and '
+            + 'a person\'s gesture that deletes must declare `confirm`; on a delete trigger it is the cascade. Without it, '
+            + 'touching another entity is refused: nothing says which records.',
         },
         where: {
           type: 'object',
@@ -481,7 +482,8 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         onDelete: {
           enum: [...DELETE_SEMANTICS],
           description: 'What happens to the other side. "orphan" is what this platform does; "unlink" is expressible on an optional link. '
-            + '"cascade" and "restrict" have NO mechanism here and are refused — the replacement is a workflow on the deletion event.',
+            + '"cascade" and "restrict" have NO mechanism here and are refused — the cascade is said in behavior: a transition '
+            + 'on the delete of the parent with { kind: "delete-record", via } over a composition child.',
         },
         attributes: {
           type: 'array',

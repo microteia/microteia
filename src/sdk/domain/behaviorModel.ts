@@ -192,8 +192,9 @@ export interface BehaviorEffect {
   title?: string;
   message?: string;
   /**
-   * `update-record` em OUTRA entidade: o campo de referência dela que aponta para o registro da
-   * transição — o mesmo `via` do agregado. É o que diz QUAIS registros: os que apontam para este.
+   * `update-record` ou `delete-record` em OUTRA entidade: o campo de referência dela que aponta para o
+   * registro da transição — o mesmo `via` do agregado. É o que diz QUAIS registros: os que apontam para
+   * este. Na exclusão, só vale para o filho que o registro POSSUI (`composition`).
    */
   via?: string;
   /** Com `via`: o recorte por valor fixo, campo → valor, só igualdade. */
@@ -201,7 +202,8 @@ export interface BehaviorEffect {
 }
 
 /** O efeito que alcança os registros de uma relação — vira um fluxo de acompanhamento, não um passo. */
-export const isFanOut = (effect: BehaviorEffect): boolean => effect.kind === 'update-record' && effect.via !== undefined;
+export const isFanOut = (effect: BehaviorEffect): boolean =>
+  (effect.kind === 'update-record' || effect.kind === 'delete-record') && effect.via !== undefined;
 
 export interface BehaviorTransition {
   /** Obrigatório: é por ele que um invariante de transição e um efeito a citam. */

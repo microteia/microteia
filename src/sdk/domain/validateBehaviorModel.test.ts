@@ -598,6 +598,7 @@ describe('os registros de uma relação — update-record com via (#93)', () => 
     expect(mapped(model)?.followUps).toEqual([{
       effect: 0,
       entity: 'StockReservation',
+      kind: 'update',
       eventName: 'sales.saved',
       workflowCondition: 'event.status == "invoiced" and event.old.status == "confirmed"',
       loop: {
@@ -649,6 +650,90 @@ describe('os registros de uma relação — update-record com via (#93)', () => 
     model.entities = model.entities.map((one) => (one.name === 'StockReservation' ? { ...one, editWindow: { minutes: 60 } } : one));
     const warning = check(model).issues.find((one) => one.code === 'behavior.transition.writes-after-edit-window');
     expect(warning?.message).toContain('follow-up');
+  });
+});
+
+describe('os filhos que o registro possui — delete-record com via (#94)', () => {
+  const removing = (effect: Record<string, unknown> = {}, patch: Partial<BehaviorTransition> = {}) =>
+    withBehavior((behavior) => replaceTransition(behavior, 'cancel-draft', {
+      confirm: 'Cancel this sale? Its items will be deleted.',
+      effects: [{ kind: 'delete-record', entity: 'SaleItem', via: 'saleId', ...effect } as BehaviorTransition['effects'][number]],
+      ...patch,
+    }));
+  const fanOutErrors = (model: DomainModel) => check(model).issues.filter((one) => one.code === 'behavior.effect.fan-out-invalid');
+  const mapped = (model: DomainModel) => check(model).transitions.find((one) => one.transition.name === 'cancel-draft');
+
+  it('na passagem, acompanha a gravação e remove cada filho — fora do fluxo do botão', () => {
+    const model = removing({ where: { quantity: 1 } });
+    expect(fanOutErrors(model)).toEqual([]);
+    expect(codes(check(model).issues)).not.toContain('behavior.effect.record-unspecified');
+    expect(mapped(model)?.steps).toEqual(['upsert', 'map']);
+    expect(mapped(model)?.followUps).toEqual([{
+      effect: 0,
+      entity: 'SaleItem',
+      kind: 'delete',
+      eventName: 'sales.saved',
+      workflowCondition: 'event.status == "cancelled" and event.old.status == "draft"',
+      loop: {
+        table: 'saleItems',
+        where: [{ path: 'saleId', op: 'eq', value: 'event.id' }, { path: 'quantity', op: 'eq', value: '1' }],
+        pageSize: 50,
+      },
+      steps: ['Loop'],
+      body: ['remove'],
+      requiresKernel: '2.120.0',
+    }]);
+  });
+
+  it('na exclusão do pai, é a cascata: acompanha a exclusão, pelo estado em que ele estava', () => {
+    const model = removing({}, { confirm: undefined, from: 'draft', to: 'draft', trigger: { kind: 'entity-event', event: 'deleted' } });
+    expect(fanOutErrors(model)).toEqual([]);
+    expect(mapped(model)?.steps).toEqual([]);
+    const [followUp] = mapped(model)?.followUps ?? [];
+    expect(followUp?.eventName).toBe('sales.deleted');
+    expect(followUp?.workflowCondition).toBe('event.status == "draft"');
+  });
+
+  it('sem via, continua recusado (#89)', () => {
+    expect(codes(check(removing({ via: undefined })).issues)).toContain('behavior.effect.record-unspecified');
+  });
+
+  it('recusa o associado: ele existe por si, e o gesto dele é desvincular', () => {
+    const model = removing({ entity: 'StockReservation' });
+    const [issue] = fanOutErrors(model);
+    expect(issue?.message).toContain('not owned');
+    expect(issue?.message).toContain('update "saleId" to ""');
+  });
+
+  it('recusa o gesto de uma pessoa que apaga sem perguntar', () => {
+    expect(fanOutErrors(removing({}, { confirm: undefined }))[0]?.message).toContain('`confirm`');
+  });
+
+  it('recusa a exclusão que carrega campo ou valor', () => {
+    expect(fanOutErrors(removing({ field: 'quantity', value: '0' }))[0]?.message).toContain('writes nothing');
+  });
+
+  it('recusa o laço que não é exclusão: não há gravação no destino para acompanhar', () => {
+    expect(fanOutErrors(removing({}, { to: 'draft' }))[0]?.message).toContain('does not move');
+  });
+
+  it('a atualização continua recusada na exclusão do pai: só a exclusão a acompanha', () => {
+    const model = withBehavior((behavior) => replaceTransition(behavior, 'cancel-draft', {
+      trigger: { kind: 'entity-event', event: 'deleted' },
+      effects: [{ kind: 'update-record', entity: 'StockReservation', via: 'saleId', field: 'quantity', value: '0' }],
+    }));
+    expect(fanOutErrors(model)[0]?.message).toContain('only a delete follows it');
+  });
+
+  it('avisa só quando a janela congela também a exclusão', () => {
+    const freezing = (window: { minutes: number; delete?: boolean }) => {
+      const model = removing();
+      model.entities = model.entities.map((one) => (one.name === 'SaleItem' ? { ...one, editWindow: window } : one));
+      return check(model).issues.filter((one) => one.code === 'behavior.transition.writes-after-edit-window'
+        && one.message.includes('SaleItem'));
+    };
+    expect(freezing({ minutes: 60 })).toEqual([]);
+    expect(freezing({ minutes: 60, delete: true })[0]?.message).toContain('deletes included');
   });
 });
 

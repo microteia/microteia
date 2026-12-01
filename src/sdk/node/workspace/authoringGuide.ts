@@ -2402,6 +2402,15 @@ state makes exactly this passage (\`old\` in \`from\`, now in \`to\`), running a
 (\`loop.query\`) with a \`map\` and an \`upsert\` per record. That is the only shape with no ceiling: a button's flow
 cannot pause between pages, and a plain \`query\` stops at ${QUERY_MAX_RESULTS} records without an error.
 
+**A \`delete-record\` with \`via\` is narrower, because it cannot be undone.** Only a child the record OWNS goes
+(a \`composition\` relationship); an associated record exists on its own, and its gesture is to unlink — an
+\`update-record\` writing the reference as \`""\`. A person's gesture that deletes must declare \`confirm\`, and the
+plan draws its action with \`danger\`. The follow-up's body is a \`remove\` per record, with the id of the loop's
+item; paging by id is what keeps removing inside the loop safe. On a transition triggered by the delete of the
+parent it follows \`<collection>.deleted\` instead, reading the state the record was in — that is the cascade
+\`onDelete: "cascade"\` refuses to promise. A transition whose \`steps\` come back empty needs no workflow of its
+own: its \`followUps\` are all of it.
+
 **The text arrives as catalog, not as text.** ${MODEL_TEXT_IS_ENGLISH} For an extension the plan answers
 \`messages\`: the namespace, and one line per key with its English text and where the reference goes. Every
 title, label, section, list option and key or invariant message in the plan is already that reference. The key

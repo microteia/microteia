@@ -51,10 +51,8 @@ const LACUNAS_CONFERIDAS = [
   // quanto demora — nenhuma transição dele pede dois efeitos ao mesmo tempo.
   'workflow-step\tParallel',
 
-  // Os inputs OBRIGATÓRIOS dos passos que o modelo pede e não consegue preencher. `upsert.upsert` é o
-  // que mais dói: o efeito diz entidade, campo e valor, e nunca QUAL registro.
+  // Os inputs OBRIGATÓRIOS dos passos que o modelo pede e não consegue preencher.
   'step-input\tvalidate-object.validate',
-  'step-input\tremove.remove',
 
   // O gatilho de lista: "quando o escritório renomeia um status".
   'workflow-event\tlookup.saved',

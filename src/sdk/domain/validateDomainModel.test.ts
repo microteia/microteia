@@ -566,7 +566,9 @@ describe('semântica de exclusão que a plataforma não tem', () => {
   it('recusa "cascade" e aponta o caminho que EXISTE', () => {
     const issue = check(withDelete('cascade')).issues.find((one) => one.code === 'domain.relationship.cascade-unsupported');
     expect(issue?.severity).toBe('error');
-    expect(issue?.suggestion).toContain('"remove" step');
+    // O caminho é o efeito com `via` na exclusão do pai (#94) — não `query` + `remove`, que parava em 100.
+    expect(issue?.suggestion).toContain('"delete-record"');
+    expect(issue?.suggestion).toContain('composition');
   });
 
   it('recusa "restrict"', () => {

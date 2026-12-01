@@ -1036,7 +1036,9 @@ const TOOLS: ToolDefinition[] = [
             + 'on a gesture.',
             ...((parsed.model.behavior?.transitions ?? []).some((one) => one.effects.some((effect) => effect.via !== undefined))
               ? ['Each `followUps` entry of validate_domain_model is a workflow of its own — a paged Loop over the records of the '
-                + `relationship, never steps inside the transition's flow — and the package requires \`kernel: "^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}"\`.`]
+                + `relationship, never steps inside the transition's flow — and the package requires \`kernel: "^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}"\`. `
+                + 'A `kind: "delete"` entry removes each record with the id of the loop\'s item, and a transition whose own steps '
+                + 'are empty (a delete trigger) needs no workflow besides its followUps.']
               : []),
             ...(plan.screens.some((screen) => screen.editWindow !== undefined)
               ? [`A screen with \`editWindow\` requires \`kernel: "^${EDIT_WINDOW_SINCE_KERNEL}"\` in the manifest — an older `

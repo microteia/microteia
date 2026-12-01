@@ -16,7 +16,7 @@ import {
 } from '../../domain/schema/eventCatalog';
 import { WORKFLOW_AUDIT_EVENT } from '../../domain/schema/workflowAuditTrigger';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
-import { schoolModel } from '../domain/corpus.test-support';
+import { schoolModel, supportModel } from '../domain/corpus.test-support';
 import { createSchemaContext } from '../../domain/schema/pathResolver';
 import { DOMAIN_ISSUE_CODES, RULE_LEDGER_FILE, SCREEN_PLAN_RULES, STORAGE_MECHANISMS, coverageGaps } from '../domain';
 
@@ -559,6 +559,18 @@ describe('o servidor MCP de autoria', () => {
 
       const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model }, ROOT)) as { howToWriteIt: string[] };
       expect(plan.howToWriteIt.some((one) => one.includes('followUps') && one.includes(WORKFLOW_PAGED_LOOP_SINCE_KERNEL))).toBe(true);
+    });
+
+    /** A exclusão dos filhos possuídos (#94) chega ao agente como o mesmo fluxo, com `remove` no corpo. */
+    it('a exclusão pelo via traz o fluxo de acompanhamento que remove, e a cascata escuta a exclusão', () => {
+      const validated = JSON.parse(runMcpTool('validate_domain_model', { model: supportModel() }, ROOT)) as {
+        transitions: { reads: string; steps: string[]; followUps?: { kind: string; eventName: string; body: string[] }[] }[];
+      };
+      const discard = validated.transitions.find((one) => one.followUps?.some((follow) => follow.kind === 'delete'));
+      expect(discard?.followUps?.[0]).toMatchObject({ kind: 'delete', eventName: 'tickets.deleted', body: ['remove'] });
+
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model: supportModel() }, ROOT)) as { howToWriteIt: string[] };
+      expect(plan.howToWriteIt.some((one) => one.includes('kind: "delete"'))).toBe(true);
     });
 
     /**

@@ -8,6 +8,7 @@ import type { BusinessRule } from './businessRule';
 import { checkBusinessRule } from './businessRule';
 import type { CatalogEntity, CatalogException, CatalogScreenInput, DomainCatalog, ParentRelation } from './catalog';
 import { buildDomainCatalog, catalogEntity, collectionOfScreen, declaredScreenSourceIds, exceptionKey } from './catalog';
+import { isFanOut } from './behaviorModel';
 import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
 import { hasBlockingIssue, sortIssues } from './domainModel';
 import type { DomainIssueCode } from './detectors';
@@ -585,7 +586,10 @@ export const buildArtifactPlan = (
       ...screen,
       actions: screen.actions.map((action) => {
         const confirmMessage = texts.confirmations[action.transition];
-        const danger = transitionsByName.get(action.transition)?.irreversible === true;
+        // Apagar os filhos é destrutivo mesmo quando a passagem em si volta atrás: eles não voltam.
+        const transition = transitionsByName.get(action.transition);
+        const danger = transition?.irreversible === true
+          || (transition?.effects ?? []).some((effect) => effect.kind === 'delete-record' && isFanOut(effect));
         return {
           ...action,
           ...(confirmMessage === undefined ? {} : { confirmMessage }),

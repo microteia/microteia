@@ -206,6 +206,17 @@ export const supportModel = (): DomainModel => ({
         trigger: { kind: 'user-action', action: 'close-ticket' },
         effects: [{ kind: 'notify', title: 'Ticket closed', message: 'Your ticket was resolved and closed.' }],
       },
+      // A CASCATA (#94): `onDelete: "cascade"` não tem mecanismo; a exclusão do chamado, sim. A interação é
+      // composição do chamado, e o laço paginado a alcança toda, sem o teto de 100 de `query` + `remove`.
+      {
+        name: 'discard-new',
+        description: 'deletes the interactions of a new ticket that was deleted',
+        entity: 'Ticket',
+        from: 'new',
+        to: 'new',
+        trigger: { kind: 'entity-event', event: 'deleted' },
+        effects: [{ kind: 'delete-record', entity: 'Interaction', via: 'ticketId' }],
+      },
     ],
     invariants: [
       {
@@ -390,12 +401,14 @@ export const clinicModel = (): DomainModel => ({
       },
       {
         name: 'cancel-scheduled',
-        description: 'cancels an appointment that was only scheduled, before anyone confirmed it',
+        description: 'cancels an appointment that was only scheduled, and removes the procedures planned for it',
         entity: 'Appointment',
         from: 'scheduled',
         to: 'cancelled',
         trigger: { kind: 'user-action', action: 'cancel-appointment' },
-        effects: [],
+        // O procedimento é composição do atendimento: vai junto, e a pessoa é perguntada antes (#94).
+        confirm: 'Cancel this appointment? Its planned procedures will be deleted.',
+        effects: [{ kind: 'delete-record', entity: 'AppointmentProcedure', via: 'appointmentId' }],
       },
       {
         name: 'cancel-confirmed',

@@ -114,8 +114,9 @@ const issue = (
 
 /**
  * Semântica de exclusão. `orphan` e `unlink` mapeiam; `cascade` e `restrict` não, e a saída é dizer
- * isso com o caminho real ao lado — um workflow em `<pai>.deleted` com o passo `remove` é a forma
- * como esta plataforma apaga filho, e ela é declarável hoje.
+ * isso com o caminho real ao lado. O caminho da cascata é o efeito `delete-record` com `via` na
+ * transição disparada pela exclusão do pai: um laço paginado, sem o teto de `query` + `remove`, que
+ * parava em 100 filhos sem erro nenhum.
  */
 const deleteIssues = (relationship: DomainRelationship): DomainIssue[] => {
   const onDelete = relationship.onDelete ?? 'orphan';
@@ -141,8 +142,10 @@ const deleteIssues = (relationship: DomainRelationship): DomainIssue[] => {
     `onDelete: "${onDelete}" has no mechanism on this platform. Deleting a record removes its own notes and documents `
     + 'and nothing else — there is no cascade and no referential restriction between business entities.',
     onDelete === 'cascade'
-      ? `Declare onDelete: "orphan" and, if the children must really go, add a workflow on "<${relationship.targetEntity} collection>.deleted" `
-        + 'with a "query" step over the children and a "remove" step. That is how this platform deletes a dependent record, and it is declarable today.'
+      ? `Declare onDelete: "orphan" and, if the children must really go, declare it in behavior: a transition of `
+        + `"${relationship.targetEntity}" triggered by { kind: "entity-event", event: "deleted" } with the effect { kind: `
+        + `"delete-record", entity: "${relationship.sourceEntity}", via: "${relationship.sourceField}" } — the relationship `
+        + 'must be a composition. It becomes a follow-up workflow that pages through every child, with no ceiling.'
       : `Declare onDelete: "orphan". To stop the deletion, put the check where deletions happen: an action with a "hiddenWhen" expression, `
         + 'or a workflow that recreates/alerts. The kernel has no referential restriction to hang this on.',
     'None. This is not a policy — the mechanism does not exist, and a plan that accepted it would promise something nothing executes.',

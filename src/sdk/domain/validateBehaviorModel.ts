@@ -744,13 +744,15 @@ const editWindowIssues = (
   // seja qual for o gatilho da transição.
   const fanOut = transition.effects.filter(isFanOut).flatMap((effect): DomainIssue[] => {
     const handle = handles.get(effectEntity(effect, transition));
-    if (handle?.editWindow === undefined) return [];
+    const removes = effect.kind === 'delete-record';
+    if (handle?.editWindow === undefined || (removes && handle.editWindow.delete !== true)) return [];
     return [make('behavior.transition.writes-after-edit-window', 'warning', {
       entity: transition.entity,
       field: transition.name,
-      message: `"${transition.name}" updates every "${handle.name}" of the record through "${effect.via}", and those `
-        + `records freeze ${handle.editWindow.minutes} minute(s) after they are created. The follow-up workflow writes `
-        + 'the old ones too, and each write past its window is refused.',
+      message: `"${transition.name}" ${removes ? 'deletes' : 'updates'} every "${handle.name}" of the record through `
+        + `"${effect.via}", and those records freeze ${handle.editWindow.minutes} minute(s) after they are created`
+        + `${removes ? ', deletes included' : ''}. The follow-up workflow reaches the old ones too, and each `
+        + `${removes ? 'delete' : 'write'} past its window is refused.`,
       suggestion: 'If only fresh records are meant, narrow them; if all of them are, the state does not belong on a '
         + 'record that freezes — put it on a record of its own, or drop the window.',
       howToDeclareException: 'None needed when every record reached is still inside its window.',
@@ -793,6 +795,10 @@ const isLiteral = (value: string): boolean =>
  * declara é um campo de texto com cara de vínculo. O `where` só recorta por igualdade — é o que desce ao
  * banco e pagina pelo id sem índice composto. O valor é literal: dentro do laço, nem o registro da
  * transição nem o alcançado estão no escopo de uma expressão que o modelo escreveu para outro lugar.
+ *
+ * A EXCLUSÃO é mais estreita que a atualização, porque não tem volta: só o filho que o registro possui
+ * (`composition`) — o associado existe por si, e o gesto dele é desvincular —, e o gesto de uma pessoa
+ * pergunta antes. Ela é a única que segue a exclusão do pai: é a cascata, que `onDelete` não tem.
  */
 const fanOutIssues = (
   transition: BehaviorTransition,
@@ -805,13 +811,18 @@ const fanOutIssues = (
   const handle = handles.get(target);
   if (handle === undefined) return [];
   const own = handles.get(transition.entity);
+  const removes = effect.kind === 'delete-record';
+  const onDelete = transition.trigger.kind === 'entity-event' && transition.trigger.event === 'deleted';
   const problems: string[] = [];
 
-  const declared = relationships.map(canonicalRelationship).some((one) =>
+  const declared = relationships.map(canonicalRelationship).find((one) =>
     handles.get(one.sourceEntity) === handle && handles.get(one.targetEntity) === own && one.sourceField === effect.via);
-  if (!declared) {
+  if (declared === undefined) {
     problems.push(`"${effect.via}" is not a declared relationship from "${handle.name}" to "${transition.entity}" — the `
       + 'reference that says which records are this one\'s');
+  } else if (removes && declared.ownership !== 'composition') {
+    problems.push(`"${handle.name}" is associated with "${transition.entity}", not owned by it: it exists on its own, and `
+      + `only a composition child goes with its parent. To detach them, update "${effect.via}" to "" instead`);
   }
   const state = behavior.states.find((one) => handles.get(one.entity) === handle);
   for (const [field, value] of Object.entries(effect.where ?? {})) {
@@ -820,23 +831,32 @@ const fanOutIssues = (
       problems.push(`"where" asks for ${field} "${String(value)}", which is not one of its keys (${state.options.map((one) => one.key).join(', ')})`);
     }
   }
-  if (effect.field === undefined || effect.value === undefined) problems.push('it says no field and value to write');
+  if (removes) {
+    if (effect.field !== undefined || effect.value !== undefined) problems.push('a delete writes nothing, and it carries a field or a value');
+    if (transition.trigger.kind === 'user-action' && transition.confirm === undefined) {
+      problems.push('a person presses it and nothing asks before the records are deleted — declare `confirm`');
+    }
+  } else if (effect.field === undefined || effect.value === undefined) problems.push('it says no field and value to write');
   else if (!isLiteral(effect.value)) {
     problems.push(`the value "${effect.value}" is an expression; inside the loop only a literal is in scope — "completed", 0, true`);
   }
-  if (isSelfLoop(transition)) problems.push('the passage does not move the state, so there is no save into "to" to follow');
-  if (transition.trigger.kind === 'entity-event' && transition.trigger.event === 'deleted') {
-    problems.push('the trigger is a delete, so there is no save into "to" to follow');
-  }
+  if (onDelete) {
+    if (!removes) problems.push('the trigger is a delete, so there is no save into "to" to follow — only a delete follows it');
+  } else if (isSelfLoop(transition)) problems.push('the passage does not move the state, so there is no save into "to" to follow');
   if (problems.length === 0) return [];
   return [make('behavior.effect.fan-out-invalid', 'error', {
     entity: transition.entity,
     field: transition.name,
-    message: `"${transition.name}" updates the "${handle.name}" records of "${transition.entity}" through "${effect.via}", and `
-      + `${problems.join('; ')}.`,
-    suggestion: `{ kind: "update-record", entity: "${handle.name}", via: "<the reference field of ${handle.name} that points at `
-      + `${transition.entity}>", where: { <field>: <fixed value> }, field: "<field>", value: "<a literal>" } on a passage that `
-      + 'moves the state. It becomes a follow-up workflow that pages through every one of them.',
+    message: `"${transition.name}" ${removes ? 'deletes' : 'updates'} the "${handle.name}" records of "${transition.entity}" `
+      + `through "${effect.via}", and ${problems.join('; ')}.`,
+    suggestion: removes
+      ? `{ kind: "delete-record", entity: "${handle.name}", via: "<the reference field of ${handle.name} that points at `
+        + `${transition.entity}>", where: { <field>: <fixed value> } } — ${handle.name} declared as a composition child of `
+        + `${transition.entity}, on a passage that moves the state (with \`confirm\` when a person presses it) or on the `
+        + `delete of ${transition.entity}. It becomes a follow-up workflow that removes every one of them.`
+      : `{ kind: "update-record", entity: "${handle.name}", via: "<the reference field of ${handle.name} that points at `
+        + `${transition.entity}>", where: { <field>: <fixed value> }, field: "<field>", value: "<a literal>" } on a passage `
+        + 'that moves the state. It becomes a follow-up workflow that pages through every one of them.',
     howToDeclareException: 'None that the model can express. Anything else is a workflow written by hand.',
   })];
 });
@@ -893,12 +913,12 @@ const recordSelectorIssues = (
           + `way to say WHICH ones. The ${removes ? 'remove' : 'upsert'} step addresses one record by id, so the plan `
           + `would leave the selector to whoever writes the package${removes ? ' — and a delete with the wrong selector '
             + 'cannot be undone' : ''}.`,
-        suggestion: `Declare the ${effect.kind} on a transition of "${target.name}" itself, triggered by what happens to `
-          + 'it. A number kept over the children is an aggregation on the parent, not an effect. "Every record of this '
-          + 'one" (a query over the relationship plus a loop) is not in the vocabulary yet; write it by hand in the '
-          + 'package, outside the model.',
-        howToDeclareException: 'None. create-record is the only effect that may name another entity: it creates a new '
-          + 'record, so there is none to choose.',
+        suggestion: `When it is "every ${target.name} of this ${transition.entity}", say so with \`via\`: the reference `
+          + `field of ${target.name} that points here${removes ? ' — for a delete, only on a composition child' : ''}. `
+          + `Otherwise declare the ${effect.kind} on a transition of "${target.name}" itself, triggered by what happens `
+          + 'to it. A number kept over the children is an aggregation on the parent, not an effect.',
+        howToDeclareException: 'None. Without `via`, create-record is the only effect that may name another entity: it '
+          + 'creates a new record, so there is none to choose.',
       })];
     });
 };
