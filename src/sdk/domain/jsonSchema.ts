@@ -337,6 +337,17 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           description: 'The permission identifier, never a role. Only answerable on a user-action trigger: with no actor, '
             + 'hasPermission answers false.',
         },
+        irreversible: {
+          type: 'boolean',
+          description: 'The passage cannot be undone: no chain of transitions leads from `to` back to `from`. Not the same as '
+            + '`terminal`, which only says a state has no way out. The button asks first (`confirm`, required) and is drawn '
+            + 'as destructive. Only on a user-action trigger.',
+        },
+        confirm: {
+          type: 'string',
+          description: 'The question the button asks before firing, in English. Allowed without `irreversible`. Only on a '
+            + 'user-action trigger: nobody is there to answer a save or a clock.',
+        },
       },
     },
     effect: {

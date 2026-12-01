@@ -224,6 +224,14 @@ export interface BehaviorTransition {
   actor?: string;
   /** O identificador da permissão (`recurso.acao`), nunca o de um perfil. */
   permission?: string;
+  /**
+   * A passagem NÃO se desfaz: nenhuma cadeia de transições leva de `to` de volta a `from`. Não é o
+   * mesmo que `terminal` — aquele diz que o estado não tem saída; este, que o gesto pede confirmação e
+   * aparece como destrutivo. Exige `confirm`, e só existe num gesto de pessoa.
+   */
+  irreversible?: boolean;
+  /** A pergunta que o botão faz antes de disparar, em inglês. Sozinha, sem `irreversible`, também vale. */
+  confirm?: string;
 }
 
 export interface BehaviorInvariant {
@@ -462,6 +470,8 @@ const readTransition = (raw: unknown, issues: DomainIssue[]): BehaviorTransition
   if (str(raw.description) !== undefined) transition.description = str(raw.description) as string;
   if (str(raw.actor) !== undefined) transition.actor = str(raw.actor) as string;
   if (str(raw.permission) !== undefined) transition.permission = str(raw.permission) as string;
+  if (raw.irreversible === true) transition.irreversible = true;
+  if (str(raw.confirm) !== undefined) transition.confirm = str(raw.confirm) as string;
   return transition;
 };
 

@@ -414,10 +414,10 @@ const ACTION_REACH: Record<keyof ActionModuleTemplate, string | null> = {
   hiddenWhen: 'the permission the transition asks for',
   disabledWhen: 'the transition\'s `from` plus every invariant with enforcement "blocks"',
   activeWhen: null,
-  confirmMessage: null,
+  confirmMessage: 'transition.confirm — a message reference in an extension',
   promptParameters: null,
   parameterDefaults: null,
-  danger: null,
+  danger: 'transition.irreversible',
   enabled: 'plan.deactivations',
   order: null,
   ownerPluginIds: null,
@@ -433,12 +433,9 @@ const ACTION_NOTES: Record<string, string> = {
     + 'means this, and the model reads it as a transition',
   activeWhen: 'turns the button into a switch showing the current state. A two-state rule ("active/inactive") is '
     + 'exactly this, and the model produces two transitions and two buttons instead',
-  confirmMessage: 'asks before firing. Every irreversible passage wants one, and the model cannot say a passage is '
-    + 'irreversible — `terminal` says a state has no way out, which is not the same thing',
   promptParameters: 'asks the person for the flow\'s parameters first. The model declares no parameter of a passage',
   parameterDefaults: 'pre-fills the form promptParameters opens, by expression — and only that form: without it the '
     + 'map is never evaluated. The record of the button needs neither, it always reaches the flow as recordId',
-  danger: 'draws the button as destructive. A visual consequence of "irreversible", which is also missing',
   order: 'HUMAN: the order gestures appear in',
   ownerPluginIds: 'the refcount of extensions sharing the action, set by the installation',
   sourceId: 'the universal identity of the action, like the screen\'s — how an update recognises it across offices',

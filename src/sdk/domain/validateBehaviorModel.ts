@@ -646,6 +646,83 @@ const documentIssues = (transition: BehaviorTransition): DomainIssue[] => transi
   });
 
 /**
+ * O caminho de volta: as transições da entidade que levam de `to` de novo a `from`, em ordem, para a
+ * mensagem dizer qual desfaz a passagem. Vazio = não há. Laço declarado não leva a lugar nenhum.
+ */
+const wayBack = (behavior: BehaviorModel, transition: BehaviorTransition): string[] => {
+  const moves = behavior.transitions.filter((one) => one.entity === transition.entity && !isSelfLoop(one));
+  const previous = new Map<string, BehaviorTransition>();
+  const queue = [transition.to];
+  const seen = new Set([transition.to]);
+  while (queue.length > 0) {
+    const from = queue.shift() as string;
+    for (const move of moves.filter((one) => one.from === from && !seen.has(one.to))) {
+      seen.add(move.to);
+      previous.set(move.to, move);
+      if (move.to === transition.from) {
+        const path: string[] = [];
+        for (let at: string | undefined = move.to; at !== undefined && at !== transition.to;) {
+          const step = previous.get(at);
+          if (step === undefined) break;
+          path.unshift(step.name);
+          at = step.from;
+        }
+        return path;
+      }
+      queue.push(move.to);
+    }
+  }
+  return [];
+};
+
+/**
+ * A PASSAGEM QUE NÃO SE DESFAZ. A ação já sabe perguntar (`confirmMessage`) e se desenhar como
+ * destrutiva (`danger`); o modelo não sabia dizer nenhum dos dois, e `terminal` não é a mesma coisa —
+ * ele fala do estado, não do gesto. Três recusas, porque cada uma é uma declaração que mente: a
+ * pergunta onde ninguém está para responder, o irreversível que dispara sem perguntar, e o irreversível
+ * que uma outra transição desfaz.
+ */
+const irreversibleIssues = (behavior: BehaviorModel, transition: BehaviorTransition): DomainIssue[] => {
+  const at = { entity: transition.entity, field: transition.name };
+  const asks = transition.irreversible === true || transition.confirm !== undefined;
+  if (!asks) return [];
+  if (transition.trigger.kind !== 'user-action') {
+    return [make('behavior.transition.confirmation-not-a-gesture', 'error', {
+      ...at,
+      message: `"${transition.name}" ${transition.irreversible === true ? 'is irreversible' : 'asks for confirmation'}, and it `
+        + `is triggered by ${transition.trigger.kind === 'entity-event' ? 'a save or a delete' : 'a clock'}: there is no `
+        + 'button and nobody to answer the question.',
+      suggestion: 'Put the confirmation on the gesture that leads here — the user-action transition a person presses. A '
+        + 'passage nobody fires cannot ask anyone.',
+      howToDeclareException: 'None.',
+    })];
+  }
+  const issues: DomainIssue[] = [];
+  if (transition.irreversible === true && transition.confirm === undefined) {
+    issues.push(make('behavior.transition.irreversible-without-confirmation', 'error', {
+      ...at,
+      message: `"${transition.name}" cannot be undone and the button would fire without asking.`,
+      suggestion: 'Give it `confirm`: the question a person answers before it fires, in English — '
+        + '"Finish this class? This cannot be undone."',
+      howToDeclareException: 'None. Irreversible is exactly the case where asking is not optional.',
+    }));
+  }
+  // Um laço declarado não muda o estado, e o que ele faz pode não ter volta mesmo assim (um envio).
+  const path = transition.irreversible === true && !isSelfLoop(transition) ? wayBack(behavior, transition) : [];
+  if (path.length > 0) {
+    issues.push(make('behavior.transition.irreversible-with-way-back', 'error', {
+      ...at,
+      message: `"${transition.name}" is declared irreversible, and ${path.map((one) => `"${one}"`).join(' then ')} `
+        + `leads "${transition.entity}" from "${transition.to}" back to "${transition.from}".`,
+      suggestion: 'Either the passage can be undone — drop `irreversible` and keep `confirm` if it should still ask — or '
+        + 'the way back is wrong and the transition that offers it goes.',
+      howToDeclareException: 'None. A passage with a way back is not irreversible, and the button would say otherwise.',
+    }));
+  }
+  return issues;
+};
+
+/**
  * A notificação sem texto. O passo `notify` exige título e corpo, e o modelo era mudo sobre os dois:
  * o plano dizia "notifica" e o autor inventava a frase — fora do catálogo, e sem ninguém conferir.
  */
@@ -755,6 +832,7 @@ const transitionIssues = (
     issues.push(...documentIssues(transition));
     issues.push(...recordSelectorIssues(transition, handles));
     issues.push(...notifyIssues(transition));
+    issues.push(...irreversibleIssues(behavior, transition));
 
     if (transition.trigger.kind === 'date-reached') {
       const declared = [...handle.fields.entries()].filter(([, one]) => one.type === 'date').map(([key]) => key);

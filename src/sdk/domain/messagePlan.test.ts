@@ -113,6 +113,45 @@ describe('o texto da notificação (#90, fase 2)', () => {
   });
 });
 
+describe('a pergunta do gesto e o botão destrutivo (#91)', () => {
+  const asking = (): DomainModel => {
+    const model = salesBehaviorModel();
+    const cancel = model.behavior?.transitions.find((one) => one.name === 'cancel-invoiced');
+    if (cancel) Object.assign(cancel, { irreversible: true, confirm: 'Cancel this invoiced sale? It cannot be undone.' });
+    const confirm = model.behavior?.transitions.find((one) => one.name === 'confirm');
+    if (confirm) confirm.confirm = 'Confirm this sale?';
+    return model;
+  };
+  const actionOf = (plan: ArtifactPlan, key: string) =>
+    plan.screenPlan.screens.flatMap((one) => one.actions).find((one) => one.key === key);
+
+  it('a ação leva a referência da pergunta e, sendo irreversível, o desenho destrutivo', () => {
+    const plan = buildArtifactPlan(asking(), EMPTY);
+    expect(actionOf(plan, 'cancel-invoiced-sale')).toMatchObject({
+      confirmMessage: `@${NS}/action.cancel-invoiced-sale.confirm`,
+      danger: true,
+    });
+    expect(textOf(plan, 'action.cancel-invoiced-sale.confirm')).toBe('Cancel this invoiced sale? It cannot be undone.');
+  });
+
+  it('a pergunta sozinha não deixa o botão destrutivo', () => {
+    const action = actionOf(buildArtifactPlan(asking(), EMPTY), 'confirm-sale');
+    expect(action?.confirmMessage).toBe(`@${NS}/action.confirm-sale.confirm`);
+    expect(action?.danger).toBeUndefined();
+  });
+
+  it('a ação que não pergunta não ganha nada', () => {
+    const action = actionOf(buildArtifactPlan(salesBehaviorModel(), EMPTY), 'invoice-sale');
+    expect(action?.confirmMessage).toBeUndefined();
+    expect(action?.danger).toBeUndefined();
+  });
+
+  it('no escritório, a pergunta vai como está', () => {
+    const plan = buildArtifactPlan({ ...asking(), target: 'screenDefinitions', extensionId: undefined }, EMPTY);
+    expect(actionOf(plan, 'cancel-invoiced-sale')?.confirmMessage).toBe('Cancel this invoiced sale? It cannot be undone.');
+  });
+});
+
 describe('o nome da entidade', () => {
   const withLabels = (label?: string, labelPlural?: string): DomainModel => {
     const model = salesModel();

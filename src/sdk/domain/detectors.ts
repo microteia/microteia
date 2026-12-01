@@ -76,6 +76,9 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.transition.permission-invalid',
   'behavior.transition.permission-undeclared',
   'behavior.transition.without-description',
+  'behavior.transition.confirmation-not-a-gesture',
+  'behavior.transition.irreversible-without-confirmation',
+  'behavior.transition.irreversible-with-way-back',
 
   'behavior.guard.needs-other-records',
 
@@ -203,6 +206,9 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.transition.permission-on-event-trigger': { severity: 'error', summary: 'A permission on a trigger with no actor: hasPermission answers false, always.' },
   'behavior.transition.permission-invalid': { severity: 'error', summary: 'A permission that is not "resource.action", or that names a role instead.' },
   'behavior.transition.permission-undeclared': { severity: 'info', summary: 'The permission is neither derived from a collection nor a kernel one: the package must declare it.' },
+  'behavior.transition.confirmation-not-a-gesture': { severity: 'error', summary: 'irreversible or confirm on a trigger no person fires: there is no button to ask.' },
+  'behavior.transition.irreversible-without-confirmation': { severity: 'error', summary: 'An irreversible passage with no question: the button would fire without asking.' },
+  'behavior.transition.irreversible-with-way-back': { severity: 'error', summary: 'A passage called irreversible while a chain of transitions leads back to where it started.' },
   'behavior.transition.without-description': { severity: 'warning', summary: 'A callable flow with no description: invisible to the only surface that picks a flow on its own.' },
 
   'behavior.guard.needs-other-records': { severity: 'error', summary: 'A guard that has to read other records; a condition reads only the one in hand.' },

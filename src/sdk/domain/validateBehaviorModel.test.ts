@@ -578,6 +578,61 @@ describe('gerar documento na passagem — o efeito generate-document', () => {
   });
 });
 
+describe('a passagem que não se desfaz — irreversible e confirm (#91)', () => {
+  const asking = (name: string, patch: Partial<BehaviorTransition>) =>
+    withBehavior((behavior) => replaceTransition(behavior, name, patch));
+  const confirmCodes = (model: DomainModel) => codes(check(model).issues)
+    .filter((code) => code.startsWith('behavior.transition.irreversible') || code === 'behavior.transition.confirmation-not-a-gesture');
+
+  it('aceita o gesto irreversível que pergunta e não tem caminho de volta', () => {
+    expect(confirmCodes(asking('cancel-invoiced', { irreversible: true, confirm: 'Cancel this invoiced sale?' }))).toEqual([]);
+  });
+
+  it('aceita a pergunta sozinha, num gesto que se desfaz', () => {
+    expect(confirmCodes(asking('confirm', { confirm: 'Confirm this sale?' }))).toEqual([]);
+  });
+
+  it('recusa o irreversível que dispara sem perguntar', () => {
+    expect(confirmCodes(asking('cancel-invoiced', { irreversible: true })))
+      .toEqual(['behavior.transition.irreversible-without-confirmation']);
+  });
+
+  it('recusa o irreversível que outra transição desfaz, e diz qual', () => {
+    const model = withBehavior((behavior) => ({
+      ...replaceTransition(behavior, 'confirm', { irreversible: true, confirm: 'Confirm this sale?' }),
+      transitions: [
+        ...replaceTransition(behavior, 'confirm', { irreversible: true, confirm: 'Confirm this sale?' }).transitions,
+        {
+          name: 'reopen',
+          description: 'reopens a confirmed sale as a draft',
+          entity: 'Sale',
+          from: 'confirmed',
+          to: 'draft',
+          trigger: { kind: 'user-action', action: 'reopen-sale' },
+          effects: [],
+        },
+      ],
+    }));
+    const issue = check(model).issues.find((one) => one.code === 'behavior.transition.irreversible-with-way-back');
+    expect(issue?.severity).toBe('error');
+    expect(issue?.message).toContain('"reopen"');
+  });
+
+  it('o laço declarado pode ser irreversível: ele não muda o estado, e o que faz pode não ter volta', () => {
+    const model = withBehavior((behavior) => replaceTransition(behavior, 'confirm', {
+      from: 'draft', to: 'draft', irreversible: true, confirm: 'Send it?',
+    }));
+    expect(confirmCodes(model)).not.toContain('behavior.transition.irreversible-with-way-back');
+  });
+
+  it('recusa a pergunta onde ninguém aperta botão', () => {
+    for (const patch of [{ irreversible: true, confirm: 'Sure?' }, { confirm: 'Sure?' }]) {
+      const model = asking('invoice', { trigger: { kind: 'entity-event', event: 'saved' }, ...patch });
+      expect(confirmCodes(model), JSON.stringify(patch)).toEqual(['behavior.transition.confirmation-not-a-gesture']);
+    }
+  });
+});
+
 describe('a notificação diz o que diz — título e corpo (#90)', () => {
   const notifying = (effect: Record<string, unknown>) =>
     withBehavior((behavior) => replaceTransition(behavior, 'cancel-invoiced', {

@@ -2387,6 +2387,12 @@ invariant you declared with \`enforcement: 'blocks'\`, negated and joined. That 
 invariant can sit on a gesture, and writing the action without it gives a button that fires a flow whose
 condition silently discards it.
 
+**A passage that cannot be undone says so.** \`irreversible: true\` on a user-action transition gives its action
+\`danger: true\`, and \`confirm\` — the question, required with it — gives \`confirmMessage\`. \`confirm\` alone asks
+before a passage that can be undone, without the destructive look. It is not \`terminal\`: that one speaks of a
+state with no way out, this one of a gesture. The model refuses an irreversible passage that another chain of
+transitions undoes, and a question on a save or a clock, where nobody is there to answer it.
+
 **The text arrives as catalog, not as text.** ${MODEL_TEXT_IS_ENGLISH} For an extension the plan answers
 \`messages\`: the namespace, and one line per key with its English text and where the reference goes. Every
 title, label, section, list option and key or invariant message in the plan is already that reference. The key

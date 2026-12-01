@@ -547,8 +547,23 @@ export const buildArtifactPlan = (
     .filter((entity) => (entity.kind === 'entity' || entity.kind === 'child') && entity.labelPlural === undefined)
     .map((entity) => `the plural title of "${entity.name}" (\`titlePlural\`) — the model declares no \`labelPlural\`, so the `
       + 'plan repeated the singular');
+  // A pergunta e o desenho destrutivo do gesto entram na ação depois do plano de telas, que decide ONDE
+  // ela aparece; o que ela diz vem do plano de mensagens, pela transição.
+  const transitionsByName = new Map((working.behavior?.transitions ?? []).map((one) => [one.name, one]));
   const screenPlan: ScreenPlan = {
     ...builtScreenPlan,
+    screens: builtScreenPlan.screens.map((screen) => ({
+      ...screen,
+      actions: screen.actions.map((action) => {
+        const confirmMessage = texts.confirmations[action.transition];
+        const danger = transitionsByName.get(action.transition)?.irreversible === true;
+        return {
+          ...action,
+          ...(confirmMessage === undefined ? {} : { confirmMessage }),
+          ...(danger ? { danger } : {}),
+        };
+      }),
+    })),
     humanDecisions: [...builtScreenPlan.humanDecisions, ...missingPlurals],
   };
   issues.push(...screenPlan.issues);

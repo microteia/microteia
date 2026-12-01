@@ -1028,6 +1028,8 @@ const TOOLS: ToolDefinition[] = [
             + 'The disabledWhen of each action is not a suggestion: it carries the transition\'s `from` plus every '
             + 'invariant declared with enforcement "blocks", and that is the only place a blocking invariant can sit '
             + 'on a gesture.',
+            'An action with `confirmMessage` asks it before firing, and one with `danger` is drawn as destructive: '
+            + 'declare both on the action exactly as the screen plan gives them.',
             'The workflow of each record action declares `recordParameter` as its parameter — the button sends its '
             + 'record there on every run, with or without a form — and ends in the step `returns` describes, on EVERY '
             + 'path. Without it the flow runs and the button reports that nothing came back; validate_plugin warns.',

@@ -91,6 +91,8 @@ export interface MessagePlanResult<L extends MessagePlanLookup> {
   /** `null` quando o alvo não é uma extensão. */
   messages: PlannedMessages | null;
   notifications: PlannedNotification[];
+  /** A pergunta de cada gesto que confirma, pelo nome da transição — referência numa extensão. */
+  confirmations: Record<string, string>;
 }
 
 export const messageReference = (namespace: string, key: string): string => `@${namespace}/${key}`;
@@ -228,6 +230,16 @@ const plannedNotifications = (
   });
 });
 
+/** A pergunta de cada gesto que confirma. A chave é da AÇÃO, que é o que a pessoa aperta. */
+const plannedConfirmations = (
+  model: DomainModel,
+  text: (value: string, key: string, usedBy: string) => string,
+): Record<string, string> => Object.fromEntries((model.behavior?.transitions ?? []).flatMap((transition) => {
+  if (transition.confirm === undefined || transition.trigger.kind !== 'user-action') return [];
+  const action = transition.trigger.action;
+  return [[transition.name, text(transition.confirm, `action.${action}.confirm`, `record action "${action}": confirmMessage`)]];
+}));
+
 const stateOf = (model: DomainModel, lookup: string): BehaviorState | undefined =>
   model.behavior?.states.find((one) => one.lookup === lookup);
 
@@ -247,6 +259,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
       screenInputs: applyFieldRules(input.screenInputs, literal),
       messages: null,
       notifications: plannedNotifications(model, (value) => value),
+      confirmations: plannedConfirmations(model, (value) => value),
     };
   }
 
@@ -335,12 +348,14 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
   }
   const rules = plannedFieldRules(model, (invariant) => invariantKey.get(invariant) ?? invariant.message);
   const notifications = plannedNotifications(model, ledger.refer);
+  const confirmations = plannedConfirmations(model, ledger.refer);
 
   return {
     screenInputs: applyFieldRules(screenInputs, rules),
     embeds,
     lookups,
     notifications,
+    confirmations,
     messages: {
       namespace,
       locale: DEFAULT_LOCALE,

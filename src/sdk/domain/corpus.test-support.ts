@@ -604,6 +604,8 @@ export const schoolModel = (): DomainModel => ({
         from: 'running',
         to: 'finished',
         trigger: { kind: 'user-action', action: 'finish-classes' },
+        irreversible: true,
+        confirm: 'Finish this class? This cannot be undone.',
         effects: [],
       },
     ],

@@ -237,6 +237,10 @@ export interface PlannedRecordAction {
   disabledWhen: string;
   /** Quando a ação nem aparece. Sai da permissão. */
   hiddenWhen?: string;
+  /** A pergunta antes de disparar — `transition.confirm`, referência numa extensão. */
+  confirmMessage?: string;
+  /** O botão desenhado como destrutivo — `transition.irreversible`. */
+  danger?: boolean;
   placement: ActionPlacement;
   placementBecause: string;
 }
