@@ -3,7 +3,9 @@ import { DATE_REACHED_ACTION, WORKFLOW_SCHEDULE_EVENT } from '../../domain/schem
 import type { WorkflowDateReached, WorkflowSchedule } from '../../domain/schema/workflowClock';
 import { CONTROL_STEP_TYPES, CORE_STEP_CATALOG } from '../../domain/schema/workflowStepCatalog';
 import { ACTION_RECORD_PARAMETER, ACTION_RETURN_KEYS } from '../../domain/entities/Action';
-import type { BehaviorEffect, BehaviorTransition, EffectKind } from './behaviorModel';
+import type { BehaviorApproval, BehaviorEffect, BehaviorTransition, EffectKind } from './behaviorModel';
+import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
+import { MAX_WAIT_DAYS, WAIT_FOR_STEP_ID, WORKFLOW_WAIT_FOR_SINCE_KERNEL } from '../../domain/schema/workflowWait';
 import { effectEntity, isFanOut, isSelfLoop } from './behaviorModel';
 import { PAGED_LOOP_DEFAULT_PAGE_SIZE, WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { extractFieldExpressionDependencies } from '../../domain/schema/fieldExpression';
@@ -131,6 +133,32 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
       + 'date value, at `at` in the office time zone, the record as the payload — a changed date fires again',
     declaredAs: `workflows: [{ eventName: '<collection>.${DATE_REACHED_ACTION}', dateReached: { field, offset, at }, condition, steps }]`,
     stepIds: [],
+    supported: true,
+  },
+  {
+    concern: 'trigger',
+    declares: 'decision',
+    mechanism: 'the outcome of the approval declared on the `from` state: when the record ENTERS that state, one workflow '
+      + 'asks whoever holds the permission — the approval step stops the run, the task lands in their list, and the '
+      + 'outcome resumes it — and each decision transition is the branch of one outcome (approved, rejected, or expired '
+      + 'after dueInDays). It pauses, so it lives in its own save-triggered workflow, never in a button\'s flow',
+    declaredAs: "workflows: [{ eventName: '<collection>.saved', condition: <entering the state>, steps: [{ stepDefinitionId: "
+      + "'approval', configuration: { title, message?, assigneePermission, dueInDays? } }, then a Condition per outcome on "
+      + `output.<step>.outcome, each branch the transition's steps }] — requires kernel ^${WORKFLOW_APPROVAL_SINCE_KERNEL}`,
+    stepIds: ['approval', CONTROL_STEP_TYPES[0]],
+    supported: true,
+  },
+  {
+    concern: 'trigger',
+    declares: 'timeout',
+    mechanism: 'the record staying in `from` for `after` days: when it ENTERS the state, a workflow waits for its next save '
+      + 'that takes it out (wait-for), at most `after` days; only when the wait times out does the passage happen. '
+      + 'No scan of every record, and no date field to declare',
+    declaredAs: "workflows: [{ eventName: '<collection>.saved', condition: <entering the state>, steps: [{ stepDefinitionId: "
+      + "'wait-for', configuration: { eventName: '<collection>.saved', recordId: event.id, until: 'event.<state> != \"<from>\"', "
+      + "timeoutInDays } }, then a Condition on output.<step>.timedOut with the transition's steps }] — requires kernel "
+      + `^${WORKFLOW_WAIT_FOR_SINCE_KERNEL}`,
+    stepIds: [WAIT_FOR_STEP_ID, CONTROL_STEP_TYPES[0]],
     supported: true,
   },
   {
@@ -387,6 +415,91 @@ export interface TransitionFromCheck {
   creationTest?: string;
 }
 
+/** A espera do gatilho `timeout`, pronta para o passo `wait-for`. */
+export interface TimeoutWait {
+  /** O id do passo `wait-for` — é por ele que a condição do ramo lê `timedOut`. */
+  stepName: string;
+  eventName: string;
+  recordId: string;
+  until: string;
+  timeoutInDays: number;
+  /** A saída que diz que o prazo venceu — o ramo em que a passagem acontece. */
+  passesWhen: string;
+  requiresKernel: string;
+}
+
+/**
+ * O fluxo de UMA aprovação: entra no estado, pede a decisão e segue pelo ramo do desfecho. As transições
+ * de gatilho `decision` são os ramos — nenhuma delas é um fluxo próprio.
+ */
+export interface ApprovalWorkflow {
+  entity: string;
+  state: string;
+  eventName: string;
+  workflowCondition: string;
+  /** O id do passo `approval` — é por ele que os ramos leem o desfecho. */
+  stepName: string;
+  approval: { title: string; message?: string; assigneePermission: string; dueInDays?: number };
+  /** Um ramo por transição de decisão, comparando `output.approval.outcome`. */
+  branches: { outcome: string; transition: string; condition: string; steps: string[] }[];
+  requiresKernel: string;
+}
+
+/** O id do passo de aprovação que o plano propõe — é por ele que os ramos leem o desfecho. */
+export const APPROVAL_STEP_NAME = 'approval';
+const TIMEOUT_STEP_NAME = 'timeout';
+
+/**
+ * O registro ENTROU no estado: chegou nele agora, ou nasceu nele. Gravar de novo sem mudar o estado não
+ * casa — senão cada gravação abriria outra aprovação ou outra espera.
+ */
+export const enteringState = (stateField: string, state: string): string =>
+  `${WORKFLOW_EVENT_ROOT}.${stateField} == "${state}" and (${WORKFLOW_EVENT_ROOT}.changeType == "created" or `
+  + `${WORKFLOW_EVENT_ROOT}.old.${stateField} != "${state}")`;
+
+/** Os passos de UMA passagem já decidida: a gravação do estado e os efeitos, sem a guarda. */
+const passageSteps = (transition: BehaviorTransition): string[] => [
+  ...(isSelfLoop(transition) ? [] : ['upsert']),
+  ...transition.effects.filter((effect) => !isFanOut(effect)).flatMap(stepsOfEffect),
+];
+
+export const approvalWorkflowOf = (
+  approval: BehaviorApproval,
+  decisions: readonly BehaviorTransition[],
+  stateField: string,
+  collection: string,
+): ApprovalWorkflow => ({
+  entity: approval.entity,
+  state: approval.state,
+  eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
+  workflowCondition: enteringState(stateField, approval.state),
+  stepName: APPROVAL_STEP_NAME,
+  approval: {
+    title: approval.title,
+    ...(approval.message === undefined ? {} : { message: approval.message }),
+    assigneePermission: approval.permission,
+    ...(approval.dueInDays === undefined ? {} : { dueInDays: approval.dueInDays }),
+  },
+  branches: decisions.map((transition) => {
+    const outcome = transition.trigger.kind === 'decision' ? transition.trigger.outcome : '';
+    const guard = transition.guard === undefined ? '' : ` and (${inWorkflowScope(transition.guard.expression)})`;
+    return {
+      outcome,
+      transition: transition.name,
+      condition: `output.${APPROVAL_STEP_NAME}.outcome == "${outcome}"${guard}`,
+      steps: passageSteps(transition),
+    };
+  }),
+  requiresKernel: WORKFLOW_APPROVAL_SINCE_KERNEL,
+});
+
+/** `15d` → 15; qualquer outra forma, `null`. */
+export const timeoutDays = (after: string): number | null => {
+  const match = /^(\d+)d$/.exec(after.trim());
+  const days = match === null ? Number.NaN : Number(match[1]);
+  return Number.isInteger(days) && days >= 1 && days <= MAX_WAIT_DAYS ? days : null;
+};
+
 export interface MappedTransition {
   transition: BehaviorTransition;
   /** O nome do evento que a dispara. */
@@ -430,6 +543,10 @@ export interface MappedTransition {
   supported: boolean;
   /** Os fluxos de acompanhamento dos efeitos com `via` — um por efeito, fora do fluxo da transição. */
   followUps?: FollowUpWorkflow[];
+  /** Só no gatilho `timeout`: a espera que precede a passagem. */
+  timeoutWait?: TimeoutWait;
+  /** Só no gatilho `decision`: o estado cuja aprovação esta transição é um ramo. */
+  approvalOf?: string;
 }
 
 /**
@@ -636,6 +753,49 @@ export const mapTransition = (
           creationTest: `${WORKFLOW_EVENT_ROOT}.changeType == "created"`,
         }),
       },
+      supported: true,
+    };
+  }
+
+  if (trigger.kind === 'decision') {
+    // Não é um fluxo: é o ramo de um desfecho no fluxo da aprovação do `from` (`approvalWorkflowOf`).
+    return {
+      transition,
+      ...permission,
+      eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
+      describable: false,
+      workflowCondition: enteringState(stateField, transition.from),
+      conditionNote: `A branch of the approval workflow of "${transition.from}" (see approvals), where `
+        + `output.${APPROVAL_STEP_NAME}.outcome == "${trigger.outcome}" — not a workflow of its own.`,
+      steps: passageSteps(transition),
+      approvalOf: transition.from,
+      fromCheck: { where: 'workflow-condition', expression: enteringState(stateField, transition.from) },
+      supported: true,
+    };
+  }
+
+  if (trigger.kind === 'timeout') {
+    // A espera para no NÍVEL PRINCIPAL; a passagem vai num ramo, só quando o prazo venceu.
+    const entering = enteringState(stateField, transition.from);
+    return {
+      transition,
+      ...permission,
+      eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
+      describable: false,
+      workflowCondition: entering,
+      conditionNote: 'Entering the state starts the wait; a save that takes the record out of it ends the wait, and the '
+        + 'passage only happens when the wait times out.',
+      steps: [WAIT_FOR_STEP_ID, CONTROL_STEP_TYPES[0], ...passageSteps(transition)],
+      timeoutWait: {
+        stepName: TIMEOUT_STEP_NAME,
+        eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
+        recordId: `${WORKFLOW_EVENT_ROOT}.id`,
+        until: `${WORKFLOW_EVENT_ROOT}.${stateField} != "${transition.from}"`,
+        timeoutInDays: timeoutDays(trigger.after) ?? 0,
+        passesWhen: `output.${TIMEOUT_STEP_NAME}.timedOut == true`,
+        requiresKernel: WORKFLOW_WAIT_FOR_SINCE_KERNEL,
+      },
+      fromCheck: { where: 'workflow-condition', expression: entering },
       supported: true,
     };
   }

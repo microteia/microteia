@@ -220,13 +220,13 @@ const PUBLISHED_TYPES = [
   'DomainAggregation', 'DomainCatalog', 'DomainDenormalization', 'DomainEntity', 'DomainField',
   'DomainIssue', 'DomainIssueCode', 'DomainModel', 'DomainRelationship', 'DomainSeverity',
   'DomainValidation', 'EntityKind', 'MappedRelationship', 'Ownership', 'ParentRelation', 'ParseResult',
-  'PlanOperation', 'PlannedField', 'PlannedLookup', 'PlannedMessage', 'PlannedMessages', 'PlannedMigration', 'PlannedNotification', 'PlannedScreen',
+  'PlanOperation', 'PlannedApproval', 'PlannedField', 'PlannedLookup', 'PlannedMessage', 'PlannedMessages', 'PlannedMigration', 'PlannedNotification', 'PlannedScreen',
   'RelationshipStorage', 'RelationshipType', 'SemanticType', 'StorageMechanism',
   // Modelo de comportamento — ver a nota na lista de runtime.
-  'AskType', 'BehaviorAsk', 'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',
+  'ApprovalWorkflow', 'AskType', 'BehaviorApproval', 'BehaviorAsk', 'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',
   'BehaviorModel', 'BehaviorState', 'BehaviorStateOption', 'BehaviorTransition', 'BehaviorTrigger',
   'BehaviorValidation', 'EffectKind', 'FollowUpWorkflow', 'InvariantEnforcement', 'InvariantScope', 'MappedTransition',
-  'TransitionFromCheck', 'TriggerKind',
+  'TimeoutWait', 'TransitionFromCheck', 'TriggerKind',
   // O retrato da instalação — ver a nota na lista de runtime.
   'InstalledCatalogExporter', 'InstalledCatalogSnapshot', 'InstalledCatalogSnapshotInput',
   'InstalledCatalogSourceDocument', 'InstalledCatalogSources',

@@ -614,6 +614,7 @@ export type {
   ParentRelation,
   ParseResult,
   PlanOperation,
+  PlannedApproval,
   PlannedField,
   PlannedLookup,
   PlannedMessage,
@@ -635,7 +636,9 @@ export type {
  * que o manifest tem.
  */
 export type {
+  ApprovalWorkflow,
   AskType,
+  BehaviorApproval,
   BehaviorAsk,
   BehaviorConcern,
   BehaviorEffect,
@@ -653,6 +656,7 @@ export type {
   InvariantEnforcement,
   InvariantScope,
   MappedTransition,
+  TimeoutWait,
   TransitionFromCheck,
   TriggerKind,
 } from './domain';

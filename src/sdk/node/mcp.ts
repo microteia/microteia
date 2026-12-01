@@ -90,6 +90,8 @@ import { EDIT_WINDOW_SINCE_KERNEL } from '../../domain/schema/editWindow';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
 import { ACTION_RECORD_PARAMETER } from '../../domain/entities/Action';
+import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
+import { WORKFLOW_WAIT_FOR_SINCE_KERNEL } from '../../domain/schema/workflowWait';
 import { readWorkspaceCatalog } from './workspaceCatalog';
 import type { WorkspaceCatalog } from './workspaceCatalog';
 import { INSTALLED_CATALOG_FILE, INSTALLED_CATALOG_OMITS, refreshInstalledCatalog } from './installedCatalog';
@@ -848,8 +850,14 @@ const TOOLS: ToolDefinition[] = [
           // Os efeitos com `via`: cada um é um SEGUNDO fluxo, que escuta a gravação desta passagem e percorre
           // os registros da relação em páginas. Não cabe no fluxo do botão, que não pode pausar.
           followUps: one.followUps,
+          // O timeout: a espera do nível principal, e a saída que diz que o prazo venceu.
+          timeoutWait: one.timeoutWait,
+          // A decisão: o estado cuja aprovação esta transição é um ramo — o fluxo está em `approvals`.
+          approvalOf: one.approvalOf,
           supported: one.supported || undefined,
         })),
+        // Um fluxo por aprovação: entra no estado, pede a decisão, e cada desfecho é um ramo.
+        approvals: result.approvals.length > 0 ? result.approvals : undefined,
         blocking: issues.filter((one) => one.severity === 'error').length,
         issues: issues.map(describeIssue),
         next: result.ok
@@ -949,6 +957,8 @@ const TOOLS: ToolDefinition[] = [
         messages: plan.messages ?? undefined,
         // O texto de cada notificação, já na forma da configuração do passo — `title` e `message`.
         notifications: plan.notifications.length > 0 ? plan.notifications : undefined,
+        // O título e o texto da tarefa de cada aprovação, já na forma do passo `approval`.
+        approvals: plan.approvals.length > 0 ? plan.approvals : undefined,
         // O PLANO DE TELAS. Ele vem por regra, e as regras viajam com ele: quem lê o plano tem de poder
         // conferir a decisão contra a regra que a produziu, em vez de confiar nela.
         screenPlan: {
@@ -1022,6 +1032,17 @@ const TOOLS: ToolDefinition[] = [
                 + '`messages.entries` as the `en` bundle exactly as listed — the key as it is — and copy each reference '
                 + 'verbatim; never put the text back in its place. Other languages are more bundles with the same keys '
                 + '(`messages.translations`).']),
+            ...(plan.approvals.length === 0
+              ? []
+              : ['Each approval of validate_domain_model\'s `approvals` is ONE workflow — the decision transitions are its '
+                + 'branches, never workflows of their own. Its approval step takes `title` and `message` from this plan\'s '
+                + `\`approvals\`, declares no \`outcomes\` (the kernel's approved / rejected, already translated), and the `
+                + `package requires \`kernel: "^${WORKFLOW_APPROVAL_SINCE_KERNEL}"\`.`]),
+            ...((parsed.model.behavior?.transitions ?? []).some((one) => one.trigger.kind === 'timeout')
+              ? ['A transition with `timeoutWait` (validate_domain_model) is a workflow whose first step is a wait-for named as '
+                + 'given, then a Condition on `passesWhen` holding the passage — and the package requires '
+                + `\`kernel: "^${WORKFLOW_WAIT_FOR_SINCE_KERNEL}"\`.`]
+              : []),
             ...(plan.notifications.length === 0
               ? []
               : ['Each notify step takes its `title` and `message` from `notifications`, matched by transition and by the '

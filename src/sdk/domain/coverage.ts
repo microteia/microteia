@@ -144,6 +144,9 @@ const STEP_INPUT_REACH: Record<string, string | null> = {
   'portal-revoke.subjectCollection': 'effect "portal-revoke" — the collection of the transition\'s entity',
   'portal-revoke.subjectRecordId': 'effect "portal-revoke" — the record of the transition',
   'portal-revoke.email': 'effect "portal-revoke" (field) — the address on the record',
+  'approval.title': 'behavior.approvals[].title — a message reference in an extension',
+  'wait-for.eventName': 'trigger "timeout" — the save of the record of the transition',
+  'wait-for.recordId': 'trigger "timeout" — the record that entered the state',
   'query.query': 'trigger "schedule" — the collection and the `from` of the transition, as the filter',
   'map.map': 'trigger "user-action" — the answer the button reads (status and actions), fixed by the plan',
 };

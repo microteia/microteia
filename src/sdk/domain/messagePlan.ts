@@ -69,6 +69,14 @@ export interface PlannedNotification {
   message: string;
 }
 
+/** O texto da tarefa de uma aprovação, já com a referência no lugar numa extensão. */
+export interface PlannedApproval {
+  entity: string;
+  state: string;
+  title: string;
+  message?: string;
+}
+
 /** Uma regra de campo que o plano propõe: a invariante de escopo `field`, com a mensagem já no lugar. */
 export interface PlannedFieldRule {
   collection: string;
@@ -95,6 +103,7 @@ export interface MessagePlanResult<L extends MessagePlanLookup> {
   confirmations: Record<string, string>;
   /** O rótulo de cada pergunta do gesto, por transição e chave — referência numa extensão. */
   askLabels: Record<string, Record<string, string>>;
+  approvals: PlannedApproval[];
 }
 
 export const messageReference = (namespace: string, key: string): string => `@${namespace}/${key}`;
@@ -242,6 +251,23 @@ const plannedConfirmations = (
   return [[transition.name, text(transition.confirm, `action.${action}.confirm`, `record action "${action}": confirmMessage`)]];
 }));
 
+const plannedApprovals = (
+  model: DomainModel,
+  text: (value: string, key: string, usedBy: string) => string,
+): PlannedApproval[] => {
+  const collections = new Map(model.entities.map((entity) => [entity.name, collectionOfEntity(entity)]));
+  return (model.behavior?.approvals ?? []).filter((one) => one.title.trim() !== '').map((approval) => {
+    const base = `approval.${collections.get(approval.entity) ?? approval.entity}.${approval.state}`;
+    const where = `the approval of "${approval.state}": the approval step`;
+    return {
+      entity: approval.entity,
+      state: approval.state,
+      title: text(approval.title, `${base}.title`, `${where}, input title`),
+      ...(approval.message === undefined ? {} : { message: text(approval.message, `${base}.message`, `${where}, input message`) }),
+    };
+  });
+};
+
 const plannedAskLabels = (
   model: DomainModel,
   text: (value: string, key: string, usedBy: string) => string,
@@ -274,6 +300,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
       notifications: plannedNotifications(model, (value) => value),
       confirmations: plannedConfirmations(model, (value) => value),
       askLabels: plannedAskLabels(model, (value) => value),
+      approvals: plannedApprovals(model, (value) => value),
     };
   }
 
@@ -364,6 +391,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
   const notifications = plannedNotifications(model, ledger.refer);
   const confirmations = plannedConfirmations(model, ledger.refer);
   const askLabels = plannedAskLabels(model, ledger.refer);
+  const approvals = plannedApprovals(model, ledger.refer);
 
   return {
     screenInputs: applyFieldRules(screenInputs, rules),
@@ -372,6 +400,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
     notifications,
     confirmations,
     askLabels,
+    approvals,
     messages: {
       namespace,
       locale: DEFAULT_LOCALE,

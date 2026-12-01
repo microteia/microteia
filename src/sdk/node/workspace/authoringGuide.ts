@@ -2420,6 +2420,22 @@ the workflow \`parameters\` to declare beside \`${ACTION_RECORD_PARAMETER}\`; in
 \`event.<key>\` and the record's fields are \`event.${ACTION_RECORD_PARAMETER}.<field>\`. A question no effect and no
 guard reads is warned: the person answers and nothing happens.
 
+**Someone else decides: \`approvals\` and the \`decision\` trigger.** \`behavior.approvals\` declares that a state
+waits for a decision — \`{ entity, state, title, message?, permission, dueInDays? }\` — and each transition out of
+it with \`trigger: { kind: "decision", outcome }\` is what one outcome does. The outcomes are the kernel's own,
+\`approved\`, \`rejected\` and, with a deadline, \`expired\`: they are already translated, and an outcome written in
+the model would be a button no office could read in its language. \`validate_domain_model\` answers \`approvals\`:
+ONE workflow per approval, on the save that brings the record INTO the state, with an \`approval\` step and a
+branch per decision transition — the decisions are never workflows of their own. It pauses, so it can never sit in
+a button's flow. Requires \`kernel: "^${WORKFLOW_APPROVAL_SINCE_KERNEL}"\`.
+
+**Nothing happened in time: the \`timeout\` trigger.** \`trigger: { kind: "timeout", after: "15d" }\` is the passage
+that happens because the record stayed in \`from\`: on entering the state a \`wait-for\` waits for the save that
+takes it out, at most that many days, and only when it times out does the passage run (\`timeoutWait\` in
+\`validate_domain_model\`). No scan of every record, no date field invented for it. Requires
+\`kernel: "^${WORKFLOW_WAIT_FOR_SINCE_KERNEL}"\`. A \`wait\` effect is refused on both triggers: their effects run in a
+branch, after the pause, where nothing pauses again.
+
 **Inviting to the portal is a passage; the portal itself is not.** \`{ kind: "portal-invite", field, role? }\`
 invites the guest whose address is in \`field\` — a plain text field of the record of the transition — to that
 record, and \`{ kind: "portal-revoke", field }\` takes the access away (on the delete of the record too; an invite

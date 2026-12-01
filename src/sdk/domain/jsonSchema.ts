@@ -255,6 +255,25 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         states: { type: 'array', items: { $ref: '#/$defs/state' }, default: [] },
         transitions: { type: 'array', items: { $ref: '#/$defs/transition' }, default: [] },
         invariants: { type: 'array', items: { $ref: '#/$defs/invariant' }, default: [] },
+        approvals: {
+          type: 'array',
+          default: [],
+          description: 'A state that waits for someone\'s decision. Entering it asks whoever holds `permission`; the '
+            + 'transitions out of it with { kind: "decision", outcome } are what each outcome does.',
+          items: {
+            type: 'object',
+            required: ['entity', 'state', 'title', 'permission'],
+            additionalProperties: false,
+            properties: {
+              entity: { type: 'string' },
+              state: { type: 'string', description: 'The KEY of the state that waits for the decision.' },
+              title: { type: 'string', description: 'The title of the task, in English.' },
+              message: { type: 'string', description: 'The text of the task, in English.' },
+              permission: { type: 'string', description: 'Whoever holds it decides ("resource.action").' },
+              dueInDays: { type: 'integer', minimum: 1, description: 'The deadline; past it the outcome is "expired".' },
+            },
+          },
+        },
       },
     },
     state: {
@@ -315,6 +334,16 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
               type: 'string',
               pattern: '^[+-]?\\d{1,3}d$',
               description: 'kind "date-reached": whole days from the date — "-3d" three days before, "0d" on the day, "+1d" after.',
+            },
+            outcome: {
+              enum: ['approved', 'rejected', 'expired'],
+              description: 'kind "decision": the outcome of the approval of `from` this transition follows; "expired" only '
+                + 'when the approval has dueInDays.',
+            },
+            after: {
+              type: 'string',
+              pattern: '^\\d{1,3}d$',
+              description: 'kind "timeout": how long the record stays in `from` before the passage — whole days, "15d".',
             },
             at: {
               type: 'string',

@@ -206,6 +206,17 @@ export const supportModel = (): DomainModel => ({
         trigger: { kind: 'user-action', action: 'close-ticket' },
         effects: [{ kind: 'notify', title: 'Ticket closed', message: 'Your ticket was resolved and closed.' }],
       },
+      // O QUE ACONTECE QUANDO NADA ACONTECE (#97): o chamado resolvido que o solicitante não reabre fecha
+      // sozinho. Sem varrer todo chamado todo dia, e sem um campo de data só para isso.
+      {
+        name: 'auto-close',
+        description: 'closes a resolved ticket nobody reopened in a week',
+        entity: 'Ticket',
+        from: 'resolved',
+        to: 'closed',
+        trigger: { kind: 'timeout', after: '7d' },
+        effects: [{ kind: 'notify', title: 'Ticket closed', message: 'Your ticket was closed after a week with no reply.' }],
+      },
       // A CASCATA (#94): `onDelete: "cascade"` não tem mecanismo; a exclusão do chamado, sim. A interação é
       // composição do chamado, e o laço paginado a alcança toda, sem o teto de 100 de `query` + `remove`.
       {
@@ -395,6 +406,35 @@ export const clinicModel = (): DomainModel => ({
         // O convite ao portal (#95): o modelo diz QUE convida; o que o paciente vê é decisão do escritório.
         effects: [{ kind: 'portal-invite', field: 'contactEmail', role: 'patient' }],
       },
+      // A DECISÃO DE OUTRA PESSOA (#97): o atendimento agendado espera a mesa de convênios. Cada desfecho
+      // é uma transição; o fluxo que pede a decisão é um só, e as duas abaixo são os ramos dele.
+      {
+        name: 'authorise',
+        description: 'confirms a scheduled appointment the insurance desk authorised',
+        entity: 'Appointment',
+        from: 'scheduled',
+        to: 'confirmed',
+        trigger: { kind: 'decision', outcome: 'approved' },
+        effects: [],
+      },
+      {
+        name: 'refuse-authorisation',
+        description: 'cancels a scheduled appointment the insurance desk refused',
+        entity: 'Appointment',
+        from: 'scheduled',
+        to: 'cancelled',
+        trigger: { kind: 'decision', outcome: 'rejected' },
+        effects: [{ kind: 'notify', title: 'Authorisation refused', message: 'The insurer did not authorise the appointment.' }],
+      },
+      {
+        name: 'authorisation-expired',
+        description: 'cancels a scheduled appointment nobody authorised in time',
+        entity: 'Appointment',
+        from: 'scheduled',
+        to: 'cancelled',
+        trigger: { kind: 'decision', outcome: 'expired' },
+        effects: [],
+      },
       {
         name: 'attend',
         description: 'records that a confirmed appointment was attended, and notifies whoever is waiting on it',
@@ -433,6 +473,14 @@ export const clinicModel = (): DomainModel => ({
         ],
       },
     ],
+    approvals: [{
+      entity: 'Appointment',
+      state: 'scheduled',
+      title: 'Authorise the appointment',
+      message: 'The insurer has to authorise this appointment before it is confirmed.',
+      permission: 'appointments.authorise',
+      dueInDays: 3,
+    }],
     invariants: [
       {
         scope: 'field',

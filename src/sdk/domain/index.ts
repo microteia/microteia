@@ -48,6 +48,7 @@ export {
 
 export type {
   AskType,
+  BehaviorApproval,
   BehaviorAsk,
   BehaviorEffect,
   BehaviorGuard,
@@ -75,7 +76,15 @@ export {
   stateOfEntity,
 } from './behaviorModel';
 
-export type { BehaviorConcern, BehaviorMechanism, FollowUpWorkflow, MappedTransition, TransitionFromCheck } from './behaviorMapping';
+export type {
+  ApprovalWorkflow,
+  BehaviorConcern,
+  BehaviorMechanism,
+  FollowUpWorkflow,
+  MappedTransition,
+  TimeoutWait,
+  TransitionFromCheck,
+} from './behaviorMapping';
 export {
   BEHAVIOR_CONCERNS,
   BEHAVIOR_MECHANISMS,
@@ -128,7 +137,7 @@ export type {
   PlannedScreen,
 } from './artifactPlan';
 export { applyPlanToCatalog, buildArtifactPlan } from './artifactPlan';
-export type { PlannedMessage, PlannedMessages, PlannedNotification } from './messagePlan';
+export type { PlannedApproval, PlannedMessage, PlannedMessages, PlannedNotification } from './messagePlan';
 
 export type {
   ActionPlacement,

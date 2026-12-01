@@ -18,6 +18,8 @@ import { WORKFLOW_AUDIT_EVENT } from '../../domain/schema/workflowAuditTrigger';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { clinicModel, schoolModel, supportModel } from '../domain/corpus.test-support';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
+import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
+import { WORKFLOW_WAIT_FOR_SINCE_KERNEL } from '../../domain/schema/workflowWait';
 import { createSchemaContext } from '../../domain/schema/pathResolver';
 import { DOMAIN_ISSUE_CODES, RULE_LEDGER_FILE, SCREEN_PLAN_RULES, STORAGE_MECHANISMS, coverageGaps } from '../domain';
 
@@ -576,6 +578,19 @@ describe('o servidor MCP de autoria', () => {
     it('o modelo cujo gesto pergunta recebe como o fluxo lê a resposta', () => {
       const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model: clinicModel() }, ROOT)) as { howToWriteIt: string[] };
       expect(plan.howToWriteIt.some((one) => one.includes('promptParameters') && one.includes('event.recordId.<field>'))).toBe(true);
+    });
+
+    /** A aprovação e o prazo (#97): o agente recebe o fluxo da aprovação, o timeout e o kernel de cada um. */
+    it('a aprovação chega como fluxo próprio e o timeout com a espera, cada um com o seu kernel', () => {
+      const validated = JSON.parse(runMcpTool('validate_domain_model', { model: clinicModel() }, ROOT)) as {
+        approvals?: { state: string; branches: unknown[] }[];
+      };
+      expect(validated.approvals?.[0]?.state).toBe('scheduled');
+      expect(validated.approvals?.[0]?.branches).toHaveLength(3);
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model: clinicModel() }, ROOT)) as { howToWriteIt: string[] };
+      expect(plan.howToWriteIt.some((one) => one.includes('approvals') && one.includes(WORKFLOW_APPROVAL_SINCE_KERNEL))).toBe(true);
+      const support = JSON.parse(runMcpTool('generate_artifact_plan', { model: supportModel() }, ROOT)) as { howToWriteIt: string[] };
+      expect(support.howToWriteIt.some((one) => one.includes('timeoutWait') && one.includes(WORKFLOW_WAIT_FOR_SINCE_KERNEL))).toBe(true);
     });
 
     /** A exclusão dos filhos possuídos (#94) chega ao agente como o mesmo fluxo, com `remove` no corpo. */

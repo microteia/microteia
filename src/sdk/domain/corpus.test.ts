@@ -335,6 +335,25 @@ describe('o que parece defeito e não é', () => {
       .toEqual(['reason:String:-', 'who:EntityReference:patients', 'next:lookup:appointmentStatuses']);
   });
 
+  /** A decisão de outra pessoa e o prazo (#97): um fluxo por aprovação, e o timeout que espera a saída. */
+  it('a aprovação vira um fluxo com um ramo por desfecho, e o timeout espera a saída do estado', () => {
+    const clinic = validateDomainModel(clinicModel(), CATALOG);
+    expect(clinic.approvals.map((one) => `${one.state}: ${one.branches.map((branch) => `${branch.outcome}->${branch.transition}`).join(', ')}`))
+      .toEqual(['scheduled: approved->authorise, rejected->refuse-authorisation, expired->authorisation-expired']);
+    expect(clinic.issues.filter((one) => one.code.startsWith('behavior.approval') || one.code.endsWith('decision-invalid')))
+      .toEqual([]);
+    const plan = buildArtifactPlan(clinicModel(), CATALOG);
+    expect(plan.approvals).toEqual([{
+      entity: 'Appointment',
+      state: 'scheduled',
+      title: '@com.example.clinic/approval.appointments.scheduled.title',
+      message: '@com.example.clinic/approval.appointments.scheduled.message',
+    }]);
+
+    const support = validateDomainModel(supportModel(), CATALOG);
+    expect(support.transitions.find((one) => one.transition.name === 'auto-close')?.timeoutWait?.timeoutInDays).toBe(7);
+  });
+
   it('a invariante que BLOQUEIA, pendurada num gesto, passa — é o único lugar onde ela cabe', () => {
     for (const model of [supportModel, clinicModel, schoolModel]) {
       const result = validateDomainModel(model(), CATALOG);

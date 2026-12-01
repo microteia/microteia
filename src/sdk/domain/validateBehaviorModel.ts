@@ -9,8 +9,20 @@ import type {
   BehaviorTransition,
 } from './behaviorModel';
 import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop } from './behaviorModel';
-import type { MappedTransition } from './behaviorMapping';
-import { DESCRIPTION_REQUIRED_BECAUSE, DOCUMENT_EFFECT_OUTPUTS, followUpOf, mapTransition } from './behaviorMapping';
+import type { ApprovalWorkflow, MappedTransition } from './behaviorMapping';
+import {
+  DESCRIPTION_REQUIRED_BECAUSE,
+  DOCUMENT_EFFECT_OUTPUTS,
+  approvalWorkflowOf,
+  followUpOf,
+  mapTransition,
+  timeoutDays,
+} from './behaviorMapping';
+import { APPROVAL_EXPIRED_OUTCOME, DEFAULT_APPROVAL_OUTCOMES, MAX_APPROVAL_DAYS } from '../../domain/schema/workflowTask';
+import { MAX_WAIT_DAYS } from '../../domain/schema/workflowWait';
+
+/** Os desfechos que uma decisão segue — os do kernel, já traduzidos, mais o vencimento do prazo. */
+const APPROVAL_OUTCOMES = [...DEFAULT_APPROVAL_OUTCOMES.map((one) => one.key), APPROVAL_EXPIRED_OUTCOME] as const;
 import { PORTAL_ROLE_MAX_LENGTH, isValidPortalRole } from '../../domain/schema/portalRole';
 import { ACTION_SYSTEM_PARAMETER_KEYS } from '../../domain/entities/Action';
 import { FIELD_EXPRESSION_FUNCTION_NAMES, extractFieldExpressionDependencies } from '../../domain/schema/fieldExpression';
@@ -50,7 +62,21 @@ export interface BehaviorValidation {
   issues: DomainIssue[];
   /** As transições traduzidas. Definição ÚNICA: nada as reinterpreta depois. */
   transitions: MappedTransition[];
+  /** Um fluxo por aprovação; as transições de decisão são os ramos dele. */
+  approvals: ApprovalWorkflow[];
 }
+
+/** O que dispara a transição, numa frase — para as mensagens que dizem por que um gesto não cabe ali. */
+const triggeredBy = (trigger: BehaviorTransition['trigger']): string => {
+  switch (trigger.kind) {
+    case 'user-action': return 'a person';
+    case 'entity-event': return trigger.event === 'deleted' ? 'a delete' : 'a save';
+    case 'schedule': return 'a clock';
+    case 'date-reached': return 'a date';
+    case 'decision': return 'the decision of an approval';
+    case 'timeout': return 'a timeout';
+  }
+};
 
 const make = (
   code: DomainIssueCode,
@@ -408,7 +434,7 @@ const permissionIssues = (
     issues.push(make('behavior.transition.permission-on-event-trigger', 'error', {
       entity: transition.entity,
       field: transition.name,
-      message: `"${transition.name}" is triggered by ${trigger.kind === 'entity-event' ? 'a save' : 'a clock'} and requires `
+      message: `"${transition.name}" is triggered by ${triggeredBy(trigger)} and requires `
         + `"${permission}". Nobody called it, so there is no actor, and hasPermission answers false — always. The flow `
         + 'either never runs or the permission is decoration; both are silent.',
       suggestion: 'A permission is only answerable when a person acts: make the trigger { kind: "user-action", action } '
@@ -605,6 +631,16 @@ const waitIssues = (transition: BehaviorTransition): DomainIssue[] => transition
         howToDeclareException: 'None. The engine refuses the pause there, mid-execution.',
       })];
     }
+    if (transition.trigger.kind === 'decision' || transition.trigger.kind === 'timeout') {
+      return [make('behavior.effect.wait-unsupported', 'error', {
+        ...at,
+        message: `"${transition.name}" waits, and it is triggered by ${triggeredBy(transition.trigger)}: its effects run in a `
+          + 'branch after the pause that already happened, and a wait only pauses at the top level.',
+        suggestion: 'Move the wait to a transition triggered by the save that this passage makes (entity-event), or use a '
+          + 'timeout transition out of the state it leads to.',
+        howToDeclareException: 'None. The engine refuses the pause inside a branch.',
+      })];
+    }
     if (parseDelayDuration(effect.duration) === null) {
       return [make('behavior.effect.wait-invalid', 'error', {
         ...at,
@@ -700,7 +736,7 @@ const irreversibleIssues = (behavior: BehaviorModel, transition: BehaviorTransit
     return [make('behavior.transition.confirmation-not-a-gesture', 'error', {
       ...at,
       message: `"${transition.name}" ${transition.irreversible === true ? 'is irreversible' : 'asks for confirmation'}, and it `
-        + `is triggered by ${transition.trigger.kind === 'entity-event' ? 'a save or a delete' : 'a clock'}: there is no `
+        + `is triggered by ${triggeredBy(transition.trigger)}: there is no `
         + 'button and nobody to answer the question.',
       suggestion: 'Put the confirmation on the gesture that leads here — the user-action transition a person presses. A '
         + 'passage nobody fires cannot ask anyone.',
@@ -776,7 +812,7 @@ const editWindowIssues = (
     if ((effect.kind === 'set-field' || effect.kind === 'update-record') && !isFanOut(effect)) writes(target, `"${effect.field ?? 'a field'}"`);
     if (effect.kind === 'delete-record' && handles.get(target)?.editWindow?.delete === true) writes(target, 'the record itself (delete)');
   }
-  const by = transition.trigger.kind === 'user-action' ? 'a person' : transition.trigger.kind === 'schedule' ? 'a clock' : 'a date';
+  const by = triggeredBy(transition.trigger);
   return [...fanOut, ...[...written.entries()].map(([handle, what]) => make('behavior.transition.writes-after-edit-window', 'warning', {
     entity: transition.entity,
     field: transition.name,
@@ -884,7 +920,7 @@ const askIssues = (
   const own = handles.get(transition.entity);
   const problems: string[] = [];
   if (transition.trigger.kind !== 'user-action') {
-    problems.push(`it is triggered by ${transition.trigger.kind === 'entity-event' ? 'a save or a delete' : 'a clock'}, and `
+    problems.push(`it is triggered by ${triggeredBy(transition.trigger)}, and `
       + 'there is no form and nobody to answer');
   }
   const seen = new Set<string>();
@@ -1366,6 +1402,126 @@ const knownPermissionSet = (model: DomainModel, catalog: DomainCatalog): Set<str
  * num campo, um efeito grava numa coleção, um total é um campo derivado. Duas tools seriam duas
  * respostas para o mesmo modelo, e a segunda seria chamada por quem se lembrasse dela.
  */
+/**
+ * A APROVAÇÃO e os desfechos dela. Os desfechos são os do kernel — `approved`, `rejected` e, com prazo,
+ * `expired` —, porque o rótulo deles já é traduzido: um desfecho escrito no modelo viraria um botão em
+ * inglês para todo escritório. Cada estado com aprovação precisa de pelo menos uma saída por decisão, e
+ * cada decisão precisa da aprovação do estado de onde sai.
+ */
+const approvalIssues = (
+  behavior: BehaviorModel,
+  knownPermissions: ReadonlySet<string>,
+): DomainIssue[] => {
+  const issues: DomainIssue[] = [];
+  const approvals = behavior.approvals ?? [];
+  const seen = new Set<string>();
+  for (const approval of approvals) {
+    const state = behavior.states.find((one) => one.entity === approval.entity);
+    const decisions = behavior.transitions.filter((one) =>
+      one.entity === approval.entity && one.from === approval.state && one.trigger.kind === 'decision');
+    const problems: string[] = [];
+    const id = `${approval.entity}\u0000${approval.state}`;
+    if (state === undefined) problems.push(`"${approval.entity}" has no state`);
+    else if (!state.options.some((one) => one.key === approval.state)) {
+      problems.push(`"${approval.state}" is not a key of its state (${state.options.map((one) => one.key).join(', ')})`);
+    }
+    if (seen.has(id)) problems.push('the same state already has an approval');
+    seen.add(id);
+    if (approval.title.trim() === '') problems.push('it has no title for the task');
+    if (!isValidAccessPermissionId(approval.permission)) {
+      problems.push(`"${approval.permission}" is not a permission ("resource.action") — it is who decides`);
+    }
+    if (approval.dueInDays !== undefined
+      && !(Number.isInteger(approval.dueInDays) && approval.dueInDays >= 1 && approval.dueInDays <= MAX_APPROVAL_DAYS)) {
+      problems.push(`dueInDays ${approval.dueInDays} is not a whole number of days from 1 to ${MAX_APPROVAL_DAYS}`);
+    }
+    if (decisions.length === 0) problems.push('no transition with a decision trigger leaves the state, so nothing happens after it');
+    if (problems.length > 0) {
+      issues.push(make('behavior.approval.invalid', 'error', {
+        entity: approval.entity,
+        field: approval.state,
+        message: `The approval of "${approval.entity}" in "${approval.state}" ${problems.join('; ')}.`,
+        suggestion: '{ entity, state, title: "Approve the discount", permission: "sales.approve", dueInDays: 2 } — and one '
+          + 'transition out of that state per outcome, triggered by { kind: "decision", outcome: "approved" | "rejected" | '
+          + '"expired" }.',
+        howToDeclareException: 'None.',
+      }));
+    } else if (approval.dueInDays !== undefined
+      && !decisions.some((one) => one.trigger.kind === 'decision' && one.trigger.outcome === APPROVAL_EXPIRED_OUTCOME)) {
+      issues.push(make('behavior.approval.expiry-unhandled', 'warning', {
+        entity: approval.entity,
+        field: approval.state,
+        message: `The approval of "${approval.state}" expires after ${approval.dueInDays} day(s), and no transition follows `
+          + `"${APPROVAL_EXPIRED_OUTCOME}": the task closes and the record stays in "${approval.state}" with nobody asked again.`,
+        suggestion: `A transition out of "${approval.state}" with { kind: "decision", outcome: "${APPROVAL_EXPIRED_OUTCOME}" } — or `
+          + 'drop dueInDays if the decision may take as long as it takes.',
+        howToDeclareException: 'None needed when staying put is the intent; this is the warning that nothing moves it.',
+      }));
+    }
+    if (problems.length === 0 && !knownPermissions.has(approval.permission)) {
+      issues.push(make('behavior.transition.permission-undeclared', 'info', {
+        entity: approval.entity,
+        field: approval.state,
+        message: `"${approval.permission}" decides the approval of "${approval.state}", and it is neither derived from a `
+          + 'collection nor one the kernel declares, so nothing offers it to the office when it builds a profile.',
+        suggestion: 'Declare it in the package: contributes: [accessPermissionContribution({ id, name, description })].',
+        howToDeclareException: 'Nothing to declare — this is information. It is a defect only if the package ships without it.',
+      }));
+    }
+  }
+
+  const outcomes = new Map<string, string>();
+  for (const transition of behavior.transitions) {
+    const trigger = transition.trigger;
+    if (trigger.kind === 'timeout' && timeoutDays(trigger.after) === null) {
+      issues.push(make('behavior.transition.timeout-invalid', 'error', {
+        entity: transition.entity,
+        field: transition.name,
+        message: `"${transition.name}" happens after "${trigger.after}" in "${transition.from}", which is not a whole number `
+          + `of days from 1 to ${MAX_WAIT_DAYS} — the wait counts days.`,
+        suggestion: '{ kind: "timeout", after: "15d" } — fifteen days after the record entered the state, if it is still there.',
+        howToDeclareException: 'None.',
+      }));
+    }
+    if (trigger.kind !== 'decision') continue;
+    const approval = (behavior.approvals ?? []).find((one) => one.entity === transition.entity && one.state === transition.from);
+    const problems: string[] = [];
+    if (approval === undefined) problems.push(`"${transition.from}" has no approval to decide`);
+    if (!(APPROVAL_OUTCOMES as readonly string[]).includes(trigger.outcome)) {
+      problems.push(`"${trigger.outcome}" is not an outcome (${APPROVAL_OUTCOMES.join(', ')})`);
+    } else if (trigger.outcome === APPROVAL_EXPIRED_OUTCOME && approval !== undefined && approval.dueInDays === undefined) {
+      problems.push('it follows "expired", and the approval has no dueInDays to expire');
+    }
+    const key = `${transition.entity}\u0000${transition.from}\u0000${trigger.outcome}`;
+    const before = outcomes.get(key);
+    if (before !== undefined) problems.push(`"${before}" already follows "${trigger.outcome}"`);
+    outcomes.set(key, transition.name);
+    if (problems.length === 0) continue;
+    issues.push(make('behavior.transition.decision-invalid', 'error', {
+      entity: transition.entity,
+      field: transition.name,
+      message: `"${transition.name}" follows a decision, and ${problems.join('; ')}.`,
+      suggestion: `Declare the approval of "${transition.from}" in approvals, and one transition out of it per outcome: `
+        + `${APPROVAL_OUTCOMES.map((one) => `"${one}"`).join(', ')} (expired only with dueInDays).`,
+      howToDeclareException: 'None. The outcomes are the kernel\'s own, already translated for every office.',
+    }));
+  }
+  return issues;
+};
+
+/** O fluxo de cada aprovação válida — os ramos são as transições de decisão que saem do estado. */
+const approvalWorkflows = (
+  behavior: BehaviorModel,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+): ApprovalWorkflow[] => (behavior.approvals ?? []).flatMap((approval) => {
+  const handle = handles.get(approval.entity);
+  const state = behavior.states.find((one) => one.entity === approval.entity);
+  if (handle === undefined || state === undefined) return [];
+  const decisions = behavior.transitions.filter((one) =>
+    one.entity === approval.entity && one.from === approval.state && one.trigger.kind === 'decision');
+  return decisions.length === 0 ? [] : [approvalWorkflowOf(approval, decisions, state.field, handle.collection)];
+});
+
 export const validateBehaviorModel = (
   model: DomainModel,
   behavior: BehaviorModel,
@@ -1388,8 +1544,10 @@ export const validateBehaviorModel = (
       ...stateIssues(behavior, handles),
       ...reachabilityIssues(behavior),
       ...transitionProblems,
+      ...approvalIssues(behavior, knownPermissions),
       ...invariantIssues(behavior, handles, vocabulary),
     ],
     transitions,
+    approvals: approvalWorkflows(behavior, handles),
   };
 };

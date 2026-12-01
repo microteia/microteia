@@ -1,7 +1,7 @@
 import { editWindowIssue } from '../../domain/schema/editWindow';
 import { aggregationCreatesCycle, fieldAggregationIssues } from '../../domain/schema/aggregationSpec';
 import type { AggregationFieldShape, AggregationIssue, AggregationIssueCode } from '../../domain/schema/aggregationSpec';
-import type { MappedTransition } from './behaviorMapping';
+import type { ApprovalWorkflow, MappedTransition } from './behaviorMapping';
 import { validateBehaviorModel } from './validateBehaviorModel';
 import { screenIdIssue } from '../../domain/schema/screenEntity';
 import { validateFieldKey } from '../../domain/services/customFieldValues';
@@ -47,6 +47,8 @@ export interface DomainValidation {
    * o que é legítimo, e diferente de declarar comportamento que não passa.
    */
   transitions: MappedTransition[];
+  /** Um fluxo por aprovação declarada; as transições de decisão são os ramos dele. */
+  approvals: ApprovalWorkflow[];
 }
 
 type Draft = Omit<DomainIssue, 'code' | 'severity'>;
@@ -1048,7 +1050,7 @@ export const validateDomainModel = (model: DomainModel, catalog: DomainCatalog):
   // more num campo achatado de `valueObject` só existe aqui, e perguntar antes daria "campo não
   // declarado" para um campo que a plataforma vai ter.
   const behavior = working.behavior === undefined
-    ? { issues: [], transitions: [] }
+    ? { issues: [], transitions: [], approvals: [] }
     : validateBehaviorModel(working, working.behavior, catalog);
   issues.push(...behavior.issues);
 
@@ -1059,5 +1061,6 @@ export const validateDomainModel = (model: DomainModel, catalog: DomainCatalog):
     expanded,
     relationships,
     transitions: behavior.transitions,
+    approvals: behavior.approvals,
   };
 };

@@ -831,6 +831,97 @@ describe('o que o gesto pergunta — asks (#96)', () => {
   });
 });
 
+describe('a aprovação e o prazo — decision e timeout (#97)', () => {
+  const APPROVAL = { entity: 'Sale', state: 'confirmed', title: 'Approve the sale', permission: 'sales.approve', dueInDays: 2 };
+  const decision = (name: string, outcome: string, to: string): BehaviorTransition => ({
+    name, description: `${name} the sale`, entity: 'Sale', from: 'confirmed', to,
+    trigger: { kind: 'decision', outcome }, effects: [],
+  });
+  const approving = (
+    approval: Record<string, unknown> | null = APPROVAL,
+    decisions: BehaviorTransition[] = [decision('approve', 'approved', 'invoiced'), decision('expire', 'expired', 'draft')],
+  ) => withBehavior((behavior) => ({
+    ...behavior,
+    transitions: [...behavior.transitions, ...decisions],
+    ...(approval === null ? {} : { approvals: [approval as unknown as NonNullable<BehaviorModel['approvals']>[number]] }),
+  }));
+  const codesOf = (model: DomainModel, prefix: string) => check(model).issues.filter((one) => one.code.startsWith(prefix));
+
+  it('um fluxo por aprovação, entrando no estado, com um ramo por desfecho', () => {
+    const result = check(approving());
+    expect(codesOf(approving(), 'behavior.approval')).toEqual([]);
+    expect(codesOf(approving(), 'behavior.transition.decision')).toEqual([]);
+    expect(result.approvals).toEqual([{
+      entity: 'Sale',
+      state: 'confirmed',
+      eventName: 'sales.saved',
+      workflowCondition: 'event.status == "confirmed" and (event.changeType == "created" or event.old.status != "confirmed")',
+      stepName: 'approval',
+      approval: { title: 'Approve the sale', assigneePermission: 'sales.approve', dueInDays: 2 },
+      branches: [
+        { outcome: 'approved', transition: 'approve', condition: 'output.approval.outcome == "approved"', steps: ['upsert'] },
+        { outcome: 'expired', transition: 'expire', condition: 'output.approval.outcome == "expired"', steps: ['upsert'] },
+      ],
+      requiresKernel: '2.110.0',
+    }]);
+    expect(result.transitions.find((one) => one.transition.name === 'approve')?.approvalOf).toBe('confirmed');
+  });
+
+  it('recusa a aprovação mal declarada', () => {
+    const message = (patch: Record<string, unknown>) => codesOf(approving({ ...APPROVAL, ...patch }), 'behavior.approval.invalid')[0]?.message ?? '';
+    expect(message({ state: 'nowhere' })).toContain('not a key');
+    expect(message({ title: '' })).toContain('no title');
+    expect(message({ permission: 'manager' })).toContain('not a permission');
+    expect(message({ dueInDays: 400 })).toContain('dueInDays 400');
+    expect(codesOf(approving(APPROVAL, []), 'behavior.approval.invalid')[0]?.message).toContain('no transition');
+  });
+
+  it('avisa o prazo que nenhuma transição segue', () => {
+    const [warning] = codesOf(approving(APPROVAL, [decision('approve', 'approved', 'invoiced')]), 'behavior.approval.expiry-unhandled');
+    expect(warning?.severity).toBe('warning');
+  });
+
+  it('recusa a decisão sem aprovação, de desfecho desconhecido, vencida sem prazo ou repetida', () => {
+    const message = (approval: Record<string, unknown> | null, decisions: BehaviorTransition[]) =>
+      codesOf(approving(approval, decisions), 'behavior.transition.decision-invalid')[0]?.message ?? '';
+    expect(message(null, [decision('approve', 'approved', 'invoiced')])).toContain('no approval');
+    expect(message(APPROVAL, [decision('approve', 'maybe', 'invoiced'), decision('expire', 'expired', 'draft')])).toContain('not an outcome');
+    expect(message({ ...APPROVAL, dueInDays: undefined }, [decision('expire', 'expired', 'draft')])).toContain('no dueInDays');
+    expect(message(APPROVAL, [decision('a', 'approved', 'invoiced'), decision('b', 'approved', 'draft'), decision('expire', 'expired', 'draft')]))
+      .toContain('already follows');
+  });
+
+  it('o timeout espera a saída do estado e só passa quando o prazo vence', () => {
+    const model = withBehavior((behavior) => replaceTransition(behavior, 'invoice', { trigger: { kind: 'timeout', after: '15d' }, effects: [] }));
+    expect(codesOf(model, 'behavior.transition.timeout')).toEqual([]);
+    const mapped = check(model).transitions.find((one) => one.transition.name === 'invoice');
+    expect(mapped?.steps).toEqual(['wait-for', 'Condition', 'upsert']);
+    expect(mapped?.timeoutWait).toEqual({
+      stepName: 'timeout',
+      eventName: 'sales.saved',
+      recordId: 'event.id',
+      until: 'event.status != "confirmed"',
+      timeoutInDays: 15,
+      passesWhen: 'output.timeout.timedOut == true',
+      requiresKernel: '2.113.0',
+    });
+  });
+
+  it('recusa o prazo que não é dias inteiros dentro do limite', () => {
+    for (const after of ['15', '2w', '0d', '400d']) {
+      const model = withBehavior((behavior) => replaceTransition(behavior, 'invoice', { trigger: { kind: 'timeout', after }, effects: [] }));
+      expect(codesOf(model, 'behavior.transition.timeout-invalid'), after).toHaveLength(1);
+    }
+  });
+
+  it('recusa a espera dentro do ramo de uma decisão ou de um timeout', () => {
+    const model = withBehavior((behavior) => replaceTransition(behavior, 'invoice', {
+      trigger: { kind: 'timeout', after: '15d' }, effects: [{ kind: 'wait', duration: '1d' }],
+    }));
+    expect(codesOf(model, 'behavior.effect.wait-unsupported')[0]?.message).toContain('timeout');
+  });
+});
+
 describe('a passagem que não se desfaz — irreversible e confirm (#91)', () => {
   const asking = (name: string, patch: Partial<BehaviorTransition>) =>
     withBehavior((behavior) => replaceTransition(behavior, name, patch));

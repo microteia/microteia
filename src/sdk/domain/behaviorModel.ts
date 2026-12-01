@@ -41,7 +41,7 @@ export const A_STATE_IS_A_KEY =
  * - `date-reached` — uma data do PRÓPRIO registro chega (`field`, `offset` em dias, `at`). Vira
  *                    `<coleção>.dateReached`: o kernel acha os registros devidos, e cada um chega sozinho.
  */
-export const TRIGGER_KINDS = ['entity-event', 'user-action', 'schedule', 'date-reached'] as const;
+export const TRIGGER_KINDS = ['entity-event', 'user-action', 'schedule', 'date-reached', 'decision', 'timeout'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 /**
@@ -153,7 +153,11 @@ export type BehaviorTrigger =
   | { kind: 'entity-event'; event: 'saved' | 'deleted' }
   | { kind: 'user-action'; action: string }
   | { kind: 'schedule'; when: string }
-  | { kind: 'date-reached'; field: string; offset: string; at?: string };
+  | { kind: 'date-reached'; field: string; offset: string; at?: string }
+  /** O desfecho da aprovação declarada no `from` — `approved`, `rejected` ou `expired`. */
+  | { kind: 'decision'; outcome: string }
+  /** O registro ficou no `from` por este tempo sem sair dele — `15d`. */
+  | { kind: 'timeout'; after: string };
 
 /**
  * A condição que autoriza a passagem. É uma EXPRESSÃO sobre o registro em mãos, e só sobre ele: a
@@ -303,10 +307,29 @@ export interface BehaviorInvariant {
   message: string;
 }
 
+/**
+ * O PEDIDO DE APROVAÇÃO de um estado: ao entrar nele, o registro espera que quem tem `permission`
+ * decida. As transições que saem dele com gatilho `decision` são os desfechos.
+ */
+export interface BehaviorApproval {
+  entity: string;
+  /** A chave do estado que espera a decisão. */
+  state: string;
+  /** O título da tarefa, em inglês. */
+  title: string;
+  /** O texto da tarefa, em inglês. */
+  message?: string;
+  /** Quem a tem decide (`recurso.acao`). */
+  permission: string;
+  /** O prazo; vencido, o desfecho é `expired`. */
+  dueInDays?: number;
+}
+
 export interface BehaviorModel {
   states: BehaviorState[];
   transitions: BehaviorTransition[];
   invariants: BehaviorInvariant[];
+  approvals?: BehaviorApproval[];
 }
 
 /** A `key` do estado de uma entidade, ou `undefined` quando ela não tem máquina de estados. */
@@ -402,7 +425,8 @@ const readTrigger = (raw: unknown, name: string, issues: DomainIssue[]): Behavio
     issues.push(bad(
       `Transition "${name}" has an unknown trigger kind.`,
       `Use one of: ${TRIGGER_KINDS.join(', ')}. "entity-event" is a save or a delete, "user-action" is a person `
-      + 'pressing something, "schedule" is a clock, "date-reached" is a date of the record arriving.',
+      + 'pressing something, "schedule" is a clock, "date-reached" is a date of the record arriving, "decision" is the '
+      + 'outcome of the approval of `from`, "timeout" is the record staying in `from` too long.',
     ));
     return null;
   }
@@ -434,7 +458,26 @@ const readTrigger = (raw: unknown, name: string, issues: DomainIssue[]): Behavio
     const at = str(raw.at);
     return { kind, field, offset: str(raw.offset) ?? '0d', ...(at === undefined ? {} : { at }) };
   }
+  if (kind === 'decision') return { kind, outcome: str(raw.outcome) ?? '' };
+  if (kind === 'timeout') return { kind, after: str(raw.after) ?? '' };
   return { kind, when: str(raw.when) ?? '' };
+};
+
+const readApproval = (raw: unknown, issues: DomainIssue[]): BehaviorApproval | null => {
+  const entity = isRecord(raw) ? str(raw.entity) : undefined;
+  const state = isRecord(raw) ? str(raw.state) : undefined;
+  if (!isRecord(raw) || entity === undefined || state === undefined) {
+    issues.push(bad(
+      'An approval is missing its entity or its state.',
+      'Each entry of "approvals" is { entity, state, title, permission, dueInDays? }.',
+      entity,
+    ));
+    return null;
+  }
+  const approval: BehaviorApproval = { entity, state, title: str(raw.title) ?? '', permission: str(raw.permission) ?? '' };
+  if (str(raw.message) !== undefined) approval.message = str(raw.message) as string;
+  if (typeof raw.dueInDays === 'number') approval.dueInDays = raw.dueInDays;
+  return approval;
 };
 
 const readEffect = (raw: unknown, name: string, issues: DomainIssue[]): BehaviorEffect | null => {
@@ -603,5 +646,9 @@ export const parseBehaviorModel = (raw: unknown, issues: DomainIssue[]): Behavio
       .map((one) => readInvariant(one, issues))
       .filter((one): one is BehaviorInvariant => one !== null),
   };
+  const approvals = (Array.isArray(raw.approvals) ? raw.approvals : [])
+    .map((one) => readApproval(one, issues))
+    .filter((one): one is BehaviorApproval => one !== null);
+  if (approvals.length > 0) model.approvals = approvals;
   return model;
 };

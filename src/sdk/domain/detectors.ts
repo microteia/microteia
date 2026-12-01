@@ -83,6 +83,10 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.transition.irreversible-with-way-back',
   'behavior.transition.ask-invalid',
   'behavior.transition.ask-unused',
+  'behavior.transition.decision-invalid',
+  'behavior.transition.timeout-invalid',
+  'behavior.approval.invalid',
+  'behavior.approval.expiry-unhandled',
 
   'behavior.guard.needs-other-records',
 
@@ -217,6 +221,10 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.transition.confirmation-not-a-gesture': { severity: 'error', summary: 'irreversible or confirm on a trigger no person fires: there is no button to ask.' },
   'behavior.transition.irreversible-without-confirmation': { severity: 'error', summary: 'An irreversible passage with no question: the button would fire without asking.' },
   'behavior.transition.irreversible-with-way-back': { severity: 'error', summary: 'A passage called irreversible while a chain of transitions leads back to where it started.' },
+  'behavior.transition.decision-invalid': { severity: 'error', summary: 'A decision with no approval on its from state, an outcome that is not approved/rejected/expired, or the same outcome twice.' },
+  'behavior.transition.timeout-invalid': { severity: 'error', summary: 'A timeout whose `after` is not a whole number of days from 1 to the wait limit.' },
+  'behavior.approval.expiry-unhandled': { severity: 'warning', summary: 'An approval with a deadline and no transition following "expired": the record stays where it was.' },
+  'behavior.approval.invalid': { severity: 'error', summary: 'An approval on an unknown or repeated state, with no title, no valid permission, a due date out of range, or no decision leaving it.' },
   'behavior.transition.ask-invalid': { severity: 'error', summary: 'A question of the gesture nobody can answer (no person, no form) or that cannot be told apart from a field.' },
   'behavior.transition.ask-unused': { severity: 'warning', summary: 'A question of the gesture no effect value and no guard reads: the answer goes nowhere.' },
   'behavior.transition.without-description': { severity: 'warning', summary: 'A callable flow with no description: invisible to the only surface that picks a flow on its own.' },

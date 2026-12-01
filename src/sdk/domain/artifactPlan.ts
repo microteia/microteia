@@ -36,7 +36,7 @@ import {
   ruleDelta,
   ruleLedgerEntry,
 } from './traceability';
-import type { PlannedMessages, PlannedNotification } from './messagePlan';
+import type { PlannedApproval, PlannedMessages, PlannedNotification } from './messagePlan';
 import { planMessages } from './messagePlan';
 import { collectionOfEntity, collectionResolver, humanizeIdentifier, modelExceptions, modelScreenInputs, originFor } from './toPlatform';
 import { validateDomainModel } from './validateDomainModel';
@@ -226,6 +226,8 @@ export interface ArtifactPlan {
   messages: PlannedMessages | null;
   /** O texto de cada passo `notify`, já com a referência no lugar numa extensão. */
   notifications: PlannedNotification[];
+  /** O título e o texto da tarefa de cada aprovação, já com a referência no lugar numa extensão. */
+  approvals: PlannedApproval[];
   /** O que a regra criou antes e não pede mais. O plano propõe desativar; nunca excluir. */
   deactivations: PlannedDeactivation[];
   /** O vínculo regra -> artefatos, quando o plano foi pedido com uma regra. */
@@ -401,6 +403,7 @@ export const buildArtifactPlan = (
       lookups: [],
       messages: null,
       notifications: [],
+      approvals: [],
       deactivations: [],
       trace: null,
       ledgerIntegrity: null,
@@ -786,6 +789,7 @@ export const buildArtifactPlan = (
     lookups,
     messages: texts.messages,
     notifications: texts.notifications,
+    approvals: texts.approvals,
     deactivations,
     trace,
     ledgerIntegrity,
