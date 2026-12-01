@@ -17,6 +17,25 @@ import { canonicalRelationship } from './storageMapping';
 const camelJoin = (prefix: string, key: string): string =>
   `${prefix}${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 
+/**
+ * `SchoolClass` → `School class`, `enrollmentStatuses` → `Enrollment statuses`. É o que sobra quando o
+ * modelo não deu nome legível: o identificador cru no título da tela era pior, e ninguém o via até o
+ * menu do escritório.
+ */
+export const humanizeIdentifier = (identifier: string): string => {
+  const words = identifier
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_-]+/)
+    .filter((word) => word !== '');
+  if (words.length === 0) return identifier;
+  const [first, ...rest] = words;
+  return [
+    first.charAt(0).toUpperCase() + first.slice(1),
+    ...rest.map((word) => (/^[A-Z0-9]+$/.test(word) ? word : word.toLowerCase())),
+  ].join(' ');
+};
+
 /** Profundidade de objeto dentro de objeto. Três é folga; o que passa disso é modelagem, não forma. */
 const MAX_EMBED_DEPTH = 3;
 
@@ -233,10 +252,11 @@ export const entityToScreenInput = (
     return list === undefined ? field : { ...field, semanticType: 'scalar', type: 'select', lookup: list };
   };
 
+  const titleSingular = entity.label ?? humanizeIdentifier(entity.name);
   return {
     key: collection,
-    titleSingular: entity.name,
-    titlePlural: entity.name,
+    titleSingular,
+    titlePlural: entity.labelPlural ?? titleSingular,
     titleFieldKey: entity.titleField ?? '',
     ...(entity.keys && entity.keys.length > 0 ? { keys: entity.keys.map((key) => ({ ...key })) } : {}),
     fields: entity.fields.map((field, index) => {

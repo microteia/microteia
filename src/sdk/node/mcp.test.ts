@@ -544,6 +544,29 @@ describe('o servidor MCP de autoria', () => {
     });
 
     /**
+     * O texto chega ao agente como catálogo (#90): sem o título e o rótulo na resposta, o agente os
+     * relia do modelo e escrevia o texto cru no pacote — exatamente o que o guia proíbe.
+     */
+    it('o plano de uma extensão traz o pacote en, e o título e o rótulo já como referência', () => {
+      const asExtension = { ...modelled, target: 'extension', extensionId: 'com.example.shop' };
+      const answer = JSON.parse(runMcpTool('generate_artifact_plan', { model: asExtension }, ROOT)) as {
+        messages?: { namespace: string; locale: string; entries: { key: string; text: string }[] };
+        screens: { collection: string; titleSingular: string; fields: { key: string; label: string }[] }[];
+        howToWriteIt: string[];
+      };
+      expect(answer.messages?.namespace).toBe('com.example.shop');
+      expect(answer.messages?.locale).toBe('en');
+      const customers = answer.screens.find((one) => one.collection === 'customers');
+      expect(customers?.titleSingular).toBe('@com.example.shop/screen.customers.singular');
+      expect(customers?.fields.find((one) => one.key === 'name')?.label).toBe('@com.example.shop/field.customers.name');
+      expect(answer.messages?.entries).toContainEqual(expect.objectContaining({ key: 'field.customers.name', text: 'Name' }));
+      expect(answer.howToWriteIt.some((one) => one.includes('messages.entries'))).toBe(true);
+
+      const office = JSON.parse(runMcpTool('generate_artifact_plan', { model: modelled }, ROOT)) as { messages?: unknown };
+      expect(office.messages).toBeUndefined();
+    });
+
+    /**
      * A identidade universal de cada tela chega na resposta, com a procedência dela. É o valor que
      * quem escreve o `plugin.ts` copia como está: recalculá-lo instala uma SEGUNDA tela na versão
      * seguinte, em todo escritório, sem sintoma nenhum.

@@ -33,7 +33,9 @@ import {
   ruleDelta,
   ruleLedgerEntry,
 } from './traceability';
-import { collectionOfEntity, collectionResolver, modelExceptions, modelScreenInputs, originFor } from './toPlatform';
+import type { PlannedMessages } from './messagePlan';
+import { planMessages } from './messagePlan';
+import { collectionOfEntity, collectionResolver, humanizeIdentifier, modelExceptions, modelScreenInputs, originFor } from './toPlatform';
 import { validateDomainModel } from './validateDomainModel';
 
 /**
@@ -64,6 +66,8 @@ export interface PlannedField {
   lookupCollection?: string;
   aggregation?: { from: string; via: string; op: string; field?: string; orderBy?: QueryOrderBy[] };
   computeExpression?: string;
+  /** A invariante de escopo `field`, já como regra do campo — com a mensagem no lugar. */
+  validate?: string;
   section?: string;
   /** Por que a operação é o que é, quando não é óbvio. */
   reason?: string;
@@ -74,6 +78,9 @@ export interface PlannedScreen {
   entity: string;
   kind: 'entity' | 'child';
   collection: string;
+  /** O título da tela. Numa extensão é a referência; no escritório, o texto. */
+  titleSingular: string;
+  titlePlural?: string;
   titleFieldKey: string;
   parent?: { collection: string; fieldKey: string; relation: ParentRelation };
   ownerPluginId?: string;
@@ -193,6 +200,11 @@ export interface ArtifactPlan {
    */
   screenPlan: ScreenPlan;
   lookups: PlannedLookup[];
+  /**
+   * O pacote `en` da extensão: cada chave, o texto do modelo e onde a referência entra. `null` quando
+   * o alvo é o escritório — o que ele digita é dado, e dado não se traduz. Ver `messagePlan.ts`.
+   */
+  messages: PlannedMessages | null;
   /** O que a regra criou antes e não pede mais. O plano propõe desativar; nunca excluir. */
   deactivations: PlannedDeactivation[];
   /** O vínculo regra -> artefatos, quando o plano foi pedido com uma regra. */
@@ -248,6 +260,7 @@ const toPlannedField = (definition: FieldDefinition): Omit<PlannedField, 'operat
     }
     : {}),
   ...(definition.logic?.compute?.trim() ? { computeExpression: definition.logic.compute.trim() } : {}),
+  ...(definition.logic?.validate?.trim() ? { validate: definition.logic.validate.trim() } : {}),
   ...(definition.section ? { section: definition.section } : {}),
 });
 
@@ -361,6 +374,7 @@ export const buildArtifactPlan = (
       screens: [],
       screenPlan: { screens: [], notScreens: [], humanDecisions: [], issues: [] },
       lookups: [],
+      messages: null,
       deactivations: [],
       trace: null,
       ledgerIntegrity: null,
@@ -385,8 +399,45 @@ export const buildArtifactPlan = (
   const migrations: PlannedMigration[] = [];
   const existingCollections = new Set(catalog.entities.map((one) => one.collection));
   const resolve = collectionResolver(working, existingCollections);
-  const screenInputs = modelScreenInputs(working, resolve);
   const origin = originFor(working);
+
+  // As listas de opções: as entidades `kind: 'lookup'` do modelo mais toda coleção que um campo
+  // `select` aponta. Declarar a lista é o que faz a regra do Firestore aceitar escrita nela.
+  const lookupCollections = new Map<string, { label: string; usedBy: string[] }>();
+  for (const entity of working.entities.filter((one) => one.kind === 'lookup')) {
+    lookupCollections.set(collectionOfEntity(entity), { label: entity.label ?? humanizeIdentifier(entity.name), usedBy: [] });
+  }
+  for (const entity of working.entities) {
+    for (const field of entity.fields) {
+      if (!field.lookup) continue;
+      const current = lookupCollections.get(field.lookup) ?? { label: humanizeIdentifier(field.lookup), usedBy: [] };
+      current.usedBy.push(`${entity.name}.${field.key}`);
+      lookupCollections.set(field.lookup, current);
+    }
+  }
+  const existingLookups = new Set(catalog.lookups.map((one) => one.collection));
+  // As opções de estado, pela lista que as serve. A tradução está em `PlannedLookup.options`.
+  const stateOptions = new Map((working.behavior?.states ?? [])
+    .filter((state) => state.lookup !== undefined && state.options.length > 0)
+    .map((state) => [state.lookup as string, state.options.map((one) => ({ key: one.key, label: one.label }))]));
+  const plannedLookups: PlannedLookup[] = [...lookupCollections.entries()].map(([collection, one]) => ({
+    operation: existingLookups.has(collection) ? 'unchanged' : 'create',
+    collection,
+    label: one.label,
+    usedBy: one.usedBy,
+    ...(stateOptions.has(collection) ? { options: stateOptions.get(collection) } : {}),
+  }));
+
+  // O TEXTO vira catálogo antes de qualquer outra leitura das telas: o diff, o plano de telas e o que
+  // `applyPlanToCatalog` aplica leem a MESMA tela, com a referência no lugar do texto.
+  const texts = planMessages({
+    model: working,
+    screenInputs: modelScreenInputs(working, resolve),
+    embeds: validation.expanded.embeds,
+    lookups: plannedLookups,
+    catalog,
+  });
+  const { screenInputs, lookups } = texts;
 
   const screens: PlannedScreen[] = [];
   for (const entity of working.entities) {
@@ -452,6 +503,8 @@ export const buildArtifactPlan = (
       entity: entity.name,
       kind: entity.kind,
       collection,
+      titleSingular: input.titleSingular,
+      ...(input.titlePlural === undefined ? {} : { titlePlural: input.titlePlural }),
       titleFieldKey: input.titleFieldKey,
       ...(parent === undefined ? {} : { parent }),
       ...(working.extensionId === undefined ? {} : { ownerPluginId: working.extensionId }),
@@ -462,32 +515,6 @@ export const buildArtifactPlan = (
     });
   }
 
-  // As listas de opções: as entidades `kind: 'lookup'` do modelo mais toda coleção que um campo
-  // `select` aponta. Declarar a lista é o que faz a regra do Firestore aceitar escrita nela.
-  const lookupCollections = new Map<string, { label: string; usedBy: string[] }>();
-  for (const entity of working.entities.filter((one) => one.kind === 'lookup')) {
-    lookupCollections.set(collectionOfEntity(entity), { label: entity.name, usedBy: [] });
-  }
-  for (const entity of working.entities) {
-    for (const field of entity.fields) {
-      if (!field.lookup) continue;
-      const current = lookupCollections.get(field.lookup) ?? { label: field.lookup, usedBy: [] };
-      current.usedBy.push(`${entity.name}.${field.key}`);
-      lookupCollections.set(field.lookup, current);
-    }
-  }
-  const existingLookups = new Set(catalog.lookups.map((one) => one.collection));
-  // As opções de estado, pela lista que as serve. A tradução está em `PlannedLookup.options`.
-  const stateOptions = new Map((working.behavior?.states ?? [])
-    .filter((state) => state.lookup !== undefined && state.options.length > 0)
-    .map((state) => [state.lookup as string, state.options.map((one) => ({ key: one.key, label: one.label }))]));
-  const lookups: PlannedLookup[] = [...lookupCollections.entries()].map(([collection, one]) => ({
-    operation: existingLookups.has(collection) ? 'unchanged' : 'create',
-    collection,
-    label: one.label,
-    usedBy: one.usedBy,
-    ...(stateOptions.has(collection) ? { options: stateOptions.get(collection) } : {}),
-  }));
 
   // O PLANO DE TELAS. Roda depois das telas e das listas porque ele decide sobre o que já foi
   // resolvido — colunas sobre os campos traduzidos, ações sobre as transições já mapeadas. Duas
@@ -497,11 +524,11 @@ export const buildArtifactPlan = (
   // registrou vem primeiro, o que o pacote já declara vem depois, e só o que é NOVO é derivado. Ver
   // `SCREEN_SOURCE_ID_PRECEDENCE`.
   const previousEntry = options.rule === undefined ? undefined : ledgerEntryOf(options.ledger, options.rule.id);
-  const screenPlan = buildScreenPlan({
+  const builtScreenPlan = buildScreenPlan({
     model: working,
     screenInputs,
     transitions: validation.transitions,
-    embeds: validation.expanded.embeds,
+    embeds: texts.embeds,
     // Sem extensão não há pacote, e a tela do próprio escritório não viaja: o alvo é o espaço de nomes
     // dela, e ele basta porque a coleção é única dentro de um escritório.
     sourceIdNamespace: working.extensionId ?? working.target,
@@ -512,6 +539,15 @@ export const buildArtifactPlan = (
     declaredSourceIds: declaredScreenSourceIds(catalog.screens),
     registeredSourceIds: registeredScreenSourceIds(previousEntry),
   });
+  // Sem plural declarado, o singular é repetido — e repetir é uma escolha que só quem lê o idioma faz.
+  const missingPlurals = working.entities
+    .filter((entity) => (entity.kind === 'entity' || entity.kind === 'child') && entity.labelPlural === undefined)
+    .map((entity) => `the plural title of "${entity.name}" (\`titlePlural\`) — the model declares no \`labelPlural\`, so the `
+      + 'plan repeated the singular');
+  const screenPlan: ScreenPlan = {
+    ...builtScreenPlan,
+    humanDecisions: [...builtScreenPlan.humanDecisions, ...missingPlurals],
+  };
   issues.push(...screenPlan.issues);
 
   const sourceIdByCollection = new Map(screenPlan.screens.map((one) => [one.collection, one.sourceId]));
@@ -646,6 +682,7 @@ export const buildArtifactPlan = (
     screens,
     screenPlan,
     lookups,
+    messages: texts.messages,
     deactivations,
     trace,
     ledgerIntegrity,

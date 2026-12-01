@@ -910,6 +910,8 @@ const TOOLS: ToolDefinition[] = [
           entity: screen.entity,
           kind: screen.kind,
           collection: screen.collection,
+          titleSingular: screen.titleSingular,
+          titlePlural: screen.titlePlural,
           titleFieldKey: screen.titleFieldKey,
           parent: screen.parent,
           // A chave é a única declaração cuja AUSÊNCIA não tem sintoma: sem ela a tela aceita a
@@ -920,6 +922,7 @@ const TOOLS: ToolDefinition[] = [
           fields: screen.fields.map((field) => ({
             operation: field.operation,
             key: field.key,
+            label: field.label,
             type: field.type,
             required: field.required || undefined,
             multi: field.multi || undefined,
@@ -927,11 +930,15 @@ const TOOLS: ToolDefinition[] = [
             lookupCollection: field.lookupCollection,
             aggregation: field.aggregation,
             computeExpression: field.computeExpression,
+            validate: field.validate,
             section: field.section,
             reason: field.reason,
           })),
         })),
         lookups: plan.lookups,
+        // O pacote `en`: o texto do modelo, cada linha com a chave e onde a referência entra. Sem ele, quem
+        // escreve o `plugin.ts` inventaria as chaves de novo — e a versão seguinte, outras.
+        messages: plan.messages ?? undefined,
         // O PLANO DE TELAS. Ele vem por regra, e as regras viajam com ele: quem lê o plano tem de poder
         // conferir a decisão contra a regra que a produziu, em vez de confiar nela.
         screenPlan: {
@@ -999,6 +1006,12 @@ const TOOLS: ToolDefinition[] = [
             + '(or a `screenPatch` when the collection belongs to another extension).',
             'A field with operation "unchanged" is already installed: declare it exactly as it is, and the update will '
             + 'recognise it instead of duplicating it.',
+            ...(plan.messages === null
+              ? []
+              : ['Every title, label, section, option and message above is already a message reference. Declare '
+                + '`messages.entries` as the `en` bundle exactly as listed — the key as it is — and copy each reference '
+                + 'verbatim; never put the text back in its place. Other languages are more bundles with the same keys '
+                + '(`messages.translations`).']),
             'The relationship is already resolved above — refEntity, parentEntity, parentFieldKey and parentRelation. '
             + 'Do not read it again from the model; that is how two readings start to disagree.',
             'Copy each screen\'s `sourceId` from the screen plan verbatim, and never recompute one: it is how an '

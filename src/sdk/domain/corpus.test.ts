@@ -64,6 +64,28 @@ describe('modelos bons passam inteiros', () => {
     },
   );
 
+  /**
+   * O texto de uma extensão é catálogo (#90): título, rótulo e seção chegam ao plano como referência,
+   * com a linha do pacote `en` ao lado. O do escritório é dado dele, e chega como foi escrito.
+   */
+  it.each(CORPUS.map((one) => [one.name, one.model] as const))(
+    '"%s" não deixa texto cru no plano de uma extensão',
+    (_name, model) => {
+      const plan = buildArtifactPlan(model(), CATALOG);
+      const slots = plan.screenInputs.flatMap((screen) => [
+        screen.titleSingular,
+        ...screen.fields.flatMap((field) => [field.label, ...(field.section ? [field.section] : [])]),
+      ]);
+      if (plan.target !== 'extension') {
+        expect(plan.messages).toBeNull();
+        expect(slots.filter((one) => one.startsWith('@'))).toEqual([]);
+        return;
+      }
+      const references = new Set(plan.messages?.entries.map((one) => `@${plan.extensionId}/${one.key}`));
+      expect(slots.filter((one) => !references.has(one))).toEqual([]);
+    },
+  );
+
   it.each(CORPUS.map((one) => [one.name, one.model] as const))(
     '"%s" chega a um plano de artefatos',
     (_name, model) => {

@@ -23,6 +23,7 @@ import {
   TRIGGER_KINDS,
 } from './behaviorModel';
 import { BEHAVIOR_MECHANISMS, DOCUMENT_EFFECT_OUTPUTS, SCHEDULE_TRIGGER_SUPPORTED } from './behaviorMapping';
+import { MODEL_TEXT_IS_ENGLISH } from './messagePlan';
 
 /**
  * O SCHEMA do modelo, servido como recurso MCP (`microteia://domain-model/schema`).
@@ -40,7 +41,8 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
   description:
     `${SCREEN_IS_NOT_AN_ENTITY_MODEL} Model the domain BEFORE writing any artifact: entities, what each field MEANS, `
     + 'and how the entities relate. Then ask validate_domain_model, and only then generate_artifact_plan. '
-    + 'Business entities are never declared in the kernel: they live in an extension package or in this organization\'s own screens.',
+    + 'Business entities are never declared in the kernel: they live in an extension package or in this organization\'s own screens. '
+    + `${MODEL_TEXT_IS_ENGLISH}`,
   type: 'object',
   required: ['target', 'entities'],
   additionalProperties: false,
@@ -71,6 +73,12 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
             + `valueObject = a group with no identity, stored flat with a section (strategy "${EMBEDDED_STRATEGY}").`,
         },
         collection: { type: 'string', description: 'The Firestore collection. Omitted, it is derived from the name.' },
+        label: {
+          type: 'string',
+          description: 'What a person reads as the screen title, in ENGLISH ("School class"). Omitted, the name is split '
+            + 'into words. With target "extension" it becomes the `en` message of the screen title.',
+        },
+        labelPlural: { type: 'string', description: 'The plural of `label`, in English. Omitted, the singular is repeated.' },
         description: { type: 'string' },
         titleField: { type: 'string', description: 'Key of the field that names a record. Required for kind "entity" and "child".' },
         keys: {
@@ -88,7 +96,7 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
       additionalProperties: false,
       properties: {
         key: { type: 'string', description: 'A javascript-safe name. No dots: this platform has no nested object field.' },
-        label: { type: 'string' },
+        label: { type: 'string', description: 'What a person reads, in English.' },
         semanticType: {
           enum: [...SEMANTIC_TYPES],
           description: 'What the field MEANS, which decides whether it is a source of truth or a copy. '
@@ -190,7 +198,7 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           description: 'Default true: a record with no value reserves nothing, so forty records with an empty field '
             + 'do not collide in the void. false = the value is required.',
         },
-        message: { type: 'string', description: 'What the person reads on the conflict.' },
+        message: { type: 'string', description: 'What the person reads on the conflict, in English.' },
       },
     },
     aggregation: {
@@ -254,7 +262,7 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
             additionalProperties: false,
             properties: {
               key: { type: 'string', description: 'The IDENTITY. Every from/to names this, never the label.' },
-              label: { type: 'string', description: 'What a person reads. The office renames it; nothing may compare it.' },
+              label: { type: 'string', description: 'What a person reads, in English. The office renames it; nothing may compare it.' },
             },
           },
         },
@@ -390,7 +398,7 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
             + 'stops is the rest of the flow. The other scopes decide it themselves: "field" blocks, "record" reacts.',
         },
         expression: { type: 'string', description: 'Required for every scope but "collection", which declares a key instead.' },
-        message: { type: 'string', description: 'What the person reads when it refuses.' },
+        message: { type: 'string', description: 'What the person reads when it refuses, in English.' },
       },
     },
     relationship: {

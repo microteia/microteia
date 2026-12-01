@@ -220,7 +220,7 @@ const PUBLISHED_TYPES = [
   'DomainAggregation', 'DomainCatalog', 'DomainDenormalization', 'DomainEntity', 'DomainField',
   'DomainIssue', 'DomainIssueCode', 'DomainModel', 'DomainRelationship', 'DomainSeverity',
   'DomainValidation', 'EntityKind', 'MappedRelationship', 'Ownership', 'ParentRelation', 'ParseResult',
-  'PlanOperation', 'PlannedField', 'PlannedLookup', 'PlannedMigration', 'PlannedScreen',
+  'PlanOperation', 'PlannedField', 'PlannedLookup', 'PlannedMessage', 'PlannedMessages', 'PlannedMigration', 'PlannedScreen',
   'RelationshipStorage', 'RelationshipType', 'SemanticType', 'StorageMechanism',
   // Modelo de comportamento — ver a nota na lista de runtime.
   'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',

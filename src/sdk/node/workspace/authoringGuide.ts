@@ -189,6 +189,7 @@ import {
   WORKFLOW_DELAY_SINCE_KERNEL,
   WORKFLOW_SCHEDULE_SINCE_KERNEL,
 } from '../../../domain/schema/workflowClock';
+import { MODEL_TEXT_IS_ENGLISH } from '../../domain/messagePlan';
 import {
   A_STATE_IS_A_KEY,
   BEHAVIOR_MECHANISMS,
@@ -2385,6 +2386,16 @@ the plan says so instead of picking.
 invariant you declared with \`enforcement: 'blocks'\`, negated and joined. That is the only place a blocking
 invariant can sit on a gesture, and writing the action without it gives a button that fires a flow whose
 condition silently discards it.
+
+**The text arrives as catalog, not as text.** ${MODEL_TEXT_IS_ENGLISH} For an extension the plan answers
+\`messages\`: the namespace, and one line per key with its English text and where the reference goes. Every
+title, label, section, list option and key or invariant message in the plan is already that reference. The key
+comes from the structure (\`screen.<collection>.singular\`, \`field.<collection>.<field>\`,
+\`list.<collection>.<option>\`, \`rule.<collection>.<field>\`), never from the text, so rewriting a label does not
+cost the translations; a reference your package already declares is kept as it is. Declare \`messages.entries\` as
+the \`en\` bundle and copy the references verbatim. Other languages are more bundles with the same keys — the plan
+does not translate. A field invariant arrives as the field's \`validate\`, with the reference in place of the
+sentence.
 
 ### 8.1 Declaring one
 

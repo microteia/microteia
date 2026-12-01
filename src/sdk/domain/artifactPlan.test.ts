@@ -307,7 +307,7 @@ describe('listas de opções no plano', () => {
       relationships: [],
     };
     const plan = buildArtifactPlan(model, EMPTY);
-    expect(plan.lookups).toStrictEqual([{ operation: 'create', collection: 'saleStages', label: 'saleStages', usedBy: ['Sale.stage'] }]);
+    expect(plan.lookups).toStrictEqual([{ operation: 'create', collection: 'saleStages', label: 'Sale stages', usedBy: ['Sale.stage'] }]);
   });
 
   it('não propõe de novo a lista que o escritório já tem', () => {

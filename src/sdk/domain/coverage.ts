@@ -328,8 +328,8 @@ const SCREEN_REACH: Record<keyof ScreenModuleTemplate, string | null> = {
   sourceId: 'the extension id plus the collection — the screen plan emits it, and a value the ledger or the package '
     + 'already holds is used as recorded instead of being derived again',
   sourceRev: null,
-  titleSingular: 'the entity name — as a raw name, which still has to become a message reference',
-  titlePlural: 'idem',
+  titleSingular: 'entity.label — the identifier split into words when absent — as a message reference in an extension',
+  titlePlural: 'entity.labelPlural — the singular repeated when absent, and the plan hands that choice back',
   titleNew: null,
   icon: null,
   fields: 'the entity\'s fields, translated',

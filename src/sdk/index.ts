@@ -616,6 +616,8 @@ export type {
   PlanOperation,
   PlannedField,
   PlannedLookup,
+  PlannedMessage,
+  PlannedMessages,
   PlannedMigration,
   PlannedScreen,
   RelationshipStorage,

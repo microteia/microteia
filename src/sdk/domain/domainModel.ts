@@ -232,6 +232,13 @@ export interface DomainEntity {
    * RECONCILIA em vez de criar.
    */
   collection?: string;
+  /**
+   * O nome que a pessoa LÊ, em inglês — o `en` do pacote. O `name` é identificador (`SchoolClass`),
+   * e era ele que virava o título da tela. Ausente = o identificador separado em palavras.
+   */
+  label?: string;
+  /** O plural do `label`. Ausente = o singular repetido, e o plano devolve a escolha à pessoa. */
+  labelPlural?: string;
   description?: string;
   /** Chave do campo que dá nome ao registro. Obrigatória em `entity` e `child`. */
   titleField?: string;
@@ -544,6 +551,8 @@ const readEntity = (raw: unknown, issues: DomainIssue[]): DomainEntity | null =>
     .filter((one): one is DomainKey => one !== null);
   if (keys.length > 0) entity.keys = keys;
   if (str(raw.collection) !== undefined) entity.collection = str(raw.collection) as string;
+  if (str(raw.label) !== undefined) entity.label = str(raw.label) as string;
+  if (str(raw.labelPlural) !== undefined) entity.labelPlural = str(raw.labelPlural) as string;
   if (str(raw.description) !== undefined) entity.description = str(raw.description) as string;
   if (str(raw.titleField) !== undefined) entity.titleField = str(raw.titleField) as string;
   const tabs = (Array.isArray(raw.tabs) ? raw.tabs : [])

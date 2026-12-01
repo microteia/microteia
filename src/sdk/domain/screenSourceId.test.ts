@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyPlanToCatalog, buildArtifactPlan } from './artifactPlan';
+import type { ArtifactPlan } from './artifactPlan';
 import type { CatalogScreenInput } from './catalog';
 import { buildDomainCatalog } from './catalog';
 import type { DomainIssue, DomainModel } from './domainModel';
@@ -86,9 +87,12 @@ describe('o plano EMITE a identidade universal de cada tela', () => {
     });
 
     expect(idOf(renamed, 'invoices')).toBe(idOf(original, 'invoices'));
-    // E o rótulo REALMENTE mudou — sem isto o teste passaria por não ter mexido em nada.
-    expect(renamed.screenInputs[0].titleSingular).toBe('Fiscal note');
-    expect(original.screenInputs[0].titleSingular).toBe('Invoice');
+    // E o rótulo REALMENTE mudou — sem isto o teste passaria por não ter mexido em nada. O título é a
+    // referência, a mesma nas duas (#90); o que mudou é o texto `en` atrás dela.
+    const title = (plan: ArtifactPlan) => plan.messages?.entries.find((one) => one.key === 'screen.invoices.singular')?.text;
+    expect(title(renamed)).toBe('Fiscal note');
+    expect(title(original)).toBe('Invoice');
+    expect(renamed.screenInputs[0].titleSingular).toBe(original.screenInputs[0].titleSingular);
   });
 
   it('a ordem das telas no plano não entra na identidade de nenhuma delas', () => {
