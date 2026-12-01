@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COVERAGE_SURFACES, coverageGaps, coverageSummary, mechanismCoverage } from './coverage';
+import { COVERAGE_SURFACES, STEP_GAP_NOTES, coverageGaps, coverageSummary, mechanismCoverage } from './coverage';
 import { CONTROL_STEP_TYPES, CORE_STEP_DEFINITION_IDS, UNIMPLEMENTED_STEP_TYPES } from '../../domain/schema/workflowStepCatalog';
 import { WORKFLOW_EVENT_CATALOG } from '../../domain/schema/eventCatalog';
 
@@ -233,6 +233,16 @@ describe('a cobertura de mecanismo', () => {
   });
 
   /** Toda lacuna diz o que custa não poder pedi-la. Uma lacuna sem motivo é uma lista que ninguém age sobre. */
+  /**
+   * A nota de lacuna só aparece enquanto o passo NÃO é alcançado. Quando o vocabulário passa a
+   * alcançá-lo, ela some do relatório e fica no código descrevendo uma lacuna que não existe mais —
+   * foi o caso de `query`, `map`, `Loop` e `render-document` (#89).
+   */
+  it('nenhuma nota de lacuna sobra para um passo já alcançado', () => {
+    const gaps = new Set(coverageGaps().filter((one) => one.surface === 'workflow-step').map((one) => one.id));
+    expect(Object.keys(STEP_GAP_NOTES).filter((step) => !gaps.has(step))).toEqual([]);
+  });
+
   it('toda lacuna carrega o que se perde por ela', () => {
     for (const gap of coverageGaps()) {
       expect(gap.note.startsWith('NO VOCABULARY: '), `${key(gap)} sem motivo`).toBe(true);

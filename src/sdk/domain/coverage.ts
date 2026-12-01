@@ -81,19 +81,18 @@ const stepReach = (): Map<string, string> => {
   return reach;
 };
 
-/** O que cada passo NÃO alcançado faz, e o que custa o modelo não poder pedi-lo. */
-const STEP_GAP_NOTES: Record<string, string> = {
+/**
+ * O que cada passo NÃO alcançado faz, e o que custa o modelo não poder pedi-lo. Exportada só para o
+ * teste: a nota de um passo que passou a ser alcançado nunca aparece, e envelhecia sem ninguém ver.
+ */
+export const STEP_GAP_NOTES: Record<string, string> = {
   'save-mail-attachment': 'stores an attachment of the received e-mail on a record. The model has no e-mail trigger, so it has '
     + 'no message to take an attachment from',
   'mail-search': 'searches a connected mailbox on demand. Mailboxes are connected by the office after installing, and the '
     + 'model describes records, not inboxes',
   'read-document': 'reads the text of a document attached to a record. The model describes records and their fields, '
     + 'not the content of the files people attach to them',
-  query: 'reads other records. It is the missing half of every rule that compares one record with the rest — the guard '
-    + 'that needs other records is refused precisely because the model cannot ask for this step',
-  map: 'reshapes a list before writing it. Without it the model can say "create a record", never "create one per child"',
   'set-variable': 'holds a value between steps. The model declares no intermediate value at all',
-  Loop: 'repeats over a list. Every rule that says "for each" needs it, and the model has no way to say "for each"',
   script: 'runs reviewed code. Deliberately out of reach: a rule that needs code is not a rule this gate should be '
     + 'translating on its own',
   'register-audit': 'writes an audit entry. The model cannot say a passage must be recorded, and `auditActions` on the '
@@ -101,8 +100,6 @@ const STEP_GAP_NOTES: Record<string, string> = {
   'ai-detect-workflow': 'picks a flow from a sentence. Nothing in the model asks for it — and it is the step whose '
     + 'candidate filter made the missing transition description matter in the first place',
   'ai-extract-parameters': 'pulls parameters out of a text. The model has no notion of an incoming message to read',
-  'render-document': 'fills a document template with a record and attaches the file. The model has no effect for '
-    + '"produce a document" — "when the order is approved, generate the receipt" cannot be said',
   'share-documents': 'shares the documents a record already has with the portal. The model has no notion of the portal, '
     + 'so "the guest sees the attachments once the order is confirmed" cannot be said',
   'portal-invite': 'gives someone from outside access to a record in the portal. The model has no notion of the portal, '

@@ -245,9 +245,10 @@ const stateIssues = (
  * grava o campo do estado.
  *
  * O detector só olhava `behavior.transitions` da própria entidade, e por isso acusava de
- * inalcançável o estado mais comum de todos — o que o vizinho atinge ("ao faturar a venda, o item
- * vira 'fechado'"). Isso é um mecanismo real, não uma brecha: `set-field`, `update-record` e
- * `create-record` viram um passo `upsert`, que escreve o campo como qualquer outro.
+ * inalcançável o estado que o vizinho atinge. `create-record` é mecanismo real: o registro novo nasce
+ * com o estado gravado pelo passo `upsert`. `set-field` e `update-record` sobre outra entidade são
+ * recusados por `recordSelectorIssues` (não há como dizer QUAL registro), mas continuam contando aqui:
+ * o relatório aponta a causa uma vez, e não a repete como um estado inalcançável.
  *
  * Quando o valor gravado é uma EXPRESSÃO, não se sabe qual chave sai dela, e a resposta é a mais
  * frouxa das duas: todas contam como atingidas. Um `unreachable` errado ensina a ignorar o relatório,
@@ -644,6 +645,51 @@ const documentIssues = (transition: BehaviorTransition): DomainIssue[] => transi
     return [];
   });
 
+/**
+ * Os efeitos que ALTERAM ou EXCLUEM um registro que já existe. `create-record` fica de fora: ele
+ * nasce um registro novo, e não há qual escolher.
+ */
+const EXISTING_RECORD_EFFECTS: ReadonlySet<BehaviorEffect['kind']> = new Set(['set-field', 'update-record', 'delete-record']);
+
+/**
+ * O efeito que altera ou exclui um registro de OUTRA entidade. Os passos `upsert` e `remove`
+ * endereçam UM registro, por id, e o modelo não tem como dizer qual: "toda matrícula da turma" é uma
+ * consulta, um laço e o filtro pela relação — e a consulta para em `QUERY_MAX_RESULTS`. O plano
+ * propunha o passo assim mesmo, e o seletor ficava para quem escreve o `plugin.ts`, sem aviso. Numa
+ * exclusão, o seletor errado não tem volta. É a mesma recusa de `generate-document` para outra
+ * entidade, e pelo mesmo motivo.
+ *
+ * A entidade é comparada pelo HANDLE, não pelo texto: o efeito pode citar a própria entidade pelo
+ * nome da coleção, e isso não é outra entidade.
+ */
+const recordSelectorIssues = (
+  transition: BehaviorTransition,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+): DomainIssue[] => {
+  const own = handles.get(transition.entity);
+  return transition.effects
+    .filter((effect) => EXISTING_RECORD_EFFECTS.has(effect.kind))
+    .flatMap((effect): DomainIssue[] => {
+      const target = handles.get(effectEntity(effect, transition));
+      if (own === undefined || target === undefined || target === own) return [];
+      const removes = effect.kind === 'delete-record';
+      return [make('behavior.effect.record-unspecified', 'error', {
+        entity: transition.entity,
+        field: transition.name,
+        message: `"${transition.name}" ${removes ? 'deletes' : 'changes'} "${target.name}" records, and the model has no `
+          + `way to say WHICH ones. The ${removes ? 'remove' : 'upsert'} step addresses one record by id, so the plan `
+          + `would leave the selector to whoever writes the package${removes ? ' — and a delete with the wrong selector '
+            + 'cannot be undone' : ''}.`,
+        suggestion: `Declare the ${effect.kind} on a transition of "${target.name}" itself, triggered by what happens to `
+          + 'it. A number kept over the children is an aggregation on the parent, not an effect. "Every record of this '
+          + 'one" (a query over the relationship plus a loop) is not in the vocabulary yet; write it by hand in the '
+          + 'package, outside the model.',
+        howToDeclareException: 'None. create-record is the only effect that may name another entity: it creates a new '
+          + 'record, so there is none to choose.',
+      })];
+    });
+};
+
 const transitionIssues = (
   behavior: BehaviorModel,
   handles: ReadonlyMap<string, BehaviorEntityHandle>,
@@ -690,6 +736,7 @@ const transitionIssues = (
 
     issues.push(...waitIssues(transition));
     issues.push(...documentIssues(transition));
+    issues.push(...recordSelectorIssues(transition, handles));
 
     if (transition.trigger.kind === 'date-reached') {
       const declared = [...handle.fields.entries()].filter(([, one]) => one.type === 'date').map(([key]) => key);

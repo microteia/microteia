@@ -540,8 +540,9 @@ export const schoolModel = (): DomainModel => ({
         options: [
           { key: 'requested', label: 'Requested' },
           { key: 'active', label: 'Active' },
-          // NENHUMA transição de Enrollment leva aqui. Quem leva é o efeito de `finish-classes`,
-          // que é um fluxo de SchoolClass — e é o caso que o detector de inalcançável acusava.
+          // Já foi atingido pelo efeito `update-record` de `finish-classes`, um fluxo de SchoolClass. O
+          // modelo não diz QUAIS matrículas, e o efeito passou a ser recusado (#89): quem leva aqui é a
+          // transição da própria matrícula.
           { key: 'completed', label: 'Completed' },
           { key: 'withdrawn', label: 'Withdrawn' },
         ],
@@ -579,6 +580,15 @@ export const schoolModel = (): DomainModel => ({
         effects: [{ kind: 'notify' }],
       },
       {
+        name: 'complete',
+        description: 'completes an active enrollment once its class has finished',
+        entity: 'Enrollment',
+        from: 'active',
+        to: 'completed',
+        trigger: { kind: 'user-action', action: 'complete-enrollment' },
+        effects: [],
+      },
+      {
         name: 'start-classes',
         description: 'starts a planned class, which is what puts its enrollments in motion',
         entity: 'SchoolClass',
@@ -589,12 +599,12 @@ export const schoolModel = (): DomainModel => ({
       },
       {
         name: 'finish-classes',
-        description: 'finishes a running class and completes every enrollment of it',
+        description: 'finishes a running class',
         entity: 'SchoolClass',
         from: 'running',
         to: 'finished',
         trigger: { kind: 'user-action', action: 'finish-classes' },
-        effects: [{ kind: 'update-record', entity: 'Enrollment', field: 'status', value: '"completed"' }],
+        effects: [],
       },
     ],
     invariants: [

@@ -578,6 +578,49 @@ describe('gerar documento na passagem — o efeito generate-document', () => {
   });
 });
 
+describe('alterar ou excluir registros de OUTRA entidade — o modelo não diz quais', () => {
+  const affecting = (effect: Record<string, unknown>) =>
+    withBehavior((behavior) => replaceTransition(behavior, 'invoice', {
+      effects: [{ kind: 'set-field', ...effect } as BehaviorTransition['effects'][number]],
+    }));
+  const selectorIssues = (model: DomainModel) =>
+    check(model).issues.filter((one) => one.code === 'behavior.effect.record-unspecified');
+
+  it('recusa set-field, update-record e delete-record sobre outra entidade', () => {
+    for (const kind of ['set-field', 'update-record', 'delete-record']) {
+      const issues = selectorIssues(affecting({ kind, entity: 'StockReservation', field: 'quantity', value: '0' }));
+      expect(issues.map((one) => `${one.severity} @ ${one.entity}.${one.field}`), kind)
+        .toEqual(['error @ Sale.invoice']);
+      expect(issues[0].message, kind).toContain('WHICH');
+    }
+  });
+
+  it('diz, na exclusão, que o seletor errado não tem volta', () => {
+    const [issue] = selectorIssues(affecting({ kind: 'delete-record', entity: 'StockReservation' }));
+    expect(issue.message).toContain('cannot be undone');
+  });
+
+  it('aceita o efeito sobre o registro da transição, citado pelo nome ou pela coleção', () => {
+    for (const entity of [undefined, 'Sale', 'sales']) {
+      const effect = entity === undefined ? {} : { entity };
+      expect(selectorIssues(affecting({ kind: 'update-record', field: 'code', value: '"x"', ...effect })), String(entity))
+        .toEqual([]);
+    }
+  });
+
+  it('aceita create-record em outra entidade: o registro é novo, e não há qual escolher', () => {
+    expect(selectorIssues(salesBehaviorModel())).toEqual([]);
+    expect(selectorIssues(affecting({ kind: 'create-record', entity: 'FinancialEntry', field: 'amount', value: 'total' })))
+      .toEqual([]);
+  });
+
+  it('não repete a recusa sobre uma entidade que ninguém modelou — essa já tem o seu erro', () => {
+    const result = check(affecting({ kind: 'update-record', entity: 'Shipment' }));
+    expect(codes(result.issues)).toContain('behavior.transition.unknown-entity');
+    expect(codes(result.issues)).not.toContain('behavior.effect.record-unspecified');
+  });
+});
+
 describe('a transição sobre uma entidade que ninguém modelou', () => {
   it('pega a transição e o efeito que apontam para o vazio', () => {
     const result = check(withBehavior((behavior) => ({

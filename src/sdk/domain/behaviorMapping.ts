@@ -144,7 +144,8 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
   {
     concern: 'effect',
     declares: 'set-field / create-record / update-record',
-    mechanism: 'the data step that writes a record',
+    mechanism: 'the data step that writes ONE record, by id: the record of the transition, or a new one with '
+      + 'create-record. Another entity\'s existing records are refused — the model cannot say which',
     declaredAs: "a step { stepDefinitionId: 'upsert' } with an UpsertStepConfig",
     stepIds: ['upsert'],
     supported: true,
@@ -152,7 +153,8 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
   {
     concern: 'effect',
     declares: 'delete-record',
-    mechanism: 'the data step that removes a record',
+    mechanism: 'the data step that removes ONE record, by id: the record of the transition. Another entity\'s '
+      + 'records are refused — the model cannot say which, and a wrong delete cannot be undone',
     declaredAs: "a step { stepDefinitionId: 'remove' } with a RemoveStepConfig",
     stepIds: ['remove'],
     supported: true,

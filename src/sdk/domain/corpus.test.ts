@@ -29,6 +29,10 @@ import { SCREEN_PLAN_HUMAN_DECISIONS, SCREEN_PLAN_RULES } from './screenPlan';
  * conta própria. O que este arquivo cobra desde então é o plano inteiro: as telas certas, nenhuma para
  * o filho no menu, nenhuma para a lista de opções, o derivado somente leitura, o estado na listagem, e
  * uma ação por gesto com o `disabledWhen` que a invariante `blocks` produziu.
+ *
+ * A segunda mudança do fixture (#89) foi correção, não conforto: "conclui toda matrícula da turma"
+ * passava limpo sem dizer quais matrículas. O efeito saiu de `finish-classes`, e a matrícula ganhou a
+ * transição `complete`.
  */
 const CATALOG = buildDomainCatalog([]);
 
@@ -217,15 +221,22 @@ describe('o que parece defeito e não é', () => {
   });
 
   /**
-   * O QUINTO, e o mais comum de todos: `Enrollment.completed` não é atingido por transição nenhuma
-   * de Enrollment — quem o atinge é o efeito de `finish-classes`, que é um fluxo de SchoolClass.
-   * Isso é mecanismo real (o efeito vira um passo `upsert`), e o detector só olhava as transições da
-   * própria entidade. Sem o afrouxamento, `npm test` reprova o modelo bom aqui.
+   * O QUINTO: `Enrollment.completed` era atingido só pelo efeito `update-record` de `finish-classes`,
+   * um fluxo de SchoolClass, e o detector de inalcançável foi afrouxado para contar esse efeito. O
+   * modelo não dizia QUAIS matrículas, e o plano propunha o `upsert` assim mesmo (#89). Agora o
+   * efeito é recusado — e é a ÚNICA recusa: o afrouxamento continua, para que a causa apareça uma vez,
+   * e não repetida como um estado inalcançável.
    */
-  it('o estado atingido pelo efeito de OUTRO fluxo não é inalcançável', () => {
-    const result = validateDomainModel(schoolModel(), CATALOG);
-    expect(result.issues.filter((one) => one.code === 'behavior.state.unreachable')).toEqual([]);
-    expect(result.issues.filter((one) => one.code === 'behavior.state.dead-end')).toEqual([]);
+  it('o efeito que muda registros de OUTRA entidade é recusado uma vez, sem virar estado inalcançável', () => {
+    const model = schoolModel();
+    const finish = model.behavior?.transitions.find((one) => one.name === 'finish-classes');
+    if (finish) finish.effects = [{ kind: 'update-record', entity: 'Enrollment', field: 'status', value: '"completed"' }];
+    model.behavior?.transitions.splice(model.behavior.transitions.findIndex((one) => one.name === 'complete'), 1);
+
+    const errors = bySeverity(validateDomainModel(model, CATALOG).issues, 'error');
+    expect(errors.map((one) => `${one.code} @ ${one.field ?? '-'}`))
+      .toEqual(['behavior.effect.record-unspecified @ finish-classes']);
+    expect(errors[0].message).toContain('WHICH');
   });
 
   it('a invariante que BLOQUEIA, pendurada num gesto, passa — é o único lugar onde ela cabe', () => {

@@ -341,7 +341,12 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         .join(' | '),
       properties: {
         kind: { enum: [...EFFECT_KINDS] },
-        entity: { type: 'string', description: 'The entity touched. Omitted = the entity of the transition.' },
+        entity: {
+          type: 'string',
+          description: 'The entity touched. Omitted = the entity of the transition. Only kind "create-record" may name '
+            + 'another entity: set-field, update-record and delete-record act on the record of the transition, because '
+            + 'the model cannot say WHICH record of another entity.',
+        },
         field: { type: 'string' },
         value: { type: 'string', description: 'The value or expression written. On kind "total" it is an ERROR: a total is not an expression.' },
         aggregation: { $ref: '#/$defs/aggregation' },
