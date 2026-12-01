@@ -635,6 +635,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // As marcas de recálculo pendente do motor de agregados (#80). Contabilidade do servidor: uma marca
+      // apagada do cliente faria o motor desistir de gravar um total; uma criada, recalcular à toa.
+      match /aggregate_claims/{document=**} {
+        allow read, write: if false;
+      }
+
       // Os totais por grupo mantidos pelo kernel (`domain/schema/rollupSpec.ts`, #62). Nenhum navegador lê:
       // o grupo é calculado sobre TODOS os registros, e quem o entrega é o servidor, depois de conferir a
       // leitura da coleção — e a supervisão, onde a tela restringe quem lê cada registro. Ler daqui
@@ -947,7 +953,7 @@ service cloud.firestore {
       // coleção restringe quem lê cada registro.
       function isReservedCollection(name) {
         return name in [
-        'actions', 'agentGrants', 'aggregate_backfills', 'aiConnections', 'assistantConversations',
+        'actions', 'agentGrants', 'aggregate_backfills', 'aggregate_claims', 'aiConnections', 'assistantConversations',
         'documentTemplates', 'documentTypes', 'documents', 'downloads', 'extension_history', 'extension_migrations', 'extension_onboarding', 'extension_seeds', 'extensions',
         'installed_extensions', 'lookupDefinitions', 'members', 'notes', 'notification_inbox', 'notification_dispatches', 'notification_contacts',
         'personalReports', 'portalIdentityInvites', 'portalRecords', 'portalTexts', 'portalUsers', 'portal_reprojections', 'report_snapshots', 'reports', 'roles',

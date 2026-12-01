@@ -190,7 +190,8 @@ import { FirestoreWorkflowQueryRepository } from '../../data/services/FirestoreW
 import { FirestoreWorkflowMutationRepository } from '../../data/services/FirestoreWorkflowMutationRepository';
 import { FirebaseScriptRepository } from '../../data/repositories/FirebaseScriptRepository';
 import { ScreenDefinitionCache } from '../../data/services/ScreenDefinitionCache';
-import type { AggregateRecomputeDeps } from '../../domain/services/recomputeAggregates';
+import type { AggregateLiveDeps } from '../../domain/services/recomputeAggregates';
+import { FirebaseAggregateSettlementRepository } from '../../data/repositories/FirebaseAggregateSettlementRepository';
 import type { AggregateBackfillDeps } from '../../domain/services/aggregateBackfill';
 import { FirebaseAggregateBackfillRepository } from '../../data/repositories/FirebaseAggregateBackfillRepository';
 import { FirebaseRollupRepository } from '../../data/repositories/FirebaseRollupRepository';
@@ -371,7 +372,7 @@ class DIContainer {
   private runWorkflowsForEventUC?: RunWorkflowsForEventUseCase;
   private runCalledWorkflowUC?: RunCalledWorkflowUseCase;
   private screenDefinitionCache?: ScreenDefinitionCache;
-  private aggregateRecomputeDeps?: AggregateRecomputeDeps;
+  private aggregateRecomputeDeps?: AggregateLiveDeps;
   private aggregateBackfillDeps?: AggregateBackfillDeps;
   private rollupLedgerDeps?: RollupLedgerDeps;
   private rollupBackfillDeps?: RollupBackfillDeps;
@@ -1016,12 +1017,13 @@ class DIContainer {
     return this.screenDefinitionCache;
   }
 
-  getAggregateRecomputeDeps(): AggregateRecomputeDeps {
+  getAggregateRecomputeDeps(): AggregateLiveDeps {
     if (!this.aggregateRecomputeDeps) {
       this.aggregateRecomputeDeps = {
         screenProvider: this.getScreenDefinitionCache(),
         queryRepository: new FirestoreWorkflowQueryRepository(getDb()),
-        mutationRepository: new FirestoreWorkflowMutationRepository(getDb()),
+        settlement: new FirebaseAggregateSettlementRepository(getDb()),
+        now: () => Date.now(),
         logger: { warn: (message: string) => console.warn(`[aggregate] ${message}`) },
         timeZoneOf: (tenantId: string) => tenantTimeZone(tenantId),
         businessCalendarsOf: (tenantId: string) => this.getBusinessCalendarLoader().load(tenantId),

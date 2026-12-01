@@ -20,10 +20,10 @@ const isTooOld = (time: string, maxAge: number): boolean => Date.now() - new Dat
 /**
  * Leva o razão dos rollups ao estado do registro quando ele muda (#62).
  *
- * Gatilho PRÓPRIO, e não um passo de `recomputeAggregatesOnEntityChange`, por causa do `retry`: o grupo
- * que ficasse com o número de antes só seria corrigido na próxima gravação do registro, e refazer é seguro —
- * a transação parte do registro como está agora, e o razão já igual a ele não muda nada. O agregado de campo
- * não tem `retry`, e acrescentá-lo lá refaria também a publicação dos pais.
+ * Gatilho PRÓPRIO, e não um passo de `recomputeAggregatesOnEntityChange`: os dois têm `retry`, e numa
+ * function só a falha de um refaria o outro. O grupo que ficasse com o número de antes só seria corrigido na
+ * próxima gravação do registro, e refazer é seguro — a transação parte do registro como está agora, e o
+ * razão já igual a ele não muda nada.
  */
 export const updateRollupsOnRecordChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION, retry: true },

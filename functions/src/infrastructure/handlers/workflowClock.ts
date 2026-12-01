@@ -15,6 +15,7 @@ import { escalateDueApprovals, remindDueApprovals } from '../../domain/services/
 import { FirestoreNotificationDirectory } from '../../data/repositories/FirestoreNotificationRepositories';
 import { getDb } from '../firebase/initFirebase';
 import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
+import { sweepStaleAggregateClaims } from '../../domain/services/recomputeAggregates';
 
 const REGION = 'southamerica-east1';
 
@@ -36,6 +37,9 @@ const APPROVAL_REMINDER_SWEEP_LIMIT = 100;
 
 /** Quantos pedidos HTTP vencidos uma volta devolve à fila. O resto fica para a próxima. */
 const HTTP_DISPATCH_SWEEP_LIMIT = 200;
+
+/** Pais por passada; a marca que sobrar fica para a passada seguinte. */
+const AGGREGATE_CLAIM_SWEEP_LIMIT = 50;
 
 /** Quantas execuções abandonadas uma volta fecha. O resto fica para a próxima. */
 const ABANDONED_RUN_SWEEP_LIMIT = 100;
@@ -178,6 +182,17 @@ export const runWorkflowClock = onSchedule(
       if (closed > 0) console.log(`[workflow-clock] ${closed} execução(ões) interrompida(s) fechada(s) como falha`);
     } catch (error) {
       console.error('[workflow-clock] Falha ao fechar execuções interrompidas:', error);
+    }
+
+    // O agregado que uma instância derrubada deixou pela metade, depois que as reentregas desistiram
+    // (#80). Mesma carona, mesmo isolamento: o escritório sem marca paga só a consulta vazia.
+    try {
+      const swept = await sweepStaleAggregateClaims(getDI().getAggregateRecomputeDeps(), AGGREGATE_CLAIM_SWEEP_LIMIT);
+      if (swept.recomputed + swept.released + swept.failed > 0) {
+        console.log(`[workflow-clock] agregados: ${swept.recomputed} pai(s) recalculado(s), ${swept.released} marca(s) sem agregado, ${swept.failed} falha(s)`);
+      }
+    } catch (error) {
+      console.error('[workflow-clock] Falha ao varrer os agregados pendentes:', error);
     }
 
     const deps = getDI().getWorkflowClockDeps();

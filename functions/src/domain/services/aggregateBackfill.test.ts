@@ -112,14 +112,6 @@ const world = (
         queryByEquality: async (_tenantId, _collection, filters) =>
           children.filter((child) => child.data.venda === filters[0].value),
       },
-      mutationRepository: {
-        getById: async () => null,
-        newId: () => 'novo',
-        findKeyHolders: async () => new Map<string, string>(),
-        create: async () => 'novo',
-        update: async () => undefined,
-        delete: async () => undefined,
-      },
       backfillRepository: repository,
       freshSchemaContext: (tenantId) => provider.getSchemaContext(tenantId),
       now: () => NOW,

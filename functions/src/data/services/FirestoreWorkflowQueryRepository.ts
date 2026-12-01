@@ -27,6 +27,7 @@ export class FirestoreWorkflowQueryRepository implements IWorkflowQueryRepositor
     equalityFilters: WorkflowEqualityFilter[],
     limit: number,
     page?: WorkflowQueryPage,
+    fields?: readonly string[],
   ): Promise<WorkflowQueryRow[]> {
     let query: Query<DocumentData> = this.db.collection(`tenants/${tenantId}/${collection}`);
 
@@ -38,6 +39,9 @@ export class FirestoreWorkflowQueryRepository implements IWorkflowQueryRepositor
       query = query.orderBy(FieldPath.documentId());
       if (page.after !== undefined) query = query.startAfter(page.after);
     }
+
+    // Cada chave entra como UM segmento: a chave de um campo de tela não é um caminho com pontos.
+    if (fields) query = query.select(...fields.map((key) => new FieldPath(key)));
 
     const snapshot = await query.limit(limit).get();
 

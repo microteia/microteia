@@ -518,6 +518,28 @@
       "indexes": []
     },
     {
+      "collectionGroup": "aggregate_claim_parents",
+      "fieldPath": "claimedAt",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "arrayConfig": "CONTAINS",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
       "collectionGroup": "http_dispatches",
       "fieldPath": "nextAttemptAt",
       "indexes": [

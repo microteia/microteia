@@ -28,6 +28,24 @@ export const AGGREGATE_BACKFILL_SINCE_KERNEL = '2.28.0';
 export const AGGREGATE_ENGINE_ACTOR = 'aggregate-engine';
 
 /**
+ * A marca de recálculo PENDENTE do motor vivo (#80), em
+ * `tenants/{t}/aggregate_claims/{tela pai}/aggregate_claim_parents/{pai}:{coleção filha}`.
+ *
+ * Numa rajada de filhos, duas invocações do gatilho terminam fora de ordem: a que consultou os irmãos
+ * ANTES do último filho gravava DEPOIS da que o viu, e o pai ficava com o total velho até outro filho
+ * mudar. A marca decide quem grava: cada invocação a reivindica antes de consultar, e só a dona da
+ * reivindicação mais recente grava — ela consultou depois de todos os filhos cujo gatilho já tinha
+ * rodado. A marca existe enquanto há conta por fazer; a gravação do pai a apaga na mesma transação, e a
+ * que sobra depois do prazo das reentregas é o pai que o relógio recalcula.
+ *
+ * Fica num nível abaixo das coleções de registro de propósito: em `tenants/{t}/{coleção}/{doc}`, cada
+ * reivindicação acordaria os sete gatilhos de registro — a amplificação que derrubava o motor.
+ */
+export const AGGREGATE_CLAIMS_COLLECTION = 'aggregate_claims';
+
+export const AGGREGATE_CLAIM_PARENTS_COLLECTION = 'aggregate_claim_parents';
+
+/**
  * O `updatedVia` da gravação do recálculo. É ele, e não o `updatedBy`, que separa o recálculo de uma
  * gravação de negócio: o cliente pode escrever `updatedBy`, mas a regra do Firestore o proíbe de
  * deixar um registro marcado com este valor.

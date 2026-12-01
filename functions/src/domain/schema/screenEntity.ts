@@ -29,7 +29,7 @@ import { RECORD_ROLLUPS_COLLECTION, ROLLUP_BACKFILL_COLLECTION, ROLLUP_CONTRIBUT
 import { RECORD_KEYS_COLLECTION, scopeRecordKeys } from './recordKeys';
 import { AGENT_GRANTS_COLLECTION } from './agent/agentGrant';
 import { ASSISTANT_CONVERSATIONS_COLLECTION } from './assistant/assistantConversation';
-import { AGGREGATE_BACKFILL_COLLECTION } from './aggregateBackfill';
+import { AGGREGATE_BACKFILL_COLLECTION, AGGREGATE_CLAIMS_COLLECTION } from './aggregateBackfill';
 import { RECORD_KEY_ADOPTION_COLLECTION } from './recordKeyAdoption';
 import type { AutoValueSpec, RecordSequenceField } from './recordSequence';
 import { RECORD_SEQUENCES_COLLECTION, recordSequenceFields } from './recordSequence';
@@ -670,6 +670,7 @@ export const RESERVED_COLLECTIONS: ReadonlySet<string> = new Set<string>([
   EXTENSION_SEEDS_COLLECTION,
   EXTENSION_ONBOARDING_COLLECTION,
   AGGREGATE_BACKFILL_COLLECTION,
+  AGGREGATE_CLAIMS_COLLECTION,
   RECORD_ROLLUPS_COLLECTION,
   ROLLUP_CONTRIBUTIONS_COLLECTION,
   ROLLUP_BACKFILL_COLLECTION,

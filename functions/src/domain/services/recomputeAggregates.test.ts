@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { FieldDefinition } from '../entities/entitySchemas';
 import type { SchemaScreen } from '../schema/pathResolver';
 import type { WorkflowEqualityFilter, WorkflowQueryRow } from '../repositories/IWorkflowQueryRepository';
-import type { AggregateRecomputeDeps } from './recomputeAggregates';
-import { recomputeAggregatesForChildChange } from './recomputeAggregates';
+import type { AggregateLiveDeps } from './recomputeAggregates';
+import {
+  AGGREGATE_CLAIM_STALE_MS,
+  recomputeAggregatesForChildChange,
+  sweepStaleAggregateClaims,
+} from './recomputeAggregates';
 import { fakeScreenProvider } from '../../domain/repositories/fakeScreenProvider';
+import { fakeAggregateSettlement } from '../../domain/repositories/fakeAggregateSettlement';
 
 const field = (overrides: Partial<FieldDefinition> & Pick<FieldDefinition, 'key' | 'label'>): FieldDefinition => ({
   type: 'text',
@@ -47,9 +52,9 @@ const screens: SchemaScreen[] = [
 ];
 
 interface Harness {
-  deps: AggregateRecomputeDeps;
+  deps: AggregateLiveDeps;
   updates: { id: string; data: Record<string, unknown> }[];
-  queries: { collection: string; filters: WorkflowEqualityFilter[] }[];
+  queries: { collection: string; filters: WorkflowEqualityFilter[]; fields?: readonly string[] }[];
 }
 
 const harness = (
@@ -57,30 +62,22 @@ const harness = (
   children: WorkflowQueryRow[],
   schema: SchemaScreen[] = screens,
 ): Harness => {
-  const updates: Harness['updates'] = [];
   const queries: Harness['queries'] = [];
+  const settlement = fakeAggregateSettlement(parents);
 
   return {
-    updates,
+    updates: settlement.writes,
     queries,
     deps: {
       screenProvider: fakeScreenProvider(schema),
       queryRepository: {
-        queryByEquality: async (_tenantId, collection, filters) => {
-          queries.push({ collection, filters });
+        queryByEquality: async (_tenantId, collection, filters, _limit, _page, fields) => {
+          queries.push({ collection, filters, fields });
           return children;
         },
       },
-      mutationRepository: {
-        getById: async (_tenantId, _collection, id) => parents[id] ?? null,
-        newId: () => 'novo',
-        findKeyHolders: async () => new Map<string, string>(),
-        create: async () => 'novo',
-        update: async (_tenantId, _collection, id, data) => {
-          updates.push({ id, data });
-        },
-        delete: async () => undefined,
-      },
+      settlement,
+      now: () => Date.parse('2026-12-01T12:00:00Z'),
     },
   };
 };
@@ -298,9 +295,9 @@ describe('recomputeAggregatesForChildChange — latest', () => {
     parents: Record<string, Record<string, unknown>>,
     children: WorkflowQueryRow[],
   ) => {
-    const updates: { id: string; data: Record<string, unknown> }[] = [];
     const queried: string[] = [];
-    const deps: AggregateRecomputeDeps = {
+    const settlement = fakeAggregateSettlement(parents);
+    const deps: AggregateLiveDeps = {
       screenProvider: fakeScreenProvider(latestScreens),
       queryRepository: {
         queryByEquality: async (_tenantId, _collection, filters) => {
@@ -308,19 +305,10 @@ describe('recomputeAggregatesForChildChange — latest', () => {
           return children.filter((row) => filters.every((one) => row.data[one.path] === one.value));
         },
       },
-      mutationRepository: {
-        getById: async (_tenantId, _collection, id) => parents[id] ?? null,
-        newId: () => 'novo',
-        findKeyHolders: async () => new Map<string, string>(),
-        create: async () => 'novo',
-        update: async (_tenantId, _collection, id, data) => {
-          updates.push({ id, data });
-          parents[id] = { ...parents[id], ...data };
-        },
-        delete: async () => undefined,
-      },
+      settlement,
+      now: () => Date.parse('2026-12-01T12:00:00Z'),
     };
-    return { deps, updates, queried, parents, children };
+    return { deps, updates: settlement.writes, queried, parents, children };
   };
 
   const mov = (id: string, data: Record<string, unknown>): WorkflowQueryRow =>
@@ -426,5 +414,180 @@ describe('recomputeAggregatesForChildChange — coleção descrita por uma tela 
     expect(h.updates).toEqual([]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('members.totalItens');
+  });
+});
+
+describe('recomputeAggregatesForChildChange — rajada de filhos (#80)', () => {
+  const orderScreens: SchemaScreen[] = [
+    {
+      id: 'pedidos',
+      titleSingular: 'Pedido',
+      titleFieldKey: 'numero',
+      fields: [
+        field({ key: 'numero', label: 'Número' }),
+        field({ key: 'itens', label: 'Itens', type: 'number', aggregation: { from: 'linhas', via: 'pedido', op: 'count' } }),
+        field({
+          key: 'pendentes',
+          label: 'Pendentes',
+          type: 'number',
+          aggregation: { from: 'linhas', via: 'pedido', op: 'count', filter: 'isEmpty(produto)' },
+        }),
+        field({ key: 'total', label: 'Total', type: 'currency', aggregation: { from: 'linhas', via: 'pedido', op: 'sum', field: 'valor' } }),
+        field({ key: 'pago', label: 'Pago', type: 'currency', aggregation: { from: 'pagamentos', via: 'pedido', op: 'sum', field: 'valor' } }),
+      ],
+    },
+    {
+      id: 'linhas',
+      titleSingular: 'Linha',
+      titleFieldKey: 'produto',
+      fields: [
+        field({ key: 'pedido', label: 'Pedido', type: 'reference', refEntity: 'pedidos' }),
+        field({ key: 'produto', label: 'Produto' }),
+        field({ key: 'valor', label: 'Valor', type: 'currency' }),
+        field({ key: 'observacao', label: 'Observação' }),
+      ],
+    },
+    {
+      id: 'pagamentos',
+      titleSingular: 'Pagamento',
+      titleFieldKey: 'valor',
+      fields: [
+        field({ key: 'pedido', label: 'Pedido', type: 'reference', refEntity: 'pedidos' }),
+        field({ key: 'valor', label: 'Valor', type: 'currency' }),
+      ],
+    },
+  ];
+
+  const NOW = Date.parse('2026-12-01T12:00:00Z');
+
+  /**
+   * Um banco em memória em que a consulta tira a FOTO dos filhos na hora em que é feita, mas só
+   * devolve quando o teste solta — é o que deixa duas invocações terminarem fora de ordem.
+   */
+  const bench = (parents: Record<string, Record<string, unknown>>) => {
+    const rows: Record<string, WorkflowQueryRow[]> = { linhas: [], pagamentos: [] };
+    const queries: { collection: string; fields?: readonly string[] }[] = [];
+    const held: (() => void)[] = [];
+    let holdNext = false;
+    let failNext = false;
+    let clock = NOW;
+    const settlement = fakeAggregateSettlement(parents);
+    const deps: AggregateLiveDeps = {
+      screenProvider: fakeScreenProvider(orderScreens),
+      queryRepository: {
+        queryByEquality: async (_tenantId, collection, filters, _limit, _page, fields) => {
+          queries.push({ collection, fields });
+          if (failNext) {
+            failNext = false;
+            throw new Error('instância derrubada');
+          }
+          const snapshot = rows[collection].filter((row) => row.data[filters[0].path] === filters[0].value);
+          if (holdNext) {
+            holdNext = false;
+            await new Promise<void>((resolve) => held.push(resolve));
+          }
+          return snapshot;
+        },
+      },
+      settlement,
+      now: () => clock,
+    };
+    return {
+      deps,
+      rows,
+      queries,
+      settlement,
+      hold: () => { holdNext = true; },
+      fail: () => { failNext = true; },
+      release: () => held.shift()?.(),
+      advance: (ms: number) => { clock += ms; },
+    };
+  };
+
+  const linha = (id: string, data: Record<string, unknown>): WorkflowQueryRow => ({ id, data: { pedido: 'p1', ...data } });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('um filho novo consulta os irmãos UMA vez e grava o pai UMA vez, com todos os agregados', async () => {
+    const b = bench({ p1: { numero: '1' } });
+    b.rows.linhas.push(linha('l1', { produto: 'A', valor: 10 }), linha('l2', { produto: '', valor: 5 }));
+
+    await recomputeAggregatesForChildChange('t1', 'linhas', null, b.rows.linhas[1].data, b.deps);
+
+    expect(b.queries).toHaveLength(1);
+    expect(b.settlement.writes).toHaveLength(1);
+    expect(b.settlement.writes[0].data).toMatchObject({ itens: 2, pendentes: 1, total: 15 });
+    expect(b.settlement.claims.size).toBe(0);
+  });
+
+  it('traz de cada filho só as chaves que os agregados leem', async () => {
+    const b = bench({ p1: {} });
+    b.rows.linhas.push(linha('l1', { produto: 'A', valor: 10, observacao: 'longa' }));
+
+    await recomputeAggregatesForChildChange('t1', 'linhas', null, b.rows.linhas[0].data, b.deps);
+
+    expect(b.queries[0].fields).toEqual(['pedido', 'produto', 'valor']);
+  });
+
+  it('a invocação que consultou ANTES do último filho não grava por cima da que o viu', async () => {
+    const b = bench({ p1: {} });
+    b.rows.linhas.push(linha('l1', { produto: 'A', valor: 10 }));
+
+    b.hold();
+    const first = recomputeAggregatesForChildChange('t1', 'linhas', null, b.rows.linhas[0].data, b.deps);
+    await settle();
+
+    b.rows.linhas.push(linha('l2', { produto: 'B', valor: 30 }));
+    await recomputeAggregatesForChildChange('t1', 'linhas', null, b.rows.linhas[1].data, b.deps);
+    expect(b.settlement.parents.p1).toMatchObject({ itens: 2, total: 40 });
+
+    b.release();
+    await first;
+
+    expect(b.settlement.parents.p1).toMatchObject({ itens: 2, total: 40 });
+    expect(b.settlement.writes).toHaveLength(1);
+    expect(b.settlement.claims.size).toBe(0);
+  });
+
+  it('o filho de OUTRA coleção não toma a vez dos agregados desta', async () => {
+    const b = bench({ p1: {} });
+    b.rows.linhas.push(linha('l1', { produto: 'A', valor: 10 }));
+    b.rows.pagamentos.push(linha('g1', { valor: 7 }));
+
+    b.hold();
+    const linhas = recomputeAggregatesForChildChange('t1', 'linhas', null, b.rows.linhas[0].data, b.deps);
+    await settle();
+    await recomputeAggregatesForChildChange('t1', 'pagamentos', null, b.rows.pagamentos[0].data, b.deps);
+    b.release();
+    await linhas;
+
+    expect(b.settlement.parents.p1).toMatchObject({ itens: 1, total: 10, pago: 7 });
+  });
+
+  it('a falha volta para o gatilho e deixa a marca; a varredura termina o recálculo depois do prazo', async () => {
+    const b = bench({ p1: {} });
+    b.rows.linhas.push(linha('l1', { produto: 'A', valor: 10 }));
+
+    b.fail();
+    await expect(
+      recomputeAggregatesForChildChange('t1', 'linhas', null, b.rows.linhas[0].data, b.deps),
+    ).rejects.toThrow('instância derrubada');
+    expect(b.settlement.claims.size).toBe(1);
+
+    expect(await sweepStaleAggregateClaims(b.deps, 10)).toEqual({ recomputed: 0, released: 0, failed: 0 });
+
+    b.advance(AGGREGATE_CLAIM_STALE_MS);
+    expect(await sweepStaleAggregateClaims(b.deps, 10)).toEqual({ recomputed: 1, released: 0, failed: 0 });
+    expect(b.settlement.parents.p1).toMatchObject({ itens: 1, total: 10 });
+    expect(b.settlement.claims.size).toBe(0);
+  });
+
+  it('a varredura só apaga a marca cujo pai não agrega mais sobre aquela coleção', async () => {
+    const b = bench({ p1: {} });
+    await b.settlement.claim({ tenantId: 't1', table: 'pedidos', parentId: 'p1', from: 'notas' }, new Date(NOW));
+    b.advance(AGGREGATE_CLAIM_STALE_MS);
+
+    expect(await sweepStaleAggregateClaims(b.deps, 10)).toEqual({ recomputed: 0, released: 1, failed: 0 });
+    expect(b.queries).toHaveLength(0);
+    expect(b.settlement.claims.size).toBe(0);
   });
 });

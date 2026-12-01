@@ -43,6 +43,12 @@ export interface IWorkflowQueryRepository {
     equalityFilters: WorkflowEqualityFilter[],
     limit: number,
     page?: WorkflowQueryPage,
+    /**
+     * As chaves de topo a trazer de cada documento; ausente = o documento inteiro, e lista vazia = só o
+     * id. É o que faz a consulta dos irmãos de um agregado ler o vínculo e o campo medido, e não os
+     * centenas de campos do filho (#80).
+     */
+    fields?: readonly string[],
   ) => Promise<WorkflowQueryRow[]>;
   /**
    * A agregação feita PELO BANCO, com os mesmos filtros de igualdade, sobre todos os documentos que

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FieldDefinition } from '../entities/entitySchemas';
 import {
   aggregateChildren,
+  aggregationChildFields,
   aggregationCreatesCycle,
   applyAggregationOp,
   collectAggregationsFor,
@@ -402,5 +403,21 @@ describe('collectAggregationsFor — coleção descrita por uma tela de chave di
 
     expect(targets).toEqual([]);
     expect(unresolved).toEqual([{ parentTable: 'members', fieldKey: 'qtd', from: 'itens' }]);
+  });
+});
+
+describe('aggregationChildFields', () => {
+  it('reúne o vínculo, o campo medido, o orderBy e o que o filtro cita — só a chave de topo', () => {
+    expect(aggregationChildFields([
+      { from: 'linhas', via: 'pedido', op: 'count' },
+      { from: 'linhas', via: 'pedido', op: 'sum', field: 'valor', filter: 'isEmpty(produto) and cliente.cidade == "X"' },
+      { from: 'linhas', via: 'pedido', op: 'latest', field: 'situacao', orderBy: [{ path: 'data', dir: 'desc' }] },
+    ])).toEqual(['cliente', 'createdAt', 'data', 'pedido', 'produto', 'situacao', 'valor']);
+  });
+
+  it('não confunde função do filtro nem today() com campo', () => {
+    expect(aggregationChildFields([
+      { from: 'linhas', via: 'pedido', op: 'count', filter: 'vencimento < today() and value == null' },
+    ])).toEqual(['pedido', 'vencimento']);
   });
 });

@@ -5,7 +5,7 @@
 
 import { settleDecimal, sumDecimal } from './decimalPrecision';
 import type { FieldDefinition } from '../entities/entitySchemas';
-import { evaluateFieldBoolean } from './fieldExpression';
+import { evaluateFieldBoolean, extractFieldExpressionPaths } from './fieldExpression';
 import type { AggregationOp, FieldAggregation, NumericAggregationOp } from './fieldRules';
 import { resolveWritableTable } from './mutationSpec';
 import type { SchemaContext } from './pathResolver';
@@ -196,6 +196,32 @@ export const sortChildrenForLatest = (
   }));
   keyed.sort(deterministicRecordOrder(orderBy, (entry, path) => entry.scope[path], (entry) => entry.child.id));
   return keyed.map((entry) => entry.child);
+};
+
+/**
+ * As chaves de topo do filho que os agregados leem — o vínculo, o campo medido, as chaves do `orderBy`
+ * (com o `createdAt` do desempate) e o que o `filter` cita. É a PROJEÇÃO da consulta dos irmãos (#80):
+ * um filho de 260 campos lido inteiro, uma vez por agregado, era o que estourava a memória do motor
+ * numa rajada.
+ *
+ * Basta a chave de topo porque todo campo mora na raiz do documento (`buildRecordFieldScope`): o
+ * `cliente.cidade` de um filtro lê o `cliente` gravado. Um filtro que não parseia não cita nada, e não
+ * precisa: ele reprova todo filho com ou sem o resto do documento.
+ */
+export const aggregationChildFields = (aggregations: readonly FieldAggregation[]): string[] => {
+  const keys = new Set<string>();
+  const add = (path: string | null | undefined): void => {
+    const root = path?.trim().split('.')[0];
+    if (root) keys.add(root);
+  };
+  for (const aggregation of aggregations) {
+    add(aggregation.via);
+    add(aggregation.field);
+    for (const order of aggregation.orderBy ?? []) add(order.path);
+    if (aggregation.op === 'latest') add('createdAt');
+    for (const path of extractFieldExpressionPaths(aggregation.filter)) add(path);
+  }
+  return [...keys].sort();
 };
 
 const passesFilter = (

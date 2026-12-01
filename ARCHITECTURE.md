@@ -6670,6 +6670,7 @@ do campo juntava regras, expressões, agregado e busca externa numa parede só.
 - **O pai é a COLEÇÃO, nunca o `id` da tela:** o alvo, o job do recálculo e o aviso da listagem são chaveados pela chave do mapa `ctx.screens` (a coleção). Numa coleção descrita por outra tela (a âncora `builtin` + a tela de extensão com `dataCollection`), a junção leva o `id` da tela declarante desde o 9.116.2 — usá-lo como tabela fazia o alvo sumir e os agregados pararem sem erro (9.127.2). O campo cujo pai não resolve vai para o log do motor (`onUnresolved`), em vez de ser descartado calado. Pela mesma regra, o Form Design oferece em `from` a coleção do filho e compara o `refEntity` com a coleção da tela.
 - **Motor:** `functions/src/domain/services/recomputeAggregates.ts`, disparado por `recomputeAggregatesOnEntityChange` — um `onDocumentWritten` **próprio**, separado de `publishWorkflowEventOnEntityChange` para que uma falha no agregado não derrube a publicação de eventos (e vice-versa).
 - **Recompute por requery:** a cada mudança de filho, consulta os irmãos (`queryByEquality`, teto de 500 com warn) e recalcula do zero. Sempre convergente e auto-corretivo — conserta divergências passadas, ao contrário de um delta incremental, que erra para sempre depois de uma escrita perdida.
+- **Uma consulta por vínculo, uma gravação por pai (#80):** os campos que agregam sobre o mesmo `from` + `via` são calculados sobre UMA leitura dos irmãos, e cada pai recebe um patch só, com todos eles. A consulta traz só as chaves de topo que os campos leem (`aggregationChildFields`: `via`, `field`, `orderBy`, `createdAt` do desempate do `latest` e o que o `filter` cita). Antes, cada campo consultava de novo, com o documento inteiro, e gravava o pai por conta própria — dezesseis agregados sobre um filho de 260 campos eram dezesseis leituras completas e até dezesseis gravações do pai por filho, cada uma acordando os sete gatilhos de registro do pai.
 - **Guarda de recursão — o ponto crítico:** o write do pai dispara `.saved` do pai, que reentra no handler. A cascata termina porque o recompute é **idempotente**: as folhas resultantes são comparadas com o registro atual e, sem diferença real, **nada é gravado** — sem write, sem evento. É isso que substitui um limite de profundidade, e é o que torna seguro o ciclo que antes não tinha freio nenhum (o `JSON.stringify` de `publishWorkflowEventOnEntityChange` sempre difere, porque `updatedAt` é reescrito). Ciclos entre telas (A agrega de B que agrega de A) são recusados na autoria, pois nunca convergiriam.
 - **Escopo de recálculo:** só recalcula quando a mudança pode ter mexido no agregado — o pai vinculado mudou, o campo medido mudou, ou existe filtro. Um filho que troca de pai recalcula **os dois** (o antigo, lido de `before`, e o novo).
 - **Composição com `compute`:** o patch do agregado passa por `formatAndValidateRecord` com `baseline`, então um campo `compute` que dependa do agregado é recalculado no mesmo write.
@@ -6677,7 +6678,38 @@ do campo juntava regras, expressões, agregado e busca externa numa parede só.
 - **Limitação conhecida:** o vínculo é por igualdade simples — campo de referência `multi` (que grava um array) não é suportado, pois `queryByEquality` não faz `array-contains`.
 - **Idempotência estrutural:** a comparação da guarda é por valor, não por referência — uma lista copiada por `latest` chega como array novo a cada leitura, e com `===` o pai seria regravado (e o `.saved` dele republicado) a cada mudança de filho.
 - **Escrita:** carimba `updatedBy: 'aggregate-engine'`. O campo agregado é somente-leitura no formulário (`isFieldDisabled`).
-- **Uma conta, duas gravações:** `computeAggregatePatch` calcula um ou vários campos de UM pai e devolve só o que mudou. O motor vivo grava com `update` (mexe em `updatedAt`, publica, audita); o recálculo grava com a marca dele (ver abaixo). O que os separa é só a gravação.
+- **Uma conta, duas gravações:** `computeAggregatePatch` calcula um ou vários campos de UM pai e devolve só o que mudou. O motor vivo grava sob a marca de recálculo, numa transação (mexe em `updatedAt`, publica, audita); o recálculo grava com a marca dele (ver abaixo). O que os separa é só a gravação.
+
+#### Rajada de filhos — a marca e a varredura (#80)
+
+Numa rajada de filhos do mesmo pai (uma automação criando 150 itens em um minuto), o total do pai
+ficava diferente da soma dos filhos, e nada o corrigia até outro filho mudar. Eram duas causas, e cada
+uma bastava sozinha:
+
+| Causa | O que acontecia |
+|---|---|
+| Ordem | duas invocações terminam fora de ordem: a que consultou os irmãos ANTES do último filho gravava DEPOIS da que o viu |
+| Perda | a falha era só registrada; a instância derrubada por memória levava junto os recálculos em curso, e ninguém os refazia |
+
+**A marca decide quem grava.** `tenants/{t}/aggregate_claims/{tela pai}/aggregate_claim_parents/{pai}:{coleção filha}`
+(só o servidor). Cada invocação a grava por cima — sem transação, com um token novo — ANTES de consultar
+os filhos, e grava o pai numa transação que confere o token: com outro token, desiste sem gravar. A
+reivindicação que vence é a última gravada, e a dona dela consultou depois de todo filho cujo gatilho já
+tinha rodado, porque o filho é gravado antes de o gatilho dele disparar; o filho gravado depois reivindica
+por cima. A transação lê o pai ali mesmo, então o `compute` que depende do agregado é recalculado sobre a
+versão atual, e um pai apagado no meio não renasce.
+
+| Decisão | Por quê |
+|---|---|
+| Marca por pai × coleção FILHA, não por pai | a invocação que vence recalcula os campos daquela coleção; com uma marca por pai, o filho de outra coleção tomaria a vez e os campos desta nunca seriam gravados |
+| A invocação recalcula TODOS os campos do pai sobre aquela coleção, não só os afetados | é a única que grava, e precisa cobrir o que as que desistiram iam gravar |
+| Marca num nível abaixo das coleções de registro | em `tenants/{t}/{coleção}/{doc}`, cada reivindicação acordaria os sete gatilhos de registro |
+| `retry` no gatilho, com prazo de 30 min (`AGGREGATE_EVENT_MAX_AGE_MS`) | refazer é seguro pela idempotência: o pai já certo não é regravado, e por isso a reentrega não republica nada |
+| A marca que sobra é da varredura | `runWorkflowClock` recalcula, em todos os escritórios, o pai cuja marca passou de 35 min (`AGGREGATE_CLAIM_STALE_MS`, depois do prazo das reentregas), com os campos que a declaração tem AGORA; a marca cujo pai não agrega mais sobre aquela coleção é só apagada |
+| 512 MiB e 20 requisições por instância | cada invocação lê os irmãos; oitenta dividindo 256 MiB foi o que estourou |
+
+O custo por gravação de filho passa a ser uma gravação da marca e uma transação pequena (marca + pai), em
+troca das N consultas completas e das N gravações do pai que saíram.
 
 #### `latest` — o valor do filho mais recente
 
@@ -19081,6 +19113,7 @@ Além dos compostos, o arquivo declara dezenove `fieldOverrides`:
 | `registrationRefusals` | `expiresAt` | TTL — a recusa de conta nova só serve à tentativa em curso (1 dia); sem índice, porque só é lida pelo id |
 | `http_dispatches` (collectionGroup) | `nextAttemptAt` ASC | `runWorkflowClock` devolve à fila, em todos os escritórios de uma vez, o pedido HTTP assíncrono cuja espera venceu, cuja entrega morreu no meio ou que ninguém pegou |
 | `http_dispatches` | `expiresAt` | TTL — o pedido HTTP assíncrono fica 7 dias depois de criado; o resultado já foi para o callback |
+| `aggregate_claim_parents` (collectionGroup) | `claimedAt` ASC | `runWorkflowClock` recalcula, em todos os escritórios de uma vez, o pai cuja marca de agregado pendente sobrou depois do prazo das reentregas — a instância que a reivindicou morreu (#80). Ver "Rajada de filhos" em "Campos agregados" |
 | `workflow_executions` (collectionGroup) | `status` ASC, `startedAt` ASC | `runWorkflowClock` fecha como falha, em todos os escritórios de uma vez, a execução que ainda diz `RUNNING` muito depois do teto de qualquer function — a instância morreu no meio. Ver "Execução interrompida pela plataforma" |
 | `workflow_tasks` (collectionGroup) | `status` ASC, `escalateAt` ASC | `runWorkflowClock` acha, em todos os escritórios de uma vez, as aprovações abertas cujo escalonamento venceu |
 | `workflow_tasks` (collectionGroup) | `status` ASC, `nextReminderAt` ASC | `runWorkflowClock` acha, em todos os escritórios de uma vez, as aprovações abertas com lembrete vencido |
