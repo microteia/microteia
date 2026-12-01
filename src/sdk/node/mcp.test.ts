@@ -16,7 +16,8 @@ import {
 } from '../../domain/schema/eventCatalog';
 import { WORKFLOW_AUDIT_EVENT } from '../../domain/schema/workflowAuditTrigger';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
-import { schoolModel, supportModel } from '../domain/corpus.test-support';
+import { clinicModel, schoolModel, supportModel } from '../domain/corpus.test-support';
+import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
 import { createSchemaContext } from '../../domain/schema/pathResolver';
 import { DOMAIN_ISSUE_CODES, RULE_LEDGER_FILE, SCREEN_PLAN_RULES, STORAGE_MECHANISMS, coverageGaps } from '../domain';
 
@@ -559,6 +560,16 @@ describe('o servidor MCP de autoria', () => {
 
       const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model }, ROOT)) as { howToWriteIt: string[] };
       expect(plan.howToWriteIt.some((one) => one.includes('followUps') && one.includes(WORKFLOW_PAGED_LOOP_SINCE_KERNEL))).toBe(true);
+    });
+
+    /** O portal (#95): o kernel do papel, e a porta que o agente não escreve sozinho. */
+    it('o modelo que convida ao portal recebe o kernel do papel e a porta como decisão humana', () => {
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model: clinicModel() }, ROOT)) as {
+        howToWriteIt: string[];
+        screenPlan: { humanDecisions: string[] };
+      };
+      expect(plan.howToWriteIt.some((one) => one.includes('portal-invite') && one.includes(PORTAL_ROLES_SINCE_KERNEL))).toBe(true);
+      expect(plan.screenPlan.humanDecisions.some((one) => one.includes('invites: { automation: true }'))).toBe(true);
     });
 
     /** A exclusão dos filhos possuídos (#94) chega ao agente como o mesmo fluxo, com `remove` no corpo. */

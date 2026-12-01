@@ -315,6 +315,8 @@ export const clinicModel = (): DomainModel => ({
         // O código de autorização que o CONVÊNIO devolveu para este atendimento. É dado do
         // atendimento: outro atendimento do mesmo convênio tem outro.
         scalar('insuranceCode'),
+        // O endereço que o paciente deu PARA ESTE atendimento — é por ele que o portal o convida (#95).
+        scalar('contactEmail'),
         scalar('notes', 'textarea'),
         {
           key: 'totalCharged',
@@ -383,12 +385,13 @@ export const clinicModel = (): DomainModel => ({
     transitions: [
       {
         name: 'confirm',
-        description: 'confirms a scheduled appointment once the insurer has authorised it',
+        description: 'confirms a scheduled appointment once the insurer has authorised it, and invites the patient to follow it',
         entity: 'Appointment',
         from: 'scheduled',
         to: 'confirmed',
         trigger: { kind: 'user-action', action: 'confirm-appointment' },
-        effects: [],
+        // O convite ao portal (#95): o modelo diz QUE convida; o que o paciente vê é decisão do escritório.
+        effects: [{ kind: 'portal-invite', field: 'contactEmail', role: 'patient' }],
       },
       {
         name: 'attend',
@@ -419,7 +422,10 @@ export const clinicModel = (): DomainModel => ({
         trigger: { kind: 'user-action', action: 'cancel-confirmed-appointment' },
         actor: 'the front desk',
         permission: 'appointments.update',
-        effects: [{ kind: 'notify', title: 'Appointment cancelled', message: 'A confirmed appointment was cancelled.' }],
+        effects: [
+          { kind: 'notify', title: 'Appointment cancelled', message: 'A confirmed appointment was cancelled.' },
+          { kind: 'portal-revoke', field: 'contactEmail' },
+        ],
       },
     ],
     invariants: [

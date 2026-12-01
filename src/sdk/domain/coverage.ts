@@ -102,10 +102,6 @@ export const STEP_GAP_NOTES: Record<string, string> = {
   'ai-extract-parameters': 'pulls parameters out of a text. The model has no notion of an incoming message to read',
   'share-documents': 'shares the documents a record already has with the portal. The model has no notion of the portal, '
     + 'so "the guest sees the attachments once the order is confirmed" cannot be said',
-  'portal-invite': 'gives someone from outside access to a record in the portal. The model has no notion of the portal, '
-    + 'so "when the representative is approved, invite them" cannot be said',
-  'portal-revoke': 'removes a guest\'s access to a record in the portal. The model has no notion of the portal, '
-    + 'so "when the representative leaves, remove their access" cannot be said',
 };
 
 const stepItems = (): CoverageItem[] => {
@@ -142,6 +138,12 @@ const STEP_INPUT_REACH: Record<string, string | null> = {
   'call-workflow.targetWorkflowId': 'effect "call-automation" (target)',
   'render-document.templateKey': 'effect "generate-document" (template)',
   'render-document.recordId': 'effect "generate-document" — the record of the transition',
+  'portal-invite.subjectCollection': 'effect "portal-invite" — the collection of the transition\'s entity',
+  'portal-invite.subjectRecordId': 'effect "portal-invite" — the record of the transition',
+  'portal-invite.email': 'effect "portal-invite" (field) — the address on the record',
+  'portal-revoke.subjectCollection': 'effect "portal-revoke" — the collection of the transition\'s entity',
+  'portal-revoke.subjectRecordId': 'effect "portal-revoke" — the record of the transition',
+  'portal-revoke.email': 'effect "portal-revoke" (field) — the address on the record',
   'query.query': 'trigger "schedule" — the collection and the `from` of the transition, as the filter',
   'map.map': 'trigger "user-action" — the answer the button reads (status and actions), fixed by the plan',
 };

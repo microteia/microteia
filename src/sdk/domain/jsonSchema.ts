@@ -378,7 +378,11 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           description: 'The entity touched. Omitted = the entity of the transition. Kind "create-record" may name '
             + 'another entity; update-record and delete-record only with `via`, which says WHICH records; set-field never.',
         },
-        field: { type: 'string' },
+        field: {
+          type: 'string',
+          description: 'The field written. On kind "portal-invite" / "portal-revoke": the plain text field of the record '
+            + 'of the transition that holds the guest\'s e-mail address.',
+        },
         value: { type: 'string', description: 'The value or expression written. On kind "total" it is an ERROR: a total is not an expression.' },
         aggregation: { $ref: '#/$defs/aggregation' },
         target: { type: 'string', description: 'kind "call-automation": the name of the transition called.' },
@@ -402,6 +406,12 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           type: 'object',
           additionalProperties: { type: ['string', 'number', 'boolean'] },
           description: 'With `via`: fixed values the records must also have, equality only — { "status": "active" }.',
+        },
+        role: {
+          type: 'string',
+          description: 'kind "portal-invite": the role key of the guest on this record (lowercase, digits, _ . -), compared '
+            + 'by the screen in actor.portalRoles. Never on a revoke. The portal declaration of the screen — what the guest '
+            + 'sees, and invites.automation — is the organization\'s decision, not the model\'s.',
         },
       },
     },

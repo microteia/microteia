@@ -577,6 +577,25 @@ export const buildArtifactPlan = (
     .filter((entity) => (entity.kind === 'entity' || entity.kind === 'child') && entity.labelPlural === undefined)
     .map((entity) => `the plural title of "${entity.name}" (\`titlePlural\`) — the model declares no \`labelPlural\`, so the `
       + 'plan repeated the singular');
+  // A PORTA do portal: o modelo diz que a passagem convida ou revoga, nunca o que o convidado vê — a
+  // declaração `portal` é decisão de exposição do escritório, e o plano a devolve em vez de escrevê-la.
+  const portalDecisions = working.entities.flatMap((entity): string[] => {
+    const effects = (working.behavior?.transitions ?? [])
+      .filter((one) => one.entity === entity.name)
+      .flatMap((one) => one.effects.map((effect) => ({ transition: one.name, effect })))
+      .filter(({ effect }) => (effect.kind === 'portal-invite' || effect.kind === 'portal-revoke')
+        && (effect.entity === undefined || effect.entity === entity.name));
+    if (effects.length === 0) return [];
+    const collection = collectionOfEntity(entity);
+    const inviting = [...new Set(effects.filter(({ effect }) => effect.kind === 'portal-invite').map(({ transition }) => transition))];
+    return [inviting.length > 0
+      ? `the portal of "${collection}": the screen declares portal { subject: "self", fields: [...], invites: { automation: `
+        + `true } } — which fields leave the office is the organization's exposure decision, so the plan does not write it. `
+        + `Without invites.automation every invite of ${inviting.map((one) => `"${one}"`).join(', ')} fails with `
+        + 'portal.invite.automation-closed'
+      : `the portal of "${collection}": the screen declares portal { subject: "self", fields: [...] } — which fields leave `
+        + 'the office is the organization\'s exposure decision. Revoking needs no invites.automation'];
+  });
   // A pergunta e o desenho destrutivo do gesto entram na ação depois do plano de telas, que decide ONDE
   // ela aparece; o que ela diz vem do plano de mensagens, pela transição.
   const transitionsByName = new Map((working.behavior?.transitions ?? []).map((one) => [one.name, one]));
@@ -597,7 +616,7 @@ export const buildArtifactPlan = (
         };
       }),
     })),
-    humanDecisions: [...builtScreenPlan.humanDecisions, ...missingPlurals],
+    humanDecisions: [...builtScreenPlan.humanDecisions, ...missingPlurals, ...portalDecisions],
   };
   issues.push(...screenPlan.issues);
 

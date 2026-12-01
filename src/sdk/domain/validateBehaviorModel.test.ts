@@ -737,6 +737,53 @@ describe('os filhos que o registro possui — delete-record com via (#94)', () =
   });
 });
 
+describe('o convite e a revogação do portal (#95)', () => {
+  const portal = (effect: Record<string, unknown>, patch: Partial<BehaviorTransition> = {}) => {
+    const model = withBehavior((behavior) => replaceTransition(behavior, 'confirm', {
+      effects: [effect as unknown as BehaviorTransition['effects'][number]],
+      ...patch,
+    }));
+    model.entities = model.entities.map((one) => (one.name === 'Sale'
+      ? { ...one, fields: [...one.fields, { key: 'buyerEmail', label: 'Buyer e-mail', semanticType: 'scalar', type: 'text' }] }
+      : one));
+    return model;
+  };
+  const portalErrors = (model: DomainModel) => check(model).issues.filter((one) => one.code === 'behavior.effect.portal-invalid');
+  const mapped = (model: DomainModel) => check(model).transitions.find((one) => one.transition.name === 'confirm');
+
+  it('convida pelo campo do próprio registro, com papel, e vira o passo do portal', () => {
+    const model = portal({ kind: 'portal-invite', field: 'buyerEmail', role: 'buyer' });
+    expect(portalErrors(model)).toEqual([]);
+    expect(mapped(model)?.steps).toContain('portal-invite');
+    expect(portalErrors(portal({ kind: 'portal-revoke', field: 'buyerEmail' }))).toEqual([]);
+  });
+
+  it('recusa o convite para outro registro: o sujeito é sempre o da transição', () => {
+    expect(portalErrors(portal({ kind: 'portal-invite', entity: 'Customer', field: 'email' }))[0]?.message)
+      .toContain('record of the transition');
+  });
+
+  it('recusa o endereço que não é texto digitado, o campo que não existe e a falta dele', () => {
+    expect(portalErrors(portal({ kind: 'portal-invite', field: 'customerId' }))[0]?.message).toContain('not a plain text');
+    expect(portalErrors(portal({ kind: 'portal-invite', field: 'soldAt' }))[0]?.message).toContain('not a plain text');
+    expect(portalErrors(portal({ kind: 'portal-invite', field: 'nope' }))[0]?.message).toContain('not a field');
+    expect(portalErrors(portal({ kind: 'portal-revoke' }))[0]?.message).toContain('no field');
+  });
+
+  it('recusa o papel que não é chave, e o papel na revogação', () => {
+    expect(portalErrors(portal({ kind: 'portal-invite', field: 'buyerEmail', role: 'Buyer Admin' }))[0]?.message)
+      .toContain('not a key');
+    expect(portalErrors(portal({ kind: 'portal-revoke', field: 'buyerEmail', role: 'buyer' }))[0]?.message)
+      .toContain('takes no role');
+  });
+
+  it('na exclusão, recusa o convite e aceita a revogação', () => {
+    const deleted = { trigger: { kind: 'entity-event' as const, event: 'deleted' as const } };
+    expect(portalErrors(portal({ kind: 'portal-invite', field: 'buyerEmail' }, deleted))[0]?.message).toContain('delete');
+    expect(portalErrors(portal({ kind: 'portal-revoke', field: 'buyerEmail' }, deleted))).toEqual([]);
+  });
+});
+
 describe('a passagem que não se desfaz — irreversible e confirm (#91)', () => {
   const asking = (name: string, patch: Partial<BehaviorTransition>) =>
     withBehavior((behavior) => replaceTransition(behavior, name, patch));

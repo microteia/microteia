@@ -281,6 +281,23 @@ describe('o que parece defeito e não é', () => {
       .toEqual(['delete Interaction on tickets.deleted if event.status == "new"']);
   });
 
+  /**
+   * O portal (#95): o atendimento confirmado convida o paciente, e o cancelado o tira. O modelo diz QUE
+   * convida; a declaração `portal` da tela volta como decisão humana — exposição é do escritório.
+   */
+  it('o convite e a revogação viram passos, e a porta do portal volta como decisão humana', () => {
+    const clinic = validateDomainModel(clinicModel(), CATALOG);
+    expect(clinic.transitions.find((one) => one.transition.name === 'confirm')?.steps).toContain('portal-invite');
+    expect(clinic.transitions.find((one) => one.transition.name === 'cancel-confirmed')?.steps).toContain('portal-revoke');
+    const plan = buildArtifactPlan(clinicModel(), CATALOG);
+    const door = plan.screenPlan.humanDecisions.filter((one) => one.startsWith('the portal of'));
+    expect(door).toHaveLength(1);
+    expect(door[0]).toContain('"appointments"');
+    expect(door[0]).toContain('invites: { automation: true }');
+    expect(door[0]).toContain('"confirm"');
+    expect(plan.screens.find((one) => one.collection === 'appointments')).not.toHaveProperty('portal');
+  });
+
   it('a invariante que BLOQUEIA, pendurada num gesto, passa — é o único lugar onde ela cabe', () => {
     for (const model of [supportModel, clinicModel, schoolModel]) {
       const result = validateDomainModel(model(), CATALOG);

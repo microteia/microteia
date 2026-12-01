@@ -39,8 +39,6 @@ const LACUNAS_CONFERIDAS = [
   'workflow-step\tsave-mail-attachment',
   'workflow-step\tread-document',
   'workflow-step\tmail-search',
-  'workflow-step\tportal-invite',
-  'workflow-step\tportal-revoke',
   // Chamar uma API de fora não é regra de negócio que o modelo descreva: é integração, e quem a
   // declara é o autor, com a lista de domínios do escritório.
   'workflow-step\thttp-request',

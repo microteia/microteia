@@ -58,6 +58,8 @@ export const EFFECT_KINDS = [
   'call-automation',
   'wait',
   'generate-document',
+  'portal-invite',
+  'portal-revoke',
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
@@ -165,7 +167,10 @@ export interface BehaviorEffect {
   kind: EffectKind;
   /** A entidade tocada. Ausente = a própria entidade da transição. */
   entity?: string;
-  /** O campo gravado, em `set-field`, `create-record`, `update-record` e `total`. */
+  /**
+   * O campo gravado, em `set-field`, `create-record`, `update-record` e `total`. Em `portal-invite` e
+   * `portal-revoke`, o campo do registro que guarda o endereço do convidado.
+   */
   field?: string;
   /** O valor ou a expressão gravada. Em `total` é ERRO — o total não é expressão. */
   value?: string;
@@ -199,6 +204,11 @@ export interface BehaviorEffect {
   via?: string;
   /** Com `via`: o recorte por valor fixo, campo → valor, só igualdade. */
   where?: Record<string, string | number | boolean>;
+  /**
+   * `portal-invite`: o papel do convidado NESTE registro — a chave que a condição da tela compara em
+   * `actor.portalRoles`. Ausente, o convite não mexe no papel.
+   */
+  role?: string;
 }
 
 /** O efeito que alcança os registros de uma relação — vira um fluxo de acompanhamento, não um passo. */
@@ -427,6 +437,7 @@ const readEffect = (raw: unknown, name: string, issues: DomainIssue[]): Behavior
   if (str(raw.title) !== undefined) effect.title = str(raw.title) as string;
   if (str(raw.message) !== undefined) effect.message = str(raw.message) as string;
   if (str(raw.via) !== undefined) effect.via = str(raw.via) as string;
+  if (str(raw.role) !== undefined) effect.role = str(raw.role) as string;
   if (isRecord(raw.where)) {
     effect.where = Object.fromEntries(Object.entries(raw.where).filter((entry): entry is [string, string | number | boolean] =>
       ['string', 'number', 'boolean'].includes(typeof entry[1])));

@@ -2411,6 +2411,15 @@ parent it follows \`<collection>.deleted\` instead, reading the state the record
 \`onDelete: "cascade"\` refuses to promise. A transition whose \`steps\` come back empty needs no workflow of its
 own: its \`followUps\` are all of it.
 
+**Inviting to the portal is a passage; the portal itself is not.** \`{ kind: "portal-invite", field, role? }\`
+invites the guest whose address is in \`field\` — a plain text field of the record of the transition — to that
+record, and \`{ kind: "portal-revoke", field }\` takes the access away (on the delete of the record too; an invite
+there is refused, there is nothing left to invite to). The model never says what the guest SEES: the screen's
+\`portal\` declaration — \`subject: "self"\`, the \`fields\` that leave the office and \`invites: { automation: true }\`
+— comes back in the plan's human decisions, because exposure is the organization's call. Until the screen opens
+that door every invite from a flow fails with \`portal.invite.automation-closed\`. Both steps require
+\`kernel: "^${PORTAL_AUTOMATION_INVITES_SINCE_KERNEL}"\` (\`"^${PORTAL_ROLES_SINCE_KERNEL}"\` with a role).
+
 **The text arrives as catalog, not as text.** ${MODEL_TEXT_IS_ENGLISH} For an extension the plan answers
 \`messages\`: the namespace, and one line per key with its English text and where the reference goes. Every
 title, label, section, list option and key or invariant message in the plan is already that reference. The key

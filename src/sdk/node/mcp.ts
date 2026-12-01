@@ -38,7 +38,7 @@ import {
 import { AUDIT_EVENT_FIELDS, WORKFLOW_AUDIT_EVENT } from '../../domain/schema/workflowAuditTrigger';
 import { MAILBOX_POLL_TICK_MINUTES, MAIL_EVENT_FIELDS, MAIL_RECEIVED_EVENT, MAIL_RECEIVED_SINCE_KERNEL } from '../../domain/schema/mailbox';
 import { WORKFLOW_WEBHOOK_EVENT } from '../../domain/schema/workflowWebhook';
-import { PORTAL_VIEW_REPEAT_MINUTES } from '../../domain/schema/portal';
+import { PORTAL_AUTOMATION_INVITES_SINCE_KERNEL, PORTAL_VIEW_REPEAT_MINUTES } from '../../domain/schema/portal';
 import {
   DATE_REACHED_ACTION,
   DEFAULT_DATE_REACHED_AT,
@@ -88,6 +88,7 @@ import { actionReturnReport } from './actionReturns';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../domain/schema/querySpec';
 import { EDIT_WINDOW_SINCE_KERNEL } from '../../domain/schema/editWindow';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
+import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
 import { readWorkspaceCatalog } from './workspaceCatalog';
 import type { WorkspaceCatalog } from './workspaceCatalog';
 import { INSTALLED_CATALOG_FILE, INSTALLED_CATALOG_OMITS, refreshInstalledCatalog } from './installedCatalog';
@@ -1040,6 +1041,16 @@ const TOOLS: ToolDefinition[] = [
                 + 'A `kind: "delete"` entry removes each record with the id of the loop\'s item, and a transition whose own steps '
                 + 'are empty (a delete trigger) needs no workflow besides its followUps.']
               : []),
+            ...(() => {
+              const portal = (parsed.model.behavior?.transitions ?? []).flatMap((one) => one.effects)
+                .filter((effect) => effect.kind === 'portal-invite' || effect.kind === 'portal-revoke');
+              if (portal.length === 0) return [];
+              const kernel = portal.some((effect) => effect.role !== undefined)
+                ? PORTAL_ROLES_SINCE_KERNEL : PORTAL_AUTOMATION_INVITES_SINCE_KERNEL;
+              return [`The portal-invite / portal-revoke steps require \`kernel: "^${kernel}"\`. The screen's \`portal\` `
+                + 'declaration is NOT yours to write: it is in the screen plan\'s humanDecisions, because what leaves the '
+                + 'office is the organization\'s call — ask, and until the screen opens invites.automation every invite fails.'];
+            })(),
             ...(plan.screens.some((screen) => screen.editWindow !== undefined)
               ? [`A screen with \`editWindow\` requires \`kernel: "^${EDIT_WINDOW_SINCE_KERNEL}"\` in the manifest — an older `
                 + 'kernel ignores the window and the records stay editable forever, so validate_plugin refuses the package '

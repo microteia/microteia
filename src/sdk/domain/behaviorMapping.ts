@@ -7,6 +7,8 @@ import type { BehaviorEffect, BehaviorTransition, EffectKind } from './behaviorM
 import { effectEntity, isFanOut, isSelfLoop } from './behaviorModel';
 import { PAGED_LOOP_DEFAULT_PAGE_SIZE, WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { extractFieldExpressionDependencies } from '../../domain/schema/fieldExpression';
+import { PORTAL_AUTOMATION_INVITES_SINCE_KERNEL } from '../../domain/schema/portal';
+import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
 
 /**
  * A TRADUÇÃO — comportamento para mecanismo que existe mesmo, e RECUSA alta para o que não existe.
@@ -237,6 +239,31 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
     supported: true,
   },
   {
+    concern: 'effect',
+    declares: 'portal-invite',
+    mechanism: 'the step that gives the guest whose address is in `field` access to the record of the transition in the '
+      + 'portal, with `role` when given — never on a delete, when there is no record to invite to. It only runs when the '
+      + 'screen of the entity is a portal subject that lets automations invite: which screen goes to the portal, what '
+      + 'the guest sees and whether automations may invite are the organization\'s exposure decisions, handed back by '
+      + `the plan, never written by it. Requires kernel ^${PORTAL_AUTOMATION_INVITES_SINCE_KERNEL} (^${PORTAL_ROLES_SINCE_KERNEL} `
+      + 'with a role)',
+    declaredAs: "a step { stepDefinitionId: 'portal-invite', configuration: { subjectCollection: <collection>, "
+      + 'subjectRecordId: <the record\'s id>, email: <the record\'s field>, role? } }, and on the screen — by the '
+      + "organization — portal: { subject: 'self', fields, invites: { automation: true } }",
+    stepIds: ['portal-invite'],
+    supported: true,
+  },
+  {
+    concern: 'effect',
+    declares: 'portal-revoke',
+    mechanism: 'the step that takes the guest whose address is in `field` off the record of the transition. Taking access '
+      + 'away exposes nothing, so it needs no door, and it also runs on the delete of the record',
+    declaredAs: "a step { stepDefinitionId: 'portal-revoke', configuration: { subjectCollection: <collection>, "
+      + `subjectRecordId: <the record's id>, email: <the record's field> } } — requires kernel ^${PORTAL_AUTOMATION_INVITES_SINCE_KERNEL}`,
+    stepIds: ['portal-revoke'],
+    supported: true,
+  },
+  {
     concern: 'invariant',
     declares: "scope 'field'",
     mechanism: "the field's own rule — evaluated as the person types AND on the write path, which throws",
@@ -316,6 +343,8 @@ const EFFECT_STEPS: Record<EffectKind, string[]> = {
   'call-automation': ['call-workflow'],
   wait: ['delay'],
   'generate-document': ['render-document'],
+  'portal-invite': ['portal-invite'],
+  'portal-revoke': ['portal-revoke'],
 };
 
 /**

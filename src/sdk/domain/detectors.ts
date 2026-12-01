@@ -93,6 +93,7 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.effect.record-unspecified',
   'behavior.effect.notify-text-missing',
   'behavior.effect.fan-out-invalid',
+  'behavior.effect.portal-invalid',
 
   'behavior.invariant.cross-record',
   'behavior.invariant.uniqueness-undeclared',
@@ -225,6 +226,7 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.effect.document-invalid': { severity: 'error', summary: 'A document effect without a template key, or with an output other than pdf / docx.' },
   'behavior.effect.fan-out-invalid': { severity: 'error', summary: 'An update or delete of the records of a relationship whose via is not a declared relationship (a composition, for a delete), whose where or value cannot run in a paged loop, with no event to follow, or a delete a person fires without being asked.' },
   'behavior.effect.notify-text-missing': { severity: 'error', summary: 'A notification with no title or no body: the step requires both, and the model is where the text comes from.' },
+  'behavior.effect.portal-invalid': { severity: 'error', summary: 'A portal invite or revoke on another record, from a field that is not plain text, with a role that is not a key, or an invite on a delete.' },
   'behavior.effect.record-unspecified': { severity: 'error', summary: 'A set-field, update-record or delete-record on another entity with no via: the model cannot say which of its records.' },
   'behavior.effect.total-not-an-aggregation': { severity: 'error', summary: 'A total written by a step or an expression instead of declared as an aggregation.' },
 

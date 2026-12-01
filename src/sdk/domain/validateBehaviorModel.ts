@@ -12,6 +12,7 @@ import type {
 import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop } from './behaviorModel';
 import type { MappedTransition } from './behaviorMapping';
 import { DESCRIPTION_REQUIRED_BECAUSE, DOCUMENT_EFFECT_OUTPUTS, followUpOf, mapTransition } from './behaviorMapping';
+import { PORTAL_ROLE_MAX_LENGTH, isValidPortalRole } from '../../domain/schema/portalRole';
 import {
   MAX_DELAY_DAYS,
   MIN_SCHEDULE_INTERVAL_MINUTES,
@@ -93,7 +94,8 @@ const FUNCTION_NAMES = new Set(FIELD_EXPRESSION_FUNCTION_NAMES);
 interface BehaviorEntityHandle {
   name: string;
   collection: string;
-  fields: Map<string, { type?: string; lookup?: string; isAggregate: boolean; isDerived: boolean }>;
+  /** `plainText`: um texto que a pessoa digita — o único lugar de onde um endereço pode vir. */
+  fields: Map<string, { type?: string; lookup?: string; isAggregate: boolean; isDerived: boolean; plainText: boolean }>;
   denormKeys: Set<string>;
   /** Os nomes das chaves declaradas — é a elas que uma invariante de coleção aponta. */
   keyNames: Set<string>;
@@ -114,6 +116,7 @@ const handleOfModelEntity = (entity: DomainEntity, model: DomainModel): Behavior
     ...(field.lookup === undefined ? {} : { lookup: field.lookup }),
     isAggregate: field.aggregation !== undefined,
     isDerived: field.semanticType === 'derived',
+    plainText: field.semanticType === 'scalar' && field.lookup === undefined && (field.type ?? 'text') === 'text',
   }])),
   denormKeys: new Set(
     model.relationships
@@ -139,6 +142,7 @@ const buildHandles = (model: DomainModel, catalog: DomainCatalog): Map<string, B
         ...(field.lookupCollection === undefined ? {} : { lookup: field.lookupCollection }),
         isAggregate: field.aggregation !== undefined,
         isDerived: field.aggregation !== undefined || field.computeExpression !== undefined,
+        plainText: field.type === 'text' && field.aggregation === undefined && field.computeExpression === undefined,
       }])),
       denormKeys: new Set(),
       keyNames: new Set((entity.keys ?? []).map((key) => key.name)),
@@ -862,6 +866,57 @@ const fanOutIssues = (
 });
 
 /**
+ * O PORTAL. O convite e a revogação valem sobre o registro da transição — o sujeito é a própria tela
+ * (`subject: 'self'`), a única em que `invites.automation` é lido —, e o endereço vem de um texto que a
+ * pessoa digitou nele: uma referência, uma lista ou um número nunca é um e-mail. Convidar na exclusão
+ * não tem registro a que dar acesso; revogar tem, porque tirar acesso não precisa do registro.
+ *
+ * O que o modelo NÃO diz é o que sai do escritório: a declaração `portal` da tela é decisão de
+ * exposição, devolvida pelo plano como decisão humana.
+ */
+const portalIssues = (
+  transition: BehaviorTransition,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+): DomainIssue[] => transition.effects
+  .filter((effect) => effect.kind === 'portal-invite' || effect.kind === 'portal-revoke')
+  .flatMap((effect): DomainIssue[] => {
+    const invites = effect.kind === 'portal-invite';
+    const own = handles.get(transition.entity);
+    const target = handles.get(effectEntity(effect, transition));
+    if (own === undefined || target === undefined) return [];
+    const problems: string[] = [];
+    if (target !== own) {
+      problems.push(`it names "${target.name}", and the guest is always invited to the record of the transition`);
+    } else if (effect.field === undefined) {
+      problems.push('it names no field with the guest\'s address');
+    } else if (own.fields.size > 0 && !own.fields.has(effect.field)) {
+      problems.push(`"${effect.field}" is not a field of "${own.name}"`);
+    } else if (own.fields.get(effect.field)?.plainText === false) {
+      problems.push(`"${effect.field}" is not a plain text field, so it cannot hold an e-mail address`);
+    }
+    if (!invites && effect.role !== undefined) problems.push('a revoke takes no role — it takes the access away, whatever the role');
+    if (invites && effect.role !== undefined && !isValidPortalRole(effect.role)) {
+      problems.push(`the role "${effect.role}" is not a key (lowercase letters, digits and _ . -, up to ${PORTAL_ROLE_MAX_LENGTH})`);
+    }
+    if (invites && transition.trigger.kind === 'entity-event' && transition.trigger.event === 'deleted') {
+      problems.push('the trigger is a delete, and there is no record left to invite anyone to');
+    }
+    if (problems.length === 0) return [];
+    return [make('behavior.effect.portal-invalid', 'error', {
+      entity: transition.entity,
+      field: transition.name,
+      message: `"${transition.name}" ${invites ? 'invites a guest to' : 'revokes a guest\'s access to'} the portal, and `
+        + `${problems.join('; ')}.`,
+      suggestion: invites
+        ? `{ kind: "portal-invite", field: "<the text field of ${transition.entity} with the address>", role: "<a key>" } `
+          + 'on a passage of the record the guest follows — not on its delete.'
+        : `{ kind: "portal-revoke", field: "<the text field of ${transition.entity} with the address>" } — on any passage, `
+          + 'the delete included.',
+      howToDeclareException: 'None that the model can express. An address kept on another record is a workflow written by hand.',
+    })];
+  });
+
+/**
  * A notificação sem texto. O passo `notify` exige título e corpo, e o modelo era mudo sobre os dois:
  * o plano dizia "notifica" e o autor inventava a frase — fora do catálogo, e sem ninguém conferir.
  */
@@ -972,6 +1027,7 @@ const transitionIssues = (
     issues.push(...documentIssues(transition));
     issues.push(...recordSelectorIssues(transition, handles));
     issues.push(...notifyIssues(transition));
+    issues.push(...portalIssues(transition, handles));
     issues.push(...irreversibleIssues(behavior, transition));
     issues.push(...editWindowIssues(transition, handles));
     issues.push(...fanOutIssues(transition, behavior, handles, relationships));
