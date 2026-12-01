@@ -922,6 +922,46 @@ describe('a aprovação e o prazo — decision e timeout (#97)', () => {
   });
 });
 
+describe('a chave de ação dividida — o interruptor (#98)', () => {
+  const sharing = (patch: Partial<BehaviorTransition>, other: Partial<BehaviorTransition> = {}) =>
+    withBehavior((behavior) => ({
+      ...behavior,
+      transitions: [
+        ...behavior.transitions.filter((one) => one.name !== 'confirm'),
+        { name: 'confirm', description: 'confirms', entity: 'Sale', from: 'draft', to: 'confirmed',
+          trigger: { kind: 'user-action', action: 'toggle', turnsOn: true }, effects: [], ...patch } as BehaviorTransition,
+        { name: 'unconfirm', description: 'back to draft', entity: 'Sale', from: 'confirmed', to: 'draft',
+          trigger: { kind: 'user-action', action: 'toggle' }, effects: [], ...other } as BehaviorTransition,
+      ],
+    }));
+  const shared = (model: DomainModel) => check(model).issues.filter((one) => one.code === 'behavior.transition.action-shared');
+
+  it('aceita o par inverso com uma que liga', () => {
+    expect(shared(sharing({}))).toEqual([]);
+  });
+
+  it('recusa o par que não é inverso, sem quem ligue, com os dois ligando, ou que pergunta', () => {
+    expect(shared(sharing({}, { to: 'cancelled' }))[0]?.message).toContain('not inverse');
+    expect(shared(sharing({ trigger: { kind: 'user-action', action: 'toggle' } }))[0]?.message).toContain('neither');
+    expect(shared(sharing({}, { trigger: { kind: 'user-action', action: 'toggle', turnsOn: true } }))[0]?.message).toContain('both');
+    expect(shared(sharing({ confirm: 'Sure?' }))[0]?.message).toContain('does not confirm');
+    expect(shared(sharing({ permission: 'sales.confirm' }))[0]?.message).toContain('different permissions');
+  });
+
+  it('recusa três transições numa chave, e o turnsOn sem par', () => {
+    const three = withBehavior((behavior) => ({
+      ...behavior,
+      transitions: behavior.transitions.map((one) => (one.trigger.kind === 'user-action'
+        ? { ...one, trigger: { kind: 'user-action' as const, action: 'same' } } : one)),
+    }));
+    expect(shared(three)[0]?.message).toContain('share it');
+    const lonely = withBehavior((behavior) => replaceTransition(behavior, 'confirm', {
+      trigger: { kind: 'user-action', action: 'confirm-sale', turnsOn: true },
+    }));
+    expect(shared(lonely)[0]?.message).toContain('no other transition');
+  });
+});
+
 describe('a passagem que não se desfaz — irreversible e confirm (#91)', () => {
   const asking = (name: string, patch: Partial<BehaviorTransition>) =>
     withBehavior((behavior) => replaceTransition(behavior, name, patch));

@@ -148,7 +148,6 @@ const LACUNAS_CONFERIDAS = [
   'action-property\ttitle',
   'action-property\ticon',
   'action-property\tcommand',
-  'action-property\tactiveWhen',
   'action-property\torder',
   'action-property\townerPluginIds',
   'action-property\tsourceId',

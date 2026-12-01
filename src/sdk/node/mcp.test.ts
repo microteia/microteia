@@ -593,6 +593,12 @@ describe('o servidor MCP de autoria', () => {
       expect(support.howToWriteIt.some((one) => one.includes('timeoutWait') && one.includes(WORKFLOW_WAIT_FOR_SINCE_KERNEL))).toBe(true);
     });
 
+    /** O interruptor (#98): o agente escreve uma ação e um fluxo, não dois. */
+    it('o interruptor chega como uma ação com activeWhen e a instrução de um fluxo só', () => {
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model: supportModel() }, ROOT)) as { howToWriteIt: string[] };
+      expect(plan.howToWriteIt.some((one) => one.includes('switchOf') && one.includes('activeWhen'))).toBe(true);
+    });
+
     /** A exclusão dos filhos possuídos (#94) chega ao agente como o mesmo fluxo, com `remove` no corpo. */
     it('a exclusão pelo via traz o fluxo de acompanhamento que remove, e a cascata escuta a exclusão', () => {
       const validated = JSON.parse(runMcpTool('validate_domain_model', { model: supportModel() }, ROOT)) as {

@@ -1509,6 +1509,50 @@ const approvalIssues = (
   return issues;
 };
 
+/**
+ * A CHAVE DE AÇÃO é da tela: duas transições com a mesma chave viravam duas ações com a mesma `key`, e a
+ * instalação ficava com uma delas. A única forma legítima de dividir uma chave é o INTERRUPTOR — o par
+ * inverso de uma entidade (A → B e B → A), em que uma das duas diz que é a que liga. Ele vira uma ação
+ * com `activeWhen` e um fluxo que ramifica pelo estado; por isso ele não pergunta nada: um formulário ou
+ * uma confirmação seriam de uma das passagens só.
+ */
+const sharedActionIssues = (behavior: BehaviorModel): DomainIssue[] => {
+  const byAction = new Map<string, BehaviorTransition[]>();
+  for (const transition of behavior.transitions) {
+    if (transition.trigger.kind !== 'user-action') continue;
+    byAction.set(transition.trigger.action, [...(byAction.get(transition.trigger.action) ?? []), transition]);
+  }
+  const issues: DomainIssue[] = [];
+  for (const [action, group] of byAction) {
+    const turning = group.filter((one) => one.trigger.kind === 'user-action' && one.trigger.turnsOn === true);
+    const problems: string[] = [];
+    if (group.length === 1) {
+      if (turning.length > 0) problems.push('it says turnsOn, and no other transition shares the action, so there is no switch');
+    } else {
+      const [first, second] = group;
+      if (group.length > 2) problems.push(`${group.length} transitions share it (${group.map((one) => `"${one.name}"`).join(', ')}), and a switch has two`);
+      else if (first.entity !== second.entity) problems.push('they belong to two entities');
+      else if (isSelfLoop(first) || isSelfLoop(second)) problems.push('one of them does not move the state');
+      else if (first.from !== second.to || first.to !== second.from) {
+        problems.push(`"${first.name}" (${first.from} -> ${first.to}) and "${second.name}" (${second.from} -> ${second.to}) are not inverse`);
+      }
+      if (turning.length !== 1) problems.push(`${turning.length === 0 ? 'neither' : 'both'} says turnsOn — exactly one turns the switch on`);
+      if ((first.permission ?? '') !== (second?.permission ?? '')) problems.push('they ask different permissions of one button');
+      if (group.some((one) => one.confirm !== undefined || (one.asks ?? []).length > 0)) problems.push('a switch flips; it does not confirm or ask');
+    }
+    if (problems.length === 0) continue;
+    issues.push(make('behavior.transition.action-shared', 'error', {
+      entity: group[0].entity,
+      field: group[0].name,
+      message: `The action "${action}" ${problems.join('; ')}.`,
+      suggestion: 'Give each passage its own action key — or, for a pair of states a person flips back and forth, two inverse '
+        + 'transitions on one key, the one that turns it on with { kind: "user-action", action, turnsOn: true }.',
+      howToDeclareException: 'None. One key is one button on the screen.',
+    }));
+  }
+  return issues;
+};
+
 /** O fluxo de cada aprovação válida — os ramos são as transições de decisão que saem do estado. */
 const approvalWorkflows = (
   behavior: BehaviorModel,
@@ -1545,6 +1589,7 @@ export const validateBehaviorModel = (
       ...reachabilityIssues(behavior),
       ...transitionProblems,
       ...approvalIssues(behavior, knownPermissions),
+      ...sharedActionIssues(behavior),
       ...invariantIssues(behavior, handles, vocabulary),
     ],
     transitions,

@@ -143,11 +143,12 @@ describe('modelos bons passam inteiros', () => {
         }
       }
 
-      // Uma ação de registro por transição de GESTO, e nenhuma pelas de gravação.
+      // Uma ação de registro por CHAVE de gesto — o interruptor (#98) divide uma entre duas transições —, e
+      // nenhuma pelas de gravação.
       const gestures = (source.behavior?.transitions ?? []).filter((one) => one.trigger.kind === 'user-action');
       const actions = layouts.flatMap((one) => one.actions);
       expect(actions.map((one) => one.key).sort())
-        .toEqual(gestures.map((one) => (one.trigger as { action: string }).action).sort());
+        .toEqual([...new Set(gestures.map((one) => (one.trigger as { action: string }).action))].sort());
 
       for (const action of actions) {
         // O `disabledWhen` sempre carrega o `from`, e mais uma cláusula por invariante que bloqueia.
@@ -352,6 +353,18 @@ describe('o que parece defeito e não é', () => {
 
     const support = validateDomainModel(supportModel(), CATALOG);
     expect(support.transitions.find((one) => one.transition.name === 'auto-close')?.timeoutWait?.timeoutInDays).toBe(7);
+  });
+
+  /** O interruptor (#98): o par inverso numa chave vira uma ação que mostra o estado e um fluxo com dois ramos. */
+  it('o par inverso numa chave vira um interruptor', () => {
+    const plan = buildArtifactPlan(supportModel(), CATALOG);
+    const leave = plan.screenPlan.screens.flatMap((screen) => screen.actions).filter((one) => one.key === 'leave');
+    expect(leave).toHaveLength(1);
+    expect(leave[0].activeWhen).toBe('record.availability == "on-leave"');
+    expect(leave[0].disabledWhen).toBe('(!(record.availability == "available")) and (!(record.availability == "on-leave"))');
+    expect(leave[0].switchOf?.branches.map((one) => one.transition)).toEqual(['start-leave', 'end-leave']);
+    expect(validateDomainModel(supportModel(), CATALOG).issues.filter((one) => one.code === 'behavior.transition.action-shared'))
+      .toEqual([]);
   });
 
   it('a invariante que BLOQUEIA, pendurada num gesto, passa — é o único lugar onde ela cabe', () => {

@@ -2436,6 +2436,13 @@ takes it out, at most that many days, and only when it times out does the passag
 \`kernel: "^${WORKFLOW_WAIT_FOR_SINCE_KERNEL}"\`. A \`wait\` effect is refused on both triggers: their effects run in a
 branch, after the pause, where nothing pauses again.
 
+**One action key, one button — or a switch.** Two transitions may share \`trigger.action\` only when they are the
+inverse pair of one entity (A → B and B → A) and exactly one says \`turnsOn: true\`: that is a switch, and the plan
+gives ONE action with \`activeWhen\` (on in the \`to\` of the one that turns it on), a \`disabledWhen\` that holds
+only when neither passage can happen, and \`switchOf\` with a branch per transition for its single workflow. A
+switch flips; it does not confirm or ask. Any other shared key is refused — it used to install one of the two
+buttons and lose the other.
+
 **Inviting to the portal is a passage; the portal itself is not.** \`{ kind: "portal-invite", field, role? }\`
 invites the guest whose address is in \`field\` — a plain text field of the record of the transition — to that
 record, and \`{ kind: "portal-revoke", field }\` takes the access away (on the delete of the record too; an invite

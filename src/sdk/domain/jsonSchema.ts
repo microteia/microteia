@@ -328,7 +328,16 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           properties: {
             kind: { enum: [...TRIGGER_KINDS] },
             event: { enum: ['saved', 'deleted'], description: 'kind "entity-event": which write publishes it.' },
-            action: { type: 'string', description: 'kind "user-action": the key of the record action a person presses.' },
+            action: {
+              type: 'string',
+              description: 'kind "user-action": the key of the record action a person presses. One key, one button: only two '
+                + 'INVERSE transitions may share it, and then they are a switch.',
+            },
+            turnsOn: {
+              type: 'boolean',
+              description: 'kind "user-action", on one of two inverse transitions sharing an action: this one turns the '
+                + 'switch on, and the button shows on in its `to`.',
+            },
             field: { type: 'string', description: 'kind "date-reached": the DATE field of the entity whose arrival fires it.' },
             offset: {
               type: 'string',

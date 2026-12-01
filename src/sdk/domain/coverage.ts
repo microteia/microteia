@@ -410,7 +410,7 @@ const ACTION_REACH: Record<keyof ActionModuleTemplate, string | null> = {
   command: null,
   hiddenWhen: 'the permission the transition asks for',
   disabledWhen: 'the transition\'s `from` plus every invariant with enforcement "blocks"',
-  activeWhen: null,
+  activeWhen: 'two inverse transitions on one action key, one with turnsOn — the switch shows on in the to of that one',
   confirmMessage: 'transition.confirm — a message reference in an extension',
   promptParameters: 'transition.asks — the gesture opens the form of the questions before it fires',
   parameterDefaults: 'transition.asks[].default — the expression that pre-fills each answer',
@@ -428,8 +428,6 @@ const ACTION_NOTES: Record<string, string> = {
   icon: 'HUMAN, like every icon on this platform',
   command: 'a system gesture instead of a flow (copy link, clone, delete). A rule that says "the manager may delete" '
     + 'means this, and the model reads it as a transition',
-  activeWhen: 'turns the button into a switch showing the current state. A two-state rule ("active/inactive") is '
-    + 'exactly this, and the model produces two transitions and two buttons instead',
   order: 'HUMAN: the order gestures appear in',
   ownerPluginIds: 'the refcount of extensions sharing the action, set by the installation',
   sourceId: 'the universal identity of the action, like the screen\'s — how an update recognises it across offices',

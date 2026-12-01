@@ -1080,6 +1080,11 @@ const TOOLS: ToolDefinition[] = [
               : []),
             'An action with `confirmMessage` asks it before firing, and one with `danger` is drawn as destructive: '
             + 'declare both on the action exactly as the screen plan gives them.',
+            ...(plan.screenPlan.screens.some((screen) => screen.actions.some((action) => action.switchOf !== undefined))
+              ? ['An action with `switchOf` is a SWITCH: declare `activeWhen` as given and ONE workflow for it — a Condition per '
+                + 'branch, each holding the steps validate_domain_model gives its transition, and the answer to the button '
+                + 'on every path. The two transitions are never two workflows or two actions.']
+              : []),
             ...((parsed.model.behavior?.transitions ?? []).some((one) => (one.asks ?? []).length > 0)
               ? ['An action with `promptParameters` opens the form of its workflow\'s parameters before firing: declare each '
                 + 'entry of its `parameters` in the workflow BESIDE recordId, and `parameterDefaults` on the action as given. '

@@ -83,8 +83,10 @@ export const supportModel = (): DomainModel => ({
       kind: 'entity',
       collection: 'agents',
       titleField: 'name',
-      fields: [scalar('name'), scalar('email'), scalar('extension')],
+      // A disponibilidade é um par que a pessoa liga e desliga — um interruptor, não dois botões (#98).
+      fields: [scalar('name'), scalar('email'), scalar('extension'), option('availability', 'agentAvailabilities')],
     },
+    { name: 'AgentAvailability', kind: 'lookup', collection: 'agentAvailabilities', fields: [] },
     {
       name: 'Queue',
       kind: 'entity',
@@ -159,9 +161,20 @@ export const supportModel = (): DomainModel => ({
     { sourceEntity: 'Interaction', targetEntity: 'Ticket', sourceField: 'ticketId', type: 'many-to-one', storage: 'child', ownership: 'composition', required: true },
     { sourceEntity: 'Interaction', targetEntity: 'Agent', sourceField: 'authorId', type: 'many-to-one', storage: 'reference', ownership: 'association' },
     { sourceEntity: 'Ticket', targetEntity: 'TicketStatus', sourceField: 'status', type: 'many-to-one', storage: 'lookup', ownership: 'association' },
+    { sourceEntity: 'Agent', targetEntity: 'AgentAvailability', sourceField: 'availability', type: 'many-to-one', storage: 'lookup', ownership: 'association' },
   ],
   behavior: {
     states: [
+      {
+        entity: 'Agent',
+        field: 'availability',
+        lookup: 'agentAvailabilities',
+        initial: 'available',
+        options: [
+          { key: 'available', label: 'Available' },
+          { key: 'on-leave', label: 'On leave' },
+        ],
+      },
       {
         entity: 'Ticket',
         field: 'status',
@@ -177,6 +190,24 @@ export const supportModel = (): DomainModel => ({
       },
     ],
     transitions: [
+      {
+        name: 'start-leave',
+        description: 'puts an available agent on leave, out of the queues',
+        entity: 'Agent',
+        from: 'available',
+        to: 'on-leave',
+        trigger: { kind: 'user-action', action: 'leave', turnsOn: true },
+        effects: [],
+      },
+      {
+        name: 'end-leave',
+        description: 'brings an agent back from leave',
+        entity: 'Agent',
+        from: 'on-leave',
+        to: 'available',
+        trigger: { kind: 'user-action', action: 'leave' },
+        effects: [],
+      },
       // A única de gatilho de GRAVAÇÃO dos três domínios, e é o caso realista: quem preenche o
       // atendente é a pessoa, no formulário, e o chamado entra em atendimento por causa disso.
       {

@@ -151,7 +151,11 @@ export interface BehaviorState {
 
 export type BehaviorTrigger =
   | { kind: 'entity-event'; event: 'saved' | 'deleted' }
-  | { kind: 'user-action'; action: string }
+  /**
+   * `turnsOn`: com outra transição inversa na mesma `action`, as duas são UM interruptor, e esta é a que o
+   * liga — o botão mostra ligado no `to` dela.
+   */
+  | { kind: 'user-action'; action: string; turnsOn?: boolean }
   | { kind: 'schedule'; when: string }
   | { kind: 'date-reached'; field: string; offset: string; at?: string }
   /** O desfecho da aprovação declarada no `from` — `approved`, `rejected` ou `expired`. */
@@ -443,7 +447,7 @@ const readTrigger = (raw: unknown, name: string, issues: DomainIssue[]): Behavio
       ));
       return null;
     }
-    return { kind, action };
+    return { kind, action, ...(raw.turnsOn === true ? { turnsOn: true } : {}) };
   }
   if (kind === 'date-reached') {
     const field = str(raw.field);

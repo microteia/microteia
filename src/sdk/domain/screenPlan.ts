@@ -1,6 +1,6 @@
 import type { FieldDefinition } from '../../domain/entities/entitySchemas';
 import type { RecordKeyKind, RecordKeyScope } from '../../domain/schema/recordKeys';
-import { anyOf, notExpression, notTerm } from '../../domain/schema/expressionSyntax';
+import { allOf, anyOf, notExpression, notTerm } from '../../domain/schema/expressionSyntax';
 import type { CatalogScreenInput } from './catalog';
 import type { BehaviorInvariant, BehaviorModel } from './behaviorModel';
 import { stateOfEntity } from './behaviorModel';
@@ -252,6 +252,13 @@ export interface PlannedRecordAction {
   confirmMessage?: string;
   /** O botão desenhado como destrutivo — `transition.irreversible`. */
   danger?: boolean;
+  /** O botão vira INTERRUPTOR: mostra ligado quando esta expressão vale. */
+  activeWhen?: string;
+  /**
+   * O par que divide a ação: `on` liga, `off` desliga. O fluxo é UM, com um ramo por passagem — cada um
+   * com a condição do estado de onde ela sai e os passos dela.
+   */
+  switchOf?: { on: string; off: string; branches: { transition: string; condition: string }[] };
   /** A ação abre o formulário dos parâmetros antes de disparar — a transição pergunta (`asks`). */
   promptParameters?: boolean;
   /** Com o que cada resposta chega preenchida, por expressão no escopo da ação. */
@@ -375,6 +382,52 @@ const disabledExpression = (mapped: MappedTransition, blocking: readonly Behavio
     notExpression(mapped.fromCheck?.expression ?? mapped.workflowCondition),
     ...blocking.map((one) => notExpression(one.expression)),
   ]);
+
+/**
+ * O INTERRUPTOR: o par inverso que divide uma chave de ação vira UMA ação. Ela mostra ligado no `to` da
+ * transição que liga (`activeWhen`, a mesma comparação que o `from` da outra já faz), fica desabilitada
+ * só quando NENHUMA das duas passagens pode acontecer, e o fluxo dela ramifica pelo estado. O par que
+ * não é interruptor fica como está — o validador já o recusou.
+ */
+const asSwitches = (
+  actions: readonly PlannedRecordAction[],
+  mapped: readonly MappedTransition[],
+  columns: readonly PlannedListColumn[],
+): PlannedRecordAction[] => {
+  const byKey = new Map<string, PlannedRecordAction[]>();
+  for (const action of actions) byKey.set(action.key, [...(byKey.get(action.key) ?? []), action]);
+  const turnsOn = (name: string): boolean => {
+    const trigger = mapped.find((one) => one.transition.name === name)?.transition.trigger;
+    return trigger?.kind === 'user-action' && trigger.turnsOn === true;
+  };
+  const merged = new Set<string>();
+  return actions.flatMap((action): PlannedRecordAction[] => {
+    const pair = byKey.get(action.key) ?? [];
+    const on = pair.find((one) => turnsOn(one.transition));
+    const off = pair.find((one) => !turnsOn(one.transition));
+    if (pair.length !== 2 || on === undefined || off === undefined) return [action];
+    if (merged.has(action.key)) return [];
+    merged.add(action.key);
+    const offCheck = mapped.find((one) => one.transition.name === off.transition)?.fromCheck?.expression;
+    const disabledWhen = allOf([`(${on.disabledWhen})`, `(${off.disabledWhen})`]);
+    return [{
+      ...on,
+      ...(on.description === undefined || off.description === undefined ? {} : { description: `${on.description}; ${off.description}` }),
+      workflowCondition: anyOf([`(${on.workflowCondition})`, `(${off.workflowCondition})`]),
+      disabledWhen,
+      ...(offCheck === undefined ? {} : { activeWhen: offCheck }),
+      switchOf: {
+        on: on.transition,
+        off: off.transition,
+        branches: [
+          { transition: on.transition, condition: on.workflowCondition },
+          { transition: off.transition, condition: off.workflowCondition },
+        ],
+      },
+      ...placementOf(disabledWhen, columns),
+    }];
+  });
+};
 
 const stateFields = (behavior: BehaviorModel | undefined, entity: string): Set<string> => {
   const state = stateOfEntity(behavior, entity);
@@ -657,7 +710,7 @@ export const buildScreenPlan = (input: ScreenPlanInput): ScreenPlan => {
     const mine = transitions.filter((one) =>
       one.transition.entity === entity.name && one.actionKey !== undefined && one.supported);
 
-    const actions: PlannedRecordAction[] = mine.map((mapped) => {
+    const single: PlannedRecordAction[] = mine.map((mapped) => {
       const blocking = invariants.filter((one) =>
         one.scope === 'transition'
         && one.transition === mapped.transition.name
@@ -681,6 +734,7 @@ export const buildScreenPlan = (input: ScreenPlanInput): ScreenPlan => {
         ...placementOf(disabledWhen, columns),
       };
     });
+    const actions = asSwitches(single, mine, columns);
 
     const parent = screen.parentEntity && screen.parentFieldKey
       ? {
