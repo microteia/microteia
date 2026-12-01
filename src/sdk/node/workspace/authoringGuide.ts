@@ -2411,6 +2411,15 @@ parent it follows \`<collection>.deleted\` instead, reading the state the record
 \`onDelete: "cascade"\` refuses to promise. A transition whose \`steps\` come back empty needs no workflow of its
 own: its \`followUps\` are all of it.
 
+**"Cancelling asks for the reason" is \`asks\`.** A user-action transition declares what the gesture asks
+before it fires — \`asks: [{ key, label, type, required?, default? }]\`, \`type\` one of \`text\`, \`number\`,
+\`date\`, \`boolean\`, \`option\` (with \`lookup\`) or \`reference\` (with \`target\`) — and an effect reads the
+answer by its key (\`value: "reason"\`). The key is never a field of the entity, or the effect could not tell
+them apart. The plan gives the action \`promptParameters: true\`, \`parameterDefaults\` from each \`default\` and
+the workflow \`parameters\` to declare beside \`${ACTION_RECORD_PARAMETER}\`; in the flow the answer is
+\`event.<key>\` and the record's fields are \`event.${ACTION_RECORD_PARAMETER}.<field>\`. A question no effect and no
+guard reads is warned: the person answers and nothing happens.
+
 **Inviting to the portal is a passage; the portal itself is not.** \`{ kind: "portal-invite", field, role? }\`
 invites the guest whose address is in \`field\` — a plain text field of the record of the transition — to that
 record, and \`{ kind: "portal-revoke", field }\` takes the access away (on the delete of the record too; an invite

@@ -572,6 +572,12 @@ describe('o servidor MCP de autoria', () => {
       expect(plan.screenPlan.humanDecisions.some((one) => one.includes('invites: { automation: true }'))).toBe(true);
     });
 
+    /** O gesto que pergunta (#96): o agente sabe onde a resposta mora no fluxo. */
+    it('o modelo cujo gesto pergunta recebe como o fluxo lê a resposta', () => {
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model: clinicModel() }, ROOT)) as { howToWriteIt: string[] };
+      expect(plan.howToWriteIt.some((one) => one.includes('promptParameters') && one.includes('event.recordId.<field>'))).toBe(true);
+    });
+
     /** A exclusão dos filhos possuídos (#94) chega ao agente como o mesmo fluxo, com `remove` no corpo. */
     it('a exclusão pelo via traz o fluxo de acompanhamento que remove, e a cascata escuta a exclusão', () => {
       const validated = JSON.parse(runMcpTool('validate_domain_model', { model: supportModel() }, ROOT)) as {

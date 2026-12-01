@@ -81,6 +81,8 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.transition.writes-after-edit-window',
   'behavior.transition.irreversible-without-confirmation',
   'behavior.transition.irreversible-with-way-back',
+  'behavior.transition.ask-invalid',
+  'behavior.transition.ask-unused',
 
   'behavior.guard.needs-other-records',
 
@@ -215,6 +217,8 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.transition.confirmation-not-a-gesture': { severity: 'error', summary: 'irreversible or confirm on a trigger no person fires: there is no button to ask.' },
   'behavior.transition.irreversible-without-confirmation': { severity: 'error', summary: 'An irreversible passage with no question: the button would fire without asking.' },
   'behavior.transition.irreversible-with-way-back': { severity: 'error', summary: 'A passage called irreversible while a chain of transitions leads back to where it started.' },
+  'behavior.transition.ask-invalid': { severity: 'error', summary: 'A question of the gesture nobody can answer (no person, no form) or that cannot be told apart from a field.' },
+  'behavior.transition.ask-unused': { severity: 'warning', summary: 'A question of the gesture no effect value and no guard reads: the answer goes nowhere.' },
   'behavior.transition.without-description': { severity: 'warning', summary: 'A callable flow with no description: invisible to the only surface that picks a flow on its own.' },
 
   'behavior.guard.needs-other-records': { severity: 'error', summary: 'A guard that has to read other records; a condition reads only the one in hand.' },

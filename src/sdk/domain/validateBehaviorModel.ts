@@ -1,5 +1,4 @@
 import type { EditWindowSpec } from '../../domain/schema/editWindow';
-import { FIELD_EXPRESSION_FUNCTION_NAMES } from '../../domain/schema/fieldExpression';
 import { KERNEL_PERMISSIONS } from '../../domain/schema/access/kernelPermissions';
 import { CRUD_ACTIONS, isValidAccessPermissionId } from '../../domain/schema/access/permission';
 import type {
@@ -13,6 +12,8 @@ import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoo
 import type { MappedTransition } from './behaviorMapping';
 import { DESCRIPTION_REQUIRED_BECAUSE, DOCUMENT_EFFECT_OUTPUTS, followUpOf, mapTransition } from './behaviorMapping';
 import { PORTAL_ROLE_MAX_LENGTH, isValidPortalRole } from '../../domain/schema/portalRole';
+import { ACTION_SYSTEM_PARAMETER_KEYS } from '../../domain/entities/Action';
+import { FIELD_EXPRESSION_FUNCTION_NAMES, extractFieldExpressionDependencies } from '../../domain/schema/fieldExpression';
 import {
   MAX_DELAY_DAYS,
   MIN_SCHEDULE_INTERVAL_MINUTES,
@@ -865,6 +866,68 @@ const fanOutIssues = (
   })];
 });
 
+const ASK_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * O que o gesto PERGUNTA. A resposta vira parâmetro do fluxo, lido como `event.<chave>` ao lado de
+ * `event.recordId` — e é por isso que a chave não pode ser um campo da entidade: no efeito, `reason`
+ * escrito no escopo do registro seria a resposta ou o campo, e o plano teria de adivinhar. Só um gesto
+ * de pessoa tem formulário; uma pergunta que nenhum efeito nem guarda lê é trabalho jogado fora.
+ */
+const askIssues = (
+  transition: BehaviorTransition,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+): DomainIssue[] => {
+  const asks = transition.asks ?? [];
+  if (asks.length === 0) return [];
+  const at = { entity: transition.entity, field: transition.name };
+  const own = handles.get(transition.entity);
+  const problems: string[] = [];
+  if (transition.trigger.kind !== 'user-action') {
+    problems.push(`it is triggered by ${transition.trigger.kind === 'entity-event' ? 'a save or a delete' : 'a clock'}, and `
+      + 'there is no form and nobody to answer');
+  }
+  const seen = new Set<string>();
+  for (const ask of asks) {
+    if (!ASK_KEY_PATTERN.test(ask.key)) problems.push(`"${ask.key}" is not an identifier`);
+    else if (seen.has(ask.key)) problems.push(`"${ask.key}" is asked twice`);
+    else if ((ACTION_SYSTEM_PARAMETER_KEYS as readonly string[]).includes(ask.key)) {
+      problems.push(`"${ask.key}" is a parameter every action already sends (${ACTION_SYSTEM_PARAMETER_KEYS.join(', ')})`);
+    } else if (own?.fields.has(ask.key) === true) {
+      problems.push(`"${ask.key}" is a field of "${own.name}", so an effect could not tell the answer from the field`);
+    }
+    seen.add(ask.key);
+    if (ask.label.trim() === '') problems.push(`"${ask.key}" has no label for the form`);
+    if (ask.type === 'option' && (ask.lookup === undefined || !handles.has(ask.lookup))) {
+      problems.push(`"${ask.key}" is an option with ${ask.lookup === undefined ? 'no list' : `"${ask.lookup}", which is not a list here`}`);
+    }
+    if (ask.type === 'reference' && (ask.target === undefined || !handles.has(ask.target))) {
+      problems.push(`"${ask.key}" is a reference to ${ask.target === undefined ? 'nothing' : `"${ask.target}", which is not an entity here`}`);
+    }
+  }
+  if (problems.length > 0) {
+    return [make('behavior.transition.ask-invalid', 'error', {
+      ...at,
+      message: `"${transition.name}" asks the person before it fires, and ${problems.join('; ')}.`,
+      suggestion: 'asks: [{ key: "reason", label: "Reason", type: "text", required: true }] on a user-action transition, '
+        + 'with a key that is not a field of the entity — an effect then reads the answer as `reason`. An option names a '
+        + 'list of the model (`lookup`); a reference names an entity (`target`).',
+      howToDeclareException: 'None. A question nobody can answer, or that cannot be told apart from a field, is not a question.',
+    })];
+  }
+  const read = new Set([
+    ...transition.effects.flatMap((effect) => (effect.value === undefined ? [] : extractFieldExpressionDependencies(effect.value))),
+    ...(transition.guard === undefined ? [] : extractFieldExpressionDependencies(transition.guard.expression)),
+  ]);
+  return asks.filter((ask) => !read.has(ask.key)).map((ask) => make('behavior.transition.ask-unused', 'warning', {
+    ...at,
+    message: `"${transition.name}" asks for "${ask.key}", and no effect value and no guard of it reads the answer: the `
+      + 'person fills the form and nothing happens with it.',
+    suggestion: `Write it somewhere — { kind: "set-field", field: "<a field>", value: "${ask.key}" } — or drop the question.`,
+    howToDeclareException: 'None needed when the flow is written to use it by hand; this is the warning that the model does not say so.',
+  }));
+};
+
 /**
  * O PORTAL. O convite e a revogação valem sobre o registro da transição — o sujeito é a própria tela
  * (`subject: 'self'`), a única em que `invites.automation` é lido —, e o endereço vem de um texto que a
@@ -1028,6 +1091,7 @@ const transitionIssues = (
     issues.push(...recordSelectorIssues(transition, handles));
     issues.push(...notifyIssues(transition));
     issues.push(...portalIssues(transition, handles));
+    issues.push(...askIssues(transition, handles));
     issues.push(...irreversibleIssues(behavior, transition));
     issues.push(...editWindowIssues(transition, handles));
     issues.push(...fanOutIssues(transition, behavior, handles, relationships));

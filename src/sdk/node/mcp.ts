@@ -89,6 +89,7 @@ import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../.
 import { EDIT_WINDOW_SINCE_KERNEL } from '../../domain/schema/editWindow';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
+import { ACTION_RECORD_PARAMETER } from '../../domain/entities/Action';
 import { readWorkspaceCatalog } from './workspaceCatalog';
 import type { WorkspaceCatalog } from './workspaceCatalog';
 import { INSTALLED_CATALOG_FILE, INSTALLED_CATALOG_OMITS, refreshInstalledCatalog } from './installedCatalog';
@@ -1058,6 +1059,12 @@ const TOOLS: ToolDefinition[] = [
               : []),
             'An action with `confirmMessage` asks it before firing, and one with `danger` is drawn as destructive: '
             + 'declare both on the action exactly as the screen plan gives them.',
+            ...((parsed.model.behavior?.transitions ?? []).some((one) => (one.asks ?? []).length > 0)
+              ? ['An action with `promptParameters` opens the form of its workflow\'s parameters before firing: declare each '
+                + 'entry of its `parameters` in the workflow BESIDE recordId, and `parameterDefaults` on the action as given. '
+                + `In the flow each answer is \`event.<key>\`, while the record's fields are \`event.${ACTION_RECORD_PARAMETER}.<field>\` `
+                + '— an effect value the model writes as `reason` is `event.reason` there.']
+              : []),
             'The workflow of each record action declares `recordParameter` as its parameter — the button sends its '
             + 'record there on every run, with or without a form — and ends in the step `returns` describes, on EVERY '
             + 'path. Without it the flow runs and the button reports that nothing came back; validate_plugin warns.',

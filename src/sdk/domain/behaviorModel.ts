@@ -215,6 +215,28 @@ export interface BehaviorEffect {
 export const isFanOut = (effect: BehaviorEffect): boolean =>
   (effect.kind === 'update-record' || effect.kind === 'delete-record') && effect.via !== undefined;
 
+/** O que uma pergunta do gesto aceita — cada um vira um tipo de parâmetro do fluxo. */
+export const ASK_TYPES = ['text', 'number', 'date', 'boolean', 'option', 'reference'] as const;
+export type AskType = (typeof ASK_TYPES)[number];
+
+/**
+ * O que o gesto PERGUNTA antes de disparar — "cancelar pede o motivo". Vira parâmetro do fluxo, e a
+ * ação abre o formulário dele (`promptParameters`). A resposta é lida pela chave nos efeitos.
+ */
+export interface BehaviorAsk {
+  key: string;
+  /** O rótulo do campo do formulário, em inglês. */
+  label: string;
+  type: AskType;
+  required?: boolean;
+  /** A expressão que pré-preenche a resposta, no escopo da ação: os campos do registro na raiz. */
+  default?: string;
+  /** `option`: a lista do modelo de onde a resposta sai. */
+  lookup?: string;
+  /** `reference`: a entidade apontada. */
+  target?: string;
+}
+
 export interface BehaviorTransition {
   /** Obrigatório: é por ele que um invariante de transição e um efeito a citam. */
   name: string;
@@ -254,6 +276,8 @@ export interface BehaviorTransition {
   irreversible?: boolean;
   /** A pergunta que o botão faz antes de disparar, em inglês. Sozinha, sem `irreversible`, também vale. */
   confirm?: string;
+  /** O que o gesto pergunta à pessoa antes de disparar. Só num gatilho de pessoa. */
+  asks?: BehaviorAsk[];
 }
 
 export interface BehaviorInvariant {
@@ -500,7 +524,29 @@ const readTransition = (raw: unknown, issues: DomainIssue[]): BehaviorTransition
   if (str(raw.permission) !== undefined) transition.permission = str(raw.permission) as string;
   if (raw.irreversible === true) transition.irreversible = true;
   if (str(raw.confirm) !== undefined) transition.confirm = str(raw.confirm) as string;
+  if (Array.isArray(raw.asks)) {
+    const asks = raw.asks.map((one) => readAsk(one, name, issues)).filter((one): one is BehaviorAsk => one !== null);
+    if (asks.length > 0) transition.asks = asks;
+  }
   return transition;
+};
+
+const readAsk = (raw: unknown, name: string, issues: DomainIssue[]): BehaviorAsk | null => {
+  const key = isRecord(raw) ? str(raw.key) : undefined;
+  const type = isRecord(raw) ? oneOf(raw.type, ASK_TYPES) : undefined;
+  if (!isRecord(raw) || key === undefined || type === undefined) {
+    issues.push(bad(
+      `A question of "${name}" is missing its key or has an unknown type.`,
+      `Each entry of "asks" is { key, label, type } — type one of: ${ASK_TYPES.join(', ')}.`,
+    ));
+    return null;
+  }
+  const ask: BehaviorAsk = { key, label: str(raw.label) ?? '', type };
+  if (raw.required === true) ask.required = true;
+  if (str(raw.default) !== undefined) ask.default = str(raw.default) as string;
+  if (str(raw.lookup) !== undefined) ask.lookup = str(raw.lookup) as string;
+  if (str(raw.target) !== undefined) ask.target = str(raw.target) as string;
+  return ask;
 };
 
 const readInvariant = (raw: unknown, issues: DomainIssue[]): BehaviorInvariant | null => {

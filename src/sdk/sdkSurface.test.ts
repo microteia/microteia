@@ -223,7 +223,7 @@ const PUBLISHED_TYPES = [
   'PlanOperation', 'PlannedField', 'PlannedLookup', 'PlannedMessage', 'PlannedMessages', 'PlannedMigration', 'PlannedNotification', 'PlannedScreen',
   'RelationshipStorage', 'RelationshipType', 'SemanticType', 'StorageMechanism',
   // Modelo de comportamento — ver a nota na lista de runtime.
-  'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',
+  'AskType', 'BehaviorAsk', 'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',
   'BehaviorModel', 'BehaviorState', 'BehaviorStateOption', 'BehaviorTransition', 'BehaviorTrigger',
   'BehaviorValidation', 'EffectKind', 'FollowUpWorkflow', 'InvariantEnforcement', 'InvariantScope', 'MappedTransition',
   'TransitionFromCheck', 'TriggerKind',
@@ -234,7 +234,7 @@ const PUBLISHED_TYPES = [
   'ActionPlacement', 'ArtifactPlanOptions', 'BusinessRule', 'CoverageItem', 'CoverageSummary',
   'CoverageSurface', 'EntityTab', 'EntityTabKind', 'LedgerProduced', 'NotAScreen',
   'ParsedBusinessRule', 'PlanTrace', 'PlannedDeactivation', 'PlannedFormSection', 'PlannedListColumn',
-  'PlannedReadOnlyField', 'PlannedRecordAction', 'PlannedReferenceField', 'PlannedTab', 'RuleDelta',
+  'PlannedActionParameter', 'PlannedReadOnlyField', 'PlannedRecordAction', 'PlannedReferenceField', 'PlannedTab', 'RuleDelta',
   'RuleLedger', 'RuleLedgerEntry', 'ScreenLayout', 'ScreenPlan', 'ScreenPlanInput', 'ScreenPlanRule',
   'ScreenPresence',
   // A identidade universal da tela — ver a nota na lista de runtime.

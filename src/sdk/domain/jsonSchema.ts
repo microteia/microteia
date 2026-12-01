@@ -17,6 +17,7 @@ import {
 import { STORAGE_MECHANISMS } from './storageMapping';
 import {
   A_STATE_IS_A_KEY,
+  ASK_TYPES,
   EFFECT_KINDS,
   INVARIANT_ENFORCEMENTS,
   INVARIANT_SCOPES,
@@ -360,6 +361,26 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           type: 'string',
           description: 'The question the button asks before firing, in English. Allowed without `irreversible`. Only on a '
             + 'user-action trigger: nobody is there to answer a save or a clock.',
+        },
+        asks: {
+          type: 'array',
+          description: 'What the gesture asks the person before it fires ("cancelling asks for the reason"). Only on a '
+            + 'user-action trigger. An effect reads the answer by its key — `value: "reason"` —, so the key must not be a '
+            + 'field of the entity.',
+          items: {
+            type: 'object',
+            required: ['key', 'label', 'type'],
+            additionalProperties: false,
+            properties: {
+              key: { type: 'string', description: 'An identifier, not a field of the entity, not recordId/action/source/context/isNew.' },
+              label: { type: 'string', description: 'The label of the form field, in English.' },
+              type: { enum: [...ASK_TYPES] },
+              required: { type: 'boolean' },
+              default: { type: 'string', description: 'An expression that pre-fills the answer; the record\'s fields are at the root.' },
+              lookup: { type: 'string', description: 'type "option": the list of the model the answer comes from.' },
+              target: { type: 'string', description: 'type "reference": the entity the answer points at.' },
+            },
+          },
         },
       },
     },

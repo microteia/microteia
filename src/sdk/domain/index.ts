@@ -47,6 +47,8 @@ export {
 } from './domainModel';
 
 export type {
+  AskType,
+  BehaviorAsk,
   BehaviorEffect,
   BehaviorGuard,
   BehaviorInvariant,
@@ -135,6 +137,7 @@ export type {
   PlannedFormSection,
   PlannedListColumn,
   PlannedReadOnlyField,
+  PlannedActionParameter,
   PlannedRecordAction,
   PlannedReferenceField,
   PlannedTab,

@@ -93,6 +93,8 @@ export interface MessagePlanResult<L extends MessagePlanLookup> {
   notifications: PlannedNotification[];
   /** A pergunta de cada gesto que confirma, pelo nome da transição — referência numa extensão. */
   confirmations: Record<string, string>;
+  /** O rótulo de cada pergunta do gesto, por transição e chave — referência numa extensão. */
+  askLabels: Record<string, Record<string, string>>;
 }
 
 export const messageReference = (namespace: string, key: string): string => `@${namespace}/${key}`;
@@ -240,6 +242,17 @@ const plannedConfirmations = (
   return [[transition.name, text(transition.confirm, `action.${action}.confirm`, `record action "${action}": confirmMessage`)]];
 }));
 
+const plannedAskLabels = (
+  model: DomainModel,
+  text: (value: string, key: string, usedBy: string) => string,
+): Record<string, Record<string, string>> => Object.fromEntries((model.behavior?.transitions ?? []).flatMap((transition) => {
+  if (transition.asks === undefined || transition.trigger.kind !== 'user-action') return [];
+  const action = transition.trigger.action;
+  return [[transition.name, Object.fromEntries(transition.asks
+    .filter((ask) => ask.label.trim() !== '')
+    .map((ask) => [ask.key, text(ask.label, `param.${action}.${ask.key}`, `record action "${action}": parameter "${ask.key}"`)]))]];
+}));
+
 const stateOf = (model: DomainModel, lookup: string): BehaviorState | undefined =>
   model.behavior?.states.find((one) => one.lookup === lookup);
 
@@ -260,6 +273,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
       messages: null,
       notifications: plannedNotifications(model, (value) => value),
       confirmations: plannedConfirmations(model, (value) => value),
+      askLabels: plannedAskLabels(model, (value) => value),
     };
   }
 
@@ -349,6 +363,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
   const rules = plannedFieldRules(model, (invariant) => invariantKey.get(invariant) ?? invariant.message);
   const notifications = plannedNotifications(model, ledger.refer);
   const confirmations = plannedConfirmations(model, ledger.refer);
+  const askLabels = plannedAskLabels(model, ledger.refer);
 
   return {
     screenInputs: applyFieldRules(screenInputs, rules),
@@ -356,6 +371,7 @@ export const planMessages = <L extends MessagePlanLookup>(input: MessagePlanInpu
     lookups,
     notifications,
     confirmations,
+    askLabels,
     messages: {
       namespace,
       locale: DEFAULT_LOCALE,

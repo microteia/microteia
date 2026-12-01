@@ -784,6 +784,53 @@ describe('o convite e a revogação do portal (#95)', () => {
   });
 });
 
+describe('o que o gesto pergunta — asks (#96)', () => {
+  const asking = (asks: Record<string, unknown>[], patch: Partial<BehaviorTransition> = {}) =>
+    withBehavior((behavior) => replaceTransition(behavior, 'cancel-draft', {
+      asks: asks as unknown as BehaviorTransition['asks'],
+      effects: [{ kind: 'set-field', field: 'code', value: 'note' }],
+      ...patch,
+    }));
+  const askCodes = (model: DomainModel) => check(model).issues
+    .filter((one) => one.code.startsWith('behavior.transition.ask-'));
+
+  it('aceita a pergunta que um efeito lê, com lista e referência conhecidas', () => {
+    expect(askCodes(asking([{ key: 'note', label: 'Note', type: 'text', required: true }]))).toEqual([]);
+    const model = asking([
+      { key: 'note', label: 'Note', type: 'text' },
+      { key: 'who', label: 'Who', type: 'reference', target: 'Customer' },
+    ], { effects: [{ kind: 'set-field', field: 'code', value: 'note' }], guard: { expression: 'who != null' } });
+    expect(askCodes(model)).toEqual([]);
+  });
+
+  it('recusa a pergunta num gatilho que nenhuma pessoa dispara', () => {
+    const [issue] = askCodes(asking([{ key: 'note', label: 'Note', type: 'text' }], { trigger: { kind: 'entity-event', event: 'saved' } }));
+    expect(issue?.code).toBe('behavior.transition.ask-invalid');
+    expect(issue?.message).toContain('nobody to answer');
+  });
+
+  it('recusa a chave que é campo da entidade, parâmetro do sistema, repetida ou não identificador', () => {
+    const message = (asks: Record<string, unknown>[]) => askCodes(asking(asks))[0]?.message ?? '';
+    expect(message([{ key: 'code', label: 'Code', type: 'text' }])).toContain('field of "Sale"');
+    expect(message([{ key: 'recordId', label: 'Record', type: 'text' }])).toContain('already sends');
+    expect(message([{ key: 'note', label: 'A', type: 'text' }, { key: 'note', label: 'B', type: 'text' }])).toContain('twice');
+    expect(message([{ key: 'two words', label: 'A', type: 'text' }])).toContain('not an identifier');
+  });
+
+  it('recusa a pergunta sem rótulo, a lista que não existe e a referência a nada', () => {
+    const message = (ask: Record<string, unknown>) => askCodes(asking([{ key: 'note', ...ask }]))[0]?.message ?? '';
+    expect(message({ label: '', type: 'text' })).toContain('no label');
+    expect(message({ label: 'Note', type: 'option', lookup: 'nowhere' })).toContain('not a list here');
+    expect(message({ label: 'Note', type: 'reference' })).toContain('reference to nothing');
+  });
+
+  it('avisa a pergunta que ninguém lê', () => {
+    const [issue] = askCodes(asking([{ key: 'note', label: 'Note', type: 'text' }], { effects: [] }));
+    expect(issue?.code).toBe('behavior.transition.ask-unused');
+    expect(issue?.severity).toBe('warning');
+  });
+});
+
 describe('a passagem que não se desfaz — irreversible e confirm (#91)', () => {
   const asking = (name: string, patch: Partial<BehaviorTransition>) =>
     withBehavior((behavior) => replaceTransition(behavior, name, patch));

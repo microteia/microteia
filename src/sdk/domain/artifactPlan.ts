@@ -8,11 +8,12 @@ import type { BusinessRule } from './businessRule';
 import { checkBusinessRule } from './businessRule';
 import type { CatalogEntity, CatalogException, CatalogScreenInput, DomainCatalog, ParentRelation } from './catalog';
 import { buildDomainCatalog, catalogEntity, collectionOfScreen, declaredScreenSourceIds, exceptionKey } from './catalog';
+import type { AskType } from './behaviorModel';
 import { isFanOut } from './behaviorModel';
 import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
 import { hasBlockingIssue, sortIssues } from './domainModel';
 import type { DomainIssueCode } from './detectors';
-import type { ScreenPlan } from './screenPlan';
+import type { PlannedActionParameter, ScreenPlan } from './screenPlan';
 import { buildScreenPlan } from './screenPlan';
 
 /**
@@ -40,6 +41,16 @@ import { planMessages } from './messagePlan';
 import { collectionOfEntity, collectionResolver, humanizeIdentifier, modelExceptions, modelScreenInputs, originFor } from './toPlatform';
 import { validateDomainModel } from './validateDomainModel';
 
+/** A pergunta do gesto no tipo de parâmetro que o formulário do fluxo desenha. */
+const ASK_PARAMETER_TYPES: Record<AskType, PlannedActionParameter['type']> = {
+  text: 'String',
+  number: 'Number',
+  date: 'Date',
+  boolean: 'Boolean',
+  option: 'lookup',
+  reference: 'EntityReference',
+};
+
 /**
  * O PLANO DE ARTEFATOS — o que deve existir, e onde. Nunca arquivos.
  *
@@ -54,6 +65,7 @@ import { validateDomainModel } from './validateDomainModel';
  *   apaga por plano, e mudança de formato de dado gravado pede migração declarada. Quando a operação
  *   é impossível, o plano DIZ que é — contorná-la seria escolher pelo escritório.
  */
+
 
 export type PlanOperation = 'create' | 'update' | 'unchanged' | 'blocked';
 
@@ -609,10 +621,30 @@ export const buildArtifactPlan = (
         const transition = transitionsByName.get(action.transition);
         const danger = transition?.irreversible === true
           || (transition?.effects ?? []).some((effect) => effect.kind === 'delete-record' && isFanOut(effect));
+        const asks = transition?.asks ?? [];
+        if (asks.length === 0) {
+          return {
+            ...action,
+            ...(confirmMessage === undefined ? {} : { confirmMessage }),
+            ...(danger ? { danger } : {}),
+          };
+        }
+        const labels = texts.askLabels[action.transition] ?? {};
+        const defaults = Object.fromEntries(asks.flatMap((ask) => (ask.default === undefined ? [] : [[ask.key, ask.default]])));
         return {
           ...action,
           ...(confirmMessage === undefined ? {} : { confirmMessage }),
           ...(danger ? { danger } : {}),
+          promptParameters: true,
+          ...(Object.keys(defaults).length === 0 ? {} : { parameterDefaults: defaults }),
+          parameters: asks.map((ask): PlannedActionParameter => ({
+            key: ask.key,
+            label: labels[ask.key] ?? ask.label,
+            type: ASK_PARAMETER_TYPES[ask.type],
+            ...(ask.required === true ? { required: true } : {}),
+            ...(ask.type === 'option' && ask.lookup !== undefined ? { lookupCollection: resolve(ask.lookup) ?? ask.lookup } : {}),
+            ...(ask.type === 'reference' && ask.target !== undefined ? { entityType: resolve(ask.target) ?? ask.target } : {}),
+          })),
         };
       }),
     })),

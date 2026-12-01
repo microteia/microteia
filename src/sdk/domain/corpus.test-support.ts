@@ -317,6 +317,8 @@ export const clinicModel = (): DomainModel => ({
         scalar('insuranceCode'),
         // O endereço que o paciente deu PARA ESTE atendimento — é por ele que o portal o convida (#95).
         scalar('contactEmail'),
+        // Por que o atendimento confirmado caiu — a recepção responde ao cancelar (#96).
+        scalar('cancellationReason', 'textarea'),
         scalar('notes', 'textarea'),
         {
           key: 'totalCharged',
@@ -422,7 +424,10 @@ export const clinicModel = (): DomainModel => ({
         trigger: { kind: 'user-action', action: 'cancel-confirmed-appointment' },
         actor: 'the front desk',
         permission: 'appointments.update',
+        // O gesto PERGUNTA (#96): a resposta vira parâmetro do fluxo e o efeito a grava no atendimento.
+        asks: [{ key: 'reason', label: 'Reason', type: 'text', required: true }],
         effects: [
+          { kind: 'set-field', field: 'cancellationReason', value: 'reason' },
           { kind: 'notify', title: 'Appointment cancelled', message: 'A confirmed appointment was cancelled.' },
           { kind: 'portal-revoke', field: 'contactEmail' },
         ],

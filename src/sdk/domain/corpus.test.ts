@@ -298,6 +298,43 @@ describe('o que parece defeito e não é', () => {
     expect(plan.screens.find((one) => one.collection === 'appointments')).not.toHaveProperty('portal');
   });
 
+  /** O gesto que pergunta (#96): o cancelamento confirmado pede o motivo, e o plano abre o formulário. */
+  it('a pergunta do gesto vira formulário da ação e parâmetro do fluxo, com o rótulo no catálogo', () => {
+    const plan = buildArtifactPlan(clinicModel(), CATALOG);
+    const action = plan.screenPlan.screens.flatMap((screen) => screen.actions)
+      .find((one) => one.transition === 'cancel-confirmed');
+    expect(action?.promptParameters).toBe(true);
+    expect(action?.parameters).toEqual([{
+      key: 'reason',
+      label: '@com.example.clinic/param.cancel-confirmed-appointment.reason',
+      type: 'String',
+      required: true,
+    }]);
+    expect(plan.messages?.entries.find((one) => one.key === 'param.cancel-confirmed-appointment.reason')?.text).toBe('Reason');
+    expect(validateDomainModel(clinicModel(), CATALOG).issues.filter((one) => one.code.startsWith('behavior.transition.ask-')))
+      .toEqual([]);
+  });
+
+  it('a lista e a referência resolvem a coleção, e o padrão vira parameterDefaults', () => {
+    const model = clinicModel();
+    const cancel = model.behavior?.transitions.find((one) => one.name === 'cancel-confirmed');
+    if (cancel) {
+      cancel.asks = [
+        { key: 'reason', label: 'Reason', type: 'text', required: true },
+        { key: 'who', label: 'Who asked', type: 'reference', target: 'Patient', default: 'patientId' },
+        { key: 'next', label: 'Next status', type: 'option', lookup: 'AppointmentStatus' },
+      ];
+      cancel.guard = { expression: 'who != null and next != ""' };
+    }
+    expect(validateDomainModel(model, CATALOG).issues.filter((one) => one.code.startsWith('behavior.transition.ask-')))
+      .toEqual([]);
+    const action = buildArtifactPlan(model, CATALOG).screenPlan.screens.flatMap((screen) => screen.actions)
+      .find((one) => one.transition === 'cancel-confirmed');
+    expect(action?.parameterDefaults).toEqual({ who: 'patientId' });
+    expect(action?.parameters?.map((one) => `${one.key}:${one.type}:${one.entityType ?? one.lookupCollection ?? '-'}`))
+      .toEqual(['reason:String:-', 'who:EntityReference:patients', 'next:lookup:appointmentStatuses']);
+  });
+
   it('a invariante que BLOQUEIA, pendurada num gesto, passa — é o único lugar onde ela cabe', () => {
     for (const model of [supportModel, clinicModel, schoolModel]) {
       const result = validateDomainModel(model(), CATALOG);

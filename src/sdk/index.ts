@@ -635,6 +635,8 @@ export type {
  * que o manifest tem.
  */
 export type {
+  AskType,
+  BehaviorAsk,
   BehaviorConcern,
   BehaviorEffect,
   BehaviorGuard,
@@ -674,6 +676,7 @@ export type {
   PlannedFormSection,
   PlannedListColumn,
   PlannedReadOnlyField,
+  PlannedActionParameter,
   PlannedRecordAction,
   PlannedReferenceField,
   PlannedTab,

@@ -216,6 +216,17 @@ export interface PlannedReferenceField {
 
 export type ActionPlacement = 'list-card' | 'detail-header' | 'human-choice';
 
+/** Um parâmetro do fluxo da ação, na forma de `WorkflowParameter`. */
+export interface PlannedActionParameter {
+  key: string;
+  /** Referência de mensagem numa extensão. */
+  label: string;
+  type: 'String' | 'Number' | 'Date' | 'Boolean' | 'lookup' | 'EntityReference';
+  required?: boolean;
+  lookupCollection?: string;
+  entityType?: string;
+}
+
 export interface PlannedRecordAction {
   /** A chave da ação — a mesma que o gatilho `user-action` declarou. */
   key: string;
@@ -241,6 +252,12 @@ export interface PlannedRecordAction {
   confirmMessage?: string;
   /** O botão desenhado como destrutivo — `transition.irreversible`. */
   danger?: boolean;
+  /** A ação abre o formulário dos parâmetros antes de disparar — a transição pergunta (`asks`). */
+  promptParameters?: boolean;
+  /** Com o que cada resposta chega preenchida, por expressão no escopo da ação. */
+  parameterDefaults?: Record<string, string>;
+  /** Os parâmetros que o fluxo declara AO LADO de `recordId` — um por pergunta do gesto. */
+  parameters?: PlannedActionParameter[];
   placement: ActionPlacement;
   placementBecause: string;
 }
