@@ -81,6 +81,19 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         labelPlural: { type: 'string', description: 'The plural of `label`, in English. Omitted, the singular is repeated.' },
         description: { type: 'string' },
         titleField: { type: 'string', description: 'Key of the field that names a record. Required for kind "entity" and "child".' },
+        editWindow: {
+          type: 'object',
+          required: ['minutes'],
+          additionalProperties: false,
+          description: 'How long after a record is created it may still change — counted from creation, enforced on every '
+            + 'write path and by the security rules. For records that are evidence once read: a message, a timesheet entry, '
+            + 'a ledger line. A transition a person, a clock or a date fires that writes such a record fails once the '
+            + 'window closes.',
+          properties: {
+            minutes: { type: 'integer', minimum: 1, description: 'A whole number of minutes: 1440 is a day.' },
+            delete: { type: 'boolean', description: 'true freezes deleting too. Absent, deleting follows the permission only.' },
+          },
+        },
         keys: {
           type: 'array',
           items: { $ref: '#/$defs/key' },

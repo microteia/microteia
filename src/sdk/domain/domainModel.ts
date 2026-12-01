@@ -1,3 +1,4 @@
+import type { EditWindowSpec } from '../../domain/schema/editWindow';
 import type { AggregationOp, CustomFieldType } from '../../domain/schema/fieldRules';
 import { FIELD_SURFACES } from '../../domain/schema/fieldVisibility';
 import type { FieldSurface } from '../../domain/entities/entitySchemas';
@@ -246,6 +247,11 @@ export interface DomainEntity {
   tabs?: EntityTab[];
   /** O que não pode se repetir. Ausente = nada — duas linhas iguais são duas linhas válidas. */
   keys?: DomainKey[];
+  /**
+   * Por quanto tempo depois de criado o registro ainda muda — e, com `delete`, ainda sai. A forma é a
+   * de `EditWindowSpec`, sem conversão; é lida crua para o validador poder recusá-la com o motivo.
+   */
+  editWindow?: EditWindowSpec;
   fields: DomainField[];
 }
 
@@ -555,6 +561,7 @@ const readEntity = (raw: unknown, issues: DomainIssue[]): DomainEntity | null =>
   if (str(raw.labelPlural) !== undefined) entity.labelPlural = str(raw.labelPlural) as string;
   if (str(raw.description) !== undefined) entity.description = str(raw.description) as string;
   if (str(raw.titleField) !== undefined) entity.titleField = str(raw.titleField) as string;
+  if (raw.editWindow !== undefined && raw.editWindow !== null) entity.editWindow = raw.editWindow as EditWindowSpec;
   const tabs = (Array.isArray(raw.tabs) ? raw.tabs : [])
     .map((one) => {
       if (!isRecord(one)) return null;

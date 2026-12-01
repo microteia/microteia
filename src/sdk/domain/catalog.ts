@@ -1,3 +1,4 @@
+import type { EditWindowSpec } from '../../domain/schema/editWindow';
 import type { FieldDefinition, FieldOrigin } from '../../domain/entities/entitySchemas';
 import type { EntityMetadata, NativeFieldSpec } from '../../domain/schema/entityRegistry';
 import type { QueryOrderBy } from '../../domain/schema/querySpec';
@@ -39,6 +40,8 @@ export interface CatalogScreenInput {
   titleFieldKey: string;
   /** O que não pode se repetir na coleção. Ver `ScreenDefinition.keys`. */
   keys?: RecordKeySpec[] | null;
+  /** Por quanto tempo o registro ainda muda depois de criado. Ver `ScreenDefinition.editWindow`. */
+  editWindow?: EditWindowSpec | null;
   fields: FieldDefinition[];
   parentEntity?: string | null;
   parentFieldKey?: string | null;

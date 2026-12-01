@@ -2771,6 +2771,11 @@ A record without a readable \`createdAt\` is closed, not open forever. Requires
 \`kernel: "^${EDIT_WINDOW_SINCE_KERNEL}"\`: an older kernel ignores the declaration and the records would
 stay editable forever, so \`check\` refuses the package instead.
 
+**From the domain model**, the window is \`editWindow\` on the entity, in the same shape. The plan puts it on
+the screen and warns about every transition a person, a clock or a date fires that writes such a record —
+its state or a field, or deletes it under \`delete: true\` —, because once the window closes that flow is
+refused too. A model that leaves out a window the package declares is told so: the plan never removes it.
+
 ### Record visibility — who reads EACH record
 
 A collection's permission answers per COLLECTION: whoever has \`<collection>.read\` reads every record

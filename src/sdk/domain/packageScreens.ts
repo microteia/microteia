@@ -31,6 +31,8 @@ const screenFrom = (template: ScreenModuleTemplate, pluginId: string): CatalogSc
   // (`screenModule.ts`). Sem elas o catálogo não as via, e o plano propunha criar de novo, a cada
   // execução, toda chave que o `plugin.ts` já trazia.
   ...(template.keys === undefined ? {} : { keys: template.keys.map((key) => ({ ...key, ownerPluginId: pluginId })) }),
+  // A janela que o pacote já declara — sem ela o plano não via que o modelo a mudou, nem que a omitiu.
+  ...(template.editWindow ? { editWindow: { ...template.editWindow } } : {}),
   fields: template.fields.map((field) => ({ ...field, origin: 'plugin' as const, ownerPluginId: pluginId })),
   ...(template.parentEntity === undefined ? {} : { parentEntity: template.parentEntity }),
   ...(template.parentFieldKey === undefined ? {} : { parentFieldKey: template.parentFieldKey }),

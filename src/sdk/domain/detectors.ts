@@ -19,6 +19,7 @@ export const DOMAIN_ISSUE_CODES = [
   'domain.entity.missing-title-field',
   'domain.entity.child-without-parent',
   'domain.entity.lookup-with-attributes',
+  'domain.entity.edit-window-invalid',
 
   'domain.field.duplicate',
   'domain.field.key-invalid',
@@ -77,6 +78,7 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.transition.permission-undeclared',
   'behavior.transition.without-description',
   'behavior.transition.confirmation-not-a-gesture',
+  'behavior.transition.writes-after-edit-window',
   'behavior.transition.irreversible-without-confirmation',
   'behavior.transition.irreversible-with-way-back',
 
@@ -147,6 +149,7 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'domain.entity.duplicate': { severity: 'error', summary: 'Two entities share a name or a collection.' },
   'domain.entity.collection-invalid': { severity: 'error', summary: 'The collection name is invalid, reserved, or already taken by a list.' },
   'domain.entity.collection-exists': { severity: 'info', summary: 'The collection already exists here; the plan reconciles instead of creating.' },
+  'domain.entity.edit-window-invalid': { severity: 'error', summary: 'An edit window whose minutes are not a whole number above zero, or on a list or a value object.' },
   'domain.entity.missing-title-field': { severity: 'error', summary: 'An entity or child without a title field: every record would read "no title".' },
   'domain.entity.child-without-parent': { severity: 'error', summary: 'kind "child" with no relationship that hangs it from a parent.' },
   'domain.entity.lookup-with-attributes': { severity: 'warning', summary: 'A list of options carrying attributes of its own — that is an entity.' },
@@ -206,6 +209,7 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.transition.permission-on-event-trigger': { severity: 'error', summary: 'A permission on a trigger with no actor: hasPermission answers false, always.' },
   'behavior.transition.permission-invalid': { severity: 'error', summary: 'A permission that is not "resource.action", or that names a role instead.' },
   'behavior.transition.permission-undeclared': { severity: 'info', summary: 'The permission is neither derived from a collection nor a kernel one: the package must declare it.' },
+  'behavior.transition.writes-after-edit-window': { severity: 'warning', summary: 'A person, a clock or a date moves a record that freezes: once its edit window closes, the flow is refused.' },
   'behavior.transition.confirmation-not-a-gesture': { severity: 'error', summary: 'irreversible or confirm on a trigger no person fires: there is no button to ask.' },
   'behavior.transition.irreversible-without-confirmation': { severity: 'error', summary: 'An irreversible passage with no question: the button would fire without asking.' },
   'behavior.transition.irreversible-with-way-back': { severity: 'error', summary: 'A passage called irreversible while a chain of transitions leads back to where it started.' },

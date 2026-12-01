@@ -1,3 +1,4 @@
+import { editWindowIssue } from '../../domain/schema/editWindow';
 import { aggregationCreatesCycle, fieldAggregationIssues } from '../../domain/schema/aggregationSpec';
 import type { AggregationFieldShape, AggregationIssue, AggregationIssueCode } from '../../domain/schema/aggregationSpec';
 import type { MappedTransition } from './behaviorMapping';
@@ -276,6 +277,26 @@ const entityIssues = (
           message: `"${entity.name}" is declared a list of options but carries ${attributes.length} attribute(s) of its own (${attributes.map((one) => one.key).join(', ')}).`,
           suggestion: 'A list of options stores key, label and colour, and nothing else. Something with attributes is an entity: declare kind "entity" and point at it with storage "reference".',
           howToDeclareException: 'If the extra fields are decoration you will never read back, drop them. If you will read them, it is an entity.',
+        }));
+      }
+    }
+
+    if (entity.editWindow !== undefined) {
+      const screenless = entity.kind !== 'entity' && entity.kind !== 'child';
+      const problem = editWindowIssue(entity.editWindow);
+      if (screenless || problem !== null) {
+        issues.push(make('domain.entity.edit-window-invalid', 'error', {
+          entity: entity.name,
+          message: screenless
+            ? `"${entity.name}" is a ${entity.kind === 'lookup' ? 'list of options' : 'value object'}, and an edit window `
+              + 'belongs to a screen: there is no record of it to freeze.'
+            : problem === 'delete'
+              ? `The edit window of "${entity.name}" has a "delete" that is not true or false.`
+              : `The edit window of "${entity.name}" is not { minutes, delete? } with minutes a whole number above zero.`,
+          suggestion: '{ "minutes": 1440, "delete": true } — counted from when the record is created; `delete: true` freezes '
+            + 'deleting too. The security rules convert minutes with a whole-number duration, and a value they cannot read '
+            + 'freezes the record from the first instant.',
+          howToDeclareException: 'None. The package check refuses the same declaration.',
         }));
       }
     }

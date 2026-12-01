@@ -343,7 +343,7 @@ const SCREEN_REACH: Record<keyof ScreenModuleTemplate, string | null> = {
   recordTabPrefix: null,
   memberWritableFields: null,
   authorCanDelete: null,
-  editWindow: null,
+  editWindow: 'entity.editWindow — with a warning on every transition a person, a clock or a date fires that writes it',
   memberVisibility: null,
   portal: null,
   listActions: null,
@@ -376,9 +376,6 @@ const SCREEN_NOTES: Record<string, string> = {
   memberWritableFields: 'which fields any member may write regardless of permission. It is authorization, and the model '
     + 'expresses authorization only on a transition',
   authorCanDelete: 'whether the author deletes what they created. Also authorization',
-  editWindow: 'how long after creation a record may still be changed — and, with `delete`, deleted. A guarantee '
-    + 'about evidence, enforced by the security rules, and the model has no vocabulary for a record that freezes '
-    + 'after a while',
   memberVisibility: 'which members read EACH record — the ones it names in a member reference, plus whoever '
     + 'supervises. Authorization per record, enforced by the security rules, and a confidentiality decision the model '
     + 'cannot make on behalf of the organization',

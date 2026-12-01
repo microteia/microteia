@@ -1,3 +1,4 @@
+import type { EditWindowSpec } from '../../domain/schema/editWindow';
 import { FIELD_EXPRESSION_FUNCTION_NAMES } from '../../domain/schema/fieldExpression';
 import { KERNEL_PERMISSIONS } from '../../domain/schema/access/kernelPermissions';
 import { CRUD_ACTIONS, isValidAccessPermissionId } from '../../domain/schema/access/permission';
@@ -95,11 +96,14 @@ interface BehaviorEntityHandle {
   denormKeys: Set<string>;
   /** Os nomes das chaves declaradas — é a elas que uma invariante de coleção aponta. */
   keyNames: Set<string>;
+  /** A janela de edição que o MODELO declara. A do escritório não chega ao catálogo. */
+  editWindow?: EditWindowSpec;
 }
 
 const handleOfModelEntity = (entity: DomainEntity, model: DomainModel): BehaviorEntityHandle => ({
   name: entity.name,
   collection: collectionOfEntity(entity),
+  ...(entity.editWindow === undefined ? {} : { editWindow: entity.editWindow }),
   keyNames: new Set([
     ...(entity.keys ?? []).map((key) => key.name),
     ...entity.fields.filter((field) => field.unique === true).map((field) => `field:${field.key}`),
@@ -723,6 +727,46 @@ const irreversibleIssues = (behavior: BehaviorModel, transition: BehaviorTransit
 };
 
 /**
+ * O REGISTRO QUE CONGELA e a transição que ainda o move. Depois da janela, toda escrita é recusada —
+ * inclusive o `upsert` do fluxo (`runWorkflowUpsert`) —, e a transição que um botão, um relógio ou uma
+ * data dispara pode chegar quando a janela já fechou: o fluxo falha, e só o histórico de execuções diz.
+ *
+ * É aviso, não erro, porque a hora em que o gesto acontece não está no modelo: "confirmar no mesmo
+ * dia" é legítimo. O gatilho de gravação fica de fora — a gravação que o dispara já passou pela janela.
+ * O agregado e o anexo também: a janela não os recusa.
+ */
+const editWindowIssues = (
+  transition: BehaviorTransition,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+): DomainIssue[] => {
+  if (transition.trigger.kind === 'entity-event') return [];
+  const written = new Map<BehaviorEntityHandle, string[]>();
+  const writes = (entity: string, what: string): void => {
+    const handle = handles.get(entity);
+    if (handle?.editWindow === undefined) return;
+    written.set(handle, [...(written.get(handle) ?? []), what]);
+  };
+  if (!isSelfLoop(transition)) writes(transition.entity, `its state ("${transition.to}")`);
+  for (const effect of transition.effects) {
+    const target = effectEntity(effect, transition);
+    if (effect.kind === 'set-field' || effect.kind === 'update-record') writes(target, `"${effect.field ?? 'a field'}"`);
+    if (effect.kind === 'delete-record' && handles.get(target)?.editWindow?.delete === true) writes(target, 'the record itself (delete)');
+  }
+  const by = transition.trigger.kind === 'user-action' ? 'a person' : transition.trigger.kind === 'schedule' ? 'a clock' : 'a date';
+  return [...written.entries()].map(([handle, what]) => make('behavior.transition.writes-after-edit-window', 'warning', {
+    entity: transition.entity,
+    field: transition.name,
+    message: `"${transition.name}" is fired by ${by} and writes ${what.join(', ')} of "${handle.name}", whose records freeze `
+      + `${handle.editWindow?.minutes ?? 0} minute(s) after they are created. Once the window closes the write is refused — `
+      + 'by the flow too — and the passage fails.',
+    suggestion: 'If the passage belongs inside the window, say so to whoever presses it, and keep it. If it happens later, '
+      + 'the state does not belong on the frozen record: put what changes on a record of its own, or drop the window.',
+    howToDeclareException: 'None needed when the passage really happens inside the window — this is the warning that it '
+      + 'stops working afterwards.',
+  }));
+};
+
+/**
  * A notificação sem texto. O passo `notify` exige título e corpo, e o modelo era mudo sobre os dois:
  * o plano dizia "notifica" e o autor inventava a frase — fora do catálogo, e sem ninguém conferir.
  */
@@ -833,6 +877,7 @@ const transitionIssues = (
     issues.push(...recordSelectorIssues(transition, handles));
     issues.push(...notifyIssues(transition));
     issues.push(...irreversibleIssues(behavior, transition));
+    issues.push(...editWindowIssues(transition, handles));
 
     if (transition.trigger.kind === 'date-reached') {
       const declared = [...handle.fields.entries()].filter(([, one]) => one.type === 'date').map(([key]) => key);

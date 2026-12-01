@@ -259,6 +259,7 @@ export const entityToScreenInput = (
     titlePlural: entity.labelPlural ?? titleSingular,
     titleFieldKey: entity.titleField ?? '',
     ...(entity.keys && entity.keys.length > 0 ? { keys: entity.keys.map((key) => ({ ...key })) } : {}),
+    ...(entity.editWindow === undefined ? {} : { editWindow: { ...entity.editWindow } }),
     fields: entity.fields.map((field, index) => {
       const definition = fieldToDefinition(storedAs(field), index, origin, resolve);
       const denormKey = definition.type === 'reference' ? denormKeyByField.get(field.key) : undefined;

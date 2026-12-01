@@ -1,3 +1,4 @@
+import type { EditWindowSpec } from '../../domain/schema/editWindow';
 import type { FieldDefinition } from '../../domain/entities/entitySchemas';
 import type { QueryOrderBy } from '../../domain/schema/querySpec';
 import { CORE_FIELD_RULE_PRESET_CATALOG } from '../../domain/schema/fieldRulePresets';
@@ -78,6 +79,11 @@ export interface PlannedScreen {
   entity: string;
   kind: 'entity' | 'child';
   collection: string;
+  /**
+   * Por quanto tempo o registro ainda muda depois de criado. Exige do pacote o kernel de
+   * `EDIT_WINDOW_SINCE_KERNEL` — o mesmo que o `check` cobra.
+   */
+  editWindow?: EditWindowSpec;
   /** O título da tela. Numa extensão é a referência; no escritório, o texto. */
   titleSingular: string;
   titlePlural?: string;
@@ -344,6 +350,10 @@ const reconcileKey = (
     : { operation: 'update', reason: 'the declaration differs from what is installed; records already written are swept again under the new definition' };
 };
 
+/** A janela numa forma comparável; vazio quando não há. */
+const sameEditWindowShape = (window: EditWindowSpec | undefined): string =>
+  (window === undefined ? '' : JSON.stringify({ minutes: window.minutes, delete: window.delete === true }));
+
 const sameParent = (
   planned: PlannedScreen['parent'],
   existing: CatalogEntity['parent'],
@@ -497,7 +507,25 @@ export const buildArtifactPlan = (
     const declaredKeyNames = new Set(plannedScreenKeys.map((one) => one.name));
     const retainedKeys = [...existingKeys.keys()].filter((name) => !declaredKeyNames.has(name));
 
-    const changed = fields.some((one) => one.operation !== 'unchanged')
+    // A janela só se compara com a de um PACOTE: o retrato do escritório não a carrega, e comparar com
+    // a ausência dele diria "mudou" a toda tela instalada.
+    const declaredScreen = catalog.screens.find((one) => collectionOfScreen(one) === collection && one.source !== 'installation'
+      && !one.key.includes('#patch'));
+    const windowBefore = sameEditWindowShape(declaredScreen?.editWindow ?? undefined);
+    const windowNow = sameEditWindowShape(entity.editWindow);
+    const windowChanged = declaredScreen !== undefined && windowBefore !== windowNow && windowNow !== '';
+    if (declaredScreen !== undefined && windowBefore !== '' && windowNow === '') {
+      issues.push(make('domain.plan.removal-soft-block', 'warning', {
+        entity: entity.name,
+        message: `"${collection}" freezes its records (editWindow ${windowBefore}) and this model declares no window. The `
+          + 'plan keeps it — and an update of the package that drops it leaves the old one in force anyway.',
+        suggestion: 'Declare the window on the entity, as it is or changed. Removing a lock on evidence is a person\'s '
+          + 'decision, taken in the Form Design, never a side effect of updating.',
+        howToDeclareException: 'None: the platform keeps the window in force either way.',
+      }));
+    }
+
+    const changed = windowChanged || fields.some((one) => one.operation !== 'unchanged')
       || plannedScreenKeys.some((one) => one.operation !== 'unchanged')
       || (existing !== undefined && (!sameParent(parent, existing.parent) || existing.titleFieldKey !== input.titleFieldKey));
 
@@ -506,6 +534,7 @@ export const buildArtifactPlan = (
       entity: entity.name,
       kind: entity.kind,
       collection,
+      ...(entity.editWindow === undefined ? {} : { editWindow: { ...entity.editWindow } }),
       titleSingular: input.titleSingular,
       ...(input.titlePlural === undefined ? {} : { titlePlural: input.titlePlural }),
       titleFieldKey: input.titleFieldKey,

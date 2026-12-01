@@ -86,6 +86,7 @@ import { queryCeilingReport } from './queryCeilings';
 import { dependencyRangeReport } from './dependencyRanges';
 import { actionReturnReport } from './actionReturns';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../domain/schema/querySpec';
+import { EDIT_WINDOW_SINCE_KERNEL } from '../../domain/schema/editWindow';
 import { readWorkspaceCatalog } from './workspaceCatalog';
 import type { WorkspaceCatalog } from './workspaceCatalog';
 import { INSTALLED_CATALOG_FILE, INSTALLED_CATALOG_OMITS, refreshInstalledCatalog } from './installedCatalog';
@@ -912,6 +913,7 @@ const TOOLS: ToolDefinition[] = [
           collection: screen.collection,
           titleSingular: screen.titleSingular,
           titlePlural: screen.titlePlural,
+          editWindow: screen.editWindow,
           titleFieldKey: screen.titleFieldKey,
           parent: screen.parent,
           // A chave é a única declaração cuja AUSÊNCIA não tem sintoma: sem ela a tela aceita a
@@ -1028,6 +1030,11 @@ const TOOLS: ToolDefinition[] = [
             + 'The disabledWhen of each action is not a suggestion: it carries the transition\'s `from` plus every '
             + 'invariant declared with enforcement "blocks", and that is the only place a blocking invariant can sit '
             + 'on a gesture.',
+            ...(plan.screens.some((screen) => screen.editWindow !== undefined)
+              ? [`A screen with \`editWindow\` requires \`kernel: "^${EDIT_WINDOW_SINCE_KERNEL}"\` in the manifest — an older `
+                + 'kernel ignores the window and the records stay editable forever, so validate_plugin refuses the package '
+                + 'without it.']
+              : []),
             'An action with `confirmMessage` asks it before firing, and one with `danger` is drawn as destructive: '
             + 'declare both on the action exactly as the screen plan gives them.',
             'The workflow of each record action declares `recordParameter` as its parameter — the button sends its '
