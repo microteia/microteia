@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { repoRoot } from '../shared/paths.js';
 import {
   cleanupPolicyNotice,
+  failureHint,
   failureReason,
   mayConfirmRetryPolicy,
   missingCleanupPolicy,
@@ -232,6 +233,31 @@ describe('a política de repetição que a própria fonte declara é confirmada 
 
   it('não confirma quando não deu para saber o que o projeto roda', () => {
     expect(mayConfirmRetryPolicy('runAggregateBackfill', refusal, options(null))).toBe(false);
+  });
+
+  /**
+   * #99: a listagem falhou, a recusa mandava rodar `--prune`, e o `--prune` nem é olhado sem a
+   * listagem. A dica tem de apontar o que de fato faltou.
+   */
+  it('sem a listagem, a dica aponta a listagem, e não cópias que ninguém viu', () => {
+    const terminal = terminalFailure(refusal);
+    expect(terminal).toBeDefined();
+    if (terminal === undefined) return;
+
+    const unknown = failureHint(terminal, options(null)).join(' ');
+    expect(unknown).toContain('firebase functions:list --project office --json');
+    expect(unknown).not.toContain('--prune');
+
+    expect(failureHint(terminal, options(new Set(['runAggregateBackfill']))).join(' '))
+      .toContain('microteia deploy --prune');
+  });
+
+  it('a dica das outras recusas não muda com a listagem', () => {
+    const terminal = terminalFailure(deletionAbortStdout);
+    expect(terminal).toBeDefined();
+    if (terminal === undefined) return;
+
+    expect(failureHint(terminal, options(null))).toEqual(terminal.hint);
   });
 
   it('não repete o que já subiu com --force, nem confirma outra recusa', () => {

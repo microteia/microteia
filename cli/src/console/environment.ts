@@ -88,6 +88,23 @@ export interface Environment {
  */
 export const isFirstDeploy = (environment: Environment): boolean => environment.kernel.deployed === null;
 
+/**
+ * O `deployed` que um `deploy` deixa gravado.
+ *
+ * O número só avança quando o passo de functions rodou e nada falhou (#99). Ele era gravado antes de o
+ * comando olhar as falhas: seis gatilhos novos ficaram fora do ar e o arquivo dizia `deployed: 9.306.0`.
+ * O aviso de falha morreu com o terminal, e o carimbo era o único registro que sobrava. E o
+ * `--only hosting` também avançava o número sem que function nenhuma tivesse subido.
+ *
+ * Manter o anterior tem um efeito que se quer: a primeira instalação que falha continua `null`, e o
+ * deploy seguinte repete o `--force` da primeira vez.
+ */
+export const deployedAfter = (
+  previous: string | null,
+  version: string,
+  run: { functions: boolean; failed: boolean },
+): string | null => (run.functions && !run.failed ? version : previous);
+
 export const ENVIRONMENT_FILE = 'microteia.yaml';
 
 const needsQuotes = (value: string): boolean =>

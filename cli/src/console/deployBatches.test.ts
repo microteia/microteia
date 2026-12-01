@@ -210,6 +210,7 @@ describe('o deploy em lotes', () => {
 
     expect(calls.map(forced)).toEqual([['a', 'b', ''], ['a', ''], ['b', '']]);
     expect(report.failed.map((entry) => entry.name)).toEqual(['b']);
+    expect(report.failed[0].hint.join(' ')).toContain('firebase functions:list --project acme --json');
   });
 
   it('uma única function sem retry que sobra no lote vai direto ao caminho de uma a uma', async () => {

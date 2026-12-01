@@ -364,7 +364,9 @@ describe('qual versão do kernel o arquivo de ambiente diz', () => {
 
   it('o unpack grava o que está no lugar; o deploy, o que foi publicado', () => {
     expect(unpack).toContain('kernel: { version: manifest.version, deployed }');
-    expect(deploy).toContain('kernel: { version: manifest.version, deployed: manifest.version }');
+    // O número publicado é escrito só depois de conferidas as falhas (#99): ver deployStamp.test.ts.
+    expect(deploy).toContain('kernel: { version: manifest.version, deployed: environment.kernel.deployed }');
+    expect(deploy).toContain('kernel: { ...current.kernel, deployed }');
   });
 
   /**

@@ -179,7 +179,7 @@ const TERMINAL_FAILURES: TerminalFailure[] = [
     match: FAILURE_POLICY_REFUSAL,
     hint: [
       'The function now retries failed deliveries, and the Firebase CLI asks to confirm that once.',
-      'It was not confirmed here because the project may still hold a copy of the function in another',
+      'It was not confirmed here because the project still holds a copy of the function in another',
       'region, which the same confirmation would delete without asking. Remove old copies first:',
       '  microteia deploy --prune',
     ],
@@ -197,6 +197,24 @@ const TERMINAL_FAILURES: TerminalFailure[] = [
 export const terminalFailure = (output: string): TerminalFailure | undefined => {
   const clean = stripVTControlCharacters(output);
   return TERMINAL_FAILURES.find((candidate) => candidate.match.test(clean));
+};
+
+/**
+ * A dica de uma recusa definitiva, dita a partir do que este comando SABE.
+ *
+ * A da política de repetição tem dois motivos, e só um deles se resolve com `--prune`: a cópia em outra
+ * região que a listagem mostrou, ou a listagem que não foi lida. No segundo, mandar podar cópias que
+ * ninguém viu não resolvia nada (#99): o `--prune` nem chega a ser olhado sem a listagem.
+ */
+export const failureHint = (terminal: TerminalFailure, options: FunctionDeployOptions): string[] => {
+  if (terminal.match !== FAILURE_POLICY_REFUSAL || options.standingCopies !== null) return terminal.hint;
+  return [
+    'The function now retries failed deliveries, and the Firebase CLI asks to confirm that once.',
+    'It was not confirmed because the list of functions in this project could not be read: without',
+    'it there is no telling whether the confirmation would also delete a copy in another region.',
+    'Check that this answers, then run the same command again:',
+    `  firebase functions:list --project ${options.projectId} --json`,
+  ];
 };
 
 /**
@@ -456,7 +474,7 @@ export const deployFunctionList = async (
           output,
           reason,
           terminal: terminal !== undefined,
-          hint: terminal?.hint ?? [],
+          hint: terminal === undefined ? [] : failureHint(terminal, options),
         });
       }
     };

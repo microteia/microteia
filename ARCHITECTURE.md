@@ -4289,6 +4289,12 @@ os dois não é anomalia: é o que os dois comandos existem para permitir. Numa 
 `deployed`, o `unpack` adota como publicado o `version` que estava lá — aquele número foi gravado por um
 `deploy`.
 
+O `deploy` só avança `kernel.deployed` quando o passo de functions rodou e **nada falhou** (`deployedAfter`,
+#99). Ele já carimbou antes de olhar as falhas: seis gatilhos novos ficaram fora do ar, o aviso de falha
+morreu com o terminal, e o arquivo dizia `deployed: 9.306.0`. O provisionamento, que regrava o arquivo,
+recebe o número ANTERIOR; o novo é escrito depois da conferência. `--only hosting` não avança o número, e a
+primeira instalação que falha segue `null` — o deploy seguinte repete o `--force` da primeira vez.
+
 O Console redeclara a forma da configuração de runtime (`cli/src/console/runtimeConfigShape.ts`)
 porque precisa poder ser publicado sem o `src/` do kernel junto. Para que as duas pontas não se
 separem em silêncio, um teste confere a lista contra `REQUIRED_CONFIG_KEYS` do kernel — separadas, o
@@ -4313,7 +4319,9 @@ compilação ÚNICA: quem chama compila uma vez e passa `--config` com uma cópi
 | o lote que falha devolve ao caminho de uma a uma SÓ as que não subiram | o `firebase` declara no ar cada function que terminou (`functions[nome(região)] Successful update operation.`); não achar a linha nunca vira "subiu" |
 | a function que sobra é tentada sozinha, na mesma passada | é ali que a falha tem nome e motivo |
 | um lote recusado só para confirmar a política de repetição vira DOIS comandos: as functions que a recusa nomeia, com `--force`, e as demais, sem ele (#83) | o `firebase` recusa ANTES de deployar e nomeia no aviso as que passam a ter `retry` (`newlyRetried`); forçar o lote inteiro aplicaria às outras o que o `--force` também confirma — migração de tipo de evento, custo de instâncias mínimas, exclusão de cópia em outra região. Uma a uma, eram ~20 deploys de ~2 min em série, e cada function com `retry` subia duas vezes |
-| a nomeada com cópia em outra região (ou com `standingCopies` desconhecido) nunca é forçada | o mesmo `--force` apagaria a cópia sem perguntar; ela segue sozinha e falha com a dica de `--prune` |
+| a nomeada com cópia em outra região (ou com `standingCopies` desconhecido) nunca é forçada | o mesmo `--force` apagaria a cópia sem perguntar; ela segue sozinha e falha com a dica de `--prune` — ou, quando a listagem não foi lida, com a dica de conferir `firebase functions:list` (`failureHint`, #99), porque sem listagem o `--prune` nem é olhado |
+| a listagem (`listDeployedFunctions`) é pedida até `LISTING_ATTEMPTS` vezes, e a desistência é DITA, com o motivo | a falha observada era intermitente, e o `null` calado desligava três decisões de uma vez (#99) |
+| depois de deployar, o `deploy` pergunta ao projeto o que ficou de pé (`notRunning`) e conta como falha a function que não está `ACTIVE` | o relatório do `firebase` diz o que ele tentou; só o projeto diz o que ficou no ar |
 | um lote recusado por outro motivo (cópia em outra região) cai no caminho de uma a uma | nada subiu, e é sozinha que cada function diz por quê |
 | o tamanho vem de medição, não de palpite | o lote inteiro (`--only functions`) é o que estoura a quota; o número ficou registrado abaixo, com o que se viu no `microteia-dev` |
 

@@ -234,6 +234,30 @@ export interface OutdatedFunctions {
   stale: string[];
 }
 
+export interface NotRunning {
+  name: string;
+  /** O estado que o projeto informa, ou `null` quando a function não está lá. */
+  state: string | null;
+}
+
+/**
+ * As functions deste deploy que o projeto não roda, perguntado DEPOIS de deployar (#99).
+ *
+ * O relatório do `firebase` diz o que ele tentou; só o projeto diz o que ficou de pé. Seis gatilhos
+ * recusados terminavam numa linha de falha que se perdia com o terminal, e nada depois dela conferia.
+ * Rodando é `ACTIVE` em qualquer região, pela mesma razão de `outdatedByStamp`: a function que o
+ * escritório pôs noutra região de propósito está no ar.
+ */
+export const notRunning = (deployed: DeployedFunction[], wanted: string[]): NotRunning[] => {
+  const states = new Map<string, string>();
+  for (const entry of deployed) {
+    if (states.get(entry.name) !== ACTIVE) states.set(entry.name, entry.state);
+  }
+  return wanted
+    .filter((name) => states.get(name) !== ACTIVE)
+    .map((name) => ({ name, state: states.get(name) ?? null }));
+};
+
 export const outdatedByStamp = (
   applied: string[],
   deployed: DeployedFunction[] | null,

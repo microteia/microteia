@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { outdatedByStamp, planFunctionDeploy } from './functionsUpToDate.js';
+import { notRunning, outdatedByStamp, planFunctionDeploy } from './functionsUpToDate.js';
 import type { DeployedFunction } from './regionOrphans.js';
 
 const repoRoot = join(import.meta.dirname, '../../..');
@@ -201,6 +201,44 @@ describe('a function de extensão que ficou para trás', () => {
  * — o `--only` por nome, ou a comparação por carimbo — devolve o deploy de 28 functions a cada
  * execução, sem nada na saída dizendo que voltou.
  */
+/**
+ * #99: seis gatilhos novos recusados, o deploy terminava com uma linha de falha que sumia com o
+ * terminal, e nada depois dela perguntava ao projeto o que tinha ficado de pé.
+ */
+describe('o que ficou de pé depois do deploy', () => {
+  it('nomeia a function que não está no projeto e a que está, mas não ACTIVE', () => {
+    const deployed = [
+      deployedFunction('callAIProxy'),
+      deployedFunction('runRollupBackfill', { state: 'FAILED' }),
+    ];
+
+    expect(notRunning(deployed, ['callAIProxy', 'runRollupBackfill', 'runVisibilityRootJob'])).toEqual([
+      { name: 'runRollupBackfill', state: 'FAILED' },
+      { name: 'runVisibilityRootJob', state: null },
+    ]);
+  });
+
+  it('conta como no ar a cópia ACTIVE em qualquer região, como a ausência de outdatedByStamp', () => {
+    const deployed = [
+      deployedFunction('officeOwnJob', { region: 'europe-west1' }),
+      deployedFunction('callAIProxy', { region: 'us-central1', state: 'DELETING' }),
+      deployedFunction('callAIProxy'),
+    ];
+
+    expect(notRunning(deployed, ['officeOwnJob', 'callAIProxy'])).toEqual([]);
+  });
+
+  it('o deploy pergunta DEPOIS de deployar, e a falha entra nas que impedem o carimbo', () => {
+    const deploy = readFileSync(join(repoRoot, 'cli/src/console/deploy.ts'), 'utf8');
+    const deployedAt = deploy.indexOf('await deployFunctionsThatChanged(');
+    const checkedAt = deploy.indexOf('notRunning(afterwards, own)');
+
+    expect(deployedAt).toBeGreaterThan(-1);
+    expect(checkedAt).toBeGreaterThan(deployedAt);
+    expect(deploy).toContain('failures.push(`${missing.length} function(s) not running');
+  });
+});
+
 describe('a decisão fica onde ela é tomada', () => {
   const source = (path: string): string => readFileSync(join(repoRoot, 'cli/src', path), 'utf8');
 

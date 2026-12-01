@@ -1,4 +1,4 @@
-import { capture } from '../shared/run.js';
+import { capture, sleep } from '../shared/run.js';
 import { blank, bullets, failure, info, pending, success, warn } from '../shared/ui.js';
 import { FIREBASE_BIN, parseJson } from './firebaseCli.js';
 import { failureReason } from './deployFunctions.js';
@@ -40,32 +40,61 @@ export interface RegionOrphan {
   region: string;
 }
 
+type ListingAttempt = { functions: DeployedFunction[] } | { functions: null; reason: string };
+
+const readListing = async (projectId: string): Promise<ListingAttempt> => {
+  const result = await capture(FIREBASE_BIN, ['functions:list', '--project', projectId, '--json']);
+  if (result.code !== 0) return { functions: null, reason: failureReason(`${result.stdout}\n${result.stderr}`) };
+
+  try {
+    const parsed = parseJson(result.stdout) as { result?: unknown };
+    if (!Array.isArray(parsed.result)) return { functions: null, reason: 'the answer carried no list of functions' };
+
+    return {
+      functions: parsed.result
+        .filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object')
+        .map((entry) => ({
+          name: String(entry.id ?? ''),
+          region: String(entry.region ?? ''),
+          hash: typeof entry.hash === 'string' && entry.hash !== '' ? entry.hash : null,
+          state: typeof entry.state === 'string' ? entry.state : '',
+          platform: typeof entry.platform === 'string' ? entry.platform : '',
+        }))
+        .filter((entry) => entry.name !== '' && entry.region !== ''),
+    };
+  } catch (error) {
+    return { functions: null, reason: `the answer was not JSON: ${error instanceof Error ? error.message : String(error)}` };
+  }
+};
+
+/**
+ * Quantas vezes a listagem é pedida antes de o comando seguir sem ela. A falha observada (#99) era
+ * intermitente: a mesma pergunta, no dia seguinte, respondeu as 110 functions.
+ */
+export const LISTING_ATTEMPTS = 3;
+const LISTING_PAUSE_SECONDS = 3;
+
 /**
  * Devolve `null` quando não deu para perguntar — conta sem permissão de listar, projeto fora do ar.
  * Não saber não é motivo para impedir um deploy que talvez funcionasse: a verificação existe para
  * explicar uma falha, não para criar uma.
+ *
+ * Mas não saber é DITO, com o motivo. A versão anterior jogava o stderr fora e devolvia `null` em
+ * silêncio, e daquele `null` saíam três decisões calado: nenhum `--force` para a política de
+ * repetição, nenhuma comparação de carimbo, e uma dica que culpava cópias que ninguém tinha visto.
  */
 export const listDeployedFunctions = async (projectId: string): Promise<DeployedFunction[] | null> => {
-  const result = await capture(FIREBASE_BIN, ['functions:list', '--project', projectId, '--json']);
-  if (result.code !== 0) return null;
-
-  try {
-    const parsed = parseJson(result.stdout) as { result?: unknown };
-    if (!Array.isArray(parsed.result)) return null;
-
-    return parsed.result
-      .filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object')
-      .map((entry) => ({
-        name: String(entry.id ?? ''),
-        region: String(entry.region ?? ''),
-        hash: typeof entry.hash === 'string' && entry.hash !== '' ? entry.hash : null,
-        state: typeof entry.state === 'string' ? entry.state : '',
-        platform: typeof entry.platform === 'string' ? entry.platform : '',
-      }))
-      .filter((entry) => entry.name !== '' && entry.region !== '');
-  } catch {
-    return null;
+  let reason = '';
+  for (let attempt = 1; attempt <= LISTING_ATTEMPTS; attempt += 1) {
+    if (attempt > 1) await sleep(LISTING_PAUSE_SECONDS);
+    const listing = await readListing(projectId);
+    if (listing.functions !== null) return listing.functions;
+    reason = listing.reason;
   }
+
+  warn(`could not read the functions this project runs (firebase functions:list, ${LISTING_ATTEMPTS} attempts):`);
+  info(`        ${reason}`);
+  return null;
 };
 
 /**
@@ -169,6 +198,10 @@ export const clearRegionOrphans = async (
   listed?: DeployedFunction[] | null,
 ): Promise<ReadonlySet<string> | null> => {
   const deployed = listed === undefined ? await listDeployedFunctions(projectId) : listed;
-  if (deployed === null) return null;
+  if (deployed === null) {
+    info('  Without that list, copies in other regions cannot be checked, so nothing is deployed with');
+    info('  --force: a function that newly retries failed deliveries is refused and stays down.');
+    return null;
+  }
   return settleRegionOrphans(projectId, regionOrphans(deployed, wanted, region), prune);
 };

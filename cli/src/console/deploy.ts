@@ -5,13 +5,13 @@ import type { ParsedArgs } from '../shared/args.js';
 import { parseApprovals } from './packagedSources.js';
 import { run } from '../shared/run.js';
 import { blank, bullets, failure, heading, info, step, success, warn } from '../shared/ui.js';
-import { ENVIRONMENT_FILE, isFirstDeploy, readEnvironment, writeEnvironment } from './environment.js';
+import { ENVIRONMENT_FILE, deployedAfter, isFirstDeploy, readEnvironment, writeEnvironment } from './environment.js';
 import type { Environment } from './environment.js';
 import { FIREBASE_BIN } from './firebaseCli.js';
 import { DEFAULT_FUNCTION_BATCH, reportFailures, reportNotices, writeFunctionsDeployConfig } from './deployFunctions.js';
 import { clearRegionOrphans, listDeployedFunctions } from './regionOrphans.js';
 import { gateProblemsFor } from './functionGate.js';
-import { deployFunctionsThatChanged } from './functionsUpToDate.js';
+import { deployFunctionsThatChanged, notRunning } from './functionsUpToDate.js';
 import { checkCallables, invokerGrantCommand } from './callableAccess.js';
 import { checkSessionSigning, gcloudCapture } from './sessionSigning.js';
 import { checkHostingServed, htmlIsRevalidated } from './hostingCheck.js';
@@ -276,6 +276,27 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
         reportFailures(report.failed);
       }
       reportNotices(report.notices);
+
+      // O que ficou de pé é perguntado ao projeto, e não deduzido do que o `firebase` respondeu (#99).
+      // A que já falhou acima não é contada de novo.
+      info(`  checking that the ${own.length} function(s) of this run are running…`);
+      const afterwards = await listDeployedFunctions(projectId);
+      if (afterwards === null) {
+        warn('could not confirm that every function of this run is running. Compare the list with:');
+        bullets([`firebase functions:list --project ${projectId}`]);
+      } else {
+        const reported = new Set(report.failed.map((entry) => entry.name));
+        const missing = notRunning(afterwards, own).filter((entry) => !reported.has(entry.name));
+        if (missing.length > 0) {
+          failures.push(`${missing.length} function(s) not running: ${missing.map((entry) => entry.name).join(', ')}`);
+          blank();
+          failure(`${missing.length} function(s) of this run are not running in ${projectId}:`);
+          bullets(missing.map((entry) => `${entry.name} (${entry.state ?? 'not deployed'})`));
+        } else if (report.failed.length === 0) {
+          success(`all ${own.length} functions are running`);
+        }
+      }
+
       // Deployada não quer dizer alcançável: a concessão de invocação pública pode ter sido
       // recusada, e o `firebase deploy` termina bem do mesmo jeito. Quem paga a conta é o escritório,
       // com uma aplicação que abre e não consegue falar com o servidor.
@@ -357,11 +378,14 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
    * O que o `deploy` carimba é o `deployed`: o `version` já foi gravado pelo `unpack`, que é quem põe o
    * pacote no lugar. Um número só mentia numa das duas pontas — entre desempacotar e publicar, o
    * `MICROTEIA.md` anunciava a versão nova e o `microteia.yaml` ao lado dele, a anterior.
+   *
+   * Aqui o `deployed` segue o ANTERIOR: o provisionamento regrava o arquivo a partir deste objeto, e o
+   * número novo só é escrito depois de conferidas as falhas (`deployedAfter`).
    */
   const applied: Environment = {
     ...environment,
     firebase: { ...environment.firebase, region },
-    kernel: { version: manifest.version, deployed: manifest.version },
+    kernel: { version: manifest.version, deployed: environment.kernel.deployed },
   };
   await writeEnvironment(file, applied);
 
@@ -393,12 +417,30 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
 
   blank();
 
+  const deployed = deployedAfter(environment.kernel.deployed, manifest.version, {
+    functions: components.includes('functions'),
+    failed: failures.length > 0,
+  });
+
   if (failures.length > 0) {
     failure(`Deploy finished with problems: ${failures.join('; ')}`);
+    if (deployed !== manifest.version) {
+      info(`${ENVIRONMENT_FILE} still records ${deployed ?? 'no kernel'} as deployed, not ${manifest.version}.`);
+    }
     info('Re-run to retry only what failed:');
     bullets(['microteia deploy --only functions']);
     blank();
     throw new Error('Some components did not deploy.');
+  }
+
+  if (deployed !== environment.kernel.deployed) {
+    // Relido, e não o `applied`: o provisionamento acabou de gravar nele o que aplicou.
+    const current = await readEnvironment(file);
+    await writeEnvironment(file, { ...current, kernel: { ...current.kernel, deployed } });
+  } else if (deployed !== manifest.version) {
+    info(`${ENVIRONMENT_FILE} still records ${deployed ?? 'no kernel'} as deployed: this run did not include`);
+    info(`  the Cloud Functions, and ${manifest.version} is deployed when they go up.`);
+    blank();
   }
 
   if (skippedFunctions > 0) {
