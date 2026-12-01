@@ -9,9 +9,9 @@ import type {
   BehaviorState,
   BehaviorTransition,
 } from './behaviorModel';
-import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isSelfLoop } from './behaviorModel';
+import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop } from './behaviorModel';
 import type { MappedTransition } from './behaviorMapping';
-import { DESCRIPTION_REQUIRED_BECAUSE, DOCUMENT_EFFECT_OUTPUTS, mapTransition } from './behaviorMapping';
+import { DESCRIPTION_REQUIRED_BECAUSE, DOCUMENT_EFFECT_OUTPUTS, followUpOf, mapTransition } from './behaviorMapping';
 import {
   MAX_DELAY_DAYS,
   MIN_SCHEDULE_INTERVAL_MINUTES,
@@ -20,7 +20,8 @@ import {
   scheduleIssues,
 } from '../../domain/schema/workflowClock';
 import type { DomainCatalog } from './catalog';
-import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
+import type { DomainEntity, DomainIssue, DomainModel, DomainRelationship } from './domainModel';
+import { canonicalRelationship } from './storageMapping';
 import type { DomainIssueCode } from './detectors';
 import { collectionOfEntity } from './toPlatform';
 
@@ -739,7 +740,23 @@ const editWindowIssues = (
   transition: BehaviorTransition,
   handles: ReadonlyMap<string, BehaviorEntityHandle>,
 ): DomainIssue[] => {
-  if (transition.trigger.kind === 'entity-event') return [];
+  // O fluxo de acompanhamento roda depois, sobre registros que podem ter nascido muito antes: congelados,
+  // seja qual for o gatilho da transição.
+  const fanOut = transition.effects.filter(isFanOut).flatMap((effect): DomainIssue[] => {
+    const handle = handles.get(effectEntity(effect, transition));
+    if (handle?.editWindow === undefined) return [];
+    return [make('behavior.transition.writes-after-edit-window', 'warning', {
+      entity: transition.entity,
+      field: transition.name,
+      message: `"${transition.name}" updates every "${handle.name}" of the record through "${effect.via}", and those `
+        + `records freeze ${handle.editWindow.minutes} minute(s) after they are created. The follow-up workflow writes `
+        + 'the old ones too, and each write past its window is refused.',
+      suggestion: 'If only fresh records are meant, narrow them; if all of them are, the state does not belong on a '
+        + 'record that freezes — put it on a record of its own, or drop the window.',
+      howToDeclareException: 'None needed when every record reached is still inside its window.',
+    })];
+  });
+  if (transition.trigger.kind === 'entity-event') return fanOut;
   const written = new Map<BehaviorEntityHandle, string[]>();
   const writes = (entity: string, what: string): void => {
     const handle = handles.get(entity);
@@ -749,11 +766,11 @@ const editWindowIssues = (
   if (!isSelfLoop(transition)) writes(transition.entity, `its state ("${transition.to}")`);
   for (const effect of transition.effects) {
     const target = effectEntity(effect, transition);
-    if (effect.kind === 'set-field' || effect.kind === 'update-record') writes(target, `"${effect.field ?? 'a field'}"`);
+    if ((effect.kind === 'set-field' || effect.kind === 'update-record') && !isFanOut(effect)) writes(target, `"${effect.field ?? 'a field'}"`);
     if (effect.kind === 'delete-record' && handles.get(target)?.editWindow?.delete === true) writes(target, 'the record itself (delete)');
   }
   const by = transition.trigger.kind === 'user-action' ? 'a person' : transition.trigger.kind === 'schedule' ? 'a clock' : 'a date';
-  return [...written.entries()].map(([handle, what]) => make('behavior.transition.writes-after-edit-window', 'warning', {
+  return [...fanOut, ...[...written.entries()].map(([handle, what]) => make('behavior.transition.writes-after-edit-window', 'warning', {
     entity: transition.entity,
     field: transition.name,
     message: `"${transition.name}" is fired by ${by} and writes ${what.join(', ')} of "${handle.name}", whose records freeze `
@@ -763,8 +780,66 @@ const editWindowIssues = (
       + 'the state does not belong on the frozen record: put what changes on a record of its own, or drop the window.',
     howToDeclareException: 'None needed when the passage really happens inside the window — this is the warning that it '
       + 'stops working afterwards.',
-  }));
+  }))];
 };
+
+/** Um literal do vocabulário de expressão: texto entre aspas, número, verdadeiro ou falso. */
+const isLiteral = (value: string): boolean =>
+  /^"(?:[^"\\]|\\.)*"$|^'(?:[^'\\]|\\.)*'$/.test(value) || /^-?\d+(\.\d+)?$/.test(value) || value === 'true' || value === 'false';
+
+/**
+ * OS registros de uma relação. O `via` é o que responde "quais", e ele só responde se for um
+ * relacionamento DECLARADO da entidade alcançada para a da transição: uma referência que o modelo não
+ * declara é um campo de texto com cara de vínculo. O `where` só recorta por igualdade — é o que desce ao
+ * banco e pagina pelo id sem índice composto. O valor é literal: dentro do laço, nem o registro da
+ * transição nem o alcançado estão no escopo de uma expressão que o modelo escreveu para outro lugar.
+ */
+const fanOutIssues = (
+  transition: BehaviorTransition,
+  behavior: BehaviorModel,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+  relationships: readonly DomainRelationship[],
+): DomainIssue[] => transition.effects.flatMap((effect): DomainIssue[] => {
+  if (!isFanOut(effect)) return [];
+  const target = effectEntity(effect, transition);
+  const handle = handles.get(target);
+  if (handle === undefined) return [];
+  const own = handles.get(transition.entity);
+  const problems: string[] = [];
+
+  const declared = relationships.map(canonicalRelationship).some((one) =>
+    handles.get(one.sourceEntity) === handle && handles.get(one.targetEntity) === own && one.sourceField === effect.via);
+  if (!declared) {
+    problems.push(`"${effect.via}" is not a declared relationship from "${handle.name}" to "${transition.entity}" — the `
+      + 'reference that says which records are this one\'s');
+  }
+  const state = behavior.states.find((one) => handles.get(one.entity) === handle);
+  for (const [field, value] of Object.entries(effect.where ?? {})) {
+    if (handle.fields.size > 0 && !handle.fields.has(field)) problems.push(`"where" names "${field}", which "${handle.name}" does not have`);
+    else if (state?.field === field && !state.options.some((one) => one.key === value)) {
+      problems.push(`"where" asks for ${field} "${String(value)}", which is not one of its keys (${state.options.map((one) => one.key).join(', ')})`);
+    }
+  }
+  if (effect.field === undefined || effect.value === undefined) problems.push('it says no field and value to write');
+  else if (!isLiteral(effect.value)) {
+    problems.push(`the value "${effect.value}" is an expression; inside the loop only a literal is in scope — "completed", 0, true`);
+  }
+  if (isSelfLoop(transition)) problems.push('the passage does not move the state, so there is no save into "to" to follow');
+  if (transition.trigger.kind === 'entity-event' && transition.trigger.event === 'deleted') {
+    problems.push('the trigger is a delete, so there is no save into "to" to follow');
+  }
+  if (problems.length === 0) return [];
+  return [make('behavior.effect.fan-out-invalid', 'error', {
+    entity: transition.entity,
+    field: transition.name,
+    message: `"${transition.name}" updates the "${handle.name}" records of "${transition.entity}" through "${effect.via}", and `
+      + `${problems.join('; ')}.`,
+    suggestion: `{ kind: "update-record", entity: "${handle.name}", via: "<the reference field of ${handle.name} that points at `
+      + `${transition.entity}>", where: { <field>: <fixed value> }, field: "<field>", value: "<a literal>" } on a passage that `
+      + 'moves the state. It becomes a follow-up workflow that pages through every one of them.',
+    howToDeclareException: 'None that the model can express. Anything else is a workflow written by hand.',
+  })];
+});
 
 /**
  * A notificação sem texto. O passo `notify` exige título e corpo, e o modelo era mudo sobre os dois:
@@ -806,7 +881,7 @@ const recordSelectorIssues = (
 ): DomainIssue[] => {
   const own = handles.get(transition.entity);
   return transition.effects
-    .filter((effect) => EXISTING_RECORD_EFFECTS.has(effect.kind))
+    .filter((effect) => EXISTING_RECORD_EFFECTS.has(effect.kind) && !isFanOut(effect))
     .flatMap((effect): DomainIssue[] => {
       const target = handles.get(effectEntity(effect, transition));
       if (own === undefined || target === undefined || target === own) return [];
@@ -830,6 +905,7 @@ const recordSelectorIssues = (
 
 const transitionIssues = (
   behavior: BehaviorModel,
+  relationships: readonly DomainRelationship[],
   handles: ReadonlyMap<string, BehaviorEntityHandle>,
   vocabulary: ReadonlySet<string>,
   knownPermissions: ReadonlySet<string>,
@@ -878,6 +954,7 @@ const transitionIssues = (
     issues.push(...notifyIssues(transition));
     issues.push(...irreversibleIssues(behavior, transition));
     issues.push(...editWindowIssues(transition, handles));
+    issues.push(...fanOutIssues(transition, behavior, handles, relationships));
 
     if (transition.trigger.kind === 'date-reached') {
       const declared = [...handle.fields.entries()].filter(([, one]) => one.type === 'date').map(([key]) => key);
@@ -918,6 +995,13 @@ const transitionIssues = (
     }
 
     const mapped = mapTransition(transition, state?.field ?? '', handle.collection);
+    const followUps = transition.effects.flatMap((effect, index) => {
+      const target = handles.get(effectEntity(effect, transition));
+      return isFanOut(effect) && target !== undefined
+        ? [followUpOf(transition, index, state?.field ?? '', handle.collection, target.collection)]
+        : [];
+    });
+    if (followUps.length > 0) mapped.followUps = followUps;
     // A DESCRIÇÃO, e ela é do MECANISMO, não da documentação: onde o fluxo é candidato de uma
     // superfície que escolhe sozinha, a ausência não tem sintoma — instala, roda quando alguém
     // aperta o botão, e desaparece da única lista que o escolheria.
@@ -1151,7 +1235,13 @@ export const validateBehaviorModel = (
   const vocabulary = recordVocabulary(model, catalog);
   const knownPermissions = knownPermissionSet(model, catalog);
 
-  const { issues: transitionProblems, transitions } = transitionIssues(behavior, handles, vocabulary, knownPermissions);
+  const { issues: transitionProblems, transitions } = transitionIssues(
+    behavior,
+    model.relationships,
+    handles,
+    vocabulary,
+    knownPermissions,
+  );
 
   return {
     issues: [

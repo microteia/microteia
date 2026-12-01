@@ -134,7 +134,7 @@ const stepItems = (): CoverageItem[] => {
  * aparece como lacuna, e é o que faz um input novo no kernel chegar à lista em vez de ao acaso.
  */
 const STEP_INPUT_REACH: Record<string, string | null> = {
-  'upsert.upsert': null,
+  'upsert.upsert': 'effect "update-record" with `via` — the follow-up workflow\'s map + upsert, per record of the relationship',
   'remove.remove': null,
   'notify.title': 'effect "notify" (title) — a message reference in an extension',
   'notify.message': 'effect "notify" (message) — a message reference in an extension',
@@ -147,11 +147,8 @@ const STEP_INPUT_REACH: Record<string, string | null> = {
 };
 
 const STEP_INPUT_NOTES: Record<string, string> = {
-  'upsert.upsert': 'an UpsertStepConfig: the collection, WHICH record, and the data. The model says entity, field and '
-    + 'value — never which record. "when the class ends, every enrollment of it is completed" has no way to name "of '
-    + 'it", and the plan cannot write the step without a person choosing',
-  'remove.remove': 'a RemoveStepConfig: which records go. Same gap as the upsert, and worse — a delete with the wrong '
-    + 'selector is not recoverable',
+  'remove.remove': 'a RemoveStepConfig: which records go. The update already says it with `via`; the delete waits on '
+    + 'purpose, because a delete with the wrong selector is not recoverable',
   'validate-object.validate': 'a ValidateStepConfig: which object, against which schema. The record-scope invariant '
     + 'carries the expression, not the object to validate',
 };

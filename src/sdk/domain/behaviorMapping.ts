@@ -4,7 +4,8 @@ import type { WorkflowDateReached, WorkflowSchedule } from '../../domain/schema/
 import { CONTROL_STEP_TYPES, CORE_STEP_CATALOG } from '../../domain/schema/workflowStepCatalog';
 import { ACTION_RECORD_PARAMETER, ACTION_RETURN_KEYS } from '../../domain/entities/Action';
 import type { BehaviorEffect, BehaviorTransition, EffectKind } from './behaviorModel';
-import { effectEntity, isSelfLoop } from './behaviorModel';
+import { effectEntity, isFanOut, isSelfLoop } from './behaviorModel';
+import { PAGED_LOOP_DEFAULT_PAGE_SIZE, WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { extractFieldExpressionDependencies } from '../../domain/schema/fieldExpression';
 
 /**
@@ -148,6 +149,20 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
       + 'create-record. Another entity\'s existing records are refused — the model cannot say which',
     declaredAs: "a step { stepDefinitionId: 'upsert' } with an UpsertStepConfig",
     stepIds: ['upsert'],
+    supported: true,
+  },
+  {
+    concern: 'effect',
+    declares: 'update-record with via',
+    mechanism: 'a FOLLOW-UP workflow on the save of the record of the transition, when the state makes exactly this '
+      + 'passage: a top-level paged Loop over the records whose `via` points at it (narrowed by `where`), a page per '
+      + 'clock tick and no ceiling, writing each with a map and an upsert. Not inside the transition\'s own flow: only a '
+      + 'run started by an event, a clock or a date may pause between pages, and a button\'s flow never is one',
+    declaredAs: "workflows: [{ eventName: '<collection>.saved', condition: 'event.<state> == \"<to>\" and "
+      + "event.old.<state> == \"<from>\"', steps: [{ type: 'Loop', loop: { query: { spec: { table, where: [{ path: "
+      + "<via>, op: 'eq', value: { kind: 'Event', path: 'id' } }, ...where], limit, projections: [] }, pageSize }, "
+      + `body: [map { id, <field>: <value> }, upsert] } }] }] — and the package requires kernel ^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}`,
+    stepIds: ['Loop', 'map', 'upsert'],
     supported: true,
   },
   {
@@ -371,7 +386,64 @@ export interface MappedTransition {
   returns?: ActionReturnPlan;
   /** `false` quando o gatilho não tem mecanismo; a transição não vira automação nenhuma. */
   supported: boolean;
+  /** Os fluxos de acompanhamento dos efeitos com `via` — um por efeito, fora do fluxo da transição. */
+  followUps?: FollowUpWorkflow[];
 }
+
+/**
+ * O fluxo que alcança OS registros de uma relação. Ele escuta a gravação do registro da transição
+ * quando o estado faz EXATAMENTE esta passagem — `old` no `from`, agora no `to` —, então outra transição
+ * para o mesmo destino não o dispara, e gravar de novo no destino também não.
+ */
+export interface FollowUpWorkflow {
+  /** A posição do efeito na transição. */
+  effect: number;
+  /** A entidade alcançada. */
+  entity: string;
+  eventName: string;
+  workflowCondition: string;
+  /** A consulta paginada: só igualdades, que descem ao banco e paginam pelo id, sem índice composto. */
+  loop: {
+    table: string;
+    where: { path: string; op: 'eq'; value: string }[];
+    pageSize: number;
+  };
+  /** O que cada registro recebe. */
+  set: { field: string; value: string };
+  steps: string[];
+  body: string[];
+  requiresKernel: string;
+}
+
+/** O fluxo de acompanhamento de um efeito com `via`. */
+export const followUpOf = (
+  transition: BehaviorTransition,
+  effectIndex: number,
+  stateField: string,
+  collection: string,
+  targetCollection: string,
+): FollowUpWorkflow => {
+  const effect = transition.effects[effectIndex];
+  return {
+    effect: effectIndex,
+    entity: effectEntity(effect, transition),
+    eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
+    workflowCondition: `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.to}" and `
+      + `${WORKFLOW_EVENT_ROOT}.old.${stateField} == "${transition.from}"`,
+    loop: {
+      table: targetCollection,
+      where: [
+        { path: effect.via ?? '', op: 'eq', value: `${WORKFLOW_EVENT_ROOT}.id` },
+        ...Object.entries(effect.where ?? {}).map(([path, value]) => ({ path, op: 'eq' as const, value: JSON.stringify(value) })),
+      ],
+      pageSize: PAGED_LOOP_DEFAULT_PAGE_SIZE,
+    },
+    set: { field: effect.field ?? '', value: effect.value ?? '' },
+    steps: [CONTROL_STEP_TYPES[1]],
+    body: ['map', 'upsert'],
+    requiresKernel: WORKFLOW_PAGED_LOOP_SINCE_KERNEL,
+  };
+};
 
 /**
  * A chave que o plano propunha para o parâmetro de referência — a entidade com a inicial minúscula.
@@ -455,7 +527,8 @@ export const mapTransition = (
   const waits = transition.effects.some((effect) => effect.kind === 'wait');
   const guardSteps = transition.guard && !waits ? [CONTROL_STEP_TYPES[0]] : [];
   const guardClause = waits && transition.guard ? ` and (${inWorkflowScope(transition.guard.expression)})` : '';
-  const effectSteps = transition.effects.flatMap(stepsOfEffect);
+  // O efeito com `via` não é passo deste fluxo: ele é o fluxo de acompanhamento (`followUpOf`).
+  const effectSteps = transition.effects.filter((effect) => !isFanOut(effect)).flatMap(stepsOfEffect);
   const deletes = trigger.kind === 'entity-event' && trigger.event === 'deleted';
   // Numa exclusão não há documento em que gravar o estado novo: o `upsert` que estava aqui
   // ressuscitaria o registro que a pessoa acabou de apagar, com um campo só.

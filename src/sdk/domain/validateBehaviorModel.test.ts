@@ -6,6 +6,7 @@ import { CONTROL_STEP_TYPES, CORE_STEP_DEFINITION_IDS } from '../../domain/schem
 import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
 import { parseDomainModel } from './domainModel';
 import { salesBehavior, salesBehaviorModel } from './fixtures.test-support';
+import { schoolModel } from './corpus.test-support';
 import { validateDomainModel } from './validateDomainModel';
 
 const EMPTY = buildDomainCatalog([]);
@@ -575,6 +576,79 @@ describe('gerar documento na passagem — o efeito generate-document', () => {
       .toEqual(['behavior.effect.document-unsupported']);
     expect(documentCodes(generating({}, { template: 'invoice-pdf', entity: 'FinancialEntry' })))
       .toEqual(['behavior.effect.document-unsupported']);
+  });
+});
+
+describe('os registros de uma relação — update-record com via (#93)', () => {
+  const fanning = (effect: Record<string, unknown>, patch: Partial<BehaviorTransition> = {}) =>
+    withBehavior((behavior) => replaceTransition(behavior, 'invoice', {
+      effects: [{
+        kind: 'update-record', entity: 'StockReservation', via: 'saleId', field: 'quantity', value: '0', ...effect,
+      } as BehaviorTransition['effects'][number]],
+      ...patch,
+    }));
+  const fanOutErrors = (model: DomainModel) => check(model).issues.filter((one) => one.code === 'behavior.effect.fan-out-invalid');
+  const mapped = (model: DomainModel) => check(model).transitions.find((one) => one.transition.name === 'invoice');
+
+  it('vira um fluxo de acompanhamento que pagina pelos registros da relação, e sai do fluxo do botão', () => {
+    const model = fanning({ where: { code: 'R-1' } });
+    expect(fanOutErrors(model)).toEqual([]);
+    expect(codes(check(model).issues)).not.toContain('behavior.effect.record-unspecified');
+    expect(mapped(model)?.steps).toEqual(['upsert', 'map']);
+    expect(mapped(model)?.followUps).toEqual([{
+      effect: 0,
+      entity: 'StockReservation',
+      eventName: 'sales.saved',
+      workflowCondition: 'event.status == "invoiced" and event.old.status == "confirmed"',
+      loop: {
+        table: 'stockReservations',
+        where: [{ path: 'saleId', op: 'eq', value: 'event.id' }, { path: 'code', op: 'eq', value: '"R-1"' }],
+        pageSize: 50,
+      },
+      set: { field: 'quantity', value: '0' },
+      steps: ['Loop'],
+      body: ['map', 'upsert'],
+      requiresKernel: '2.120.0',
+    }]);
+  });
+
+  it('sem via, continua recusado: nada diz quais registros (#89)', () => {
+    expect(codes(check(fanning({ via: undefined })).issues)).toContain('behavior.effect.record-unspecified');
+  });
+
+  it('recusa o via que não é um relacionamento declarado para a entidade da transição', () => {
+    const [issue] = fanOutErrors(fanning({ via: 'productId' }));
+    expect(issue?.message).toContain('not a declared relationship');
+  });
+
+  it('recusa o where sobre campo que a entidade não tem', () => {
+    expect(fanOutErrors(fanning({ where: { nope: 'x' } }))[0]?.message).toContain('"nope"');
+  });
+
+  it('recusa o valor que é expressão: no laço, só o literal está no escopo', () => {
+    expect(fanOutErrors(fanning({ value: 'total' }))[0]?.message).toContain('expression');
+    expect(fanOutErrors(fanning({ value: 'true' }))).toEqual([]);
+    expect(fanOutErrors(fanning({ value: '"x"' }))).toEqual([]);
+  });
+
+  it('recusa a passagem que não grava o destino: sem gravação, não há o que acompanhar', () => {
+    expect(fanOutErrors(fanning({}, { from: 'confirmed', to: 'confirmed' }))[0]?.message).toContain('does not move');
+    expect(fanOutErrors(fanning({}, { trigger: { kind: 'entity-event', event: 'deleted' } }))[0]?.message).toContain('delete');
+  });
+
+  it('recusa o where que pede um estado que não existe', () => {
+    const model = schoolModel();
+    const finish = model.behavior?.transitions.find((one) => one.name === 'finish-classes');
+    if (finish) finish.effects = [{ ...finish.effects[0], where: { status: 'archived' } }];
+    const [issue] = check(model).issues.filter((one) => one.code === 'behavior.effect.fan-out-invalid');
+    expect(issue?.message).toContain('"archived"');
+  });
+
+  it('avisa quando os registros alcançados congelam: o acompanhamento escreve os antigos também', () => {
+    const model = fanning({});
+    model.entities = model.entities.map((one) => (one.name === 'StockReservation' ? { ...one, editWindow: { minutes: 60 } } : one));
+    const warning = check(model).issues.find((one) => one.code === 'behavior.transition.writes-after-edit-window');
+    expect(warning?.message).toContain('follow-up');
   });
 });
 

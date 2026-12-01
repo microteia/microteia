@@ -2393,6 +2393,15 @@ before a passage that can be undone, without the destructive look. It is not \`t
 state with no way out, this one of a gesture. The model refuses an irreversible passage that another chain of
 transitions undoes, and a question on a save or a clock, where nobody is there to answer it.
 
+**"Every enrollment of this class" is \`via\`.** An \`update-record\` on another entity says which records with
+\`via\` — the reference field of that entity that points at the record of the transition, like an aggregation's
+\`via\` — and may narrow them with \`where\` (fixed values, equality only); the value written is a literal.
+Without \`via\` it is refused: nothing says which records. It does NOT become steps of the transition's flow:
+\`validate_domain_model\` answers a \`followUps\` entry, a workflow of its own on the save of the record when the
+state makes exactly this passage (\`old\` in \`from\`, now in \`to\`), running a top-level paged \`Loop\`
+(\`loop.query\`) with a \`map\` and an \`upsert\` per record. That is the only shape with no ceiling: a button's flow
+cannot pause between pages, and a plain \`query\` stops at ${QUERY_MAX_RESULTS} records without an error.
+
 **The text arrives as catalog, not as text.** ${MODEL_TEXT_IS_ENGLISH} For an extension the plan answers
 \`messages\`: the namespace, and one line per key with its English text and where the reference goes. Every
 title, label, section, list option and key or invariant message in the plan is already that reference. The key
@@ -5966,8 +5975,8 @@ phases. A mechanism with no vocabulary is invisible until somebody trips over it
 attention: it is a derived list, checked by a test, so the next one shows up as a failing build instead of as a
 surprise.
 
-So when a rule needs one of them — the \`query\` step, a clock, a page, which record an effect
-writes — say so and hand the decision back. Translating it into something that looks similar is the one failure
+So when a rule needs one of them — the \`query\` step, a page, a delete across a relationship — say so and
+hand the decision back. Translating it into something that looks similar is the one failure
 mode this whole subsystem exists to prevent.
 
 Read \`examples/\` for first-party extensions in source form — they are the very source that produces

@@ -54,7 +54,6 @@ const LACUNAS_CONFERIDAS = [
   // Os inputs OBRIGATÓRIOS dos passos que o modelo pede e não consegue preencher. `upsert.upsert` é o
   // que mais dói: o efeito diz entidade, campo e valor, e nunca QUAL registro.
   'step-input\tvalidate-object.validate',
-  'step-input\tupsert.upsert',
   'step-input\tremove.remove',
 
   // O gatilho de lista: "quando o escritório renomeia um status".

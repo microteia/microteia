@@ -647,6 +647,7 @@ export type {
   BehaviorTrigger,
   BehaviorValidation,
   EffectKind,
+  FollowUpWorkflow,
   InvariantEnforcement,
   InvariantScope,
   MappedTransition,

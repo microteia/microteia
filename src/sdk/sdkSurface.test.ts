@@ -225,7 +225,7 @@ const PUBLISHED_TYPES = [
   // Modelo de comportamento — ver a nota na lista de runtime.
   'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',
   'BehaviorModel', 'BehaviorState', 'BehaviorStateOption', 'BehaviorTransition', 'BehaviorTrigger',
-  'BehaviorValidation', 'EffectKind', 'InvariantEnforcement', 'InvariantScope', 'MappedTransition',
+  'BehaviorValidation', 'EffectKind', 'FollowUpWorkflow', 'InvariantEnforcement', 'InvariantScope', 'MappedTransition',
   'TransitionFromCheck', 'TriggerKind',
   // O retrato da instalação — ver a nota na lista de runtime.
   'InstalledCatalogExporter', 'InstalledCatalogSnapshot', 'InstalledCatalogSnapshotInput',

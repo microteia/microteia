@@ -540,9 +540,8 @@ export const schoolModel = (): DomainModel => ({
         options: [
           { key: 'requested', label: 'Requested' },
           { key: 'active', label: 'Active' },
-          // Já foi atingido pelo efeito `update-record` de `finish-classes`, um fluxo de SchoolClass. O
-          // modelo não diz QUAIS matrículas, e o efeito passou a ser recusado (#89): quem leva aqui é a
-          // transição da própria matrícula.
+          // Atingido pela transição da própria matrícula e pelo efeito de `finish-classes`, que diz QUAIS
+          // matrículas pelo `via` (#93) — sem ele, o efeito é recusado (#89).
           { key: 'completed', label: 'Completed' },
           { key: 'withdrawn', label: 'Withdrawn' },
         ],
@@ -599,14 +598,21 @@ export const schoolModel = (): DomainModel => ({
       },
       {
         name: 'finish-classes',
-        description: 'finishes a running class',
+        description: 'finishes a running class and completes every active enrollment of it',
         entity: 'SchoolClass',
         from: 'running',
         to: 'finished',
         trigger: { kind: 'user-action', action: 'finish-classes' },
         irreversible: true,
         confirm: 'Finish this class? This cannot be undone.',
-        effects: [],
+        effects: [{
+          kind: 'update-record',
+          entity: 'Enrollment',
+          via: 'classId',
+          where: { status: 'active' },
+          field: 'status',
+          value: '"completed"',
+        }],
       },
     ],
     invariants: [

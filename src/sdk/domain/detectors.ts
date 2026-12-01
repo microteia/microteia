@@ -92,6 +92,7 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.effect.document-invalid',
   'behavior.effect.record-unspecified',
   'behavior.effect.notify-text-missing',
+  'behavior.effect.fan-out-invalid',
 
   'behavior.invariant.cross-record',
   'behavior.invariant.uniqueness-undeclared',
@@ -222,6 +223,7 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.effect.wait-invalid': { severity: 'error', summary: 'A wait whose duration is not 30m / 4h / 2d, or longer than the engine allows.' },
   'behavior.effect.document-unsupported': { severity: 'error', summary: 'A document generated on a delete, or for another entity than the one of the transition.' },
   'behavior.effect.document-invalid': { severity: 'error', summary: 'A document effect without a template key, or with an output other than pdf / docx.' },
+  'behavior.effect.fan-out-invalid': { severity: 'error', summary: 'An update of the records of a relationship whose via is not a declared relationship, whose where or value cannot run in a paged loop, or on a passage with no save into its target to follow.' },
   'behavior.effect.notify-text-missing': { severity: 'error', summary: 'A notification with no title or no body: the step requires both, and the model is where the text comes from.' },
   'behavior.effect.record-unspecified': { severity: 'error', summary: 'A set-field, update-record or delete-record on another entity: the model cannot say which of its records.' },
   'behavior.effect.total-not-an-aggregation': { severity: 'error', summary: 'A total written by a step or an expression instead of declared as an aggregation.' },

@@ -15,6 +15,8 @@ import {
   childRecordEventName,
 } from '../../domain/schema/eventCatalog';
 import { WORKFLOW_AUDIT_EVENT } from '../../domain/schema/workflowAuditTrigger';
+import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
+import { schoolModel } from '../domain/corpus.test-support';
 import { createSchemaContext } from '../../domain/schema/pathResolver';
 import { DOMAIN_ISSUE_CODES, RULE_LEDGER_FILE, SCREEN_PLAN_RULES, STORAGE_MECHANISMS, coverageGaps } from '../domain';
 
@@ -541,6 +543,22 @@ describe('o servidor MCP de autoria', () => {
       expect(answer.screenPlan.humanDecisions.some((one) => one.includes('icon'))).toBe(true);
       expect(answer.screenPlan.humanDecisions.some((one) => one.includes('sidebarOrder'))).toBe(true);
       expect(answer.screenPlan.screens.map((one) => one.presence)).toEqual(['menu-and-detail', 'menu-and-detail']);
+    });
+
+    /**
+     * Os registros de uma relação (#93) não cabem no fluxo do botão: o agente recebe o fluxo de
+     * acompanhamento já desenhado, e o plano diz o kernel que o laço paginado exige.
+     */
+    it('a transição que alcança os registros de uma relação traz o fluxo de acompanhamento, e o plano o kernel', () => {
+      const model = schoolModel();
+      const validated = JSON.parse(runMcpTool('validate_domain_model', { model }, ROOT)) as {
+        transitions: { reads: string; followUps?: { eventName: string; loop: { table: string } }[] }[];
+      };
+      const finish = validated.transitions.find((one) => one.reads.startsWith('SchoolClass: running -> finished'));
+      expect(finish?.followUps?.[0]).toMatchObject({ eventName: 'schoolClasses.saved', loop: { table: 'enrollments' } });
+
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model }, ROOT)) as { howToWriteIt: string[] };
+      expect(plan.howToWriteIt.some((one) => one.includes('followUps') && one.includes(WORKFLOW_PAGED_LOOP_SINCE_KERNEL))).toBe(true);
     });
 
     /**

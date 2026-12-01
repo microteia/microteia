@@ -191,7 +191,17 @@ export interface BehaviorEffect {
    */
   title?: string;
   message?: string;
+  /**
+   * `update-record` em OUTRA entidade: o campo de referência dela que aponta para o registro da
+   * transição — o mesmo `via` do agregado. É o que diz QUAIS registros: os que apontam para este.
+   */
+  via?: string;
+  /** Com `via`: o recorte por valor fixo, campo → valor, só igualdade. */
+  where?: Record<string, string | number | boolean>;
 }
+
+/** O efeito que alcança os registros de uma relação — vira um fluxo de acompanhamento, não um passo. */
+export const isFanOut = (effect: BehaviorEffect): boolean => effect.kind === 'update-record' && effect.via !== undefined;
 
 export interface BehaviorTransition {
   /** Obrigatório: é por ele que um invariante de transição e um efeito a citam. */
@@ -414,6 +424,11 @@ const readEffect = (raw: unknown, name: string, issues: DomainIssue[]): Behavior
   if (str(raw.output) !== undefined) effect.output = str(raw.output) as string;
   if (str(raw.title) !== undefined) effect.title = str(raw.title) as string;
   if (str(raw.message) !== undefined) effect.message = str(raw.message) as string;
+  if (str(raw.via) !== undefined) effect.via = str(raw.via) as string;
+  if (isRecord(raw.where)) {
+    effect.where = Object.fromEntries(Object.entries(raw.where).filter((entry): entry is [string, string | number | boolean] =>
+      ['string', 'number', 'boolean'].includes(typeof entry[1])));
+  }
   if (isRecord(raw.aggregation)) {
     const from = str(raw.aggregation.from);
     const via = str(raw.aggregation.via);

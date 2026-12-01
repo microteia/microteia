@@ -73,7 +73,7 @@ export {
   stateOfEntity,
 } from './behaviorModel';
 
-export type { BehaviorConcern, BehaviorMechanism, MappedTransition, TransitionFromCheck } from './behaviorMapping';
+export type { BehaviorConcern, BehaviorMechanism, FollowUpWorkflow, MappedTransition, TransitionFromCheck } from './behaviorMapping';
 export {
   BEHAVIOR_CONCERNS,
   BEHAVIOR_MECHANISMS,

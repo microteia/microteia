@@ -391,6 +391,17 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
         output: { enum: [...DOCUMENT_EFFECT_OUTPUTS], description: 'kind "generate-document": the file produced. Default: pdf.' },
         title: { type: 'string', description: 'kind "notify": the title the recipient reads, in English. Required.' },
         message: { type: 'string', description: 'kind "notify": the body the recipient reads, in English. Required.' },
+        via: {
+          type: 'string',
+          description: 'kind "update-record" on ANOTHER entity: the reference field of that entity that points at the record '
+            + 'of the transition — "every Enrollment whose classId is this class". It becomes a follow-up workflow that pages '
+            + 'through them, with no ceiling. Without it, updating another entity is refused: nothing says which records.',
+        },
+        where: {
+          type: 'object',
+          additionalProperties: { type: ['string', 'number', 'boolean'] },
+          description: 'With `via`: fixed values the records must also have, equality only — { "status": "active" }.',
+        },
       },
     },
     invariant: {

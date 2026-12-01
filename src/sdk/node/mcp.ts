@@ -87,6 +87,7 @@ import { dependencyRangeReport } from './dependencyRanges';
 import { actionReturnReport } from './actionReturns';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../domain/schema/querySpec';
 import { EDIT_WINDOW_SINCE_KERNEL } from '../../domain/schema/editWindow';
+import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { readWorkspaceCatalog } from './workspaceCatalog';
 import type { WorkspaceCatalog } from './workspaceCatalog';
 import { INSTALLED_CATALOG_FILE, INSTALLED_CATALOG_OMITS, refreshInstalledCatalog } from './installedCatalog';
@@ -842,6 +843,9 @@ const TOOLS: ToolDefinition[] = [
           // inteiro para dizer que nada voltou.
           recordParameter: one.recordParameter,
           returns: one.returns,
+          // Os efeitos com `via`: cada um é um SEGUNDO fluxo, que escuta a gravação desta passagem e percorre
+          // os registros da relação em páginas. Não cabe no fluxo do botão, que não pode pausar.
+          followUps: one.followUps,
           supported: one.supported || undefined,
         })),
         blocking: issues.filter((one) => one.severity === 'error').length,
@@ -1030,6 +1034,10 @@ const TOOLS: ToolDefinition[] = [
             + 'The disabledWhen of each action is not a suggestion: it carries the transition\'s `from` plus every '
             + 'invariant declared with enforcement "blocks", and that is the only place a blocking invariant can sit '
             + 'on a gesture.',
+            ...((parsed.model.behavior?.transitions ?? []).some((one) => one.effects.some((effect) => effect.via !== undefined))
+              ? ['Each `followUps` entry of validate_domain_model is a workflow of its own — a paged Loop over the records of the '
+                + `relationship, never steps inside the transition's flow — and the package requires \`kernel: "^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}"\`.`]
+              : []),
             ...(plan.screens.some((screen) => screen.editWindow !== undefined)
               ? [`A screen with \`editWindow\` requires \`kernel: "^${EDIT_WINDOW_SINCE_KERNEL}"\` in the manifest — an older `
                 + 'kernel ignores the window and the records stay editable forever, so validate_plugin refuses the package '
