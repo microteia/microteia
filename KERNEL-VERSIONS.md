@@ -20,6 +20,10 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.307.2] — 2026-12-02
+
+- fix(records): a declared field that a write leaves out is null in every expression over the record — compute is written, derive is read and an aggregate filter counts the child, as they already were in the form, instead of failing on an undefined variable (#101)
+
 #### [9.307.1] — 2026-12-01
 
 - fix(aggregates): a burst of child writes leaves every parent aggregate matching its children — siblings are read once per link with only the keys the aggregates use, the parent is written once under a claim that only the latest reader can settle, the trigger retries, and the clock finishes what a killed instance left (#80)
