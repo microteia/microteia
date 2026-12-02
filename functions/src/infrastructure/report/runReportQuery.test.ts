@@ -1359,6 +1359,31 @@ describe('runReportQuery — o rollup (#62)', () => {
       .toMatchObject({ ok: false, error: '@core.reports/rollup.unavailable' });
   });
 
+  it('separado por raiz (#103), quem lê tudo vê uma linha por grupo declarado — as raízes somadas, sem o id delas', async () => {
+    const porRaiz: RollupSpec = { ...porContaMes, byRoot: true };
+    const separados = [
+      { id: 'g1', keys: { conta: '1.1', mes: '2026-03', visibilityRoot: 'A' }, values: { debito: 100000, linhas: 2000 } },
+      { id: 'g2', keys: { conta: '1.1', mes: '2026-03', visibilityRoot: 'B' }, values: { debito: 87300, linhas: 2200 } },
+      { id: 'g3', keys: { conta: '1.1', mes: '2026-04', visibilityRoot: null }, values: { debito: 90000, linhas: 1800 } },
+    ];
+    const lista: ReportSpec = {
+      ...rollupSpec,
+      dataset: { ...rollupSpec.dataset, dimensions: [{ key: 'mes', path: 'mes' }, { key: 'valor', path: 'debito' }] },
+      shape: { kind: 'tabular', columns: ['mes', 'valor'] },
+    };
+    const fake = {
+      readGroups: async () => separados,
+      readJobState: async () => readAggregateBackfillState({ status: 'done', reconciled: { 'por-conta-mes': rollupSignature(porRaiz) } }),
+    };
+    const outcome = await runReportQuery({
+      spec: lista, context: context(), deps: rollupDeps({ ...linhasScreen, rollups: [porRaiz] }), rollups: fake,
+    });
+    expect(outcome).toMatchObject({ ok: true });
+    if (!outcome.ok) return;
+    expect((outcome.value.records ?? []).map((record) => [record.mes, record.debito])).toEqual([['2026-03', 187300], ['2026-04', 90000]]);
+    expect(JSON.stringify(outcome.value)).not.toContain('visibilityRoot');
+  });
+
   it('contar as linhas é recusa: contaria grupos, não registros', async () => {
     const counting = { ...rollupSpec, dataset: { ...rollupSpec.dataset, measures: [{ key: 'n', op: 'count' as const }] }, shape: { ...rollupSpec.shape, values: ['n'] } } as ReportSpec;
     const outcome = await runReportQuery({ spec: counting, context: context(), deps: rollupDeps(), rollups: reader() });

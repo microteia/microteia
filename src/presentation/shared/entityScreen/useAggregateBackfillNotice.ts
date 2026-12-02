@@ -6,7 +6,7 @@ import type { AggregateBackfillPlan, AggregateBackfillState } from '../../../dom
 import { aggregateBackfillNotice } from '../../../domain/services/aggregateBackfillNotice';
 import type { AggregateBackfillNotice } from '../../../domain/services/aggregateBackfillNotice';
 import { rollupBackfillNotice } from '../../../domain/services/rollupBackfillNotice';
-import { declaredRollupSignatures, planRollupBackfill, readRollups, rollupFieldInfoOf } from '../../../domain/schema/rollupSpec';
+import { declaredRollupSignatures, planRollupBackfill, readScreenRollups } from '../../../domain/schema/rollupSpec';
 import type { IAggregateBackfillRepository } from '../../../domain/repositories/IAggregateBackfillRepository';
 import type { ScreenDefinition } from '../../../domain/entities';
 import { screenDataCollection } from '../../../domain/services/screenDataCollection';
@@ -111,7 +111,7 @@ export const useRollupBackfillNotice = (
 ): AggregateBackfillNoticeView | null => {
   const { rollupBackfillRepository } = useDI();
   const declared = useMemo(
-    () => declaredRollupSignatures(readRollups(definition?.rollups, (definition?.fields ?? []).map(rollupFieldInfoOf))),
+    () => declaredRollupSignatures(readScreenRollups(definition)),
     [definition],
   );
   return useBackfillJobNotice(definition, {

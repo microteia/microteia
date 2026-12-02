@@ -34,7 +34,7 @@ import {
   rollupReportView,
   rollupSchemaContext,
 } from '../../domain/schema/report/reportRollup';
-import { rollupSignature } from '../../domain/schema/rollupSpec';
+import { mergeRollupRootGroups, rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
 import { readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
 import { rollupSignatureHash } from '../../domain/services/rollupLedger';
@@ -541,7 +541,8 @@ const rollupScan = async (
   ]);
   const capped = groups.length > REPORT_ROLLUP_MAX_GROUPS;
   // As chaves vencem uma medida de mesmo nome: é a chave que a tela sintética descreve.
-  const rows = groups.slice(0, REPORT_ROLLUP_MAX_GROUPS).map((group) => ({ ...group.values, ...group.keys, id: group.id }));
+  const rows = mergeRollupRootGroups(read.rollup, groups.slice(0, REPORT_ROLLUP_MAX_GROUPS))
+    .map((group) => ({ ...group.values, ...group.keys, id: group.id }));
   const results = rows.filter((row) => matchesResolvedPredicates(row, filters));
   const filling = job?.reconciled[read.rollup.name] !== rollupSignature(read.rollup);
   const complete = !capped && !filling;

@@ -11,6 +11,8 @@
 
 import type { FieldDefinition } from '../entities/entitySchemas';
 import { planAggregateBackfill } from './aggregateBackfill';
+import { addDecimal } from './decimalPrecision';
+import { isInheritedVisibility, readMemberVisibility, VISIBILITY_ROOT_FIELD } from './memberVisibility';
 import type { AggregateBackfillPlan, AggregateBackfillState } from './aggregateBackfill';
 
 /**
@@ -81,6 +83,13 @@ export const ROLLUP_WIDER_LIMIT_SINCE_KERNEL = '2.159.0';
  * anterior descartaria a declaração, e o relatório que a extensão traz sobre ele não teria o que ler.
  */
 export const PATCHED_ROLLUPS_SINCE_KERNEL = '2.159.0';
+
+/**
+ * A chave escondida da raiz no documento do grupo (`keys.visibilityRoot`). É o carimbo do registro, e não
+ * um campo da tela, porque é o único valor que as regras GARANTEM igual à raiz que o governa: um campo de
+ * referência à empresa pode apontar outra (#71), e o grupo dele somaria registros de duas carteiras.
+ */
+export const ROLLUP_ROOT_KEY = VISIBILITY_ROOT_FIELD;
 export const ROLLUP_MAX_GROUP_FIELDS = 4;
 export const ROLLUP_MAX_MEASURES = 6;
 export const ROLLUP_MAX_CONDITIONS = 4;
@@ -133,6 +142,15 @@ export interface RollupSpec {
    * que faz a atualização do dono preservá-lo e a desinstalação do complemento levar só ele embora.
    */
   ownerPluginId?: string;
+  /**
+   * O grupo é separado também pela RAIZ do registro (#103) — derivado pela leitura (`readRollups`) da tela que
+   * herda a visibilidade, nunca declarado. É o que faz cada grupo pertencer a uma carteira só: o leitor que vê
+   * as raízes A e B recebe os grupos delas, inteiros, e nenhum número que tenha somado um registro de C.
+   *
+   * O registro ainda sem carimbo cai no grupo de raiz `null`, que só quem supervisiona lê — a mesma regra do
+   * registro. Fica fora da soma de ninguém.
+   */
+  byRoot?: true;
 }
 
 /** O que a validação precisa saber de um campo da tela. */
@@ -376,7 +394,7 @@ export const rollupIssues = (
   return issues;
 };
 
-const normalizeRollup = (raw: Record<string, unknown>): RollupSpec => {
+const normalizeRollup = (raw: Record<string, unknown>, byRoot: boolean): RollupSpec => {
   const where = Array.isArray(raw.where)
     ? (raw.where as Record<string, unknown>[]).map((entry) => ({
       field: fieldKeyOf(entry.field),
@@ -395,27 +413,56 @@ const normalizeRollup = (raw: Record<string, unknown>): RollupSpec => {
     })),
     ...(where.length > 0 ? { where } : {}),
     ...(typeof raw.ownerPluginId === 'string' && raw.ownerPluginId !== '' ? { ownerPluginId: raw.ownerPluginId } : {}),
+    // Da TELA, não do que veio gravado: um `byRoot` escrito à mão numa tela que não herda separaria por um
+    // carimbo que os registros dela não têm.
+    ...(byRoot ? { byRoot: true as const } : {}),
   };
 };
+
+export interface ReadRollupsOptions {
+  /** A tela herda a visibilidade (`isInheritedVisibility`): os grupos se separam por raiz (#103). */
+  byRoot?: boolean;
+}
 
 /**
  * Os rollups que o motor mantém: os válidos contra os campos que a tela TEM agora, sem repetição de
  * nome e até o teto. Um campo apagado ou de tipo trocado tira o rollup inteiro de cena em vez de
  * derrubar a gravação dos registros — o destino de uma chave inválida em `readListOrder`.
  */
-export const readRollups = (raw: unknown, fields: readonly RollupFieldInfo[]): RollupSpec[] => {
+export const readRollups = (
+  raw: unknown,
+  fields: readonly RollupFieldInfo[],
+  options: ReadRollupsOptions = {},
+): RollupSpec[] => {
   if (!Array.isArray(raw)) return [];
   const byKey = new Map(fields.map((field) => [field.key, field]));
   const rollups: RollupSpec[] = [];
   for (const entry of raw) {
     if (rollups.length >= ROLLUP_MAX_PER_SCREEN) break;
     if (oneRollupIssues(entry, byKey, '').length > 0) continue;
-    const rollup = normalizeRollup(entry as Record<string, unknown>);
+    const rollup = normalizeRollup(entry as Record<string, unknown>, options.byRoot === true);
     if (rollups.some((known) => known.name === rollup.name)) continue;
     rollups.push(rollup);
   }
   return rollups;
 };
+
+/** O que `readScreenRollups` precisa da tela — a definição gravada ou o retrato que o servidor lê. */
+export interface RollupScreenSource {
+  rollups?: unknown;
+  fields?: ReadonlyArray<Pick<FieldDefinition, 'key' | 'type' | 'multi' | 'logic'>> | null;
+  memberVisibility?: unknown;
+}
+
+/**
+ * Os rollups de uma tela, separados por raiz quando ela herda a visibilidade (#103). É a porta ÚNICA: o
+ * servidor que mantém o razão, o front que confere o preenchimento e a autoria que valida o relatório têm de
+ * chegar à mesma assinatura — divergindo, o aviso de preenchimento pediria a recontagem para sempre.
+ */
+export const readScreenRollups = (screen: RollupScreenSource | null | undefined): RollupSpec[] =>
+  readRollups(screen?.rollups, (screen?.fields ?? []).map(rollupFieldInfoOf), {
+    byRoot: isInheritedVisibility(readMemberVisibility(screen?.memberVisibility)),
+  });
 
 /** O que basta para separar os rollups por autor — vale para a declaração e para o retrato de uma tela instalada. */
 export interface RollupOwnership {
@@ -440,6 +487,9 @@ export const screenOwnRollupsOf = <T extends RollupOwnership>(rollups: readonly 
 /**
  * A identidade do rollup: só o que muda o NÚMERO. O rótulo fica fora — renomeá-lo não pode recontar a
  * coleção inteira. As condições entram ordenadas: a ordem em que foram escritas não muda quem entra.
+ *
+ * A separação por raiz (#103) entra só quando existe: a tela que passa a herdar reconta uma vez pelo
+ * preenchimento de sempre, e a que não herda mantém a assinatura — e os grupos — de antes.
  */
 export const rollupSignature = (rollup: RollupSpec): string =>
   JSON.stringify([
@@ -448,6 +498,7 @@ export const rollupSignature = (rollup: RollupSpec): string =>
     [...(rollup.where ?? [])]
       .map((condition) => [condition.field, condition.equals] as const)
       .sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)),
+    ...(rollup.byRoot ? [ROLLUP_ROOT_KEY] : []),
   ]);
 
 /** Nome → assinatura de cada rollup da tela. */
@@ -456,8 +507,17 @@ export const declaredRollupSignatures = (rollups: readonly RollupSpec[]): Record
 
 // ─── Pertencimento ────────────────────────────────────────────────────────────
 
-/** Os valores das chaves de um grupo, na ordem de `groupBy`. */
-export type RollupGroupValues = Array<string | number | boolean>;
+/**
+ * Os valores das chaves de um grupo, na ordem de `groupBy` — e, no rollup separado por raiz, a raiz por
+ * último (`null` no registro ainda sem carimbo).
+ */
+export type RollupGroupValues = Array<string | number | boolean | null>;
+
+/** A raiz carimbada no registro, ou `null` — o mesmo teste da regra: texto não vazio. */
+const rootOf = (data: Record<string, unknown>): string | null => {
+  const value = data[ROLLUP_ROOT_KEY];
+  return typeof value === 'string' && value !== '' ? value : null;
+};
 
 const isGroupValue = (value: unknown): value is string | number | boolean =>
   (typeof value === 'string' && value.trim() !== '')
@@ -483,8 +543,20 @@ export const rollupGroupOf = (rollup: RollupSpec, data: Record<string, unknown>)
     if (!isGroupValue(value)) return null;
     values.push(value);
   }
+  // A raiz ausente NÃO tira o registro do rollup, como a chave vazia tira: ele soma no grupo sem raiz, e o
+  // total de quem supervisiona continua o de todos os registros enquanto o carimbo não chega.
+  if (rollup.byRoot) values.push(rootOf(data));
   return values;
 };
+
+/** As chaves gravadas no grupo: as declaradas pelo nome e, no rollup separado, a raiz. */
+export const rollupGroupKeys = (
+  rollup: RollupSpec,
+  values: RollupGroupValues,
+): Record<string, string | number | boolean | null> => ({
+  ...Object.fromEntries(rollup.groupBy.map((key, index) => [key, values[index]])),
+  ...(rollup.byRoot ? { [ROLLUP_ROOT_KEY]: values[rollup.groupBy.length] ?? null } : {}),
+});
 
 /** A identidade de um grupo dentro do rollup — o que deduplica e o que o id do documento resume. */
 export const rollupGroupIdentity = (values: RollupGroupValues): string => JSON.stringify(values);
@@ -516,10 +588,49 @@ export const rollupGroupsToRecount = (
 export const rollupGroupFilters = (
   rollup: RollupSpec,
   values: RollupGroupValues,
-): Array<{ path: string; value: string | number | boolean }> => [
+): Array<{ path: string; value: string | number | boolean | null }> => [
   ...(rollup.where ?? []).map((condition) => ({ path: condition.field, value: condition.equals })),
   ...rollup.groupBy.map((key, index) => ({ path: key, value: values[index] })),
+  ...(rollup.byRoot ? [{ path: ROLLUP_ROOT_KEY, value: values[rollup.groupBy.length] ?? null }] : []),
 ];
+
+/** Um grupo como o relatório o lê. */
+export interface RollupGroupRead {
+  id: string;
+  keys: Record<string, unknown>;
+  values: Record<string, unknown>;
+}
+
+/**
+ * Os grupos de um rollup separado por raiz como o relatório os mostra: um por valor das chaves DECLARADAS,
+ * somadas as raízes que o leitor recebeu (#103). A separação é do razão, não da declaração — sem juntar, o
+ * mesmo mês apareceria uma vez por empresa num relatório que não agrupa por empresa, e quem supervisiona
+ * veria o relatório mudar só porque o kernel passou a separar.
+ *
+ * A raiz sai da linha: ela não é chave da tabela sintética, e o id de uma empresa que o leitor não pediu não
+ * tem por que viajar. Os valores ASSENTAM nas casas dos operandos, como no razão.
+ */
+export const mergeRollupRootGroups = (rollup: RollupSpec, groups: readonly RollupGroupRead[]): RollupGroupRead[] => {
+  if (!rollup.byRoot) return [...groups];
+  const merged = new Map<string, RollupGroupRead>();
+  for (const group of groups) {
+    const keys = Object.fromEntries(rollup.groupBy.map((key) => [key, group.keys[key]]));
+    const identity = JSON.stringify(rollup.groupBy.map((key) => group.keys[key] ?? null));
+    const known = merged.get(identity);
+    if (!known) {
+      merged.set(identity, { id: group.id, keys, values: { ...group.values } });
+      continue;
+    }
+    for (const [measure, value] of Object.entries(group.values)) {
+      const previous = known.values[measure];
+      known.values[measure] = addDecimal(
+        typeof previous === 'number' ? previous : 0,
+        typeof value === 'number' ? value : 0,
+      );
+    }
+  }
+  return [...merged.values()];
+};
 
 // ─── Preenchimento ────────────────────────────────────────────────────────────
 

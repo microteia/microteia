@@ -28,7 +28,7 @@ import {
   type VisibilitySourceRootLoader,
 } from '../../domain/schema/memberVisibility';
 import { asPortalDeclaration } from '../../domain/schema/portal';
-import { readRollups, rollupFieldInfoOf } from '../../domain/schema/rollupSpec';
+import { readScreenRollups } from '../../domain/schema/rollupSpec';
 import type { ResolvedEditWindow } from '../../domain/schema/editWindow';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
 import { applyDerivedFields, collectFieldLogicTargets, formatAndValidateRecord, resolveFieldSpec } from '../../domain/schema/recordRules';
@@ -265,7 +265,7 @@ export const toSchemaScreens = (
     memberWritableFields: definition.memberWritableFields ?? null,
     memberVisibility: readMemberVisibility(definition.memberVisibility),
     // A autoria de relatórios oferece os rollups como fonte, e os lê pela mesma leitura do servidor.
-    rollups: readRollups(definition.rollups, definition.fields.map(rollupFieldInfoOf)),
+    rollups: readScreenRollups(definition),
   }));
 
 /** O rótulo declarado do campo na coleção; sem declaração, o próprio caminho. */

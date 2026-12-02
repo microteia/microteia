@@ -7,6 +7,7 @@ import { fakeRollupRepository } from '../repositories/fakeRollupRepository';
 import {
   applyRollupLedger,
   contributionOf,
+  ledgerIgnoresWrite,
   rollupGroupId,
   rollupLedgerTarget,
   updateRollupsForRecordChange,
@@ -174,5 +175,60 @@ describe('vários rollups na mesma gravação (#104)', () => {
     await updateRollupsForRecordChange('t1', 'lines', 'a', null, line('2026-03', 10), retry);
     expect(failing.fake.groupsOf('by-account')['1.1']).toEqual({ debit: 10, count: 1 });
     expect(failing.fake.groupsOf('by-month')['1.1|2026-03']).toEqual({ debit: 10, lines: 1, count: 1 });
+  });
+});
+
+describe('a raiz no grupo, numa tela que herda (#103)', () => {
+  const byRoot: RollupSpec = { ...byMonth, byRoot: true };
+  const inheriting: SchemaScreen[] = [{ ...screens[0], rollups: [byRoot] }];
+
+  const setup = () => {
+    const records = new Map<string, Record<string, unknown>>();
+    const fake = fakeRollupRepository(records);
+    const deps = { screenProvider: fakeScreenProvider(inheriting), rollupRepository: fake.repository };
+    const write = async (id: string, data: Record<string, unknown> | null) => {
+      const before = records.get(id) ?? null;
+      if (data) records.set(id, data);
+      else records.delete(id);
+      // O gatilho só entrega o que `ledgerIgnoresWrite` deixa passar.
+      if (!ledgerIgnoresWrite(before, data)) await updateRollupsForRecordChange('t1', 'lines', id, before, data, deps);
+    };
+    return { fake, write };
+  };
+
+  it('cada raiz tem o próprio grupo, e o registro sem carimbo soma no grupo sem raiz', async () => {
+    const h = setup();
+    await h.write('a', line('2026-03', 10, { visibilityRoot: 'A' }));
+    await h.write('b', line('2026-03', 5, { visibilityRoot: 'B' }));
+    await h.write('c', line('2026-03', 1));
+    expect(h.fake.groupsOf('by-month')).toEqual({
+      '1.1|2026-03|A': { debit: 10, lines: 1, count: 1 },
+      '1.1|2026-03|B': { debit: 5, lines: 1, count: 1 },
+      '1.1|2026-03|': { debit: 1, lines: 1, count: 1 },
+    });
+  });
+
+  it('o carimbo que chega pelo preenchimento, ou muda pela propagação, leva a contribuição junto', async () => {
+    const h = setup();
+    await h.write('a', line('2026-03', 10));
+    await h.write('a', line('2026-03', 10, { visibilityRoot: 'A' }));
+    expect(h.fake.groupsOf('by-month')).toEqual({ '1.1|2026-03|A': { debit: 10, lines: 1, count: 1 } });
+
+    await h.write('a', line('2026-03', 10, { visibilityRoot: 'C' }));
+    expect(h.fake.groupsOf('by-month')).toEqual({ '1.1|2026-03|C': { debit: 10, lines: 1, count: 1 } });
+  });
+
+  it('só a troca da raiz faz o razão olhar uma gravação de contabilidade', () => {
+    const stamped = line('2026-03', 10, { visibilityRoot: 'A' });
+    expect(ledgerIgnoresWrite(stamped, { ...stamped, searchTerms: ['x'] })).toBe(true);
+    expect(ledgerIgnoresWrite(stamped, { ...stamped, visibilityRoot: 'B' })).toBe(false);
+    expect(ledgerIgnoresWrite(line('2026-03', 10), stamped)).toBe(false);
+    expect(ledgerIgnoresWrite(stamped, { ...stamped, debit: 11 })).toBe(false);
+    expect(ledgerIgnoresWrite(null, stamped)).toBe(false);
+  });
+
+  it('a raiz vai nas chaves do grupo, pelo nome do carimbo', () => {
+    const contribution = contributionOf(rollupLedgerTarget('lines', byRoot), line('2026-03', 10, { visibilityRoot: 'A' }));
+    expect(contribution?.keys).toEqual({ account: '1.1', period: '2026-03', visibilityRoot: 'A' });
   });
 });

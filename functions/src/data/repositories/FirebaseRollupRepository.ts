@@ -24,8 +24,8 @@ const asNumbers = (value: unknown): Record<string, number> =>
   Object.fromEntries(Object.entries((value ?? {}) as Record<string, unknown>)
     .map(([key, entry]) => [key, typeof entry === 'number' && Number.isFinite(entry) ? entry : 0]));
 
-const asKeys = (value: unknown): Record<string, string | number | boolean> =>
-  (value ?? {}) as Record<string, string | number | boolean>;
+const asKeys = (value: unknown): Record<string, string | number | boolean | null> =>
+  (value ?? {}) as Record<string, string | number | boolean | null>;
 
 export class FirebaseRollupRepository implements IRollupRepository, IRollupReader {
   constructor(private readonly db: Firestore) {}

@@ -7018,6 +7018,21 @@ migração — o campo novo é opcional, e o rollup sem dono continua sendo da t
 rollup sai de cena na leitura e o relatório dele falha FECHADO (`rollup.missing`) — seguro, mas só se
 descobre ao ler.
 
+**Rollup separado por raiz (#103).** A visibilidade herdada (#61) e o rollup não se combinavam no caso que
+motivou a primeira: o escritório contábil multicliente. O grupo somava registros de TODAS as raízes, e por
+isso o relatório exigia a supervisão — quem faz os impostos da empresa A não abria o livro da empresa A.
+A fase 1 separa os grupos por raiz; a leitura que entrega a cada um os grupos das raízes que ele vê é a fase 2.
+
+| Ponto | Decisão |
+|---|---|
+| Quando | toda tela que HERDA a visibilidade (`isInheritedVisibility`). Nada a declarar: `readScreenRollups` deriva `RollupSpec.byRoot` da `memberVisibility` da tela, e é a porta única do servidor (`ScreenDefinitionCache`), da autoria (`recordRulesGate`) e do aviso de preenchimento — divergindo a assinatura entre eles, o aviso pediria recontagem para sempre. Um `byRoot` gravado à mão é ignorado |
+| A chave | o CARIMBO `visibilityRoot`, por último nos valores do grupo e em `keys.visibilityRoot` no documento. Não um campo da tela que "sempre é igual à raiz": a integridade de mesma raiz (#71) deixa uma referência apontar outra empresa, e o grupo `company = A` somaria registros de C. O carimbo é o único valor que as regras garantem |
+| Sem carimbo | o registro soma no grupo de raiz `null` — não fica FORA, como fica o de chave vazia: o total de quem supervisiona continua o de todos enquanto o preenchimento da #66 não passa |
+| Troca de raiz | o carimbo é contabilidade (`isBookkeepingWrite`), e o gatilho do razão ignorava contabilidade. `ledgerIgnoresWrite` passa a deixar entrar a gravação que muda o `visibilityRoot`: a propagação e o preenchimento movem a contribuição de grupo, e nenhum total fica parado na carteira de antes |
+| Assinatura | `byRoot` entra em `rollupSignature` só quando existe: a tela que passa a herdar (ou o kernel que passa a separar) reconta UMA vez pelo preenchimento de sempre, com o aviso `rollup.filling`; a que não herda mantém grupos e assinatura |
+| Relatório | `mergeRollupRootGroups` junta os grupos pelas chaves DECLARADAS e tira a raiz da linha: quem supervisiona vê o mesmo relatório de antes (inclusive a lista, onde a linha é o grupo), e o id de uma raiz não viaja |
+| Custo | quando o `groupBy` não determina a raiz, os grupos se multiplicam pelas raízes — e a leitura tem o teto de `REPORT_ROLLUP_MAX_GROUPS` |
+
 | Arquivo | Papel |
 |---|---|
 | `domain/schema/rollupSpec.ts` | declaração, validação, leitura tolerante, assinatura, pertencimento a grupo (compartilhado) |

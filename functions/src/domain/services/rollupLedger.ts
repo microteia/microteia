@@ -1,8 +1,9 @@
 import { createHash } from 'crypto';
 import { addDecimal } from '../schema/decimalPrecision';
 import type { IRollupRepository } from '../repositories/IRollupRepository';
+import { isBookkeepingWrite } from './recordBookkeeping';
 import type { IScreenDefinitionProvider } from '../repositories/IScreenDefinitionProvider';
-import { rollupGroupIdentity, rollupGroupOf, rollupGroupsToRecount, rollupSignature } from '../schema/rollupSpec';
+import { ROLLUP_ROOT_KEY, rollupGroupIdentity, rollupGroupKeys, rollupGroupOf, rollupGroupsToRecount, rollupSignature } from '../schema/rollupSpec';
 import type { RollupGroupValues, RollupSpec } from '../schema/rollupSpec';
 
 /**
@@ -23,12 +24,13 @@ import type { RollupGroupValues, RollupSpec } from '../schema/rollupSpec';
 /** O que um registro soma a um grupo: o id do grupo, as chaves dele e o valor de cada medida. */
 export interface RollupContribution {
   group: string;
-  keys: Record<string, string | number | boolean>;
+  /** As chaves do grupo pelo nome — no rollup separado por raiz, também `visibilityRoot` (#103). */
+  keys: Record<string, string | number | boolean | null>;
   values: Record<string, number>;
 }
 
 export interface RollupGroupState {
-  keys: Record<string, string | number | boolean>;
+  keys: Record<string, string | number | boolean | null>;
   values: Record<string, number>;
   /** Quantos registros contribuem — o grupo sem nenhum é apagado. */
   count: number;
@@ -77,7 +79,7 @@ export const contributionOf = (
   if (!values) return null;
   return {
     group: rollupGroupId(target, values),
-    keys: Object.fromEntries(target.rollup.groupBy.map((key, index) => [key, values[index]])),
+    keys: rollupGroupKeys(target.rollup, values),
     values: Object.fromEntries(target.rollup.measures.map((measure) => [
       measure.key,
       measure.op === 'count' ? 1 : numberOf(data[measure.field ?? '']),
@@ -156,6 +158,18 @@ export const planRollupLedger = (
     }),
   };
 };
+
+/**
+ * A gravação que o razão não precisa nem olhar: só contabilidade, com a raiz no lugar. A troca do carimbo
+ * também é contabilidade — a propagação e o preenchimento da #66 a gravam sozinha —, mas no rollup separado
+ * por raiz (#103) ela MUDA o grupo do registro: ignorada, o total ficaria parado na carteira de antes.
+ */
+export const ledgerIgnoresWrite = (
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+): boolean =>
+  isBookkeepingWrite(before, after)
+  && JSON.stringify(before?.[ROLLUP_ROOT_KEY] ?? null) === JSON.stringify(after?.[ROLLUP_ROOT_KEY] ?? null);
 
 // ─── Serviço ─────────────────────────────────────────────────────────────────
 

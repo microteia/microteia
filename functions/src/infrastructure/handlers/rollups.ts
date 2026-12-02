@@ -1,8 +1,7 @@
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { getDI } from '../di/container';
 import { getWorkflowEventPrefix } from '../../domain/services/workflowEventEntities';
-import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
-import { updateRollupsForRecordChange } from '../../domain/services/rollupLedger';
+import { ledgerIgnoresWrite, updateRollupsForRecordChange } from '../../domain/services/rollupLedger';
 import { reconcileRollupBackfills, runRollupBackfillRound } from '../../domain/services/rollupBackfill';
 import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 
@@ -40,7 +39,7 @@ export const updateRollupsOnRecordChange = onDocumentWritten(
     const beforeData = before?.exists ? (before.data() as Record<string, unknown>) : null;
     const afterData = after?.exists ? (after.data() as Record<string, unknown>) : null;
     if (!beforeData && !afterData) return;
-    if (isBookkeepingWrite(beforeData, afterData)) return;
+    if (ledgerIgnoresWrite(beforeData, afterData)) return;
 
     await updateRollupsForRecordChange(tenantId, collection, docId, beforeData, afterData, getDI().getRollupLedgerDeps());
   },

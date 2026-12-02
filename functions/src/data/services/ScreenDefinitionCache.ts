@@ -6,7 +6,7 @@ import type { SchemaLookup } from '../../domain/schema/screenEntity';
 import { readEditWindow } from '../../domain/schema/editWindow';
 import { readMemberVisibility } from '../../domain/schema/memberVisibility';
 import { readListOrder } from '../../domain/schema/ui/listOrder';
-import { readRollups, rollupFieldInfoOf } from '../../domain/schema/rollupSpec';
+import { readScreenRollups } from '../../domain/schema/rollupSpec';
 import { asPortalDeclaration } from '../../domain/schema/portal';
 import type { RecordKeySpec } from '../../domain/schema/recordKeys';
 import type { FieldDefinition, FieldOrigin } from '../../domain/entities/entitySchemas';
@@ -111,10 +111,11 @@ export class ScreenDefinitionCache implements IScreenDefinitionProvider {
           ? (data.memberWritableFields as unknown[]).filter((field): field is string => typeof field === 'string')
           : null,
         listOrder: readListOrder(data.listOrder, Array.isArray(data.fields) ? (data.fields as FieldDefinition[]) : []),
-        rollups: readRollups(
-          data.rollups,
-          (Array.isArray(data.fields) ? (data.fields as FieldDefinition[]) : []).map(rollupFieldInfoOf),
-        ),
+        rollups: readScreenRollups({
+          rollups: data.rollups,
+          fields: Array.isArray(data.fields) ? (data.fields as FieldDefinition[]) : [],
+          memberVisibility: data.memberVisibility,
+        }),
       };
     });
 

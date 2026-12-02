@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   declaredRollupSignatures,
+  mergeRollupRootGroups,
   patchedRollupsOf,
+  readScreenRollups,
+  ROLLUP_ROOT_KEY,
+  rollupGroupKeys,
   readRollups,
   ROLLUP_MAX_PER_SCREEN,
   rollupFieldInfoOf,
@@ -198,3 +202,65 @@ describe('o teto da tela', () => {
   });
 });
 
+
+describe('separação por raiz numa tela que herda (#103)', () => {
+  const screenFields = [
+    { key: 'company', type: 'reference' },
+    { key: 'account', type: 'select' },
+    { key: 'period', type: 'text' },
+    { key: 'status', type: 'select' },
+    { key: 'debit', type: 'currency' },
+    { key: 'credit', type: 'number' },
+  ] as const;
+  const inheriting = { rollups: [trialBalance], fields: [...screenFields], memberVisibility: { inheritFrom: 'parent' } };
+  const [byRoot] = readScreenRollups(inheriting);
+  const posted = { company: 'c1', account: '1.1', period: '2026-03', status: 'posted', debit: 10, credit: 0 };
+
+  it('só a tela que herda separa — e um byRoot gravado à mão não vale', () => {
+    expect(byRoot.byRoot).toBe(true);
+    expect(readScreenRollups({ ...inheriting, memberVisibility: { userFields: ['owner'] } })[0].byRoot).toBeUndefined();
+    expect(readScreenRollups({ ...inheriting, memberVisibility: undefined })[0].byRoot).toBeUndefined();
+    expect(readScreenRollups({ ...inheriting, memberVisibility: null, rollups: [{ ...trialBalance, byRoot: true }] })[0].byRoot)
+      .toBeUndefined();
+  });
+
+  it('a separação muda a assinatura só onde existe: a tela que passa a herdar reconta uma vez', () => {
+    expect(rollupSignature(byRoot)).not.toBe(rollupSignature(trialBalance));
+    expect(rollupSignature({ ...byRoot, label: 'x' })).toBe(rollupSignature(byRoot));
+  });
+
+  it('a raiz carimbada é a última chave do grupo; sem carimbo, o registro soma no grupo sem raiz', () => {
+    expect(rollupGroupOf(byRoot, { ...posted, [ROLLUP_ROOT_KEY]: 'A' })).toEqual(['c1', '1.1', '2026-03', 'A']);
+    expect(rollupGroupOf(byRoot, posted)).toEqual(['c1', '1.1', '2026-03', null]);
+    expect(rollupGroupOf(byRoot, { ...posted, [ROLLUP_ROOT_KEY]: '' })).toEqual(['c1', '1.1', '2026-03', null]);
+    expect(rollupGroupOf(byRoot, { ...posted, status: 'draft', [ROLLUP_ROOT_KEY]: 'A' })).toBeNull();
+    expect(rollupGroupKeys(byRoot, ['c1', '1.1', '2026-03', 'A']))
+      .toEqual({ company: 'c1', account: '1.1', period: '2026-03', [ROLLUP_ROOT_KEY]: 'A' });
+    expect(rollupGroupKeys(trialBalance, ['c1', '1.1', '2026-03'])).toEqual({ company: 'c1', account: '1.1', period: '2026-03' });
+  });
+
+  it('trocar o carimbo tira o registro do grupo de uma raiz e o põe no da outra', () => {
+    expect(rollupGroupsToRecount(byRoot, { ...posted, [ROLLUP_ROOT_KEY]: 'A' }, { ...posted, [ROLLUP_ROOT_KEY]: 'B' }))
+      .toEqual([['c1', '1.1', '2026-03', 'A'], ['c1', '1.1', '2026-03', 'B']]);
+    expect(rollupGroupsToRecount(trialBalance, { ...posted, [ROLLUP_ROOT_KEY]: 'A' }, { ...posted, [ROLLUP_ROOT_KEY]: 'B' }))
+      .toEqual([]);
+  });
+
+  it('o relatório junta as raízes num grupo por valor das chaves declaradas, sem a raiz na linha', () => {
+    const byMonth = { ...byRoot, groupBy: ['period'] };
+    const merged = mergeRollupRootGroups(byMonth, [
+      { id: 'g1', keys: { period: '2026-03', [ROLLUP_ROOT_KEY]: 'A' }, values: { debit: 10.1, lines: 1 } },
+      { id: 'g2', keys: { period: '2026-03', [ROLLUP_ROOT_KEY]: 'B' }, values: { debit: 0.2, lines: 2 } },
+      { id: 'g3', keys: { period: '2026-04', [ROLLUP_ROOT_KEY]: null }, values: { debit: 5, lines: 1 } },
+    ]);
+    expect(merged).toEqual([
+      { id: 'g1', keys: { period: '2026-03' }, values: { debit: 10.3, lines: 3 } },
+      { id: 'g3', keys: { period: '2026-04' }, values: { debit: 5, lines: 1 } },
+    ]);
+  });
+
+  it('o rollup que não separa passa intacto', () => {
+    const groups = [{ id: 'g1', keys: { period: '2026-03' }, values: { debit: 1 } }];
+    expect(mergeRollupRootGroups(trialBalance, groups)).toEqual(groups);
+  });
+});
