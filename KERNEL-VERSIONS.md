@@ -20,6 +20,10 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.307.1] — 2026-12-01
+
+- fix(aggregates): a burst of child writes leaves every parent aggregate matching its children — siblings are read once per link with only the keys the aggregates use, the parent is written once under a claim that only the latest reader can settle, the trigger retries, and the clock finishes what a killed instance left (#80)
+
 #### [9.307.0] — 2026-12-01
 
 - feat(authoring): the artifact plan of an extension hands out the en message bundle and a reference in every title, label, section, option and rule message, instead of raw text (#90)
