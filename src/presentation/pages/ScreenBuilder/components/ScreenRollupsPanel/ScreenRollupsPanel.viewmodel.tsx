@@ -16,8 +16,18 @@ export interface RollupPanelField extends RollupFieldInfo {
   label: string;
 }
 
+/** Um rollup que outra extensão acrescentou à tela por complemento (#104): mostrado, não editado. */
+export interface PatchedRollupItem {
+  name: string;
+  /** Referência `@ns/chave` da extensão, ou vazio. */
+  label: string;
+  extension: string;
+}
+
 export interface ScreenRollupsPanelProps {
   rollups: readonly RollupForm[];
+  /** Os de complemento: contam no teto da tela e tomam o nome, mas são da extensão que os acrescentou. */
+  patched: readonly PatchedRollupItem[];
   fields: readonly RollupPanelField[];
   /** Os problemas da declaração, já como frase. */
   issues: readonly string[];
@@ -28,6 +38,7 @@ export interface ScreenRollupsPanelProps {
 
 export interface ScreenRollupsPanelViewModel {
   rollups: readonly RollupForm[];
+  patched: readonly PatchedRollupView[];
   groupOptions: SearchSelectOption[];
   numericOptions: SearchSelectOption[];
   conditionOptions: SearchSelectOption[];
@@ -48,11 +59,18 @@ export interface ScreenRollupsPanelViewModel {
   removeCondition: (index: number, position: number) => void;
 }
 
+export interface PatchedRollupView {
+  name: string;
+  title: string;
+  owner: string;
+}
+
 const usable = (field: RollupPanelField, types: readonly string[]): boolean =>
   types.includes(field.type) && field.multi !== true && field.derived !== true;
 
 export const useScreenRollupsPanelViewModel = ({
   rollups,
+  patched,
   fields,
   issues,
   fromExtension,
@@ -68,6 +86,14 @@ export const useScreenRollupsPanelViewModel = ({
   );
   const groupOptions = useMemo(() => optionsOf(ROLLUP_GROUP_FIELD_TYPES), [optionsOf]);
   const numericOptions = useMemo(() => optionsOf(ROLLUP_NUMERIC_FIELD_TYPES), [optionsOf]);
+  const patchedViews = useMemo<PatchedRollupView[]>(
+    () => patched.map((rollup) => ({
+      name: rollup.name,
+      title: (rollup.label ? label(rollup.label) : '') || rollup.name,
+      owner: t('rollup.panel.patched.owner', { extension: rollup.extension }),
+    })),
+    [patched, label, t],
+  );
   const opOptions = useMemo<SearchSelectOption[]>(() => [
     { value: 'sum', label: t('rollup.panel.op.sum') },
     { value: 'count', label: t('rollup.panel.op.count') },
@@ -121,11 +147,12 @@ export const useScreenRollupsPanelViewModel = ({
 
   return {
     rollups,
+    patched: patchedViews,
     groupOptions,
     numericOptions,
     conditionOptions: groupOptions,
     opOptions,
-    canAdd: rollups.length < ROLLUP_MAX_PER_SCREEN,
+    canAdd: rollups.length + patched.length < ROLLUP_MAX_PER_SCREEN,
     canAddMeasure,
     canAddCondition,
     issues,

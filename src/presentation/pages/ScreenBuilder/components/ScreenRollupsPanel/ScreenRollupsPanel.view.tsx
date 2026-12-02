@@ -105,6 +105,18 @@ export const ScreenRollupsPanel: React.FC<ScreenRollupsPanelProps> = (props) => 
           )}
         </S.Card>
       ))}
+      {vm.patched.length > 0 && (
+        <S.Card>
+          <S.Caption>{t('rollup.panel.patched.title')}</S.Caption>
+          <S.Hint>{t('rollup.panel.patched.hint')}</S.Hint>
+          {vm.patched.map((rollup) => (
+            <S.PatchedRow key={rollup.name}>
+              <S.PatchedName>{rollup.title}</S.PatchedName>
+              <S.Hint>{rollup.owner}</S.Hint>
+            </S.PatchedRow>
+          ))}
+        </S.Card>
+      )}
       {vm.canAdd && (
         <S.Actions>
           <Button type="button" variant="secondary" size="sm" onClick={vm.add}>{t('rollup.panel.add')}</Button>

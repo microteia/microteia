@@ -159,6 +159,16 @@ export interface ScreenPatchTemplate {
    */
   cardActionIds?: string[];
   viewActionIds?: string[];
+  /**
+   * Totais por grupo que a extensão pede sobre a coleção ALVO (#104) — agrupando por campos dela e pelos
+   * que o próprio complemento acrescenta. A tela é de outro pacote, mas a pergunta é desta extensão: o
+   * dono não carrega o custo de uma pergunta de um módulo que talvez nem esteja instalado.
+   *
+   * A instalação carimba `ownerPluginId` em cada um, troca só os desta extensão e confere o teto da TELA
+   * (os do dono + os de todos os complementos). A atualização do dono os preserva; a desinstalação desta
+   * extensão leva só eles, e a limpeza dos grupos é a de sempre.
+   */
+  rollups?: RollupSpec[];
   /** Revisão de origem, no mesmo contrato dos demais artefatos. */
   sourceRev?: number | null;
 }

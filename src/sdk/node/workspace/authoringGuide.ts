@@ -69,6 +69,7 @@ import {
   ROLLUP_MEASURE_OPS,
   ROLLUP_NUMERIC_FIELD_TYPES,
   ROLLUPS_SINCE_KERNEL,
+  PATCHED_ROLLUPS_SINCE_KERNEL,
 } from '../../../domain/schema/rollupSpec';
 import { REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
@@ -2657,6 +2658,8 @@ What follows from groups that are values of the record, and what \`check\` refus
   field's own type).
 - at most ${ROLLUP_MAX_PER_SCREEN} rollups per screen, each with a unique \`name\`. Changing a rollup (its
   keys, measures or conditions — not its label) counts it again from scratch; removing it deletes its groups.
+  The limit is of the SCREEN, adding yours, the organization's and those other extensions add through
+  \`screenPatches\` (below): each rollup costs one transaction on every record write that touches it.
 
 A report reads it with \`dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }\`: one row
 per group, already summed. Group and filter by the rollup's keys, and SUM its measures — a report \`count\`
@@ -3091,6 +3094,36 @@ handle you have — the installed key differs per organization. The structure of
 and its configuration are untouched; you own only the fields you added, and uninstalling removes only
 those. \`cardActionIds\` and \`viewActionIds\` let you hang your own actions on it; they are **added** to
 what the organization configured, never substituted.
+
+A patch can also declare \`rollups\` — exact totals per group over the target collection, for YOUR reports.
+The module that asks the question is rarely the module that owns the records: the tax module needs totals
+over the invoice items the documents module owns, and it is the tax module that declares them.
+
+\`\`\`ts
+screenPatches: [{
+  target: 'src-invoice-items', targetKind: 'sourceId',
+  fields: [{ key: 'asm_segregation', type: 'select', /* … */ }],
+  rollups: [{
+    name: 'asm-segregation',
+    groupBy: ['company', 'month', 'cfop', 'asm_segregation'],
+    where: [{ field: 'status', equals: 'authorized' }],
+    measures: [{ key: 'revenue', op: 'sum', field: 'revenue' }],
+  }],
+}]
+\`\`\`
+
+- Same declaration and same rules as a screen's \`rollups\` (see "Totals per group"). It may group by the
+  fields of the patch and by the fields of the target screen; \`check\` verifies the ones it can see — the
+  patch's own — and lets the target's pass.
+- The installation stamps your extension as the owner of each rollup. An update of the screen's owner keeps
+  them; uninstalling your extension removes them (and their groups) and nothing else; installing fills them
+  in over the records that already exist.
+- The \`name\` must be free on the target screen, and the screen must stay within ${ROLLUP_MAX_PER_SCREEN} rollups
+  counting every author — both are checked when the organization installs, and refused with who holds the
+  name or the slots. Prefix the name with something of your extension (\`asm-\`), as you do with field keys.
+- Your report reads it as any rollup: \`dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }\`.
+- Needs kernel ${PATCHED_ROLLUPS_SINCE_KERNEL} — declare \`kernel: "^${PATCHED_ROLLUPS_SINCE_KERNEL}"\` or later, or
+  \`check\` refuses the package. Do not write \`ownerPluginId\`: the installation stamps it, and \`check\` refuses it.
 
 ### Changing the shape of data you already wrote
 

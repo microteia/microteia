@@ -55,8 +55,19 @@ export const ROLLUP_CONTRIBUTIONS_COLLECTION = 'rollup_contributions';
 /** O preenchimento sobre os registros que já existiam — um documento por coleção, como `aggregate_backfills`. */
 export const ROLLUP_BACKFILL_COLLECTION = 'rollup_backfills';
 
-/** Cada rollup custa, por gravação de registro, até duas recontagens: o teto limita o que uma tela pede. */
+/**
+ * O teto vale para a TELA, somados os rollups do dono, os do escritório e os que outras extensões
+ * acrescentam por complemento (#104): cada um custa, por gravação de registro que o afeta, uma transação
+ * do razão. A instalação confere a soma (`rollupCollisionIssues`), porque o pacote sozinho não sabe
+ * o que mais o escritório instalou.
+ */
 export const ROLLUP_MAX_PER_SCREEN = 5;
+
+/**
+ * O primeiro kernel que aplica os rollups de um COMPLEMENTO de tela (`screenPatches[].rollups`, #104). Um
+ * anterior descartaria a declaração, e o relatório que a extensão traz sobre ele não teria o que ler.
+ */
+export const PATCHED_ROLLUPS_SINCE_KERNEL = '2.159.0';
 export const ROLLUP_MAX_GROUP_FIELDS = 4;
 export const ROLLUP_MAX_MEASURES = 6;
 export const ROLLUP_MAX_CONDITIONS = 4;
@@ -101,6 +112,14 @@ export interface RollupSpec {
   groupBy: string[];
   measures: RollupMeasure[];
   where?: RollupCondition[];
+  /**
+   * A extensão que acrescentou o rollup à tela de OUTRA por complemento (`screenPatches`, #104) — carimbada
+   * pela instalação, nunca escrita pelo autor. Ausente, o rollup é da tela: do dono dela ou do escritório.
+   *
+   * A posse fica no rollup, como no campo de complemento, porque a tela não é de quem o acrescentou: é isso
+   * que faz a atualização do dono preservá-lo e a desinstalação do complemento levar só ele embora.
+   */
+  ownerPluginId?: string;
 }
 
 /** O que a validação precisa saber de um campo da tela. */
@@ -182,9 +201,10 @@ const fieldIssue = (
   fields: ReadonlyMap<string, RollupFieldInfo>,
   role: 'group' | 'measure',
   where: string,
+  options: RollupIssueOptions,
 ): RollupIssue | null => {
   const field = fields.get(key);
-  if (!field) return issue('field-unknown', where, { field: key });
+  if (!field) return options.unknownFieldsPass && key !== '' ? null : issue('field-unknown', where, { field: key });
   if (field.derived) return issue('field-derived', where, { field: key });
   const allowed = role === 'measure' ? ROLLUP_NUMERIC_FIELD_TYPES : ROLLUP_GROUP_FIELD_TYPES;
   if (!allowed.includes(field.type) || field.multi === true) {
@@ -204,6 +224,7 @@ const oneRollupIssues = (
   raw: unknown,
   fields: ReadonlyMap<string, RollupFieldInfo>,
   where: string,
+  options: RollupIssueOptions = {},
 ): RollupIssue[] => {
   if (!isPlainObject(raw)) return [issue('shape', where)];
   const issues: RollupIssue[] = [];
@@ -226,7 +247,7 @@ const oneRollupIssues = (
     groupBy.forEach((entry, index) => {
       const at = `${where}.groupBy[${index}]`;
       const key = fieldKeyOf(entry);
-      const problem = fieldIssue(key, fields, 'group', at);
+      const problem = fieldIssue(key, fields, 'group', at, options);
       if (problem) issues.push(problem);
       if (seen.has(key)) issues.push(issue('group-duplicate', at, { field: key }));
       seen.add(key);
@@ -269,7 +290,7 @@ const oneRollupIssues = (
         issues.push(issue('measure-field-missing', `${at}.field`, { op }));
         return;
       }
-      const problem = fieldIssue(field, fields, 'measure', `${at}.field`);
+      const problem = fieldIssue(field, fields, 'measure', `${at}.field`, options);
       if (problem) issues.push(problem);
     });
   }
@@ -287,7 +308,7 @@ const oneRollupIssues = (
           issues.push(issue('where-shape', at));
           return;
         }
-        const problem = fieldIssue(fieldKeyOf(entry.field), fields, 'group', `${at}.field`);
+        const problem = fieldIssue(fieldKeyOf(entry.field), fields, 'group', `${at}.field`, options);
         if (problem) issues.push(problem);
       });
     }
@@ -295,6 +316,20 @@ const oneRollupIssues = (
 
   return issues;
 };
+
+export interface RollupIssueOptions {
+  /**
+   * O campo que não está à vista passa sem veredito. É o caso do complemento (#104): ele agrupa também por
+   * campos da tela ALVO, que é de outro pacote e não está no dele. O que está à vista continua conferido.
+   */
+  unknownFieldsPass?: boolean;
+  /**
+   * Os rollups que OUTROS autores já puseram na mesma tela (#104) — o escritório editando a aba "Totais"
+   * ao lado dos de complemento. Não são conferidos aqui (não são de quem edita), mas contam no teto da
+   * tela e tomam o nome.
+   */
+  alongside?: readonly { name: string }[];
+}
 
 /**
  * O que está ERRADO na declaração, para quem ainda pode corrigir: o `check` do pacote e o Form Design.
@@ -305,18 +340,22 @@ export const rollupIssues = (
   raw: unknown,
   fields: readonly RollupFieldInfo[],
   where = 'rollups',
+  options: RollupIssueOptions = {},
 ): RollupIssue[] => {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) return [issue('not-list', where)];
 
   const byKey = new Map(fields.map((field) => [field.key, field]));
   const issues: RollupIssue[] = [];
-  if (raw.length > ROLLUP_MAX_PER_SCREEN) issues.push(issue('too-many', where, { max: String(ROLLUP_MAX_PER_SCREEN) }));
+  const alongside = options.alongside ?? [];
+  if (raw.length + alongside.length > ROLLUP_MAX_PER_SCREEN) {
+    issues.push(issue('too-many', where, { max: String(ROLLUP_MAX_PER_SCREEN) }));
+  }
 
-  const names = new Set<string>();
+  const names = new Set<string>(alongside.map((rollup) => rollup.name));
   raw.forEach((entry, index) => {
     const at = `${where}[${index}]`;
-    issues.push(...oneRollupIssues(entry, byKey, at));
+    issues.push(...oneRollupIssues(entry, byKey, at, options));
     const name = isPlainObject(entry) && typeof entry.name === 'string' ? entry.name : '';
     if (name && names.has(name)) issues.push(issue('name-duplicate', `${at}.name`, { value: name }));
     if (name) names.add(name);
@@ -342,6 +381,7 @@ const normalizeRollup = (raw: Record<string, unknown>): RollupSpec => {
       ...(typeof entry.label === 'string' && entry.label.trim() !== '' ? { label: entry.label } : {}),
     })),
     ...(where.length > 0 ? { where } : {}),
+    ...(typeof raw.ownerPluginId === 'string' && raw.ownerPluginId !== '' ? { ownerPluginId: raw.ownerPluginId } : {}),
   };
 };
 
@@ -363,6 +403,24 @@ export const readRollups = (raw: unknown, fields: readonly RollupFieldInfo[]): R
   }
   return rollups;
 };
+
+/** O que basta para separar os rollups por autor — vale para a declaração e para o retrato de uma tela instalada. */
+export interface RollupOwnership {
+  ownerPluginId?: string;
+}
+
+/**
+ * Os rollups que OUTRA extensão acrescentou à tela por complemento (#104), fora os de `exceptOwner`. São os
+ * que a declaração da tela — o template do dono, a aba "Totais" do Form Design — não carrega, e que
+ * quem a regrava tem de devolver no lugar.
+ */
+export const patchedRollupsOf = <T extends RollupOwnership>(rollups: readonly T[] | null | undefined, exceptOwner?: string): T[] =>
+  (rollups ?? []).filter((rollup) => typeof rollup?.ownerPluginId === 'string'
+    && rollup.ownerPluginId !== '' && rollup.ownerPluginId !== exceptOwner);
+
+/** Os rollups da própria tela — do dono dela ou do escritório —, os que a declaração da tela carrega. */
+export const screenOwnRollupsOf = <T extends RollupOwnership>(rollups: readonly T[] | null | undefined): T[] =>
+  (rollups ?? []).filter((rollup) => !(typeof rollup?.ownerPluginId === 'string' && rollup.ownerPluginId !== ''));
 
 // ─── Identidade ───────────────────────────────────────────────────────────────
 

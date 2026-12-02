@@ -221,7 +221,7 @@ const sayUndeclaredPaths = (pkg: MarketplacePlugin, root: string): void => {
   if (findings.length === 0) return;
 
   say();
-  say(`  ${DIM}${findings.length} report or query path(s) no visible field declares${RESET}`);
+  say(`  ${DIM}${findings.length} report, query or rollup path(s) no visible field declares${RESET}`);
   for (const one of findings) {
     say(`  ${YELLOW}!${RESET} ${one.path} ${DIM}(from ${one.writtenBy})${RESET}`);
     say(`     ${DIM}${one.detail}${RESET}`);

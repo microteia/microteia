@@ -6971,10 +6971,36 @@ Capacidade `dataset.rollup`; kernel ≥ `REPORT_ROLLUPS_SINCE_KERNEL` (`2.158.0`
 **Kernel `2.157.0`** (`ROLLUPS_SINCE_KERNEL`): o pacote que declara rollups com um `kernel` que admita um
 anterior é recusado (`packageRollupIssues`) — o kernel antigo descartaria a declaração.
 
+**Rollup de complemento (#104).** O módulo que faz a pergunta raramente é o dono dos registros: a apuração
+quer totais sobre o item de nota que a extensão de documentos declara. Antes, o rollup tinha de morar no
+pacote DONO — que passava a lançar versão para cada consumidor e a pagar, em toda gravação, o custo de
+uma pergunta de um módulo talvez nem instalado. Agora `ScreenPatchTemplate.rollups` declara o rollup no
+complemento, e a posse fica no ROLLUP, como no campo de complemento:
+
+| Ponto | Decisão |
+|---|---|
+| Posse | `RollupSpec.ownerPluginId`, carimbado por `applyScreenPatches`; ausente = da tela (dono ou escritório). Fora da assinatura: trocar o dono não reconta. O `check` recusa o carimbo escrito à mão (`issue.rollup.owner`) — faria o rollup da própria tela parecer de complemento |
+| Atualização do dono | `mergedOwnerRollups`: os que ele declara (ou, sem declaração, os da tela que já eram mantidos) + `patchedRollupsOf(existing, dono)`. A versão que declara rollups troca a lista DELE, não a dos outros |
+| Versão nova do complemento | troca só os dele na tela alvo; sem nenhum, eles saem |
+| Desinstalação | `releaseScreenPatches` tira os rollups do `pluginId` que sai; a limpeza dos grupos e das contribuições é a passada de sempre, disparada pela gravação da tela (`reconcileRollupsOnScreenChange`). Reinstalar preenche |
+| Nome e teto | `rollupCollisionIssues` (dentro de `installCollisionIssues`, antes de gravar): nome tomado na tela é recusa que diz quem o tem; o teto `ROLLUP_MAX_PER_SCREEN` é da TELA, somados todos os autores, e a frase lista quem ocupa as vagas. Só a instalação pode conferir isso — o pacote não sabe o que mais o escritório instalou — e a leitura tolerante (`readRollups`) descartaria em silêncio o que passasse |
+| Forma no `check` | contra os campos DO COMPLEMENTO, com `unknownFieldsPass`: o campo da tela alvo, que é de outro pacote, passa sem veredito |
+| Forma no diretório de autoria | `patchedRollupFindings` (`sdk/node/undeclaredPaths.ts`) confere contra a tela alvo quando ela está à vista (irmã ou retrato da instalação). Aviso, não recusa |
+| Form Design | a aba "Totais" edita só os da tela (`screenOwnRollupsOf`), mostra os de complemento para leitura e os devolve ao gravar (`withPatchedRollups`); o teto e o nome contam os dois (`alongside`) |
+| Agente | `describe_screen` diz `addedBy` no rollup de complemento |
+
+Kernel `2.159.0` (`PATCHED_ROLLUPS_SINCE_KERNEL`): um anterior descartaria `screenPatches[].rollups`. Não há
+migração — o campo novo é opcional, e o rollup sem dono continua sendo da tela.
+
+**Ainda não coberto:** o dono que, numa versão nova, retira um campo que um rollup de complemento usa. O
+rollup sai de cena na leitura e o relatório dele falha FECHADO (`rollup.missing`) — seguro, mas só se
+descobre ao ler.
+
 | Arquivo | Papel |
 |---|---|
 | `domain/schema/rollupSpec.ts` | declaração, validação, leitura tolerante, assinatura, pertencimento a grupo (compartilhado) |
-| `domain/usecases/plugins/pluginRollups.ts` | a recusa no `check` do pacote |
+| `domain/usecases/plugins/pluginRollups.ts` | a recusa no `check` do pacote (telas e complementos) |
+| `domain/usecases/plugins/installCollisions.ts` | `rollupCollisionIssues`: nome e teto da tela, na instalação |
 | `functions/src/domain/services/rollupLedger.ts` | o razão: contribuição, planejador puro, motor vivo e os ids |
 | `functions/src/domain/services/rollupBackfill.ts` | o preenchimento e a limpeza |
 | `functions/src/data/repositories/FirebaseRollupRepository.ts` | a transação do razão, a limpeza e a leitura dos grupos |
@@ -11999,11 +12025,13 @@ relacionamentos, cálculos, master-detail — reusando **inteiramente** o sistem
   entidade nova: ele pode acrescentar campos a uma tela que já existe no destino (um campo `crm` em
   `persons`, ou um campo numa tela de outra extensão). Uma `ScreenModuleTemplate` não serve para isso
   — ela é a tela INTEIRA, e instalá-la sobrescreveria rótulos, ícone e ações da tela de destino e a
-  reivindicaria como da extensão. O `ScreenPatchTemplate` declara só `{ target, targetKind, fields }`:
+  reivindicaria como da extensão. O `ScreenPatchTemplate` declara `{ target, targetKind, fields }` (e, opcionalmente, ações e rollups):
   - **Alvo universal.** `targetKind: 'collection'` para tela do kernel (`persons` — o nome é igual em
     todo escritório); `'sourceId'` para tela de outra extensão, cuja chave instalada varia. Nome de
     tela do tenant de destino não é alvo válido (não é conhecido no pacote) e o `validatePackage`
     recusa, assim como recusa alvo que seja tela do PRÓPRIO pacote (aí os campos vão na tela).
+  - **Rollups também** (#104): `screenPatches[].rollups` entram com `ownerPluginId` e saem do mesmo jeito.
+    Ver "Rollup de complemento" em "Totais por grupo mantidos pelo kernel".
   - **A posse fica no CAMPO, não na tela.** Os campos entram com `origin: 'plugin'` e `ownerPluginId`;
     a extensão **não** entra em `ownerPluginIds` da tela. Por isso `releaseScreenPatches` (uninstall)
     varre as telas de terceiros e tira só os campos dela — a tela e os registros continuam de pé, e os

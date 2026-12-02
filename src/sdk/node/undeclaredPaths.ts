@@ -1,6 +1,9 @@
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
 import type { QuerySpec } from '../../domain/schema/querySpec';
 import { flattenSteps } from '../../domain/services/stepTree';
+import type { SchemaContext } from '../../domain/schema/pathResolver';
+import { rollupFieldInfoOf, rollupIssues } from '../../domain/schema/rollupSpec';
+import type { RollupIssueCode } from '../../domain/schema/rollupSpec';
 import type { CatalogScreenInput } from '../domain/catalog';
 import { catalogSchemaContext, collectionOfScreen } from '../domain/catalog';
 import { packageScreenInputs } from '../domain/packageScreens';
@@ -42,8 +45,11 @@ export const querySpecsOf = (pkg: MarketplacePlugin): { workflow: string; step: 
     return [{ workflow: workflow.name, step: step.id, spec: mapping.value }];
   }));
 
+const hasPatchedRollups = (pkg: MarketplacePlugin): boolean =>
+  (pkg.screenPatches ?? []).some((patch) => (patch.rollups ?? []).length > 0);
+
 const hasPaths = (pkg: MarketplacePlugin): boolean =>
-  (pkg.reports ?? []).length > 0 || querySpecsOf(pkg).length > 0;
+  (pkg.reports ?? []).length > 0 || querySpecsOf(pkg).length > 0 || hasPatchedRollups(pkg);
 
 /**
  * O campo que o escritório criou no Form Design sobre a tela de uma extensão escrita AQUI. O catálogo
@@ -71,6 +77,46 @@ const whereDeclared = (pkg: MarketplacePlugin, screens: readonly CatalogScreenIn
   }
   if (owner?.ownerPluginId) return `the plugin.ts of ${owner.ownerPluginId} in this workspace`;
   return 'the screens this workspace sees';
+};
+
+/** Os problemas de CAMPO de um rollup — os de forma o `check` do pacote já recusa. */
+const ROLLUP_FIELD_CODES: ReadonlySet<RollupIssueCode> = new Set<RollupIssueCode>([
+  'field-unknown', 'field-derived', 'field-type', 'measure-field-type',
+]);
+
+/**
+ * O rollup de um COMPLEMENTO (#104), conferido contra a tela ALVO quando ela está à vista. O `check` do
+ * pacote só enxerga os campos do complemento e deixa passar os da tela alvo; aqui as irmãs e o retrato
+ * da instalação estão em mãos. Instalado, o rollup com um campo que a tela não tem é descartado INTEIRO,
+ * e o relatório que o lê fica sem fonte — por isso o aviso diz isso, e não "a coluna sai vazia".
+ *
+ * Aviso, como o resto deste arquivo: o retrato pode ser velho, e a tela alvo pode ganhar o campo depois.
+ */
+const patchedRollupFindings = (
+  pkg: MarketplacePlugin,
+  screens: readonly CatalogScreenInput[],
+  ctx: SchemaContext,
+  declaredIn: (collection: string) => string,
+): UndeclaredPathFinding[] => {
+  const describe = packageText(pkg);
+  return (pkg.screenPatches ?? []).flatMap((patch, index) => {
+    if ((patch.rollups ?? []).length === 0) return [];
+    const collection = screens.find((screen) => screen.key === `${pkg.manifest.id}#patch${index}`)?.collection ?? null;
+    const owned = collection !== null
+      && screens.some((screen) => !screen.key.includes('#') && collectionOfScreen(screen) === collection);
+    const target = collection !== null && owned ? ctx.screens.get(collection) : undefined;
+    if (collection === null || target === undefined) return [];
+    return rollupIssues(patch.rollups, target.fields.map(rollupFieldInfoOf), `screenPatches[${index}].rollups`)
+      .filter((issue) => ROLLUP_FIELD_CODES.has(issue.code))
+      .map((issue): UndeclaredPathFinding => ({
+        path: issue.messageParams.where,
+        collection,
+        segment: issue.messageParams.field ?? '',
+        writtenBy: `the rollups of the patch on "${collection}"`,
+        detail: `${describe(issue.message, issue.messageParams)} According to ${declaredIn(collection)}. Installed, `
+          + 'the platform drops such a rollup whole, and a report that reads it finds no source.',
+      }));
+  });
 };
 
 export const undeclaredPathFindings = (
@@ -102,6 +148,7 @@ export const undeclaredPathFindings = (
       undeclaredReportPaths(report.spec, ctx).map(finding(`report "${describe(report.title)}"`))),
     ...querySpecsOf(pkg).flatMap(({ workflow, spec }) =>
       undeclaredQueryPaths(spec, ctx).map(finding(`query step of workflow "${describe(workflow)}"`))),
+    ...patchedRollupFindings(pkg, screens, ctx, (collection) => whereDeclared(pkg, screens, read, collection)),
   ];
 };
 

@@ -841,6 +841,10 @@ export const CORE_RECORDS: Record<string, string> = {
     'Somas e contagens que o sistema mantém em dia para cada grupo de registros — por conta e mês, por produto e depósito. Continuam exatas com qualquer quantidade de registros, e um relatório as lê sem percorrer os registros.',
   'rollup.panel.from-extension':
     'Esta tela veio de uma extensão: os totais que ela declarar substituem estes na próxima atualização.',
+  'rollup.panel.patched.title': 'Acrescentados por outras extensões',
+  'rollup.panel.patched.hint':
+    'Totais que outra extensão mantém sobre esta tela para os relatórios dela. Contam no limite por tela e saem quando essa extensão é desinstalada.',
+  'rollup.panel.patched.owner': 'Extensão {extension}',
   'rollup.panel.name': 'Nome',
   'rollup.panel.label': 'Rótulo',
   'rollup.panel.remove': 'Remover',

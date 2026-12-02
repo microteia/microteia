@@ -302,7 +302,7 @@ const describeNamespace = (pkg: MarketplacePlugin, root: string): string => {
 const describeUndeclaredPaths = (pkg: MarketplacePlugin, root: string): string => {
   const findings = undeclaredPathReport(pkg, root);
   if (findings.length === 0) return '';
-  return `\n\n${findings.length} report or query path(s) no visible field declares (warnings only, never refused):\n${findings
+  return `\n\n${findings.length} report, query or rollup path(s) no visible field declares (warnings only, never refused):\n${findings
     .map((one) => `- ${one.path} (from ${one.writtenBy}) — ${one.detail}`)
     .join('\n')}`;
 };

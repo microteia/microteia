@@ -7,6 +7,8 @@ import type { IActionRepository } from '../../repositories/IActionRepository';
 import type { DeletionActor, FieldDefinition, ScreenDefinition } from '../../entities';
 import { CUSTOM_FIELD_ENABLED_ENTITIES } from '../../entities/entitySchemas';
 import { builtinScreenBaseline } from '../../schema/screenEntity';
+import { patchedRollupsOf, screenOwnRollupsOf } from '../../schema/rollupSpec';
+import type { RollupSpec } from '../../schema/rollupSpec';
 import type { LifecycleActor } from '../../services/pluginLifecycle';
 import { buildScreenKeyMap, isAdoptedScreen, materializeScreen, ownerSet } from './screenModule';
 import {
@@ -445,14 +447,28 @@ const upsertPluginScreens = async (
           // A ordem que o escritório escolheu sobrevive à atualização que não declara ordem nenhuma.
           listOrder: input.listOrder ?? existing.listOrder ?? null,
           // A versão que declara rollups vence; a que não diz nada mantém os que já eram mantidos — apagar
-          // um total que relatórios leem não pode ser efeito colateral de atualizar a extensão.
-          rollups: input.rollups ?? existing.rollups ?? null,
+          // um total que relatórios leem não pode ser efeito colateral de atualizar a extensão. Os que outra
+          // extensão acrescentou por complemento (#104) não são da declaração da tela e ficam sempre.
+          rollups: mergedOwnerRollups(input.rollups, existing.rollups, pluginId),
         }
       : input;
     await deps.screenRepository.upsert(tenantId, screenKey, merged);
     await ensureTargetCollectionScreen(deps, tenantId, screenKey, input, userId, existingScreens);
   }
   return nextKeys;
+};
+
+/**
+ * Os rollups da tela depois de o DONO regravá-la: os que ele declara (ou, sem declaração, os da tela que já
+ * eram mantidos) mais os que outras extensões acrescentaram por complemento — a lista não é só dele.
+ */
+const mergedOwnerRollups = (
+  declared: RollupSpec[] | null | undefined,
+  existing: RollupSpec[] | null | undefined,
+  pluginId: string,
+): RollupSpec[] | null => {
+  if (declared == null && existing == null) return null;
+  return [...(declared ?? screenOwnRollupsOf(existing)), ...patchedRollupsOf(existing, pluginId)];
 };
 
 /**
@@ -578,9 +594,15 @@ const applyScreenPatches = async (
     const kept = target.base.fields.filter(
       (field) => field.ownerPluginId !== pluginId && !patchKeys.has(field.key),
     );
+    // Os rollups do complemento trocam os DESTA extensão e nada mais; a colisão de nome e o teto da tela
+    // já foram recusados antes de gravar (`rollupCollisionIssues`).
+    const otherRollups = (target.base.rollups ?? []).filter((rollup) => rollup.ownerPluginId !== pluginId);
+    const patchRollups = (patch.rollups ?? []).map((rollup) => ({ ...rollup, ownerPluginId: pluginId }));
+    const rollups = target.base.rollups == null && patchRollups.length === 0 ? null : [...otherRollups, ...patchRollups];
     await deps.screenRepository.upsert(tenantId, target.screenKey, stripUndefined({
       ...target.base,
       fields: [...kept, ...patchFields],
+      rollups,
       cardActionIds: mergeActionIds(target.base.cardActionIds, patch.cardActionIds),
       viewActionIds: mergeActionIds(target.base.viewActionIds, patch.viewActionIds),
       createdBy: target.base.createdBy || userId,
@@ -617,13 +639,18 @@ const releaseScreenPatches = async (
     const fields = screen.fields.filter((field) => field.ownerPluginId !== pluginId);
     const cardActionIds = withoutOwn(screen.cardActionIds);
     const viewActionIds = withoutOwn(screen.viewActionIds);
+    // O rollup que sai deixa grupos gravados; quem os apaga é a passada de limpeza que a gravação da tela
+    // dispara (`reconcileRollupsOnScreenChange`), a mesma de quando o dono tira um rollup da declaração.
+    const rollups = (screen.rollups ?? []).filter((rollup) => rollup.ownerPluginId !== pluginId);
     const touched = fields.length !== screen.fields.length
       || cardActionIds.length !== (screen.cardActionIds ?? []).length
-      || viewActionIds.length !== (screen.viewActionIds ?? []).length;
+      || viewActionIds.length !== (screen.viewActionIds ?? []).length
+      || rollups.length !== (screen.rollups ?? []).length;
     if (!touched) continue;
     removedFields += screen.fields.length - fields.length;
     await deps.screenRepository.upsert(tenantId, screen.id, {
       ...screenToInput(screen), fields, cardActionIds, viewActionIds,
+      ...(rollups.length !== (screen.rollups ?? []).length ? { rollups } : {}),
     });
   }
   return removedFields;

@@ -106,3 +106,41 @@ describe('os caminhos que nenhum campo declara, no check', () => {
     expect(paths(pkg, read)).toEqual([]);
   });
 });
+
+/**
+ * O rollup de complemento (#104): o pacote só vê os campos do complemento; aqui, a tela alvo está à vista
+ * e o campo que ela não tem é acusado — instalado, ele derrubaria o rollup inteiro.
+ */
+describe('os campos do rollup de um complemento, contra a tela alvo à vista', () => {
+  const patcher = (groupBy: string[], measureField = 'amount'): MarketplacePlugin => ({
+    summary: 'x',
+    manifest: { id: 'com.acme.stats', version: '1.0.0', kernel: '^9.0.0', name: 'Stats' },
+    workflows: [],
+    screenPatches: [{
+      target: 'contacts', targetKind: 'collection',
+      fields: [field('segment', { type: 'select' }), field('amount', { type: 'currency' })],
+      rollups: [{ name: 'stats-by-city', groupBy, measures: [{ key: 'total', op: 'sum', field: measureField }] }],
+    }],
+  }) as unknown as MarketplacePlugin;
+
+  it('o campo da tela alvo e o do complemento passam', () => {
+    expect(paths(patcher(['city', 'segment']), workspace([contacts(undefined)]))).toEqual([]);
+  });
+
+  it('o campo que nem a tela alvo nem o complemento declaram é acusado, dizendo o que acontece', () => {
+    const [found] = undeclaredPathFindings(patcher(['cty']), workspace([contacts(undefined)]));
+    expect(`${found.collection}.${found.segment}`).toBe('contacts.cty');
+    expect(found.path).toBe('screenPatches[0].rollups[0].groupBy[0]');
+    expect(found.detail).toContain('drops such a rollup whole');
+    expect(found.detail).toContain('plugin.ts of com.acme.contacts');
+  });
+
+  it('o tipo errado na tela alvo também', () => {
+    expect(paths(patcher(['city'], 'name'), workspace([contacts(undefined)]))).toEqual(['contacts.name']);
+  });
+
+  it('sem a tela alvo à vista, nada é dito', () => {
+    expect(paths(patcher(['cty']), workspace([]))).toEqual([]);
+  });
+});
+

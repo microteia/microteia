@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { ROLLUPS_SINCE_KERNEL } from '../../schema/rollupSpec';
+import { PATCHED_ROLLUPS_SINCE_KERNEL, ROLLUPS_SINCE_KERNEL } from '../../schema/rollupSpec';
 import type { RollupSpec } from '../../schema/rollupSpec';
 import { packageRollupIssues } from './pluginRollups';
 import { packageIssues } from './pluginReferences';
@@ -46,3 +46,52 @@ describe('rollups no pacote', () => {
     }]);
   });
 });
+
+describe('rollups num complemento de tela (#104)', () => {
+  const patching = (rollups: unknown, kernel = `^${PATCHED_ROLLUPS_SINCE_KERNEL}`): MarketplacePlugin => ({
+    summary: 'x',
+    manifest: { id: 'com.fiscal.assessment', version: '1.0.0', kernel, name: 'Assessment', contributes: [] },
+    workflows: [],
+    screenPatches: [{
+      target: 'src-invoice-items',
+      targetKind: 'sourceId',
+      fields: [{ key: 'asm_segregation', label: 'Segregation', type: 'select', required: false, order: 0 }],
+      rollups: rollups as RollupSpec[],
+    }],
+  });
+  const segregation = [{
+    name: 'asm-segregation',
+    groupBy: ['company', 'month', 'asm_segregation'],
+    where: [{ field: 'status', equals: 'authorized' }],
+    measures: [{ key: 'revenue', op: 'sum', field: 'revenue' }],
+  }];
+
+  it('agrupa por campos da tela alvo, que daqui não se vê, e passa', () => {
+    expect(packageRollupIssues(patching(segregation))).toEqual([]);
+  });
+
+  it('o campo do próprio complemento continua conferido', () => {
+    const wrong = [{ ...segregation[0], measures: [{ key: 'n', op: 'sum', field: 'asm_segregation' }] }];
+    expect(packageRollupIssues(patching(wrong)).map((one) => one.message)).toEqual(['@core.records/rollup.issue.measure-field-type']);
+  });
+
+  it('o kernel que não aplica rollup de complemento é recusa', () => {
+    expect(packageRollupIssues(patching(segregation, `^${ROLLUPS_SINCE_KERNEL}`))).toEqual([{
+      message: '@core.marketplace/issue.rollup.patch-kernel',
+      messageParams: { screen: 'src-invoice-items', minimum: PATCHED_ROLLUPS_SINCE_KERNEL },
+    }]);
+  });
+
+  it('a posse escrita à mão é recusa — na tela e no complemento', () => {
+    const stamped = [{ ...segregation[0], ownerPluginId: 'com.someone' }];
+    expect(packageRollupIssues(patching(stamped))).toEqual([{
+      message: '@core.marketplace/issue.rollup.owner',
+      messageParams: { where: 'screenPatches[0].rollups[0]' },
+    }]);
+    expect(packageRollupIssues(pkg([{ ...byAccount[0], ownerPluginId: 'com.someone' }]))).toEqual([{
+      message: '@core.marketplace/issue.rollup.owner',
+      messageParams: { where: 'screens[0].rollups[0]' },
+    }]);
+  });
+});
+

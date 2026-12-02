@@ -46,6 +46,19 @@ export const S = {
     gap: ${({ theme }) => theme.spacing.xs};
   `,
 
+  PatchedRow: styled.div`
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: ${({ theme }) => theme.spacing.sm};
+  `,
+
+  PatchedName: styled.div`
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    color: ${({ theme }) => theme.colors.text};
+  `,
+
   Caption: styled.div`
     font-size: ${({ theme }) => theme.fontSizes.xs};
     font-weight: 600;

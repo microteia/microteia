@@ -517,6 +517,7 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
           <S.ModalForm>
             <ScreenRollupsPanel
               rollups={vm.screenForm.rollups}
+              patched={vm.patchedRollups}
               fields={vm.rollupFields}
               issues={vm.rollupIssues}
               fromExtension={vm.editWindowFromExtension}

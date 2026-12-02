@@ -99,3 +99,12 @@ export const addRollupForm = (forms: readonly RollupForm[]): RollupForm[] => {
   for (let index = 2; taken.has(name); index += 1) name = `totals-${index}`;
   return [...forms, { name, label: '', groupBy: [], measures: [{ key: 'records', op: 'count', field: '', label: '' }], where: [] }];
 };
+
+/**
+ * A lista que a aba grava: a do escritório mais os rollups de complemento (#104), que ela não edita mas não
+ * pode apagar — a tela é gravada inteira. Sem nenhum dos dois, `null` apaga a declaração.
+ */
+export const withPatchedRollups = (own: RollupSpec[] | null, patched: readonly RollupSpec[]): RollupSpec[] | null => {
+  const all = [...(own ?? []), ...patched];
+  return all.length > 0 ? all : null;
+};

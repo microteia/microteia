@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { fieldCollisionIssues, installCollisionIssues, prefixChangeIssue } from './installCollisions';
+import { fieldCollisionIssues, installCollisionIssues, prefixChangeIssue, rollupCollisionIssues } from './installCollisions';
 
 const pkg = (overrides: Partial<MarketplacePlugin> = {}, dependencies?: Record<string, string>): MarketplacePlugin => ({
   summary: 'S',
@@ -133,3 +133,59 @@ describe('fieldCollisionIssues — o campo de terceiros nunca é substituído ca
     expect(installCollisionIssues(declaring('motivo'), current)).toHaveLength(1);
   });
 });
+
+describe('rollupCollisionIssues — a lista de rollups da tela tem mais de um autor (#104)', () => {
+  const rollup = (name: string) => ({ name, groupBy: ['n'], measures: [{ key: 'q', op: 'count' as const }] });
+  const target = (rollups: { name: string; ownerPluginId?: string }[]) => ({
+    id: 'itens_2', sourceId: 'src-itens', ownerPluginIds: ['com.fiscal.documents'], fields: [], rollups,
+  });
+  const patcher = (...names: string[]) => pkg({
+    screenPatches: [{ target: 'src-itens', targetKind: 'sourceId', fields: [], rollups: names.map(rollup) }],
+  });
+
+  it('o nome tomado pela tela ou por outra extensão é recusa que diz quem o tem', () => {
+    const screens = [target([{ name: 'icms' }, { name: 'pis', ownerPluginId: 'com.other' }])];
+    expect(rollupCollisionIssues(patcher('icms', 'pis'), screens)).toEqual([
+      { message: '@core.marketplace/install.collision.rollup', messageParams: { screen: 'itens_2', rollup: 'icms' } },
+      {
+        message: '@core.marketplace/install.collision.rollup.extension',
+        messageParams: { screen: 'itens_2', rollup: 'pis', extension: 'com.other' },
+      },
+    ]);
+  });
+
+  it('o teto é da TELA, somados todos os autores, e a frase lista quem ocupa as vagas', () => {
+    const screens = [target([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd', ownerPluginId: 'com.other' }])];
+    expect(rollupCollisionIssues(patcher('x', 'y'), screens)).toEqual([{
+      message: '@core.marketplace/install.rollup-limit',
+      messageParams: { screen: 'itens_2', count: '6', max: '5', rollups: 'a, b, c, d (com.other)' },
+    }]);
+    expect(rollupCollisionIssues(patcher('x'), screens)).toEqual([]);
+  });
+
+  it('os rollups desta mesma extensão não contam contra ela: a versão nova os substitui', () => {
+    const screens = [target([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'x', ownerPluginId: 'com.acme.x' }, { name: 'y', ownerPluginId: 'com.acme.x' }])];
+    expect(rollupCollisionIssues(patcher('x', 'y'), screens)).toEqual([]);
+  });
+
+  it('a atualização do DONO confere a declaração dele contra os de complemento', () => {
+    const owner = pkg({
+      screens: [{ ...screen('itens', 'src-itens'), rollups: [rollup('a'), rollup('asm'), rollup('c'), rollup('d'), rollup('e')] }],
+    });
+    const screens = [{ ...target([{ name: 'a' }, { name: 'asm', ownerPluginId: 'com.other' }]), ownerPluginIds: ['com.acme.x'] }];
+    expect(rollupCollisionIssues(owner, screens).map((issue) => issue.message)).toEqual([
+      '@core.marketplace/install.collision.rollup.extension',
+      '@core.marketplace/install.rollup-limit',
+    ]);
+  });
+
+  it('o complemento sem rollup, ou o alvo que não existe, não confere nada', () => {
+    expect(rollupCollisionIssues(patcher(), [target([{ name: 'a' }])])).toEqual([]);
+    expect(rollupCollisionIssues(patcher('a'), [])).toEqual([]);
+  });
+
+  it('installCollisionIssues inclui a recusa de rollup', () => {
+    expect(installCollisionIssues(patcher('a'), { ...empty, screens: [target([{ name: 'a' }])] })).toHaveLength(1);
+  });
+});
+

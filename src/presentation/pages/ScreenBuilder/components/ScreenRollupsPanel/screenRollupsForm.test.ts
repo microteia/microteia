@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addRollupForm, fromRollupsForm, toRollupsForm } from './screenRollupsForm';
+import { addRollupForm, fromRollupsForm, toRollupsForm, withPatchedRollups } from './screenRollupsForm';
 import type { RollupFieldInfo } from '../../../../../domain/schema/rollupSpec';
 
 const fields: RollupFieldInfo[] = [
@@ -46,3 +46,18 @@ describe('o formulário dos rollups', () => {
     ]);
   });
 });
+
+describe('a aba grava a lista inteira, e os rollups de complemento voltam no lugar (#104)', () => {
+  const patched = { name: 'asm', groupBy: ['a'], measures: [{ key: 'n', op: 'count' as const }], ownerPluginId: 'com.other' };
+
+  it('o escritório que apaga todos os seus não apaga os de outra extensão', () => {
+    expect(withPatchedRollups(null, [patched])).toEqual([patched]);
+    expect(withPatchedRollups(null, [])).toBeNull();
+  });
+
+  it('os do escritório vêm antes, como estavam', () => {
+    const own = [{ name: 'mine', groupBy: ['a'], measures: [{ key: 'n', op: 'count' as const }] }];
+    expect(withPatchedRollups(own, [patched])?.map((rollup) => rollup.name)).toEqual(['mine', 'asm']);
+  });
+});
+

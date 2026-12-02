@@ -271,6 +271,9 @@ export const describeScreen = (
             key: measure.key, op: measure.op, ...(measure.field ? { field: measure.field } : {}),
           })),
           ...(rollup.where && rollup.where.length > 0 ? { where: rollup.where } : {}),
+          // O rollup de complemento (#104) é de outra extensão: o agente diz de quem, para não propor
+          // mudá-lo na tela como se fosse do escritório.
+          ...(rollup.ownerPluginId ? { addedBy: rollup.ownerPluginId } : {}),
         })),
       }
       : {}),

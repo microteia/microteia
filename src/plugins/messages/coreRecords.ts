@@ -843,6 +843,10 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
     'Sums and counts the system keeps up to date for every group of records — by account and month, by product and warehouse. They stay exact with any number of records, and a report reads them without going through the records.',
   'rollup.panel.from-extension':
     'This screen came from an extension: the totals it declares replace these on its next update.',
+  'rollup.panel.patched.title': 'Added by other extensions',
+  'rollup.panel.patched.hint':
+    'Totals another extension keeps over this screen for its own reports. They count toward the limit per screen and are removed when that extension is uninstalled.',
+  'rollup.panel.patched.owner': 'Extension {extension}',
   'rollup.panel.name': 'Name',
   'rollup.panel.label': 'Label',
   'rollup.panel.remove': 'Remove',

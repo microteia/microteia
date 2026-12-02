@@ -3,6 +3,7 @@ import type { LocalizedIssue } from './pluginReferences';
 import { RESERVED_COLLECTIONS } from '../../schema/screenEntity';
 import { isLookupCollection } from '../../schema/lookupRegistry';
 import { declaredScreenKey, ownerSet, templateSourceId } from './screenModule';
+import { patchedRollupsOf, ROLLUP_MAX_PER_SCREEN, screenOwnRollupsOf } from '../../schema/rollupSpec';
 
 interface InstalledField {
   key: string;
@@ -16,6 +17,12 @@ interface InstalledScreen {
   ownerPluginId?: string | null;
   ownerPluginIds?: string[] | null;
   fields?: readonly InstalledField[];
+  rollups?: readonly InstalledRollup[] | null;
+}
+
+interface InstalledRollup {
+  name: string;
+  ownerPluginId?: string;
 }
 
 interface InstalledList {
@@ -78,7 +85,7 @@ export const installCollisionIssues = (pkg: MarketplacePlugin, current: InstallN
       issues.push({ message: '@core.marketplace/install.collision.list', messageParams: { name: list.collection } });
     }
   }
-  return [...issues, ...fieldCollisionIssues(pkg, current.screens)];
+  return [...issues, ...fieldCollisionIssues(pkg, current.screens), ...rollupCollisionIssues(pkg, current.screens)];
 };
 
 /**
@@ -128,12 +135,93 @@ export const fieldCollisionIssues = (pkg: MarketplacePlugin, screens: readonly I
   }
 
   for (const patch of pkg.screenPatches ?? []) {
-    const installed = (patch.targetKind ?? 'collection') === 'sourceId'
-      ? screens.find((screen) => (screen.sourceId ?? screen.id) === patch.target)
-      : screens.find((screen) => screen.id === patch.target);
+    const installed = findPatchTarget(patch, screens);
     // Complemento sobre a tela do próprio pacote é ignorado na aplicação (`applyScreenPatches`).
     if (!installed || ownerSet(installed).includes(pluginId)) continue;
     collide(installed, patch.fields, new Set([pluginId]));
+  }
+
+  return issues;
+};
+
+const findPatchTarget = (
+  patch: { target: string; targetKind?: 'collection' | 'sourceId' },
+  screens: readonly InstalledScreen[],
+): InstalledScreen | undefined =>
+  (patch.targetKind ?? 'collection') === 'sourceId'
+    ? screens.find((screen) => (screen.sourceId ?? screen.id) === patch.target)
+    : screens.find((screen) => screen.id === patch.target);
+
+const rollupHolder = (rollup: InstalledRollup): string =>
+  rollup.ownerPluginId ? `${rollup.name} (${rollup.ownerPluginId})` : rollup.name;
+
+/**
+ * **Rollup** (#104). A lista de rollups de uma tela tem mais de um autor: o dono (ou o escritório, na aba
+ * "Totais") e cada extensão que acrescenta um por complemento. Duas recusas, antes de gravar:
+ *
+ * - **o nome** é a identidade do rollup na tela, e é por ele que um relatório o lê (`dataset.rollup`). Dois
+ *   donos com o mesmo nome fariam o relatório de um ler os grupos do outro; não há como conviverem;
+ * - **o teto** (`ROLLUP_MAX_PER_SCREEN`) é da TELA, somados todos os autores: cada rollup custa uma
+ *   transação do razão por gravação de registro. Só aqui dá para conferi-lo — o pacote não sabe o que mais
+ *   o escritório instalou —, e a leitura tolerante descartaria em silêncio o que passasse dele, deixando o
+ *   relatório de alguém sem fonte. A frase diz quem ocupa as vagas.
+ *
+ * Os rollups desta mesma extensão não contam contra ela: a versão nova os substitui.
+ */
+export const rollupCollisionIssues = (pkg: MarketplacePlugin, screens: readonly InstalledScreen[]): LocalizedIssue[] => {
+  const pluginId = pkg.manifest.id;
+  const issues: LocalizedIssue[] = [];
+
+  const check = (screen: InstalledScreen, declared: readonly { name: string }[], others: readonly InstalledRollup[]) => {
+    const byName = new Map(others.map((rollup) => [rollup.name, rollup] as const));
+    for (const rollup of declared) {
+      const taken = byName.get(rollup.name);
+      if (!taken) continue;
+      issues.push(taken.ownerPluginId
+        ? {
+            message: '@core.marketplace/install.collision.rollup.extension',
+            messageParams: { screen: screen.id, rollup: rollup.name, extension: taken.ownerPluginId },
+          }
+        : { message: '@core.marketplace/install.collision.rollup', messageParams: { screen: screen.id, rollup: rollup.name } });
+    }
+    const total = others.length + declared.length;
+    if (total > ROLLUP_MAX_PER_SCREEN) {
+      issues.push({
+        message: '@core.marketplace/install.rollup-limit',
+        messageParams: {
+          screen: screen.id,
+          count: String(total),
+          max: String(ROLLUP_MAX_PER_SCREEN),
+          rollups: others.map(rollupHolder).join(', '),
+        },
+      });
+    }
+  };
+
+  // A tela da própria extensão: a declaração dela troca os rollups da tela, e os de complemento ficam.
+  for (const template of pkg.screens ?? []) {
+    const installed = screens.find((screen) => (screen.sourceId ?? screen.id) === templateSourceId(template));
+    if (!installed) continue;
+    const patched = patchedRollupsOf(installed.rollups, pluginId);
+    if (patched.length === 0) continue;
+    const declared = template.rollups ?? screenOwnRollupsOf(installed.rollups);
+    check(installed, declared, patched);
+  }
+
+  // O complemento: os rollups desta extensão na tela alvo, somados por tela (dois complementos podem cair
+  // na mesma), contra os de todos os outros autores.
+  const byTarget = new Map<string, { screen: InstalledScreen; declared: { name: string }[] }>();
+  for (const patch of pkg.screenPatches ?? []) {
+    if ((patch.rollups ?? []).length === 0) continue;
+    const installed = findPatchTarget(patch, screens);
+    // Complemento sobre a tela do próprio pacote é ignorado na aplicação (`applyScreenPatches`).
+    if (!installed || ownerSet(installed).includes(pluginId)) continue;
+    const entry = byTarget.get(installed.id) ?? { screen: installed, declared: [] };
+    entry.declared.push(...(patch.rollups ?? []));
+    byTarget.set(installed.id, entry);
+  }
+  for (const { screen, declared } of byTarget.values()) {
+    check(screen, declared, (screen.rollups ?? []).filter((rollup) => rollup.ownerPluginId !== pluginId));
   }
 
   return issues;

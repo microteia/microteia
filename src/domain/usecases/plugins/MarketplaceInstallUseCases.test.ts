@@ -17,7 +17,7 @@ import type {
   IReportDefinitionRepository,
   ReportDefinitionInput,
 } from '../../repositories/IReportDefinitionRepository';
-import { applyPackageArtifacts, releasePackageArtifacts } from './MarketplaceInstallUseCases';
+import { applyPackageArtifacts, packageInstallIssues, releasePackageArtifacts } from './MarketplaceInstallUseCases';
 
 class FakeWorkflows {
   seq = 0;
@@ -1858,3 +1858,81 @@ describe('atualização da tela: o que é da extensão é reescrito, o que é de
     expect(byKey.get('nota')).toMatchObject({ label: 'Nota', type: 'number', ownerPluginId: 'com.other' });
   });
 });
+
+describe('rollups de complemento — a extensão que pergunta declara o total sobre a tela de outra (#104)', () => {
+  const count = (name: string, groupBy = ['nome']) => ({ name, groupBy, measures: [{ key: 'n', op: 'count' as const }] });
+  const owner = (rollups: string[]): MarketplacePlugin => ({
+    summary: 'S',
+    manifest: { id: 'com.fiscal.documents', version: '1.0.0', kernel: '^2.0.0', name: 'D' },
+    workflows: [],
+    screens: [{
+      key: 'itens', sourceId: 'src-itens', titleSingular: 'Item', titlePlural: 'Itens', icon: 'apps', titleFieldKey: 'nome',
+      fields: [{ key: 'nome', label: 'Nome', type: 'text', required: false, order: 0 }],
+      rollups: rollups.map((name) => count(name)),
+    }],
+  });
+  const patcher = (rollups: string[]): MarketplacePlugin => ({
+    summary: 'S',
+    manifest: { id: 'com.fiscal.assessment', version: '1.0.0', kernel: '^2.0.0', name: 'A' },
+    workflows: [],
+    screenPatches: [{
+      target: 'src-itens', targetKind: 'sourceId',
+      fields: [{ key: 'asm_seg', label: 'Seg', type: 'select', required: false, order: 0 }],
+      rollups: rollups.map((name) => count(name, ['nome', 'asm_seg'])),
+    }],
+  });
+  const rollupsOf = () => (screens.store.get('itens')!.rollups ?? []).map((rollup) => [rollup.name, rollup.ownerPluginId ?? null]);
+
+  it('o rollup entra na tela alvo carimbado com o dono, ao lado dos do dono da tela', async () => {
+    const d = deps();
+    await applyPackageArtifacts(d, owner(['icms']), actor);
+    await applyPackageArtifacts(d, patcher(['asm-seg']), actor);
+
+    expect(rollupsOf()).toEqual([['icms', null], ['asm-seg', 'com.fiscal.assessment']]);
+    expect(screens.store.get('itens')!.ownerPluginIds).toEqual(['com.fiscal.documents']);
+  });
+
+  it('a atualização do dono troca os dele e preserva os de complemento — declarando rollups ou não', async () => {
+    const d = deps();
+    await applyPackageArtifacts(d, owner(['icms']), actor);
+    await applyPackageArtifacts(d, patcher(['asm-seg']), actor);
+
+    await applyPackageArtifacts(d, owner(['icms-v2', 'ipi']), actor);
+    expect(rollupsOf()).toEqual([['icms-v2', null], ['ipi', null], ['asm-seg', 'com.fiscal.assessment']]);
+
+    await applyPackageArtifacts(d, { ...owner([]), screens: [{ ...owner([]).screens![0], rollups: undefined }] }, actor);
+    expect(rollupsOf()).toEqual([['icms-v2', null], ['ipi', null], ['asm-seg', 'com.fiscal.assessment']]);
+  });
+
+  it('a versão nova do complemento troca só os rollups dela; sem nenhum, eles saem', async () => {
+    const d = deps();
+    await applyPackageArtifacts(d, owner(['icms']), actor);
+    await applyPackageArtifacts(d, patcher(['asm-seg', 'asm-cbs']), actor);
+    await applyPackageArtifacts(d, patcher(['asm-cbs']), actor);
+    expect(rollupsOf()).toEqual([['icms', null], ['asm-cbs', 'com.fiscal.assessment']]);
+
+    await applyPackageArtifacts(d, patcher([]), actor);
+    expect(rollupsOf()).toEqual([['icms', null]]);
+  });
+
+  it('desinstalar o complemento leva só os rollups dele; os do dono ficam', async () => {
+    const d = deps();
+    await applyPackageArtifacts(d, owner(['icms']), actor);
+    await applyPackageArtifacts(d, patcher(['asm-seg']), actor);
+
+    await releasePackageArtifacts(d, 'com.fiscal.assessment', actor);
+
+    expect(rollupsOf()).toEqual([['icms', null]]);
+    expect(screens.store.get('itens')!.fields.map((field) => field.key)).toEqual(['nome']);
+  });
+
+  it('a colisão de nome é recusada antes de gravar', async () => {
+    const d = deps();
+    await applyPackageArtifacts(d, owner(['icms']), actor);
+    expect(await packageInstallIssues(d, patcher(['icms']), 't1')).toEqual([{
+      message: '@core.marketplace/install.collision.rollup',
+      messageParams: { screen: 'itens', rollup: 'icms' },
+    }]);
+  });
+});
+

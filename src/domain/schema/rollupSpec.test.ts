@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   declaredRollupSignatures,
+  patchedRollupsOf,
   readRollups,
   rollupFieldInfoOf,
   rollupGroupFilters,
@@ -8,6 +9,7 @@ import {
   rollupGroupsToRecount,
   rollupIssues,
   rollupSignature,
+  screenOwnRollupsOf,
 } from './rollupSpec';
 import type { RollupFieldInfo, RollupSpec } from './rollupSpec';
 
@@ -154,3 +156,34 @@ describe('pertencimento a grupo', () => {
     expect(rollupGroupsToRecount(trialBalance, { ...line, status: 'draft' }, { ...line, status: 'draft', debit: 9 })).toEqual([]);
   });
 });
+
+describe('rollup de complemento (#104)', () => {
+  const patched: RollupSpec = { ...trialBalance, name: 'asm-segregation', ownerPluginId: 'com.fiscal.assessment' };
+
+  it('a leitura preserva o dono, e o dono não entra na identidade — trocá-lo não reconta nada', () => {
+    const [read] = readRollups([patched], fields);
+    expect(read.ownerPluginId).toBe('com.fiscal.assessment');
+    expect(rollupSignature(read)).toBe(rollupSignature(trialBalance));
+  });
+
+  it('separa os da tela dos de complemento, e tira os de quem regrava', () => {
+    const all = [trialBalance, patched, { ...trialBalance, name: 'mine', ownerPluginId: 'com.me' }];
+    expect(screenOwnRollupsOf(all).map((rollup) => rollup.name)).toEqual(['by-account-month']);
+    expect(patchedRollupsOf(all, 'com.me').map((rollup) => rollup.name)).toEqual(['asm-segregation']);
+    expect(patchedRollupsOf(null)).toEqual([]);
+  });
+
+  it('o campo fora de vista passa sem veredito quando pedido; o que está à vista continua conferido', () => {
+    const raw = [{ ...trialBalance, groupBy: ['cfop', 'memo'] }];
+    expect(rollupIssues(raw, fields, 'rollups', { unknownFieldsPass: true }).map((issue) => issue.code)).toEqual(['field-type']);
+    expect(codes(raw)).toEqual(['field-unknown', 'field-type']);
+  });
+
+  it('os de outros autores contam no teto da tela e tomam o nome', () => {
+    const others = [{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }];
+    const issues = rollupIssues([trialBalance, { ...trialBalance, name: 'a' }], fields, 'rollups', { alongside: others });
+    expect(issues.map((issue) => issue.code)).toEqual(['too-many', 'name-duplicate']);
+    expect(rollupIssues([trialBalance], fields, 'rollups', { alongside: others })).toEqual([]);
+  });
+});
+

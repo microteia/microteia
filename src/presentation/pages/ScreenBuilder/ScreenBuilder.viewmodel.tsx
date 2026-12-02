@@ -44,9 +44,10 @@ import type { CardTemplateIssue } from '../../../domain/schema/ui/cardTemplateIs
 import { fromListOrderForm, toListOrderForm } from './components/ScreenListOrderPanel/screenListOrderForm';
 import type { ListOrderPanelField } from './components/ScreenListOrderPanel';
 import { listOrderIssues } from '../../../domain/schema/ui/listOrder';
-import { fromRollupsForm, toRollupsForm } from './components/ScreenRollupsPanel/screenRollupsForm';
-import type { RollupForm, RollupPanelField } from './components/ScreenRollupsPanel';
-import { rollupFieldInfoOf, rollupIssues } from '../../../domain/schema/rollupSpec';
+import { fromRollupsForm, toRollupsForm, withPatchedRollups } from './components/ScreenRollupsPanel/screenRollupsForm';
+import type { PatchedRollupItem, RollupForm, RollupPanelField } from './components/ScreenRollupsPanel';
+import { patchedRollupsOf, rollupFieldInfoOf, rollupIssues, screenOwnRollupsOf } from '../../../domain/schema/rollupSpec';
+import type { RollupSpec } from '../../../domain/schema/rollupSpec';
 import {
   portalDeclarationIssues,
   portalOfferableActions,
@@ -209,6 +210,11 @@ export interface ScreenFormState {
   /** Os totais por grupo (#62). Como a ordem, só são gravados quando a aba foi tocada. */
   rollups: RollupForm[];
   rollupsTouched: boolean;
+  /**
+   * Os rollups que OUTRAS extensões acrescentaram por complemento (#104). Não são editados aqui — não são do
+   * escritório nem do dono da tela —, mas voltam no lugar quando a aba grava a lista.
+   */
+  patchedRollups: RollupSpec[];
 }
 
 /**
@@ -513,6 +519,8 @@ export interface ScreenBuilderViewModel {
   rollupFields: RollupPanelField[];
   /** O que impede gravar os rollups, já como frase. */
   rollupIssues: string[];
+  /** Os rollups de complemento da tela aberta, só para leitura na aba "Totais". */
+  patchedRollups: PatchedRollupItem[];
   /** Os campos da tela aberta, para a aba "Cartão" conferir o que o template nomeia. */
   cardTemplateFields: CardTemplatePanelField[];
   /** A chave da tela aberta no modal — a aba "Cartão" pré-visualiza um registro dela. */
@@ -763,6 +771,7 @@ const EMPTY_SCREEN_FORM: ScreenFormState = {
   listOrderTouched: false,
   rollups: [],
   rollupsTouched: false,
+  patchedRollups: [],
 };
 
 const EMPTY_FIELD_FORM: FieldFormState = {
@@ -1506,8 +1515,9 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
       cardTemplateTouched: false,
       listOrder: toListOrderForm(def.listOrder),
       listOrderTouched: false,
-      rollups: toRollupsForm(def.rollups),
+      rollups: toRollupsForm(screenOwnRollupsOf(def.rollups)),
       rollupsTouched: false,
+      patchedRollups: patchedRollupsOf(def.rollups),
     });
     setScreenModal({ screenKey });
   }, [getDefinitionByKey, dynamicDefinitions, tagDependentSlots]);
@@ -1753,9 +1763,20 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
   }, [screenModal, getDefinitionByKey]);
 
   const rollupIssueTexts = useMemo(
-    () => rollupIssues(fromRollupsForm(screenForm.rollups, rollupFields), rollupFields)
+    () => rollupIssues(fromRollupsForm(screenForm.rollups, rollupFields), rollupFields, 'rollups', {
+      alongside: screenForm.patchedRollups,
+    })
       .map((issue) => label(issue.message, issue.messageParams)),
-    [screenForm.rollups, rollupFields, label],
+    [screenForm.rollups, screenForm.patchedRollups, rollupFields, label],
+  );
+
+  const patchedRollupItems = useMemo<PatchedRollupItem[]>(
+    () => screenForm.patchedRollups.map((rollup) => ({
+      name: rollup.name,
+      label: rollup.label ?? '',
+      extension: rollup.ownerPluginId ?? '',
+    })),
+    [screenForm.patchedRollups],
   );
 
   const listOrderIssueTexts = useMemo(
@@ -2145,7 +2166,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           ...(memberVisibilityValue !== undefined ? { memberVisibility: memberVisibilityValue } : {}),
           ...(cardTemplateChanged ? { cardTemplate: fromCardTemplateForm(screenForm.cardTemplate) as ScreenDefinition['cardTemplate'] } : {}),
           ...(listOrderChanged ? { listOrder: fromListOrderForm(screenForm.listOrder) } : {}),
-          ...(rollupsChanged ? { rollups: fromRollupsForm(screenForm.rollups, rollupFields) } : {}),
+          ...(rollupsChanged ? { rollups: withPatchedRollups(fromRollupsForm(screenForm.rollups, rollupFields), screenForm.patchedRollups) } : {}),
         });
 
         // A regra lê a janela e a visibilidade do documento da COLEÇÃO. Numa tela que descreve outra
@@ -3297,6 +3318,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     updateRollupsForm,
     rollupFields,
     rollupIssues: rollupIssueTexts,
+    patchedRollups: patchedRollupItems,
     cardTemplateFields,
     screenModalMaximized,
     toggleScreenModalMaximized,
