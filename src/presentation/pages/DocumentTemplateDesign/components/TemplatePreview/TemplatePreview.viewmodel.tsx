@@ -8,6 +8,7 @@ import { isPayloadTemplate } from '../../../../../domain/schema/document/documen
 import { screenDataCollection } from '../../../../../domain/services/screenDataCollection';
 import { useReferenceOptions } from '../../../../hooks/useReferenceOptions';
 import { useReferenceSearch } from '../../../../shared/useReferenceSearch';
+import { useEnsureOptionTitles } from '../../../../shared/useEnsureReferencedRecords';
 import { useLabel } from '../../../../shared/i18n/useT';
 import type { SearchSelectOption } from '../../../../components/ui/SearchSelect';
 
@@ -80,7 +81,9 @@ export const useTemplatePreviewViewModel = (props: TemplatePreviewProps): Templa
 
   // A prévia PEDE a coleção, em vez de depender de outra tela tê-la carregado (#17): sem isso, quem
   // chegava direto aos modelos ouvia que a tela não tinha registros, e ela tinha.
-  useRecordDemand(isPayload ? [] : [collection], PREVIEW_RECORD_WINDOW);
+  const pickedCollections = useMemo(() => (isPayload ? [] : [collection]), [isPayload, collection]);
+  useRecordDemand(pickedCollections, PREVIEW_RECORD_WINDOW);
+  useEnsureOptionTitles(pickedCollections);
   const { loadedCollections } = useRecords();
   const search = useReferenceSearch();
   const onRecordQuery = useCallback(

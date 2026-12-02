@@ -3,6 +3,7 @@ import { useReferenceOptions } from '../../../hooks/useReferenceOptions';
 import { useLookupValues } from '../../../shared/useLookupValues';
 import { parameterToInputDefinition } from '../../../shared/parameterInputs';
 import { useReferenceOpener } from '../../../shared/useReferenceOpener';
+import { useEnsureOptionTitles } from '../../../shared/useEnsureReferencedRecords';
 import type { WorkflowParameter } from '../../../../domain/entities/Workflow';
 import type { InputDefinition } from '../../../../domain/entities/WorkflowStepCatalog';
 import type { MultiSearchSelectOption } from '../MultiSearchSelect';
@@ -66,6 +67,10 @@ export const useParameterFieldViewModel = (props: ParameterFieldProps): Paramete
   const referenceOptionsByEntity = useReferenceOptions();
   const { getLookupOptions } = useLookupValues();
   const resolveReferenceOpener = useReferenceOpener();
+
+  const pointedEntity = parameter.type === 'EntityReference' ? parameter.entityType ?? '' : '';
+  const pickerEntities = useMemo(() => (pointedEntity ? [pointedEntity] : []), [pointedEntity]);
+  useEnsureOptionTitles(pickerEntities);
 
   const mode = modeOf(parameter);
   const input = useMemo(() => parameterToInputDefinition(parameter), [parameter]);

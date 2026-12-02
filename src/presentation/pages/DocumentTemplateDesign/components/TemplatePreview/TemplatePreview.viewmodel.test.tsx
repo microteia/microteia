@@ -37,6 +37,9 @@ vi.mock('../../../../../stores/useRecords', () => ({
 vi.mock('../../../../hooks/useReferenceOptions', () => ({
   useReferenceOptions: () => state.options,
 }));
+vi.mock('../../../../shared/useEnsureReferencedRecords', () => ({
+  useEnsureOptionTitles: () => undefined,
+}));
 vi.mock('../../../../shared/useReferenceSearch', () => ({
   useReferenceSearch: () => ({
     onQuery: (slot: string, collection: string | null | undefined, text: string) => {

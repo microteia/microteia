@@ -13,7 +13,10 @@ import type { FieldDefinition } from '../../../../domain/entities';
 vi.mock('../../../shared/useReferenceSearch', () => ({
   useReferenceSearch: () => ({ onQuery: () => undefined, matchesFor: () => new Set() }),
 }));
-vi.mock('../../../shared/useEnsureReferencedRecords', () => ({ useEnsureReferencedRecords: () => undefined }));
+vi.mock('../../../shared/useEnsureReferencedRecords', () => ({
+  useEnsureReferencedRecords: () => undefined,
+  useEnsureOptionTitles: () => undefined,
+}));
 const lookups = { getOptions: () => [], addOption: vi.fn(), recolorOption: vi.fn(), removeOption: vi.fn() };
 vi.mock('../../../../stores/useLookups', () => ({ useLookups: () => lookups }));
 const authorization = { can: () => false, effectivePermissions: [] };

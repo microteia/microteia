@@ -23,6 +23,10 @@ vi.mock('../shared/useReferenceSearch', () => ({
   useReferenceSearch: () => referenceSearch,
 }));
 
+vi.mock('../shared/useEnsureReferencedRecords', () => ({
+  useEnsureOptionTitles: () => undefined,
+}));
+
 vi.mock('styled-components', () => ({
   useTheme: () => ({ colors: {} }),
 }));

@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useReferenceSearch } from '../../../shared/useReferenceSearch';
+import { useEnsureOptionTitles } from '../../../shared/useEnsureReferencedRecords';
 import { useReferenceOptions } from '../../../hooks/useReferenceOptions';
 import { useReferenceOpener } from '../../../shared/useReferenceOpener';
 import type { InputDefinition } from '../../../../domain/entities/WorkflowStepCatalog';
@@ -37,6 +38,9 @@ export const useEntityReferenceControlViewModel = (input: InputDefinition): Enti
     () => referenceOptionsByEntity[entityType] ?? [],
     [referenceOptionsByEntity, entityType],
   );
+
+  const pickerEntities = useMemo(() => (entityType ? [entityType] : []), [entityType]);
+  useEnsureOptionTitles(pickerEntities);
 
   const search = useReferenceSearch();
   const onQuery = useCallback((text: string) => search.onQuery('input', entityType, text), [search, entityType]);

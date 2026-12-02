@@ -10,6 +10,7 @@ import { attachPermissionId, collectionPermissionId } from '../../../../../domai
 import { screenDataCollection } from '../../../../../domain/services/screenDataCollection';
 import type { DownloadOrigin } from '../../../../../domain/schema/document/documentDownloads';
 import { useReferenceOptions } from '../../../../hooks/useReferenceOptions';
+import { useEnsureOptionTitles } from '../../../../shared/useEnsureReferencedRecords';
 import { useLabel, useT } from '../../../../shared/i18n/useT';
 import type { SearchSelectOption } from '../../../../components/ui/SearchSelect';
 
@@ -72,6 +73,9 @@ export const useAttachDownloadDialogViewModel = (props: AttachDownloadDialogProp
 
   const collection = chosenCollection ?? origin?.collection ?? screenOptions[0]?.value ?? '';
   const recordId = chosenRecordId ?? (origin && origin.collection === collection ? origin.recordId : '');
+
+  const pickedCollections = useMemo(() => (collection ? [collection] : []), [collection]);
+  useEnsureOptionTitles(pickedCollections);
 
   const recordOptions = useMemo(
     () => (referenceOptions[collection] ?? []).map((option) => ({ value: option.value, label: option.label, meta: option.meta })),

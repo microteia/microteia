@@ -105,6 +105,47 @@ export const useEnsureReferencedRecords = (
 };
 
 /**
+ * O que os SELETORES de referência oferecem e ainda não sabem nomear: dos registros conhecidos das telas
+ * apontadas que se chamam por outra referência, os registros de onde sai o nome. O conhecido inclui o que
+ * a busca do seletor trouxe do servidor — e a caixa criada por um workflow depois de a sessão abrir era
+ * achada pela busca e listada como "Sem título", porque a conta dela nunca tinha sido lida (#70).
+ *
+ * Só a tela cujo título é referência pede algo: a lista de quem se chama pelo próprio campo não lê nada.
+ */
+export const optionTitleNeeds = (
+  knownRecordsByCollection: Readonly<Record<string, readonly EntityRecord[]>>,
+  screens: readonly ScreenDefinition[],
+  refEntities: readonly string[],
+): Wanted => {
+  const pointed = [...new Set(refEntities)].flatMap((refEntity) => {
+    const screen = screenFor(screens, refEntity);
+    if (!screen || !searchTitleReferenceField({ titleFieldKey: screen.titleFieldKey, fields: screen.fields ?? [] })) return [];
+    const collection = knownRecordsByCollection[refEntity] ? refEntity : screenDataCollection(screen);
+    return (knownRecordsByCollection[collection] ?? [])
+      .map((record) => ({ collection, record: record as unknown as Record<string, unknown> }));
+  });
+  return titleReferenceNeeds(pointed, screens);
+};
+
+/**
+ * Para quem desenha seletores de referência: traz o que falta para nomear as opções das entidades
+ * apontadas. `refEntities` precisa ser estável (memoizado) — é dependência do cálculo.
+ */
+export const useEnsureOptionTitles = (refEntities: readonly string[]): void => {
+  const { ensureRecords, knownRecordsByCollection } = useRecords();
+  const { dynamicScreens } = useScreenDefinitions();
+
+  const wanted = useMemo(
+    () => optionTitleNeeds(knownRecordsByCollection, dynamicScreens, refEntities),
+    [knownRecordsByCollection, dynamicScreens, refEntities],
+  );
+
+  useEffect(() => {
+    for (const [collection, ids] of wanted) ensureRecords(collection, ids);
+  }, [wanted, ensureRecords]);
+};
+
+/**
  * O registro cujo TÍTULO é uma referência só tem nome com o apontado carregado. Para listas que mostram
  * registros de várias telas pelo título — o ⌘K —, e não por um campo de referência.
  */

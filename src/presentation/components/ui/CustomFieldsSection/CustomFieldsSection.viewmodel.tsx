@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useReferenceSearch } from '../../../shared/useReferenceSearch';
-import { useEnsureReferencedRecords } from '../../../shared/useEnsureReferencedRecords';
+import { useEnsureOptionTitles, useEnsureReferencedRecords } from '../../../shared/useEnsureReferencedRecords';
 import { useTheme } from 'styled-components';
 import { useLookups } from '../../../../stores/useLookups';
 import { useAuthorization } from '../../../../stores/useAuthorization';
@@ -153,6 +153,12 @@ export const useCustomFieldsSectionViewModel = (props: CustomFieldsSectionProps)
   const referenceOptionsByEntity = useReferenceOptions();
   const referencedFrom = useMemo(() => [rawValues as Record<string, unknown>], [rawValues]);
   useEnsureReferencedRecords(referencedFrom, fields);
+  // Só quem edita abre o seletor: o formulário só de leitura não lê os nomes das opções.
+  const pickerEntities = useMemo(
+    () => (disabled ? [] : fields.flatMap((field) => (field.type === 'reference' && field.refEntity ? [field.refEntity] : []))),
+    [disabled, fields],
+  );
+  useEnsureOptionTitles(pickerEntities);
   const theme = useTheme();
   const label = useLabel();
   const idPrefix = useId();

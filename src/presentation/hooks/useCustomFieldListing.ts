@@ -4,6 +4,7 @@ import { useTheme } from 'styled-components';
 import { useLookups } from '../../stores/useLookups';
 import { useReferenceOptions } from './useReferenceOptions';
 import { useReferenceSearch } from '../shared/useReferenceSearch';
+import { useEnsureOptionTitles } from '../shared/useEnsureReferencedRecords';
 import { MEMBER_REFERENCE_ENTITY } from '../../domain/schema/memberVisibility';
 import { formatCurrencyBRL } from '../../utils/formatters';
 import {
@@ -95,6 +96,11 @@ export const useCustomFieldListing = (
     [fields],
   );
   const presenceFields = useMemo(() => filterableFields.filter(isPresenceFilterable), [filterableFields]);
+  const pickerEntities = useMemo(
+    () => filterableFields.flatMap((field) => (field.type === 'reference' && field.refEntity ? [field.refEntity] : [])),
+    [filterableFields],
+  );
+  useEnsureOptionTitles(pickerEntities);
 
   /**
    * O texto do registro que a BUSCA livre varre. A junção crua de todos os valores string incluía a
