@@ -294,12 +294,13 @@ describe('formatAndValidateRecord — campos computados', () => {
     expect(outcome.data.total).toBe(40);
   });
 
-  it('sem baseline, dependência ausente pula o campo em vez de gravar lixo', () => {
-    const outcome = formatAndValidateRecord(computeCtx, 'itens', { quantidade: 4 });
-    const values = outcome.data;
-    expect(values).not.toHaveProperty('total');
-    expect(values.quantidade).toBe(4);
-    expect(outcome.issues).toHaveLength(0);
+  it('sem baseline, a dependência ausente vale null — grava o mesmo que a tela, que manda o campo vazio (#101)', () => {
+    const parcial = formatAndValidateRecord(computeCtx, 'itens', { quantidade: 4 });
+    const pelaTela = formatAndValidateRecord(computeCtx, 'itens', { quantidade: 4, precoUnitario: null });
+    expect(parcial.data.total).toBe(pelaTela.data.total);
+    expect(parcial.data).toHaveProperty('total');
+    expect(parcial.data).not.toHaveProperty('precoUnitario');
+    expect(parcial.issues).toHaveLength(0);
   });
 
   it('descarta campos em ciclo sem lançar, mantendo os demais', () => {
@@ -572,5 +573,59 @@ describe('formatAndValidateRecord — contas de dias úteis', () => {
   it('a tabela diz se cita uma conta — é o que decide se o servidor lê os calendários', () => {
     expect(tableMentionsBusinessDays(businessDayCtx, 'deadlines')).toBe(true);
     expect(tableMentionsBusinessDays(computeCtx, 'itens')).toBe(false);
+  });
+});
+
+describe('campo declarado AUSENTE da gravação vale null em toda expressão (#101)', () => {
+  const ctxLiquido = createSchemaContext([
+    {
+      id: 'items',
+      titleSingular: 'Item',
+      titleFieldKey: 'title',
+      fields: [
+        field({ key: 'title', label: 'Title' }),
+        field({ key: 'amount', label: 'Amount', type: 'currency' }),
+        field({ key: 'discount', label: 'Discount', type: 'currency' }),
+        field({ key: 'net', label: 'Net', type: 'currency', logic: { compute: 'amount - coalesce(discount, 0)' } }),
+        field({ key: 'band', label: 'Band', logic: { derive: "if(isEmpty(discount), 'full price', 'discounted')" } }),
+      ],
+    },
+  ]);
+
+  it('o compute grava quando a escrita deixa de fora um campo que ele lê', () => {
+    const semDesconto = formatAndValidateRecord(ctxLiquido, 'items', { title: 'x', amount: 100 });
+    const comNulo = formatAndValidateRecord(ctxLiquido, 'items', { title: 'y', amount: 100, discount: null });
+    expect(semDesconto.data.net).toBe(100);
+    expect(comNulo.data.net).toBe(100);
+  });
+
+  it('no update parcial, o compute lê o gravado e trata como null o que nunca foi gravado', () => {
+    const outcome = formatAndValidateRecord(ctxLiquido, 'items', { amount: 80 }, { baseline: { title: 'x', amount: 100 } });
+    expect(outcome.data.net).toBe(80);
+  });
+
+  it('o derive responde na leitura do registro que nunca gravou o campo', () => {
+    expect(applyDerivedFields(ctxLiquido, 'items', { title: 'x', amount: 100 }, emJulho).band).toBe('full price');
+  });
+
+  it('a prévia do formulário calcula igual quando o valor do campo não chegou', () => {
+    const fields = ctxLiquido.screens.get('items')?.fields ?? [];
+    expect(computeFieldValues(fields, { title: 'x', amount: 100 })).toEqual({ net: 100 });
+    expect(deriveFieldValues(fields, { title: 'x', amount: 100 }, emJulho)).toEqual({ band: 'full price' });
+  });
+
+  it('campo que a tela NÃO declara continua indefinido — a expressão quebrada não vira null', () => {
+    const quebrado = createSchemaContext([
+      {
+        id: 'items',
+        titleSingular: 'Item',
+        titleFieldKey: 'title',
+        fields: [
+          field({ key: 'title', label: 'Title' }),
+          field({ key: 'eco', label: 'Eco', logic: { compute: 'concat(title, inexistente)' } }),
+        ],
+      },
+    ]);
+    expect(formatAndValidateRecord(quebrado, 'items', { title: 'x' }).data).not.toHaveProperty('eco');
   });
 });

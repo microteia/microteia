@@ -17,7 +17,7 @@ import { resolveWritableTable } from './mutationSpec';
 import type { SchemaContext } from './pathResolver';
 import type { QueryOrderBy } from './querySpec';
 import { deterministicRecordOrder } from './recordOrder';
-import { buildRecordFieldScope } from './recordRules';
+import { buildRecordFieldScope, declaredFieldScope } from './recordRules';
 
 export interface AggregationTarget {
   // Tabela do registro PAI, que recebe o valor agregado.
@@ -230,14 +230,20 @@ export const aggregationChildFields = (aggregations: readonly FieldAggregation[]
   return [...keys].sort();
 };
 
-const passesFilter = (
+/**
+ * O filtro de cada filho, avaliado sobre o filho COMO ELE É GRAVADO: o campo declarado que ele nunca
+ * gravou vale `null`. Sem isso, `isEmpty(produto)` estourava com variável indefinida no filho que não
+ * trouxe `produto`, e o filho saía da conta justamente quando o filtro devia contá-lo (#101).
+ */
+const childFilter = (
   ctx: SchemaContext,
   childTable: string,
   filter: string | undefined,
-  data: Record<string, unknown>,
-): boolean => {
-  if (!filter) return true;
-  return evaluateFieldBoolean(filter, { value: null, data: buildRecordFieldScope(ctx, childTable, data) });
+): ((data: Record<string, unknown>) => boolean) => {
+  if (!filter) return () => true;
+  const declared = declaredFieldScope(ctx, childTable);
+  return (data) =>
+    evaluateFieldBoolean(filter, { value: null, data: { ...declared, ...buildRecordFieldScope(ctx, childTable, data) } });
 };
 
 /**
@@ -256,7 +262,8 @@ export const latestChildValue = (
   if (!fieldKey || orderBy.length === 0) return null;
 
   const filter = aggregation.filter?.trim();
-  const selected = children.filter((child) => passesFilter(ctx, childTable, filter, child.data));
+  const passes = childFilter(ctx, childTable, filter);
+  const selected = children.filter((child) => passes(child.data));
   const [first] = sortChildrenForLatest(ctx, childTable, orderBy, selected);
   if (!first) return null;
 
@@ -279,7 +286,8 @@ export const aggregateChildren = (
   if (aggregation.op === 'latest') return latestChildValue(ctx, aggregation, childTable, children);
 
   const filter = aggregation.filter?.trim();
-  const selected = children.filter((child) => passesFilter(ctx, childTable, filter, child.data));
+  const passes = childFilter(ctx, childTable, filter);
+  const selected = children.filter((child) => passes(child.data));
 
   if (aggregation.op === 'count') return selected.length;
 

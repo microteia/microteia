@@ -149,20 +149,15 @@ export const tableMentionsBusinessDays = (ctx: SchemaContext, table: string): bo
   );
 
 /**
- * O escopo do `validate` é o registro COMO ELE VAI FICAR: todo campo declarado, o gravado por baixo
- * (num update) e o que a escrita traz por cima. Campo declarado que nenhum dos dois tem vale `null`.
+ * Todo campo declarado da tabela valendo `null` — a base do escopo de qualquer expressão sobre um
+ * registro. O derivado fica fora: ele não se grava, e quem o lê é a própria avaliação do `derive`.
  *
- * Só com as chaves da escrita, a regra "obrigatório quando X" lia um campo AUSENTE, a expressão
- * estourava com variável indefinida e o estouro valia como aceite (#63): o formulário, que manda todo
- * campo, recusava; o `create_record`, o passo `upsert`, o `upsert()` do Script e o update parcial
- * gravavam o registro inválido. O derivado fica fora — ele não se grava, e o `validate` roda na gravação.
+ * Sem ela, um campo declarado que a gravação não trouxe nem existia como variável, e a expressão
+ * estourava com "variável indefinida" ANTES de qualquer `coalesce` ou `isEmpty` rodar: o `validate`
+ * aceitava o inválido (#63), o `compute` não gravava, o `derive` sumia da leitura e o `filter` de um
+ * agregado tirava o filho da conta (#101).
  */
-const buildValidationScope = (
-  ctx: SchemaContext,
-  table: string,
-  data: Record<string, unknown>,
-  baseline?: Record<string, unknown>,
-): Record<string, unknown> => {
+export const declaredFieldScope = (ctx: SchemaContext, table: string): Record<string, unknown> => {
   const declared: Record<string, unknown> = {};
   const outcome = resolveWritableTable(table, ctx);
   if (outcome.ok && outcome.value.kind !== 'lookup') {
@@ -170,12 +165,27 @@ const buildValidationScope = (
       if (!readLogicSlot(field.logic, 'derive')) declared[field.key] = null;
     }
   }
-  return {
-    ...declared,
-    ...(baseline ? buildRecordFieldScope(ctx, table, baseline) : {}),
-    ...buildRecordFieldScope(ctx, table, data),
-  };
+  return declared;
 };
+
+/**
+ * O registro COMO ELE É GRAVADO: todo campo declarado, o gravado por baixo (num update) e o que a
+ * escrita traz por cima. Campo declarado que nenhum dos dois tem vale `null`.
+ *
+ * É o MESMO escopo para o `validate`, o `compute` e o `derive`. O formulário manda todo campo; o
+ * `create_record`, o passo `upsert`, o `upsert()` do Script e o update parcial mandam só o que têm —
+ * com escopos diferentes, o mesmo registro valia uma coisa na tela e outra gravado por automação.
+ */
+const buildStoredRecordScope = (
+  ctx: SchemaContext,
+  table: string,
+  data: Record<string, unknown>,
+  baseline?: Record<string, unknown>,
+): Record<string, unknown> => ({
+  ...declaredFieldScope(ctx, table),
+  ...(baseline ? buildRecordFieldScope(ctx, table, baseline) : {}),
+  ...buildRecordFieldScope(ctx, table, data),
+});
 
 const evaluateExpressionValidations = (
   ctx: SchemaContext,
@@ -186,7 +196,7 @@ const evaluateExpressionValidations = (
   const targets = collectFieldLogicTargets(ctx, table, 'validate');
   if (targets.length === 0) return [];
 
-  const scope = buildValidationScope(ctx, table, data, baseline);
+  const scope = buildStoredRecordScope(ctx, table, data, baseline);
   const issues: RuleIssue[] = [];
   for (const target of targets) {
     const refusal = businessDaysRefusal(target, { value: scope[target.key], data: scope });
@@ -291,6 +301,10 @@ const evaluateComputeTargets = (
   return resolved;
 };
 
+/** `declaredFieldScope` para quem recebe a lista de campos, e não a tabela: as prévias do formulário. */
+const declaredFormScope = (fields: { key: string; logic?: FieldLogic | null }[]): Record<string, unknown> =>
+  Object.fromEntries(fields.filter((field) => !readLogicSlot(field.logic, 'derive')).map((field) => [field.key, null]));
+
 /**
  * Versão plana, para o formulário: recebe os campos de uma tela e os valores por chave, devolvendo
  * só os computados. É a MESMA avaliação do save, para o que o usuário vê enquanto digita não
@@ -314,7 +328,7 @@ export const computeFieldValues = (
   }
   if (targets.length === 0) return {};
 
-  return Object.fromEntries(evaluateComputeTargets(targets, values));
+  return Object.fromEntries(evaluateComputeTargets(targets, { ...declaredFormScope(fields), ...values }));
 };
 
 /**
@@ -332,10 +346,7 @@ export const applyComputedFields = (
   const targets = collectFieldLogicTargets(ctx, table, 'compute');
   if (targets.length === 0) return data;
 
-  const scope: Record<string, unknown> = {
-    ...(baseline ? buildRecordFieldScope(ctx, table, baseline) : {}),
-    ...buildRecordFieldScope(ctx, table, data),
-  };
+  const scope = buildStoredRecordScope(ctx, table, data, baseline);
 
   const resolved = evaluateComputeTargets(targets, scope, undefined, refusals);
   const next = { ...data };
@@ -415,7 +426,7 @@ export const applyDerivedFields = (
   const targets = collectFieldLogicTargets(ctx, table, 'derive');
   if (targets.length === 0) return record;
 
-  const resolved = evaluateComputeTargets(targets, buildRecordFieldScope(ctx, table, record), at);
+  const resolved = evaluateComputeTargets(targets, buildStoredRecordScope(ctx, table, record), at);
   if (resolved.size === 0) return record;
 
   const next = { ...record };
@@ -449,7 +460,7 @@ export const deriveFieldValues = (
   }
   if (targets.length === 0) return {};
 
-  return Object.fromEntries(evaluateComputeTargets(targets, values, at));
+  return Object.fromEntries(evaluateComputeTargets(targets, { ...declaredFormScope(fields), ...values }, at));
 };
 
 export interface RecordRulesOutcome {

@@ -421,3 +421,22 @@ describe('aggregationChildFields', () => {
     ])).toEqual(['pedido', 'vencimento']);
   });
 });
+
+describe('aggregateChildren — filtro sobre campo que o filho nunca gravou (#101)', () => {
+  const children = [
+    { id: 'i1', data: { venda: 'v1', total: 10, status: 'pago' } },
+    { id: 'i2', data: { venda: 'v1', total: 20 } },
+    { id: 'i3', data: { venda: 'v1', total: 30, status: null } },
+  ];
+
+  it('o campo declarado ausente vale null: isEmpty conta o filho que nunca gravou o status', () => {
+    expect(aggregateChildren(ctx, { from: 'itens', via: 'venda', op: 'count', filter: 'isEmpty(status)' }, 'itens', children)).toBe(2);
+    expect(aggregateChildren(ctx, { from: 'itens', via: 'venda', op: 'sum', field: 'total', filter: 'coalesce(status, "aberto") == "aberto"' }, 'itens', children)).toBe(50);
+  });
+
+  it('o latest também escolhe entre os filhos que passam pelo filtro com o campo ausente', () => {
+    expect(aggregateChildren(ctx, {
+      from: 'itens', via: 'venda', op: 'latest', field: 'total', filter: 'isEmpty(status)', orderBy: [{ path: 'total', dir: 'desc' }],
+    }, 'itens', children)).toBe(30);
+  });
+});
