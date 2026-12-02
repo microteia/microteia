@@ -6942,7 +6942,7 @@ filtros, dimensões calculadas, agregador, gráficos, CSV.
 
 | Ponto | Decisão |
 |---|---|
-| Leitura | `rollupScan` (`runReportQuery.ts`): a igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`), o resto é aplicado em memória. Lê até `REPORT_ROLLUP_MAX_GROUPS` (5.000) grupos — o documento é pequeno e já é uma soma, e o balancete de um ano com 200 contas são 2.400 |
+| Leitura | `rollupScan` (`runReportQuery.ts`): a igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`) — a resposta em lista também, como `==` (um valor) ou `in` (até 30, um por leitura; #86) —, o resto é aplicado em memória. Lê até `REPORT_ROLLUP_MAX_GROUPS` (5.000) grupos — o documento é pequeno e já é uma soma, e o balancete de um ano com 200 contas são 2.400 |
 | Completo | só quando o job do preenchimento já reconciliou ESTA assinatura; antes disso o resultado sai parcial com o aviso `rollup.filling` |
 | Medidas do relatório | a linha é um GRUPO: `count` contaria grupos (recusa — some a contagem do rollup), `avg` seria média de somas (recusa — medida calculada soma ÷ contagem). `count` distinto vale. `rollupReportIssues`, chamada pela validação de forma: vale na autoria, no servidor e no pacote |
 | Caminho com salto | recusado (`rollup.path-hop`): o grupo guarda o id do apontado, não o registro |
@@ -12536,6 +12536,18 @@ A varredura é índice-free (só `eq` raso vai ao Firestore) com teto de `REPORT
 relatório que cobre mais do que isso devolve `complete: false`, e a incompletude aparece **em toda
 superfície**: banner na tela, cabeçalho do CSV, rodapé da impressão. Um número parcial que se
 apresenta como total é a única falha deste desenho que o leitor não teria como notar.
+
+**A resposta em LISTA também desce** (#86). O seletor de registro responde sempre com lista — `['id']`
+mesmo com um só escolhido —, e só o valor solto descia: "deste cliente", a pergunta mais comum de um
+relatório, varria o teto da coleção inteira e voltava parcial. `equalityFilterFor` (`runWorkflowQuery.ts`)
+manda a lista de UM como `==` e a de 2 a 30 valores como `in` — a memória já lia `eq` e `in` com lista
+como "qualquer um deles", e o `in` + igualdades + página por id é o que a visibilidade herdada (#66) já
+consulta sem índice composto. Fica em memória, como antes, a lista que o banco responderia diferente:
+vazia, acima de 30, com `null`/objeto/data, ou com tipo diferente do que o campo guarda (`pushableList`:
+o Firestore compara tipos estritamente, a memória acha `5` igual a `"5"`). Um `in` só por consulta — dois
+multiplicam as disjunções, e o Firestore recusa acima de 30 —, e a varredura do leitor restrito não leva o
+`in` (o lote de raízes já é um; ela confere tudo em memória). Campo de vários continua fora
+(`documentFieldPath`). Com o `in` descido, `pushdown` segue valendo e a contagem exata também.
 
 **O total pelo banco, quando a varredura não alcança tudo** (`reportExactTotals.ts`). Só então — o
 relatório que cabe no teto continua exatamente como era. `runWorkflowQuery` informa `pushdown` quando

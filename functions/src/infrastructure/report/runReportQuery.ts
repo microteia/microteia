@@ -27,7 +27,7 @@ import type { IReportDefinitionReader } from '../../domain/repositories/IReportD
 import { reportOpenPermissions } from '../../domain/schema/report/reportDoor';
 import type { ReportDoorSource } from '../../domain/schema/report/reportDoor';
 import type { IReportSnapshotRepository } from '../../domain/repositories/IReportSnapshotRepository';
-import type { IRollupReader } from '../../domain/repositories/IRollupRepository';
+import type { IRollupReader, RollupGroupFilter } from '../../domain/repositories/IRollupRepository';
 import {
   isRollupReport,
   rollupOfReport,
@@ -58,6 +58,7 @@ import { dayInTimeZone } from '../../domain/schema/i18n/timeZone';
 import { hasBlockingReportIssue, validateReportSpec } from '../../domain/schema/report/validateReportSpec';
 import type { ReportSpecIssue } from '../../domain/schema/report/validateReportSpec';
 import { runWorkflowQuery } from '../workflow/query/runWorkflowQuery';
+import { pushableList } from '../workflow/query/equalityPushdown';
 import type { WorkflowQueryDeps, WorkflowQueryResult } from '../workflow/query/runWorkflowQuery';
 import {
   REPORT_MAX_COLUMNS,
@@ -492,6 +493,22 @@ const isGroupKeyValue = (value: unknown): value is string | number | boolean =>
   typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean';
 
 /**
+ * O filtro de uma chave do grupo que o banco responde: o valor solto no `eq`; a lista — a resposta do
+ * seletor de registro — como igualdade quando tem um, e como `in` quando tem vários (#86), um `in` por
+ * consulta pelo mesmo teto de disjunções da leitura de registros.
+ */
+const groupKeyFilter = (filter: ResolvedPredicate, inTaken: boolean): RollupGroupFilter | null => {
+  if (filter.op !== 'eq' && filter.op !== 'in') return null;
+  if (!Array.isArray(filter.value)) {
+    return filter.op === 'eq' && isGroupKeyValue(filter.value) ? { path: filter.path, value: filter.value } : null;
+  }
+  const list = pushableList(filter.value);
+  if (list === null) return null;
+  if (list.length === 1) return { path: filter.path, value: list[0] };
+  return inTaken ? null : { path: filter.path, value: list, op: 'in' };
+};
+
+/**
  * Os grupos do rollup como linhas. A igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`);
  * todo filtro é aplicado de novo em memória, como na série — o que desceu só poupa leitura.
  *
@@ -507,10 +524,11 @@ const rollupScan = async (
 ): Promise<{ ok: true; value: WorkflowQueryResult; filling: boolean }> => {
   const filters = resolvedFilters(query.where ?? [], context);
   const groupKeys = new Set(read.rollup.groupBy);
-  const pushdown = filters.flatMap((filter) =>
-    filter.op === 'eq' && groupKeys.has(filter.path) && isGroupKeyValue(filter.value)
-      ? [{ path: filter.path, value: filter.value }]
-      : []);
+  const pushdown: RollupGroupFilter[] = [];
+  for (const filter of filters) {
+    const down = groupKeys.has(filter.path) ? groupKeyFilter(filter, pushdown.some((one) => one.op === 'in')) : null;
+    if (down) pushdown.push(down);
+  }
   const [groups, job] = await Promise.all([
     reader.readGroups(tenantId, {
       collection: read.collection,

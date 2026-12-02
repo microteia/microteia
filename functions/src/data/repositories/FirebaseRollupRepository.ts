@@ -4,6 +4,7 @@ import type {
   IRollupReader,
   IRollupRepository,
   RollupContribution,
+  RollupGroupFilter,
   RollupGroupRow,
   RollupGroupState,
   RollupLedgerEntry,
@@ -126,7 +127,7 @@ export class FirebaseRollupRepository implements IRollupRepository, IRollupReade
       collection: string;
       rollup: string;
       signatureHash: string;
-      filters: ReadonlyArray<{ path: string; value: string | number | boolean }>;
+      filters: ReadonlyArray<RollupGroupFilter>;
       limit: number;
     },
   ): Promise<RollupGroupRow[]> {
@@ -134,7 +135,7 @@ export class FirebaseRollupRepository implements IRollupRepository, IRollupReade
       .where('collection', '==', query.collection)
       .where('rollup', '==', query.rollup)
       .where('signature', '==', query.signatureHash);
-    for (const filter of query.filters) read = read.where(new FieldPath('keys', filter.path), '==', filter.value);
+    for (const filter of query.filters) read = read.where(new FieldPath('keys', filter.path), filter.op ?? '==', filter.value);
     const snapshot = await read.limit(query.limit).get();
     return snapshot.docs.map((doc) => {
       const data = doc.data();

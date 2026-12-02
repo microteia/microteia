@@ -262,6 +262,47 @@ describe('a consulta entregue a uma pessoa numa tela que herda (#66)', () => {
     expect(await notaIds(anaNotas, [{ path: 'id', value: 'n3' }])).toEqual([]);
     expect(await notaIds(anaNotas, [{ path: 'id', value: 'n1' }])).toEqual(['n1']);
   });
+
+  /**
+   * O seletor de registro responde com lista, que desce como `in` (#86). Junto do lote de raízes, que
+   * já é um `in`, o Firestore multiplicaria as disjunções e recusaria acima de 30: a varredura de quem é
+   * restrito leva só as igualdades, e o `in` do filtro é conferido em memória.
+   */
+  it('o `in` do filtro não vai junto do lote de raízes, e continua valendo', async () => {
+    const run = async (reader: RecordReader | null) => {
+      const deps = inheritDeps();
+      const outcome = await runRecordQuery(
+        {
+          table: 'notas',
+          where: [
+            { path: 'situacao', op: 'in', value: { kind: 'Literal', value: ['aberta', 'cancelada'] } },
+            { path: 'cliente', op: 'eq', value: { kind: 'Literal', value: ['A'] } },
+          ],
+          limit: 100,
+          projections: [],
+        },
+        [['aberta', 'cancelada'], ['A']],
+        { tenantId: 't1', reader },
+        deps,
+      );
+      if (!outcome.ok) throw new Error(outcome.error);
+      return { ids: outcome.value.results.map((record) => record.id).sort(), calls: deps.queryRepository.calls };
+    };
+
+    const restrita = await run(anaNotas);
+    expect(restrita.ids).toEqual(['n1']);
+    for (const filters of restrita.calls) {
+      expect(filters.filter((filter) => filter.op === 'in').length).toBeLessThanOrEqual(1);
+    }
+    expect(restrita.calls.at(-1)).toContainEqual({ path: 'cliente', value: 'A' });
+
+    const automacao = await run(null);
+    expect(automacao.ids).toEqual(['n1', 'n4']);
+    expect(automacao.calls[0]).toEqual([
+      { path: 'situacao', value: ['aberta', 'cancelada'], op: 'in' },
+      { path: 'cliente', value: 'A' },
+    ]);
+  });
 });
 
 describe('o teto de containers na consulta entregue a uma pessoa (#74)', () => {

@@ -23,6 +23,7 @@ import type { RecordReader } from '../../../domain/schema/memberVisibility';
 import { containerCeilingOf, governingVisibility, readerSeesAll, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
 import { readerFetcher, scanReaderRows } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
+import { pushableList } from './equalityPushdown';
 
 /**
  * Os tetos da consulta, fornecidos por quem chama.
@@ -171,6 +172,38 @@ const documentFieldPath = (resolution: PathResolution, path: string): string | n
 
   const hop = resolution.hops[0];
   return hop.materializeAt === path && !hop.multi ? hop.atPath : null;
+};
+
+/**
+ * O tipo primitivo que o documento GUARDA no caminho que desce — o id de uma referência é texto —, ou
+ * `null` quando uma lista de valores não pode descer ali (data é Timestamp no documento).
+ */
+const storedPrimitiveOf = (resolution: PathResolution): 'string' | 'number' | 'boolean' | null => {
+  if (resolution.hops.length > 0) return 'string';
+  const node = resolution.node;
+  if (node.kind !== 'scalar') return null;
+  return node.type === 'string' || node.type === 'number' || node.type === 'boolean' ? node.type : null;
+};
+
+/**
+ * O filtro do banco para um predicado que já pode descer, ou `null` quando ele fica em memória.
+ *
+ * Lista de um vira igualdade; de vários, `in` — que a memória já lia como "qualquer um deles" tanto no
+ * `eq` quanto no `in` (#86). Um `in` só por consulta: o Firestore multiplica as disjunções de dois e
+ * recusa acima de 30.
+ */
+const equalityFilterFor = (
+  atPath: string,
+  predicate: ResolvedPredicate,
+  resolution: PathResolution,
+  inTaken: boolean,
+): WorkflowEqualityFilter | null => {
+  const value = predicate.resolvedValue;
+  if (!Array.isArray(value)) return predicate.op === 'eq' ? { path: atPath, value } : null;
+  const list = pushableList(value, storedPrimitiveOf(resolution));
+  if (list === null) return null;
+  if (list.length === 1) return { path: atPath, value: list[0] };
+  return inTaken ? null : { path: atPath, value: list, op: 'in' };
 };
 
 const isDocumentIdPath = (resolution: PathResolution, path: string): boolean =>
@@ -381,15 +414,17 @@ export async function runRecordQuery(
       resolution.node.type === 'date' &&
       typeof predicate.resolvedValue === 'string';
     const atPath =
-      predicate.op === 'eq' &&
+      (predicate.op === 'eq' || predicate.op === 'in') &&
       predicate.resolvedValue !== undefined &&
-      !Array.isArray(predicate.resolvedValue) &&
       !isDateAgainstText &&
       !isDerivedPath(predicate.path)
         ? documentFieldPath(resolution, predicate.path)
         : null;
+    const filter = atPath === null
+      ? null
+      : equalityFilterFor(atPath, predicate, resolution, equalityFilters.some((one) => one.op === 'in'));
 
-    if (atPath !== null) equalityFilters.push({ path: atPath, value: predicate.resolvedValue });
+    if (filter !== null) equalityFilters.push(filter);
     else memoryPredicates.push(predicate);
   }
 
@@ -408,12 +443,14 @@ export async function runRecordQuery(
   // são conferidos em memória, sobre os poucos registros pedidos. A varredura de quem é restrito
   // também os confere: metade das consultas dela não os leva.
   const byId = documentIds !== null;
+  // Sem o `in` do filtro: a raiz herdada já pergunta `visibilityRoot in [...]`, e os dois juntos
+  // passariam do teto de disjunções. Esta varredura confere todo predicado em memória, então nada se perde.
   const restrictedScan = !byId && restriction !== null && scope.reader
     ? await scanReaderRows(
       deps.queryRepository,
       tenantId,
       resolved.physicalCollection,
-      equalityFilters,
+      equalityFilters.filter((filter) => filter.op !== 'in'),
       restriction,
       scope.reader,
       limits.maxScan,

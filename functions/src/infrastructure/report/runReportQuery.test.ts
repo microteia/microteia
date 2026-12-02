@@ -100,6 +100,7 @@ class FakeQueryRepository implements IWorkflowQueryRepository {
         (current, key) => (current as Record<string, unknown> | undefined)?.[key],
         row.data,
       );
+      if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(value);
       return filter.op === 'array-contains'
         ? Array.isArray(value) && value.includes(filter.value)
         : value === filter.value;
@@ -1277,9 +1278,12 @@ describe('runReportQuery — o rollup (#62)', () => {
     const reads: { filters: unknown; limit: number }[] = [];
     return {
       reads,
-      readGroups: async (_t: string, query: { filters: ReadonlyArray<{ path: string; value: unknown }>; limit: number }) => {
+      readGroups: async (_t: string, query: { filters: ReadonlyArray<{ path: string; value: unknown; op?: string }>; limit: number }) => {
         reads.push({ filters: query.filters, limit: query.limit });
-        return groups.filter((group) => query.filters.every((filter) => (group.keys as Record<string, unknown>)[filter.path] === filter.value));
+        return groups.filter((group) => query.filters.every((filter) => {
+          const key = (group.keys as Record<string, unknown>)[filter.path];
+          return Array.isArray(filter.value) ? filter.value.includes(key) : key === filter.value;
+        }));
       },
       readJobState: async () => (state ? readAggregateBackfillState({ status: 'done', reconciled: state.reconciled }) : null),
     };
@@ -1297,6 +1301,39 @@ describe('runReportQuery — o rollup (#62)', () => {
     expect(outcome.value.totals?.values).toMatchObject({ debito: 277300, linhas: 6000 });
     expect(outcome.value.complete).toBe(true);
     expect(fake.reads[0].filters).toEqual([{ path: 'conta', value: '1.1' }]);
+  });
+
+  it('a chave respondida como LISTA desce também: a de um como igualdade, a de vários como `in` (#86)', async () => {
+    const comConta = (value: unknown): ReportSpec => ({
+      ...rollupSpec,
+      dataset: { ...rollupSpec.dataset, where: [{ path: 'conta', op: 'eq', value: { kind: 'Literal', value } }] },
+    });
+
+    const uma = reader();
+    await runReportQuery({ spec: comConta(['1.1']), context: context(), deps: rollupDeps(), rollups: uma });
+    expect(uma.reads[0].filters).toEqual([{ path: 'conta', value: '1.1' }]);
+
+    const varias = reader();
+    const outcome = await runReportQuery({ spec: comConta(['1.1', '2.1']), context: context(), deps: rollupDeps(), rollups: varias });
+    expect(varias.reads[0].filters).toEqual([{ path: 'conta', value: ['1.1', '2.1'], op: 'in' }]);
+    expect(outcome.ok && outcome.value.totals?.values).toMatchObject({ debito: 277305, linhas: 6001 });
+  });
+
+  it('só um `in` desce por leitura: o segundo fica para a memória, que confere todos', async () => {
+    const fake = reader();
+    const spec: ReportSpec = {
+      ...rollupSpec,
+      dataset: {
+        ...rollupSpec.dataset,
+        where: [
+          { path: 'conta', op: 'in', value: { kind: 'Literal', value: ['1.1', '2.1'] } },
+          { path: 'mes', op: 'in', value: { kind: 'Literal', value: ['2026-03', '2026-05'] } },
+        ],
+      },
+    };
+    const outcome = await runReportQuery({ spec, context: context(), deps: rollupDeps(), rollups: fake });
+    expect(fake.reads[0].filters).toEqual([{ path: 'conta', value: ['1.1', '2.1'], op: 'in' }]);
+    expect(outcome.ok && outcome.value.rows.map((row) => row.keys[0].key)).toEqual(['2026-03']);
   });
 
   it('com o preenchimento em curso, sai parcial e avisa', async () => {
@@ -1375,5 +1412,138 @@ describe('runReportQuery — com filtro, só a contagem vai ao banco (#84)', () 
     expect(repo.aggregated).toEqual([['count']]);
     expect(outcome.ok && outcome.value.totalsExact).toBe(true);
     expect(outcome.ok && outcome.value.totals?.values.qtd).toBe(REPORT_MAX_SCAN + 300);
+  });
+});
+
+/**
+ * O filtro respondido ESCOLHENDO um registro (#86). O seletor responde sempre com lista — `['id']`
+ * mesmo com um só escolhido —, e a lista ficava em memória: o relatório varria o teto da coleção
+ * inteira e voltava parcial, mesmo quando o registro escolhido tinha poucos filhos.
+ */
+describe('runReportQuery — o filtro respondido por registro desce ao banco (#86)', () => {
+  const EMPRESAS = 10;
+  const muitos: WorkflowQueryRow[] = Array.from({ length: 5000 }, (_, index) => ({
+    id: `r${index}`,
+    data: { titulo: `t${index}`, situacao: index % 2 === 0 ? 'pago' : 'aberto', valor: 2, clienteId: `c${index % EMPRESAS}` },
+  }));
+  const valueOf = (row: WorkflowQueryRow, filter: WorkflowEqualityFilter): boolean => {
+    const value = row.data[filter.path];
+    return filter.op === 'in' ? Array.isArray(filter.value) && filter.value.includes(value) : value === filter.value;
+  };
+  /** O banco de verdade: a varredura para no teto; a agregação conta todos os que atendem. */
+  class Banco extends FakeQueryRepository {
+    aggregated: WorkflowEqualityFilter[][] = [];
+    async queryByEquality(tenantId: string, collection: string, filters: WorkflowEqualityFilter[], limit: number) {
+      return (await super.queryByEquality(tenantId, collection, filters, limit)).slice(0, limit);
+    }
+    async aggregateByEquality(_t: string, _c: string, filters: WorkflowEqualityFilter[], measures: { key: string; op: string }[]) {
+      this.aggregated.push(filters);
+      const all = muitos.filter((row) => filters.every((filter) => valueOf(row, filter)));
+      return { count: all.length, values: Object.fromEntries(measures.map((measure) => [measure.key, all.length])) };
+    }
+  }
+  const porCliente = (prompt: { op: 'eq' | 'in'; path?: string }, measures: ReportSpec['dataset']['measures'] = [{ key: 'qtd', op: 'count' }]): ReportSpec => ({
+    v: 1,
+    dataset: {
+      table: 'lancamentos',
+      dimensions: [{ key: 'titulo', path: 'titulo' }],
+      measures,
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'titulo' }], values: (measures ?? []).map((measure) => measure.key) },
+    presentation: { prompts: [{ key: 'cliente', path: prompt.path ?? 'clienteId', op: prompt.op }] },
+  });
+  const run = async (spec: ReportSpec, prompts: Record<string, unknown>, rowsIn: WorkflowQueryRow[] = muitos) => {
+    const repo = new Banco(rowsIn);
+    const outcome = await runReportQuery({
+      spec,
+      context: context(),
+      deps: { queryRepository: repo, fetcher: new FakeFetcher(), screenProvider: fakeScreenProvider([personsScreen, lancamentosScreen, processosScreen]) },
+      prompts,
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    return { value: outcome.value, repo };
+  };
+
+  it('um registro escolhido vira igualdade: a varredura lê só os dele e o relatório sai completo', async () => {
+    const { value, repo } = await run(porCliente({ op: 'eq' }), { cliente: ['c3'] });
+    expect(repo.calls[0].filters).toEqual([{ path: 'clienteId', value: 'c3' }]);
+    expect(value.complete).toBe(true);
+    expect(value.totals?.values.qtd).toBe(500);
+  });
+
+  it('vários escolhidos viram `in`, sem repetidos, e o relatório sai completo quando cabem no teto', async () => {
+    const { value, repo } = await run(porCliente({ op: 'in' }), { cliente: ['c1', 'c2', 'c1', 'c3'] });
+    expect(repo.calls[0].filters).toEqual([{ path: 'clienteId', value: ['c1', 'c2', 'c3'], op: 'in' }]);
+    expect(value.complete).toBe(true);
+    expect(value.totals?.values.qtd).toBe(1500);
+  });
+
+  it('o `eq` com vários escolhidos lê como "qualquer um deles", e desce como `in`', async () => {
+    const { repo } = await run(porCliente({ op: 'eq' }), { cliente: ['c1', 'c2'] });
+    expect(repo.calls[0].filters).toEqual([{ path: 'clienteId', value: ['c1', 'c2'], op: 'in' }]);
+  });
+
+  it('acima do teto, a contagem exata continua vindo do banco — com o `in` que desceu', async () => {
+    const { value, repo } = await run(porCliente({ op: 'in' }), { cliente: ['c0', 'c1', 'c2', 'c3', 'c4'] });
+    expect(value.complete).toBe(false);
+    expect(value.totalsExact).toBe(true);
+    expect(value.totals?.values.qtd).toBe(2500);
+    expect(repo.aggregated).toEqual([[{ path: 'clienteId', value: ['c0', 'c1', 'c2', 'c3', 'c4'], op: 'in' }]]);
+  });
+
+  it('a soma filtrada segue a regra da #84: sem total pelo banco, parcial e dita', async () => {
+    const { value, repo } = await run(
+      porCliente({ op: 'in' }, [{ key: 'total', op: 'sum', path: 'valor' }]),
+      { cliente: ['c0', 'c1', 'c2', 'c3', 'c4'] },
+    );
+    expect(repo.aggregated).toEqual([]);
+    expect(value.totalsExact).toBeFalsy();
+  });
+
+  it('mais de 30 escolhidos ficam em memória — o banco recusaria o `in` — e a resposta é a mesma', async () => {
+    const ids = Array.from({ length: 31 }, (_, index) => `c${index}`);
+    const poucos = muitos.slice(0, 40);
+    const { value, repo } = await run(porCliente({ op: 'in' }), { cliente: ids }, poucos);
+    expect(repo.calls[0].filters).toEqual([]);
+    expect(value.totals?.values.qtd).toBe(40);
+  });
+
+  it('a lista com tipo diferente do que o campo guarda fica em memória, que compara com tolerância', async () => {
+    const poucos = muitos.slice(0, 4);
+    const texto = await run(porCliente({ op: 'eq', path: 'valor' }), { cliente: ['2'] }, poucos);
+    expect(texto.repo.calls[0].filters).toEqual([]);
+    expect(texto.value.totals?.values.qtd).toBe(4);
+
+    const numero = await run(porCliente({ op: 'eq', path: 'valor' }), { cliente: [2] }, poucos);
+    expect(numero.repo.calls[0].filters).toEqual([{ path: 'valor', value: 2 }]);
+    expect(numero.value.totals?.values.qtd).toBe(4);
+  });
+
+  it('só um `in` desce por consulta — o Firestore multiplica as disjunções de dois —, e o outro é conferido em memória', async () => {
+    const spec: ReportSpec = {
+      ...porCliente({ op: 'in' }),
+      presentation: {
+        prompts: [
+          { key: 'cliente', path: 'clienteId', op: 'in' },
+          { key: 'situacao', path: 'situacao', op: 'in' },
+        ],
+      },
+    };
+    const { value, repo } = await run(spec, { cliente: ['c0', 'c1'], situacao: ['pago', 'cancelado'] });
+    expect(repo.calls[0].filters).toEqual([{ path: 'clienteId', value: ['c0', 'c1'], op: 'in' }]);
+    expect(value.totals?.values.qtd).toBe(500);
+  });
+
+  it('a referência de VÁRIOS continua em memória, mesmo com a lista de um', async () => {
+    const processos: WorkflowQueryRow[] = [{ id: '1', data: { titulo: 'A', poloAtivoIds: ['c1', 'c2'] } }];
+    const spec: ReportSpec = {
+      v: 1,
+      dataset: { table: 'processos', dimensions: [{ key: 'titulo', path: 'titulo' }], measures: [{ key: 'qtd', op: 'count' }] },
+      shape: { kind: 'summary', groupBy: [{ dimension: 'titulo' }], values: ['qtd'] },
+      presentation: { prompts: [{ key: 'polo', path: 'poloAtivoIds', op: 'eq' }] },
+    };
+    const { value, repo } = await run(spec, { polo: ['c2'] }, processos);
+    expect(repo.calls[0].filters).toEqual([]);
+    expect(value.totals?.values.qtd).toBe(1);
   });
 });

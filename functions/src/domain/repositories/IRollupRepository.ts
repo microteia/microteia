@@ -52,6 +52,10 @@ export interface RollupGroupRow {
   values: Record<string, unknown>;
 }
 
+export type RollupGroupFilter =
+  | { path: string; value: string | number | boolean; op?: '==' }
+  | { path: string; value: ReadonlyArray<string | number | boolean>; op: 'in' };
+
 /**
  * A LEITURA dos grupos, para o relatório. Separada da escrita porque quem lê é outro caminho (o executor
  * do relatório), e nada ali pode mexer no razão.
@@ -67,7 +71,8 @@ export interface IRollupReader {
       collection: string;
       rollup: string;
       signatureHash: string;
-      filters: ReadonlyArray<{ path: string; value: string | number | boolean }>;
+      /** `in` pergunta por uma entre até 30 chaves (#86); ausente = igualdade. */
+      filters: ReadonlyArray<RollupGroupFilter>;
       limit: number;
     },
   ) => Promise<RollupGroupRow[]>;
