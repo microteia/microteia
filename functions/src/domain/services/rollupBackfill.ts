@@ -125,7 +125,9 @@ const recordsRound = async (
     if (leftOut) result.truncated += 1;
   }
 
-  for (const rollup of pending) {
+  // Os rollups correm juntos, e os lotes de cada um em sequência (#104): com dez rollups, a página seriam
+  // trinta transações em fila, perto do prazo da rodada. Rollups diferentes não gravam documento em comum.
+  await Promise.all(pending.map(async (rollup) => {
     const target = rollupLedgerTarget(collection, rollup);
     for (const chunk of chunksOf(records.map((record) => record.id), ROLLUP_LEDGER_CHUNK)) {
       try {
@@ -137,7 +139,7 @@ const recordsRound = async (
         deps.logger?.warn(`Razão do rollup ${collection}#${rollup.name} falhou a partir de ${chunk[0]}: ${String(error)}`);
       }
     }
-  }
+  }));
 
   result.processed = records.length;
   result.nextCursor = records.length < ROLLUP_BACKFILL_PAGE_SIZE

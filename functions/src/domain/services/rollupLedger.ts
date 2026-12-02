@@ -193,11 +193,16 @@ export const updateRollupsForRecordChange = async (
   deps: RollupLedgerDeps,
 ): Promise<number> => {
   const ctx = await deps.screenProvider.getSchemaContext(tenantId);
-  let applied = 0;
-  for (const rollup of ctx.screens.get(collection)?.rollups ?? []) {
-    if (rollupGroupsToRecount(rollup, before, after).length === 0) continue;
-    await applyRollupLedger(deps.rollupRepository, tenantId, rollupLedgerTarget(collection, rollup), [recordId]);
-    applied += 1;
-  }
-  return applied;
+  const touched = (ctx.screens.get(collection)?.rollups ?? [])
+    .filter((rollup) => rollupGroupsToRecount(rollup, before, after).length > 0);
+  // Uma transação por rollup, TODAS ao mesmo tempo (#104). Em série, o tempo de uma gravação crescia com o
+  // número de rollups da tela — e numa rajada era esse tempo, multiplicado, que empurrava as entregas para
+  // o abandono. Numa transação só, o grupo disputado de um rollup faria refazer todos os outros: cada uma
+  // lê e grava documentos só dela, e a disputa fica onde está.
+  const results = await Promise.allSettled(touched.map((rollup) =>
+    applyRollupLedger(deps.rollupRepository, tenantId, rollupLedgerTarget(collection, rollup), [recordId])));
+  // As que deram certo ficam: o `retry` refaz a entrega inteira, e o razão já igual ao registro não muda nada.
+  const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  return touched.length;
 };

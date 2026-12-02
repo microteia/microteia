@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import { fieldCollisionIssues, installCollisionIssues, prefixChangeIssue, rollupCollisionIssues } from './installCollisions';
+import { ROLLUP_MAX_PER_SCREEN } from '../../schema/rollupSpec';
 
 const pkg = (overrides: Partial<MarketplacePlugin> = {}, dependencies?: Record<string, string>): MarketplacePlugin => ({
   summary: 'S',
@@ -154,23 +155,36 @@ describe('rollupCollisionIssues — a lista de rollups da tela tem mais de um au
     ]);
   });
 
+  // A tela já com uma vaga só: o dono ocupa todas menos duas, e outra extensão uma.
+  const almostFull = [
+    ...Array.from({ length: ROLLUP_MAX_PER_SCREEN - 2 }, (_, i) => ({ name: `o${i}` })),
+    { name: 'pis', ownerPluginId: 'com.other' },
+  ];
+
   it('o teto é da TELA, somados todos os autores, e a frase lista quem ocupa as vagas', () => {
-    const screens = [target([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd', ownerPluginId: 'com.other' }])];
-    expect(rollupCollisionIssues(patcher('x', 'y'), screens)).toEqual([{
+    expect(rollupCollisionIssues(patcher('x', 'y'), [target(almostFull)])).toEqual([{
       message: '@core.marketplace/install.rollup-limit',
-      messageParams: { screen: 'itens_2', count: '6', max: '5', rollups: 'a, b, c, d (com.other)' },
+      messageParams: {
+        screen: 'itens_2',
+        count: String(ROLLUP_MAX_PER_SCREEN + 1),
+        max: String(ROLLUP_MAX_PER_SCREEN),
+        rollups: [...almostFull.slice(0, -1).map((one) => one.name), 'pis (com.other)'].join(', '),
+      },
     }]);
-    expect(rollupCollisionIssues(patcher('x'), screens)).toEqual([]);
+    expect(rollupCollisionIssues(patcher('x'), [target(almostFull)])).toEqual([]);
   });
 
   it('os rollups desta mesma extensão não contam contra ela: a versão nova os substitui', () => {
-    const screens = [target([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'x', ownerPluginId: 'com.acme.x' }, { name: 'y', ownerPluginId: 'com.acme.x' }])];
+    const screens = [target([...almostFull.slice(0, -1), { name: 'x', ownerPluginId: 'com.acme.x' }, { name: 'y', ownerPluginId: 'com.acme.x' }])];
     expect(rollupCollisionIssues(patcher('x', 'y'), screens)).toEqual([]);
   });
 
   it('a atualização do DONO confere a declaração dele contra os de complemento', () => {
     const owner = pkg({
-      screens: [{ ...screen('itens', 'src-itens'), rollups: [rollup('a'), rollup('asm'), rollup('c'), rollup('d'), rollup('e')] }],
+      screens: [{
+        ...screen('itens', 'src-itens'),
+        rollups: [rollup('asm'), ...Array.from({ length: ROLLUP_MAX_PER_SCREEN - 1 }, (_, i) => rollup(`o${i}`))],
+      }],
     });
     const screens = [{ ...target([{ name: 'a' }, { name: 'asm', ownerPluginId: 'com.other' }]), ownerPluginIds: ['com.acme.x'] }];
     expect(rollupCollisionIssues(owner, screens).map((issue) => issue.message)).toEqual([

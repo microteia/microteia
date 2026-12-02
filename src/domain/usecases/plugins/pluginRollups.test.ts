@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { PATCHED_ROLLUPS_SINCE_KERNEL, ROLLUPS_SINCE_KERNEL } from '../../schema/rollupSpec';
+import {
+  PATCHED_ROLLUPS_SINCE_KERNEL,
+  ROLLUP_LEGACY_MAX_PER_SCREEN,
+  ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
+  ROLLUPS_SINCE_KERNEL,
+} from '../../schema/rollupSpec';
 import type { RollupSpec } from '../../schema/rollupSpec';
 import { packageRollupIssues } from './pluginRollups';
 import { packageIssues } from './pluginReferences';
@@ -92,6 +97,27 @@ describe('rollups num complemento de tela (#104)', () => {
       message: '@core.marketplace/issue.rollup.owner',
       messageParams: { where: 'screens[0].rollups[0]' },
     }]);
+  });
+});
+
+describe('o teto maior por tela (#104)', () => {
+  const wide = Array.from({ length: ROLLUP_LEGACY_MAX_PER_SCREEN + 1 }, (_, i) => ({ ...byAccount[0], name: `r${i}` }));
+
+  it('mais rollups que o teto antigo exigem o kernel que os mantém todos', () => {
+    expect(packageRollupIssues(pkg(wide, `^${ROLLUPS_SINCE_KERNEL}`))).toEqual([{
+      message: '@core.marketplace/issue.rollup.limit-kernel',
+      messageParams: {
+        screen: 'lines',
+        count: String(ROLLUP_LEGACY_MAX_PER_SCREEN + 1),
+        legacy: String(ROLLUP_LEGACY_MAX_PER_SCREEN),
+        minimum: ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
+      },
+    }]);
+    expect(packageRollupIssues(pkg(wide, `^${ROLLUP_WIDER_LIMIT_SINCE_KERNEL}`))).toEqual([]);
+  });
+
+  it('até o teto antigo, o kernel dos rollups basta', () => {
+    expect(packageRollupIssues(pkg(wide.slice(0, ROLLUP_LEGACY_MAX_PER_SCREEN)))).toEqual([]);
   });
 });
 

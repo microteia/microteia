@@ -57,11 +57,24 @@ export const ROLLUP_BACKFILL_COLLECTION = 'rollup_backfills';
 
 /**
  * O teto vale para a TELA, somados os rollups do dono, os do escritório e os que outras extensões
- * acrescentam por complemento (#104): cada um custa, por gravação de registro que o afeta, uma transação
- * do razão. A instalação confere a soma (`rollupCollisionIssues`), porque o pacote sozinho não sabe
- * o que mais o escritório instalou.
+ * acrescentam por complemento (#104). A instalação confere a soma (`rollupCollisionIssues`), porque o pacote
+ * sozinho não sabe o que mais o escritório instalou.
+ *
+ * O custo que ele limita: cada rollup que uma gravação de registro afeta é UMA transação do razão (lê o
+ * registro, a contribuição e até dois grupos; grava a contribuição e até dois grupos). Elas correm em
+ * paralelo, então o tempo de uma gravação não cresce com o número de rollups — mas as leituras e gravações
+ * cobradas crescem, e o grupo mais disputado de cada rollup faz fila sozinho. Medido em dev com a rajada
+ * da #62 (300 registros no mesmo grupo de todos os rollups): ver o `ARCHITECTURE.md`.
+ *
+ * Era 5 até o kernel `ROLLUP_WIDER_LIMIT_SINCE_KERNEL`, quando o razão ainda corria em série.
  */
-export const ROLLUP_MAX_PER_SCREEN = 5;
+export const ROLLUP_MAX_PER_SCREEN = 10;
+
+/** O teto dos kernels anteriores a `ROLLUP_WIDER_LIMIT_SINCE_KERNEL`, que descartam o que passa dele. */
+export const ROLLUP_LEGACY_MAX_PER_SCREEN = 5;
+
+/** O primeiro kernel que mantém mais de `ROLLUP_LEGACY_MAX_PER_SCREEN` rollups numa tela. */
+export const ROLLUP_WIDER_LIMIT_SINCE_KERNEL = '2.159.0';
 
 /**
  * O primeiro kernel que aplica os rollups de um COMPLEMENTO de tela (`screenPatches[].rollups`, #104). Um

@@ -131,3 +131,48 @@ describe('a identidade', () => {
     expect(rollupGroupId(target, ['5', 'x'])).not.toBe(rollupGroupId(target, [5, 'x']));
   });
 });
+
+describe('vários rollups na mesma gravação (#104)', () => {
+  const byAccount: RollupSpec = { name: 'by-account', groupBy: ['account'], measures: [{ key: 'debit', op: 'sum', field: 'debit' }] };
+  const twoRollups: SchemaScreen[] = [{ ...screens[0], rollups: [byMonth, byAccount] }];
+
+  const setup = (failOn: Set<string>) => {
+    const records = new Map<string, Record<string, unknown>>();
+    const fake = fakeRollupRepository(records);
+    const started: string[] = [];
+    const repository = {
+      ...fake.repository,
+      applyLedger: async (...args: Parameters<typeof fake.repository.applyLedger>) => {
+        started.push(args[1].rollup.name);
+        // Cede a vez antes de gravar: em série, o segundo só começaria depois de o primeiro terminar.
+        await Promise.resolve();
+        expect(started).toHaveLength(2);
+        if (failOn.has(args[1].rollup.name)) throw new Error(`falhou ${args[1].rollup.name}`);
+        return fake.repository.applyLedger(...args);
+      },
+    };
+    return { records, fake, deps: { screenProvider: fakeScreenProvider(twoRollups), rollupRepository: repository } };
+  };
+
+  it('as transações correm juntas, e o número de rollups tocados volta', async () => {
+    const h = setup(new Set());
+    h.records.set('a', line('2026-03', 10));
+    expect(await updateRollupsForRecordChange('t1', 'lines', 'a', null, line('2026-03', 10), h.deps)).toBe(2);
+    expect(h.fake.groupsOf('by-account')['1.1']).toEqual({ debit: 10, count: 1 });
+    expect(h.fake.groupsOf('by-month')['1.1|2026-03']).toEqual({ debit: 10, lines: 1, count: 1 });
+  });
+
+  it('a falha de um não desfaz o outro e sobe para o retry, que só completa o que faltou', async () => {
+    const failing = setup(new Set(['by-month']));
+    failing.records.set('a', line('2026-03', 10));
+    await expect(updateRollupsForRecordChange('t1', 'lines', 'a', null, line('2026-03', 10), failing.deps))
+      .rejects.toThrow('falhou by-month');
+    expect(failing.fake.groupsOf('by-account')['1.1']).toEqual({ debit: 10, count: 1 });
+    expect(failing.fake.groupsOf('by-month')).toEqual({});
+
+    const retry = { ...failing.deps, rollupRepository: failing.fake.repository };
+    await updateRollupsForRecordChange('t1', 'lines', 'a', null, line('2026-03', 10), retry);
+    expect(failing.fake.groupsOf('by-account')['1.1']).toEqual({ debit: 10, count: 1 });
+    expect(failing.fake.groupsOf('by-month')['1.1|2026-03']).toEqual({ debit: 10, lines: 1, count: 1 });
+  });
+});

@@ -6892,6 +6892,28 @@ gravações no mesmo mês da mesma conta) fica mais lento: as transações fazem
 evento só decide SE vale abrir a transação — a gravação que não mexe em chave do grupo nem em campo medido
 não paga nada.
 
+**Quantos rollups por tela, e por quê (#104).** Cada rollup que uma gravação afeta é UMA transação (lê o
+registro, a contribuição e até dois grupos; grava a contribuição e até dois grupos), e elas correm em
+PARALELO (`updateRollupsForRecordChange`, `Promise.allSettled`) — numa transação só, o grupo disputado de um
+rollup faria refazer todos os outros. A falha de uma não desfaz as demais e sobe para o `retry`, que só
+completa o que faltou. O preenchimento faz o mesmo: rollups em paralelo, os lotes de cada um em sequência.
+Até o kernel `2.158.0` o razão corria em série e o teto era 5; desde o `2.159.0`
+(`ROLLUP_WIDER_LIMIT_SINCE_KERNEL`) é **10** (`ROLLUP_MAX_PER_SCREEN`), e o pacote que declara mais de 5 numa
+tela tem de exigir esse kernel (`issue.rollup.limit-kernel`) — um anterior manteria só os 5 primeiros.
+
+Medido em dev (02/12/2026), com a régua da #62 — 300 registros gravados por 12 escritores, TODOS no mesmo
+grupo de cada rollup (o pior caso: um grupo quente por rollup ao mesmo tempo):
+
+| Rollups | Gravações | Exato em | Entregas abortadas por disputa |
+|---|---|---|---|
+| 1 | 53 s | 59 s | 0 |
+| 10 | 75 s | 134 s | 301, refeitas pelo `retry` |
+
+Com 10, o número fecha exato um minuto depois da última gravação; o preço é a disputa nos grupos quentes,
+que aborta transações e devolve a entrega ao `retry` (refazer é seguro: o razão já igual ao registro não
+muda nada). O custo cobrado cresce com o número de rollups AFETADOS por gravação — ~4 leituras e ~3
+gravações cada —, e o armazenamento, com um documento de contribuição por registro e rollup.
+
 **As restrições saem do desenho:**
 
 | Restrição | Por quê |

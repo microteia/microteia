@@ -3,6 +3,7 @@ import {
   declaredRollupSignatures,
   patchedRollupsOf,
   readRollups,
+  ROLLUP_MAX_PER_SCREEN,
   rollupFieldInfoOf,
   rollupGroupFilters,
   rollupGroupOf,
@@ -180,10 +181,20 @@ describe('rollup de complemento (#104)', () => {
   });
 
   it('os de outros autores contam no teto da tela e tomam o nome', () => {
-    const others = [{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }];
+    const others = [{ name: 'a' }, ...Array.from({ length: ROLLUP_MAX_PER_SCREEN - 2 }, (_, i) => ({ name: `o${i}` }))];
     const issues = rollupIssues([trialBalance, { ...trialBalance, name: 'a' }], fields, 'rollups', { alongside: others });
     expect(issues.map((issue) => issue.code)).toEqual(['too-many', 'name-duplicate']);
     expect(rollupIssues([trialBalance], fields, 'rollups', { alongside: others })).toEqual([]);
+  });
+});
+
+describe('o teto da tela', () => {
+  const many = (n: number): RollupSpec[] => Array.from({ length: n }, (_, i) => ({ ...trialBalance, name: `r${i}` }));
+
+  it('a leitura mantém até o teto, e a validação recusa o que passa dele', () => {
+    expect(readRollups(many(ROLLUP_MAX_PER_SCREEN + 2), fields)).toHaveLength(ROLLUP_MAX_PER_SCREEN);
+    expect(codes(many(ROLLUP_MAX_PER_SCREEN))).toEqual([]);
+    expect(codes(many(ROLLUP_MAX_PER_SCREEN + 1))).toEqual(['too-many']);
   });
 });
 

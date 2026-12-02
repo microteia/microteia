@@ -70,6 +70,8 @@ import {
   ROLLUP_NUMERIC_FIELD_TYPES,
   ROLLUPS_SINCE_KERNEL,
   PATCHED_ROLLUPS_SINCE_KERNEL,
+  ROLLUP_LEGACY_MAX_PER_SCREEN,
+  ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
 } from '../../../domain/schema/rollupSpec';
 import { REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
@@ -2659,7 +2661,9 @@ What follows from groups that are values of the record, and what \`check\` refus
 - at most ${ROLLUP_MAX_PER_SCREEN} rollups per screen, each with a unique \`name\`. Changing a rollup (its
   keys, measures or conditions — not its label) counts it again from scratch; removing it deletes its groups.
   The limit is of the SCREEN, adding yours, the organization's and those other extensions add through
-  \`screenPatches\` (below): each rollup costs one transaction on every record write that touches it.
+  \`screenPatches\` (below): each rollup costs one transaction on every record write that touches it. Kernels
+  before ${ROLLUP_WIDER_LIMIT_SINCE_KERNEL} keep only ${ROLLUP_LEGACY_MAX_PER_SCREEN}: a screen that declares more needs
+  \`kernel: "^${ROLLUP_WIDER_LIMIT_SINCE_KERNEL}"\`, or \`check\` refuses it.
 
 A report reads it with \`dataset: { kind: 'rollup', table: '<collection>', rollup: '<name>' }\`: one row
 per group, already summed. Group and filter by the rollup's keys, and SUM its measures — a report \`count\`

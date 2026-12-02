@@ -1,6 +1,13 @@
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
-import { PATCHED_ROLLUPS_SINCE_KERNEL, ROLLUPS_SINCE_KERNEL, rollupFieldInfoOf, rollupIssues } from '../../schema/rollupSpec';
+import {
+  PATCHED_ROLLUPS_SINCE_KERNEL,
+  ROLLUP_LEGACY_MAX_PER_SCREEN,
+  ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
+  ROLLUPS_SINCE_KERNEL,
+  rollupFieldInfoOf,
+  rollupIssues,
+} from '../../schema/rollupSpec';
 import type { LocalizedIssue } from './pluginReferences';
 
 /**
@@ -19,6 +26,8 @@ import type { LocalizedIssue } from './pluginReferences';
 export const packageRollupIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => {
   const declaring = (pkg.screens ?? []).filter((screen) => Array.isArray(screen.rollups) && screen.rollups.length > 0);
   const patching = (pkg.screenPatches ?? []).filter((patch) => Array.isArray(patch.rollups) && patch.rollups.length > 0);
+  // Um kernel anterior ao teto maior manteria só os primeiros e descartaria o resto em silêncio.
+  const wide = (pkg.screens ?? []).find((screen) => (screen.rollups ?? []).length > ROLLUP_LEGACY_MAX_PER_SCREEN);
 
   const shape = [
     ...(pkg.screens ?? []).flatMap((screen, index) =>
@@ -38,11 +47,22 @@ export const packageRollupIssues = (pkg: MarketplacePlugin): LocalizedIssue[] =>
       (patch.rollups ?? []).flatMap((rollup, at) => (rollup?.ownerPluginId !== undefined ? [`screenPatches[${index}].rollups[${at}]`] : []))),
   ].map((where) => ({ message: '@core.marketplace/issue.rollup.owner', messageParams: { where } }));
 
-  const kernel = [
+  const kernel: LocalizedIssue[] = [
     ...(declaring.length > 0 && !rangeExcludesBelow(pkg.manifest.kernel ?? '', ROLLUPS_SINCE_KERNEL)
       ? [{
         message: '@core.marketplace/issue.rollup.kernel',
         messageParams: { screen: declaring[0].key, minimum: ROLLUPS_SINCE_KERNEL },
+      }]
+      : []),
+    ...(wide && !rangeExcludesBelow(pkg.manifest.kernel ?? '', ROLLUP_WIDER_LIMIT_SINCE_KERNEL)
+      ? [{
+        message: '@core.marketplace/issue.rollup.limit-kernel',
+        messageParams: {
+          screen: wide.key,
+          count: String((wide.rollups ?? []).length),
+          legacy: String(ROLLUP_LEGACY_MAX_PER_SCREEN),
+          minimum: ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
+        },
       }]
       : []),
     ...(patching.length > 0 && !rangeExcludesBelow(pkg.manifest.kernel ?? '', PATCHED_ROLLUPS_SINCE_KERNEL)
