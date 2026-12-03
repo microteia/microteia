@@ -15,6 +15,7 @@ import type { CreatedAtStamp } from '../../domain/services/recordCreatedAt';
 import { isOfficeMember, requirePermission } from './shared/requirePermission';
 import { searchVisibleRecordIds } from '../../domain/services/recordSearchQuery';
 import { collectionPermissionId } from '../../domain/schema/access/permission';
+import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 
 const REGION = 'southamerica-east1';
 
@@ -120,14 +121,10 @@ export const runRecordSearchJob = onDocumentWritten(
  * todos passam por aqui.
  */
 export const reconcileRecordSearchOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
-    try {
-      await reconcileRecordSearchForTenant(tenantId, getDI().getRecordSearchDeps());
-    } catch (error) {
-      console.error(`[record-search] Falha ao conferir a busca de ${tenantId}:`, error);
-    }
+    await runSchemaChangeReconciler('record-search', tenantId, event.time, () => reconcileRecordSearchForTenant(tenantId, getDI().getRecordSearchDeps()));
   },
 );
 

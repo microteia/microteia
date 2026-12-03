@@ -10,6 +10,7 @@ import {
 } from '../../domain/services/recordKeyAdoption';
 import { getWorkflowEventPrefix } from '../../domain/services/workflowEventEntities';
 import { isOfficeMember } from './shared/requirePermission';
+import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 
 const REGION = 'southamerica-east1';
 
@@ -21,14 +22,10 @@ const MAX_EVENT_AGE_MS = 15 * 60_000;
  * MCP e o Console declaram uma chave por caminhos diferentes, e todos gravam `screenDefinitions`.
  */
 export const reconcileRecordKeysOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
-    try {
-      await reconcileRecordKeyAdoptions(tenantId, getDI().getRecordKeyAdoptionDeps());
-    } catch (error) {
-      console.error(`[record-key-adoption] Falha ao conferir as chaves de ${tenantId}:`, error);
-    }
+    await runSchemaChangeReconciler('record-key-adoption', tenantId, event.time, () => reconcileRecordKeyAdoptions(tenantId, getDI().getRecordKeyAdoptionDeps()));
   },
 );
 

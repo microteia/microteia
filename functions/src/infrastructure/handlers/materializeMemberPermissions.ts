@@ -4,6 +4,7 @@ import type { DocumentSnapshot } from 'firebase-admin/firestore';
 import { getDI } from '../di/container';
 import { planDefinitionOf, planStamp } from '../../domain/schema/plans';
 import { defaultExtensionsOnboardingOf } from '../../domain/schema/plugin/defaultExtensions';
+import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 
 const REGION = 'southamerica-east1';
 
@@ -62,16 +63,18 @@ export const materializePermissionsOnRoleChange = onDocumentWritten(
  * que o administrador marcou, e o que ele arrasta é recomposto no dia em que a declaração mudar.
  */
 export const materializePermissionsOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event: WriteEvent) => {
-    await rebuild(event.params.tenantId);
+    const { tenantId } = event.params;
+    await runSchemaChangeReconciler('permissions', tenantId, event.time, () => rebuild(tenantId));
   },
 );
 
 export const materializePermissionsOnExtensionChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/installed_extensions/{extensionId}', region: REGION },
+  { document: 'tenants/{tenantId}/installed_extensions/{extensionId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event: WriteEvent) => {
-    await rebuild(event.params.tenantId);
+    const { tenantId } = event.params;
+    await runSchemaChangeReconciler('permissions', tenantId, event.time, () => rebuild(tenantId));
   },
 );
 

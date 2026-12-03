@@ -4,6 +4,7 @@ import { getWorkflowEventPrefix } from '../../domain/services/workflowEventEntit
 import { ledgerIgnoresWrite, updateRollupsForRecordChange } from '../../domain/services/rollupLedger';
 import { reconcileRollupBackfills, runRollupBackfillRound } from '../../domain/services/rollupBackfill';
 import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
+import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 
 const REGION = 'southamerica-east1';
 
@@ -47,14 +48,10 @@ export const updateRollupsOnRecordChange = onDocumentWritten(
 
 /** A porta automática: toda gravação de tela confere declarado × preenchido, como a dos agregados. */
 export const reconcileRollupsOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
-    try {
-      await reconcileRollupBackfills(tenantId, getDI().getRollupBackfillDeps());
-    } catch (error) {
-      console.error(`[rollup-backfill] Falha ao conferir os rollups de ${tenantId}:`, error);
-    }
+    await runSchemaChangeReconciler('rollup-backfill', tenantId, event.time, () => reconcileRollupBackfills(tenantId, getDI().getRollupBackfillDeps()));
   },
 );
 

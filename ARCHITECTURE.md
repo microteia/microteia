@@ -9035,6 +9035,21 @@ no log (fim da falha silenciosa); documento inexistente materializa `{ id }`. O 
 registra a `SCHEMA_VERSION` usada na hidratação. Profundidade além do limite é rejeitada no
 plano e também protegida no editor.
 
+**As conferências da declaração rodam uma por instância e são reentregues (#106).** Os gatilhos que,
+a cada gravação de tela ou de extensão instalada, RELEEM o escritório inteiro pelo
+`getFreshSchemaContext` — `reconcileVisibilityRootsOnScreenChange`, `reconcileRecordSearchOnScreenChange`,
+`reconcileAggregatesOnScreenChange`, `reconcileRollupsOnScreenChange`,
+`reconcileRecordKeysOnScreenChange` e `materializePermissionsOn{Screen,Extension}Change` — usam
+`SCHEMA_CHANGE_TRIGGER_OPTIONS` (`concurrency: 1`, `retry: true`) e `runSchemaChangeReconciler`, que
+relança a falha e descarta a entrega com mais de 15 min. Com a concorrência padrão (até 80 eventos por
+instância), uma atualização de três pacotes juntava dez execuções numa instância de 256 MiB, cada uma com
+a sua cópia das telas e dos pacotes; a instância caía antes de qualquer `catch`, e o evento perdido deixava
+a cadeia de visibilidade errada até a reinstalação. No microteia-dev, 12 telas de 300 campos com quatro
+pacotes de ~550 KB numa rajada derrubavam as 12 execuções de cada gatilho; com as opções, as 12 terminam.
+A reentrega só é segura porque toda conferência compara o declarado com o aplicado e grava a diferença —
+gatilho novo dessa família entra nas opções e em `schemaChangeTrigger.test.ts`, e precisa da mesma
+propriedade.
+
 ### Publicação automática de eventos
 
 Nenhum módulo de domínio chama `publishEvent()` diretamente. Em vez disso, a Cloud Function

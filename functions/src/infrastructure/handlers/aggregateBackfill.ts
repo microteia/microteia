@@ -6,6 +6,7 @@ import type { AggregateBackfillPlan } from '../../domain/schema/aggregateBackfil
 import { reconcileAggregateBackfills, runAggregateBackfillRound } from '../../domain/services/aggregateBackfill';
 import { reconcileRollupBackfills } from '../../domain/services/rollupBackfill';
 import { isOfficeMember } from './shared/requirePermission';
+import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 
 const REGION = 'southamerica-east1';
 
@@ -22,14 +23,10 @@ const MAX_EVENT_AGE_MS = 15 * 60_000;
  * e todos passam por aqui.
  */
 export const reconcileAggregatesOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
-    try {
-      await reconcileAggregateBackfills(tenantId, getDI().getAggregateBackfillDeps());
-    } catch (error) {
-      console.error(`[aggregate-backfill] Falha ao conferir os agregados de ${tenantId}:`, error);
-    }
+    await runSchemaChangeReconciler('aggregate-backfill', tenantId, event.time, () => reconcileAggregateBackfills(tenantId, getDI().getAggregateBackfillDeps()));
   },
 );
 

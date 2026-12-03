@@ -2,6 +2,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { getDI } from '../di/container';
 import { VISIBILITY_ROOT_JOBS_COLLECTION } from '../../domain/schema/memberVisibility';
 import { reconcileVisibilityRoots, runVisibilityRootRound } from '../../domain/services/visibilityRootBackfill';
+import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 
 const REGION = 'southamerica-east1';
 
@@ -14,14 +15,10 @@ const MAX_EVENT_AGE_MS = 15 * 60_000;
  * instalação — a extensão, o Form Design e o Console mudam a tela por caminhos diferentes.
  */
 export const reconcileVisibilityRootsOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
-    try {
-      await reconcileVisibilityRoots(tenantId, getDI().getVisibilityRootDeps());
-    } catch (error) {
-      console.error(`[visibility-root] Falha ao conferir ${tenantId}:`, error);
-    }
+    await runSchemaChangeReconciler('visibility-root', tenantId, event.time, () => reconcileVisibilityRoots(tenantId, getDI().getVisibilityRootDeps()));
   },
 );
 
