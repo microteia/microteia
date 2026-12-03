@@ -9074,9 +9074,8 @@ dados de antes e depois), e repeti-la é seguro por um de três caminhos (`share
 `runRetriedEvent` relança a falha (é o que pede a reentrega) e descarta a entrega com mais de 15 min
 (`RETRIED_EVENT_MAX_AGE_MS`); a auditoria registra nesse ponto a linha de erro, uma vez, e não a cada
 tentativa. `retriedEvent.test.ts` carrega os exports de `functions/src/index.ts` e reprova a function de
-evento que não é reentregue nem está em `NOT_RETRIED` com a razão por escrito — a automação que roda
-(efeito fora do Firebase; ver #110), a chamada HTTP (a retentativa é da fila, com a reserva que vence),
-e os agendamentos, cujo próximo disparo recupera.
+evento que não é reentregue nem está em `NOT_RETRIED` com a razão por escrito — a chamada HTTP (a
+retentativa é da fila, com a reserva que vence) e os agendamentos, cujo próximo disparo recupera.
 
 Dois casos em que repetir o efeito NÃO basta, e a reentrega precisa saber o que a tentativa anterior fez:
 
@@ -9088,6 +9087,16 @@ Dois casos em que repetir o efeito NÃO basta, e a reentrega precisa saber o que
   `provisioning: 'pending'` e só tira a marca no fim. A reentrega que acha a marca retoma: reaproveita o
   escritório de que a conta já é dona (`findOwnedTenantId`) e só põe o dono dentro se ele ainda não está.
   Sem a marca, a conta criada antes da queda parecia pronta, e ficava sem escritório.
+- **O barramento de automação** (`onWorkflowEventCreated`, #110) roda as automações de um evento em
+  sequência, numa invocação só. Cada execução tem identidade fixa, `<evento>--<automação>`
+  (`eventExecutionId`), e é RESERVADA na admissão com `create()` (`claimRunning`): a reentrega — e a
+  entrega dupla, que o Firestore faz mesmo sem `retry` e antes rodava tudo duas vezes — acha a reservada e
+  a pula (`WorkflowRun.duplicate`, que não é gravada). A falha ANTES da reserva (ler os registros, buscar
+  as automações) é relançada e pede a reentrega; a falha DEPOIS é da automação, fica no histórico dela e
+  não volta. A execução que caiu NO MEIO não roda de novo — os passos podem ter tido efeito fora do
+  Firebase, e retomar do último passo exigiria gravar cada um e uma chave de idempotência em cada passo
+  com efeito externo: ela fica `RUNNING` e o relógio a fecha como interrompida (`closeAbandoned`). As
+  execuções antigas, com UUID, continuam válidas: quem procura por evento lê o campo `eventId`.
 
 ### Publicação automática de eventos
 

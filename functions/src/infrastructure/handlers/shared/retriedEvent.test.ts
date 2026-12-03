@@ -22,7 +22,6 @@ const endpointOf = (handler: unknown): Endpoint | undefined =>
  * com a razão por escrito.
  */
 const NOT_RETRIED: Record<string, string> = {
-  onWorkflowEventCreated: 'runs the automation: a redelivery could repeat steps with side effects outside Firebase; needs one run per event and automation first (#110)',
   onHttpDispatchWritten: 'the queue owns the retry, with its own interval and ceiling: a delivery that dies leaves its reservation to expire, and the clock puts the request back in the queue',
   installDefaultExtensions: 'the step locks, installs and records the outcome; a crash is resumed by the lock timeout and the sign-in gate, and a blind redelivery would install in parallel',
   materializePermissionsOnPlanChange: 'loops over every office on the plan; a member whose plan fingerprint diverges asks for the rebuild from the browser (syncTenantPermissions)',

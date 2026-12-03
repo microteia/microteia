@@ -245,6 +245,33 @@ describe('FirebaseWorkflowExecutionRepository — execução interrompida (#6)',
     return { db, writes, filters };
   };
 
+  it('claimRunning reserva com create: a segunda entrega do mesmo evento acha a execução e devolve false (#110)', async () => {
+    const created: string[] = [];
+    const db = {
+      collection: (name: string) => ({
+        doc: (tenant: string) => ({
+          collection: (sub: string) => ({
+            doc: (id: string) => ({
+              create: async () => {
+                const path = `${name}/${tenant}/${sub}/${id}`;
+                if (created.includes(path)) throw Object.assign(new Error('exists'), { code: 6 });
+                created.push(path);
+              },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as Firestore;
+    const repo = new FirebaseWorkflowExecutionRepository(db);
+    const execution = {
+      id: 'ev-1--wf', tenantId: 't1', workflowDefinitionId: 'wf', eventId: 'ev-1', status: 'RUNNING' as const, startedAt: at, logs: [], outputs: {},
+    };
+
+    expect(await repo.claimRunning(execution)).toBe(true);
+    expect(await repo.claimRunning(execution)).toBe(false);
+    expect(created).toEqual(['tenants/t1/workflow_executions/ev-1--wf']);
+  });
+
   it('markRunning grava só o resumo, RUNNING e sem fim — o detalhe vem no desfecho', async () => {
     const { db, writes } = makeSweepDb([]);
     await new FirebaseWorkflowExecutionRepository(db).markRunning({

@@ -15,6 +15,9 @@ export type RunWorkflowsForEventUseCase = {
    * `actor` é a pessoa que publicou o evento — `runWorkflow`, `run_workflow` ou um `call-workflow` que
    * não espera —, sem permissões. Ausente nos gatilhos de gravação (`.saved`/`.deleted`): ali a
    * automação é consequência de um documento ter mudado, não o gesto de alguém.
+   *
+   * Rejeita só quando nada foi feito ainda: a busca das automações falhou, ou uma delas falhou antes de
+   * ser reservada. É o que pede a reentrega do evento; a falha de uma automação que já rodou, não.
    */
   execute: (event: WorkflowEvent, actor?: WorkflowActor, run?: RunWorkflowsForEventRun) => Promise<void>;
 };
@@ -38,6 +41,14 @@ export type DeactivatedPluginIds = (tenantId: string) => Promise<ReadonlySet<str
 export type DateReachedOnSave = (event: WorkflowEvent, definitions: WorkflowDefinition[]) => Promise<unknown>;
 
 const SAVED_SUFFIX = '.saved';
+
+/**
+ * A execução de UMA automação por UM evento tem identidade fixa: a reentrega do evento — e a entrega
+ * dupla, que o Firestore faz mesmo sem `retry` — acha a execução reservada e não roda a automação de
+ * novo (#110). As execuções de antes, com UUID, continuam válidas: quem procura por evento lê o campo
+ * `eventId`, não o id do documento.
+ */
+export const eventExecutionId = (eventId: string, definitionId: string): string => `${eventId}--${definitionId}`;
 
 /**
  * Uma automação de extensão fica parada quando TODAS as donas dela estão desativadas: compartilhada,
@@ -114,7 +125,9 @@ export const makeRunWorkflowsForEventUseCase = (
 
     const hydrationCache = createHydrationCache();
     const runServices = run?.deadlineAt === undefined ? services : { ...services, deadlineAt: run.deadlineAt };
+    const unclaimed: unknown[] = [];
     for (const definition of definitions) {
+      let claimed = false;
       try {
         const execution = await hydrateAndRunWorkflow(definition, event, {
           registry,
@@ -123,8 +136,13 @@ export const makeRunWorkflowsForEventUseCase = (
           cache: hydrationCache,
           ...(actor ? { actor } : {}),
           suspendable: !!clockRepository,
-          onAdmitted: (started) => executionRepository.markRunning(started),
+          executionId: eventExecutionId(event.id, definition.id),
+          onAdmitted: async (started) => {
+            claimed = await executionRepository.claimRunning(started);
+            return claimed;
+          },
         });
+        if (execution.duplicate) continue;
         if (clockRepository) {
           await recordWorkflowRun(execution, { definition, event, ...(actor ? { actor } : {}) }, {
             executionRepository,
@@ -138,7 +156,12 @@ export const makeRunWorkflowsForEventUseCase = (
         services.logger.error(
           `Falha ao executar workflow "${definition.id}" para o evento "${event.name}": ${error instanceof Error ? error.message : String(error)}`,
         );
+        if (!claimed) unclaimed.push(error);
       }
     }
+    // A falha ANTES da reserva (ler os registros, a própria reserva) não deixou rastro nem efeito: a
+    // reentrega roda de novo só essas, porque as reservadas ela acha e pula. A falha DEPOIS é da
+    // automação, fica no histórico dela e não volta.
+    if (unclaimed.length > 0) throw unclaimed[0];
   },
 });

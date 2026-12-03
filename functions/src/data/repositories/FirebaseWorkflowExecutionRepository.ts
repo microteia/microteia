@@ -3,6 +3,7 @@ import type { DocumentData, DocumentReference, Firestore, QueryDocumentSnapshot 
 import type { IWorkflowExecutionRepository } from '../../domain/repositories/IWorkflowExecutionRepository';
 import type { IExecutionHistoryRetention, ExecutionHistoryPurge } from '../../domain/repositories/IExecutionHistoryRetention';
 import type { WorkflowExecution } from '../../domain/entities/Workflow';
+import { createOnce } from '../utils/createOnce';
 import {
   bareHistoryRecord,
   historyRecord,
@@ -59,6 +60,17 @@ const mapExecution = (tenantId: string, id: string, summary: DocumentData, detai
   };
 };
 
+const runningSummary = (execution: WorkflowExecution) => ({
+  schema: EXECUTION_HISTORY_SCHEMA,
+  workflowDefinitionId: execution.workflowDefinitionId,
+  eventId: execution.eventId,
+  status: 'RUNNING',
+  startedAt: Timestamp.fromDate(execution.startedAt),
+  finishedAt: null,
+  resumeAt: null,
+  actorId: execution.actorId ?? null,
+});
+
 export class FirebaseWorkflowExecutionRepository implements IWorkflowExecutionRepository, IExecutionHistoryRetention {
   constructor(private readonly db: Firestore) {}
 
@@ -82,16 +94,11 @@ export class FirebaseWorkflowExecutionRepository implements IWorkflowExecutionRe
   }
 
   async markRunning(execution: WorkflowExecution): Promise<void> {
-    await this.executionRef(execution.tenantId, execution.id).set({
-      schema: EXECUTION_HISTORY_SCHEMA,
-      workflowDefinitionId: execution.workflowDefinitionId,
-      eventId: execution.eventId,
-      status: 'RUNNING',
-      startedAt: Timestamp.fromDate(execution.startedAt),
-      finishedAt: null,
-      resumeAt: null,
-      actorId: execution.actorId ?? null,
-    });
+    await this.executionRef(execution.tenantId, execution.id).set(runningSummary(execution));
+  }
+
+  async claimRunning(execution: WorkflowExecution): Promise<boolean> {
+    return createOnce(this.executionRef(execution.tenantId, execution.id), runningSummary(execution));
   }
 
   /**

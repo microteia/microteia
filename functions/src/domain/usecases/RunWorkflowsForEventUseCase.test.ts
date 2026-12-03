@@ -46,6 +46,7 @@ const event = (overrides: Partial<WorkflowEvent>): WorkflowEvent => ({
 const setup = (definitions: WorkflowDefinition[], deactivated: string[] = []) => {
   const executed: string[] = [];
   const journal: string[] = [];
+  const claims = new Set<string>();
   const dateChecked: string[] = [];
   const queried: string[] = [];
   const definitionRepository: IWorkflowDefinitionRepository = {
@@ -65,10 +66,14 @@ const setup = (definitions: WorkflowDefinition[], deactivated: string[] = []) =>
       executed.push(execution.workflowDefinitionId);
       journal.push(`${execution.status}:${execution.id}`);
     },
-    markRunning: async (execution: WorkflowExecution) => {
+    markRunning: async () => undefined,
+    claimRunning: async (execution: WorkflowExecution) => {
+      if (claims.has(execution.id)) return false;
+      claims.add(execution.id);
       journal.push(`${execution.status}:${execution.id}`);
+      return true;
     },
-  } as IWorkflowExecutionRepository;
+  } as unknown as IWorkflowExecutionRepository;
   const useCase = makeRunWorkflowsForEventUseCase(
     definitionRepository,
     executionRepository,
@@ -199,3 +204,70 @@ describe('RunWorkflowsForEventUseCase — a execução nasce gravada (#6)', () =
     expect(finished).toBe(`SUCCESS:${started.slice('RUNNING:'.length)}`);
   });
 });
+
+/**
+ * O barramento é reentregue (#110): cada automação tem a execução reservada com identidade fixa, e a
+ * reentrega — ou a entrega dupla do Firestore — roda só o que não chegou a ser reservado.
+ */
+describe('RunWorkflowsForEventUseCase — reentrega sem rodar duas vezes (#110)', () => {
+  it('a execução tem a identidade do evento e da automação', async () => {
+    const { useCase, journal } = setup([definition({ id: 'a' })]);
+    await useCase.execute(event({ id: 'ev-1' }));
+    expect(journal).toEqual(['RUNNING:ev-1--a', 'SUCCESS:ev-1--a']);
+  });
+
+  it('a segunda entrega do mesmo evento acha as execuções reservadas e não roda nem grava nada', async () => {
+    const { useCase, executed } = setup([definition({ id: 'a' }), definition({ id: 'b' })]);
+    await useCase.execute(event({ id: 'ev-1' }));
+    await useCase.execute(event({ id: 'ev-1' }));
+    expect(executed).toEqual(['a', 'b']);
+  });
+
+  const failing = (opts: { beforeClaim?: string; afterClaim?: string }) => {
+    const claims = new Set<string>();
+    const failedOnce = new Set<string>();
+    const recorded: string[] = [];
+    const definitions = [definition({ id: 'a' }), definition({ id: 'b' }), definition({ id: 'c' })];
+    const definitionRepository = {
+      findEnabledByEvent: async () => definitions,
+    } as unknown as IWorkflowDefinitionRepository;
+    const hydrator = {
+      collectReferencedPaths: (one: WorkflowDefinition) => [one.id],
+      hydrate: async (raw: WorkflowEvent, paths: string[]) => {
+        if (paths[0] === opts.beforeClaim && !failedOnce.has(paths[0])) {
+          failedOnce.add(paths[0]);
+          throw new Error(`hidratação de ${paths[0]}`);
+        }
+        return raw;
+      },
+    } as unknown as WorkflowContextHydrator;
+    const executionRepository = {
+      claimRunning: async (execution: WorkflowExecution) => {
+        if (claims.has(execution.id)) return false;
+        claims.add(execution.id);
+        return true;
+      },
+      create: async (execution: WorkflowExecution) => {
+        if (execution.workflowDefinitionId === opts.afterClaim) throw new Error(`histórico de ${opts.afterClaim}`);
+        recorded.push(execution.workflowDefinitionId);
+      },
+    } as unknown as IWorkflowExecutionRepository;
+    const useCase = makeRunWorkflowsForEventUseCase(definitionRepository, executionRepository, registry, services, hydrator);
+    return { useCase, recorded };
+  };
+
+  it('a falha ANTES da reserva pede a reentrega, depois de rodar as outras; a reentrega roda só a que faltou', async () => {
+    const { useCase, recorded } = failing({ beforeClaim: 'b' });
+    await expect(useCase.execute(event({ id: 'ev-1' }))).rejects.toThrow('hidratação de b');
+    expect(recorded).toEqual(['a', 'c']);
+    await useCase.execute(event({ id: 'ev-1' }));
+    expect(recorded).toEqual(['a', 'c', 'b']);
+  });
+
+  it('a falha DEPOIS da reserva é da automação: não pede a reentrega', async () => {
+    const { useCase, recorded } = failing({ afterClaim: 'b' });
+    await expect(useCase.execute(event({ id: 'ev-1' }))).resolves.toBeUndefined();
+    expect(recorded).toEqual(['a', 'c']);
+  });
+});
+

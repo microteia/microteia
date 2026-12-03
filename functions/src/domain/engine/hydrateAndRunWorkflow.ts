@@ -21,6 +21,8 @@ export interface HydrateAndRunWorkflowDeps {
   suspendable?: boolean;
   /** Ver `RunWorkflowParams.onAdmitted`. */
   onAdmitted?: RunWorkflowParams['onAdmitted'];
+  /** Ver `RunWorkflowParams.executionId`. */
+  executionId?: string;
 }
 
 /**
@@ -81,5 +83,6 @@ export const hydrateAndRunWorkflow = async (
     ...(deps.actor ? { actor: deps.actor } : {}),
     ...(deps.suspendable ? { suspendable: true } : {}),
     ...(deps.onAdmitted ? { onAdmitted: deps.onAdmitted } : {}),
+    ...(deps.executionId ? { executionId: deps.executionId } : {}),
   });
 };

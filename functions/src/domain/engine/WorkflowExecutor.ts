@@ -70,7 +70,11 @@ const RETRY_BACKOFF_MS = 1000;
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-export type WorkflowRun = WorkflowExecution & { suspension?: WorkflowSuspension; skipped?: WorkflowSkip };
+/**
+ * `duplicate`: outra entrega do mesmo evento já reservou esta execução (`onAdmitted` devolveu `false`). Não
+ * rodou nada, e o chamador NÃO a grava — gravar sobrescreveria o histórico da que de fato rodou.
+ */
+export type WorkflowRun = WorkflowExecution & { suspension?: WorkflowSuspension; skipped?: WorkflowSkip; duplicate?: true };
 
 export interface RunWorkflowParams {
   definition: WorkflowDefinition;
@@ -87,12 +91,21 @@ export interface RunWorkflowParams {
   /** Continua uma execução que esperou, a partir do passo seguinte ao `delay`. */
   resume?: WorkflowResume;
   /**
+   * A identidade da execução NOVA, quando quem chama a deriva do que a disparou — o barramento usa o evento
+   * e a automação, e é isso que faz a reentrega achar a execução já reservada (#110). Sem ela, um UUID.
+   */
+  executionId?: string;
+  /**
    * Chamado quando a execução NOVA passou pela porta e vai rodar o primeiro passo. É o que deixa a porta
    * gravar a execução como `RUNNING` antes de qualquer efeito: o histórico só é escrito no fim, e uma
    * instância que a plataforma derruba no meio (memória, tempo) não deixava rastro nenhum — nem para
-   * quem gerencia, nem para o relógio fechá-la (ver `closeAbandoned`). Falhar aqui não impede a execução.
+   * quem gerencia, nem para o relógio fechá-la (ver `closeAbandoned`). Falhar aqui não impede a execução:
+   * entre perder a automação e arriscar rodá-la de novo numa reentrega, roda.
+   *
+   * Devolver `false` diz que a execução já estava reservada por outra entrega do mesmo evento: ela não roda,
+   * e volta marcada `duplicate`.
    */
-  onAdmitted?: (started: WorkflowExecution) => Promise<void>;
+  onAdmitted?: (started: WorkflowExecution) => Promise<void | boolean>;
 }
 
 export const runWorkflow = async ({
@@ -103,9 +116,10 @@ export const runWorkflow = async ({
   actor,
   suspendable,
   resume,
+  executionId: givenExecutionId,
   onAdmitted,
 }: RunWorkflowParams): Promise<WorkflowRun> => {
-  const executionId = resume?.executionId ?? crypto.randomUUID();
+  const executionId = resume?.executionId ?? givenExecutionId ?? crypto.randomUUID();
   const startedAt = resume?.startedAt ?? services.now();
   const logs: WorkflowExecutionLogEntry[] = [...(resume?.logs ?? [])];
   // O laço paginado de onde a execução volta: lido UMA vez, pelo próprio laço, na primeira passagem.
@@ -315,8 +329,9 @@ export const runWorkflow = async ({
   const { context } = admission;
   if (resume) log('INFO', '@core.automation/run.delay.resumed');
   if (!resume && onAdmitted) {
+    let admitted: void | boolean = true;
     try {
-      await onAdmitted({
+      admitted = await onAdmitted({
         id: executionId,
         tenantId: definition.tenantId,
         workflowDefinitionId: definition.id,
@@ -332,6 +347,7 @@ export const runWorkflow = async ({
         `Falha ao marcar a execução ${executionId} como em andamento: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+    if (admitted === false) return { ...finish('SUCCESS', {}), duplicate: true };
   }
 
   // Monta context.input a partir do flatten das saídas acumuladas (só Steps já executados) —

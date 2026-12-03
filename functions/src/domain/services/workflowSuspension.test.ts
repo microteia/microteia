@@ -90,6 +90,7 @@ const setup = (stored: WorkflowDefinition | null, deactivated: string[] = []) =>
         executions.set(execution.id, execution);
       },
       markRunning: async () => undefined,
+      claimRunning: async () => true,
       findById: async (_tenantId, id) => executions.get(id) ?? null,
       findByEventId: async () => [],
     },

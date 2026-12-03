@@ -7,6 +7,12 @@ export interface IWorkflowExecutionRepository {
    * que o substitui. É o rastro que sobra quando a plataforma derruba a instância no meio.
    */
   markRunning(execution: WorkflowExecution): Promise<void>;
+  /**
+   * O `markRunning` que RESERVA: grava só se a execução ainda não existe, e devolve `false` quando outra
+   * entrega do mesmo evento já a reservou. É o que deixa o barramento ser reentregue sem rodar uma
+   * automação duas vezes (#110).
+   */
+  claimRunning(execution: WorkflowExecution): Promise<boolean>;
   findById(tenantId: string, id: string): Promise<WorkflowExecution | null>;
   /**
    * As execuções que um evento disparou.

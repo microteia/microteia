@@ -1139,6 +1139,35 @@ describe('runWorkflow — onAdmitted (a execução nasce gravada, #6)', () => {
     expect(run.skipped).toBe('condition');
   });
 
+  it('a identidade dada por quem chama é a da execução, do começo ao desfecho (#110)', async () => {
+    const started: string[] = [];
+    const run = await runWorkflow({
+      definition: makeDefinition([recordStep('a')]),
+      event: makeEvent({}),
+      registry: makeRegistry([]),
+      services,
+      executionId: 'ev-1--wf',
+      onAdmitted: async (execution) => { started.push(execution.id); },
+    });
+
+    expect(started).toEqual(['ev-1--wf']);
+    expect(run.id).toBe('ev-1--wf');
+  });
+
+  it('a execução já reservada por outra entrega não roda passo nenhum e volta marcada `duplicate` (#110)', async () => {
+    const order: string[] = [];
+    const run = await runWorkflow({
+      definition: makeDefinition([recordStep('a')]),
+      event: makeEvent({}),
+      registry: makeRegistry(order),
+      services,
+      onAdmitted: async () => false,
+    });
+
+    expect(order).toEqual([]);
+    expect(run.duplicate).toBe(true);
+  });
+
   it('a falha ao gravar o começo não impede a execução', async () => {
     const order: string[] = [];
     const run = await runWorkflow({

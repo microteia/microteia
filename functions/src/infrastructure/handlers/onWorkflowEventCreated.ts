@@ -11,18 +11,23 @@ import {
   workflowDeadlineAt,
 } from '../../domain/schema/workflowBudget';
 import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
+import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 
 /**
  * Escuta a criação de documentos em `tenants/{tenantId}/workflow_events/{eventId}` — o Event
  * Bus do Workflow Engine. Qualquer módulo publica um evento gravando aqui (via
  * `publishEvent()`); esta function é a única assinante e nunca conhece quem publicou.
- * Modelada sobre o mesmo formato de `auditFlatEntityChange`: nunca deixa uma exceção escapar
- * da trigger, cada workflow tem seu próprio isolamento de falha.
+ * Cada workflow tem seu próprio isolamento de falha.
+ *
+ * Reentregue (#110). Cada automação do evento tem a execução reservada com identidade fixa
+ * (`eventExecutionId`), e a reentrega roda só as que não chegaram a ser reservadas — as que caíram antes
+ * de começar, e as seguintes à que derrubou a instância. A que caiu NO MEIO não roda de novo: os passos
+ * dela podem ter tido efeito fora do Firebase, e o relógio a fecha como interrompida (`closeAbandoned`).
  */
 export const onWorkflowEventCreated = onDocumentCreated(
   {
     document: 'tenants/{tenantId}/workflow_events/{eventId}',
-    region: 'southamerica-east1',
+    ...RETRIED_EVENT_OPTIONS,
     // O TETO, igual para todo escritório; quanto dele cada um usa é a configuração
     // `automation.budget.eventSeconds`. Ver `workflowBudget.ts`.
     timeoutSeconds: WORKFLOW_EVENT_TIMEOUT_CEILING_SECONDS,
@@ -33,6 +38,11 @@ export const onWorkflowEventCreated = onDocumentCreated(
     const { tenantId, eventId } = rawEvent.params;
     const snapshot = rawEvent.data;
     if (!snapshot) return;
+    if (isTooOldToRetry(rawEvent.time)) {
+      console.warn(`[workflow] Evento ${tenantId}/${eventId} descartado depois da janela de reentrega.`);
+      return;
+    }
+    const failures: unknown[] = [];
 
     try {
       const data = snapshot.data();
@@ -51,7 +61,8 @@ export const onWorkflowEventCreated = onDocumentCreated(
         deadlineAt: workflowDeadlineAt('event', startedAt, budget),
       });
     } catch (error) {
-      console.error(`[workflow] Falha ao processar evento ${tenantId}/${eventId}:`, error);
+      console.error(`[workflow] Falha ao processar evento ${tenantId}/${eventId}; ele será reentregue:`, error);
+      failures.push(error);
     }
 
     // Isolado do resto: uma automação que falhou acima não pode deixar parada para sempre a execução
@@ -71,7 +82,11 @@ export const onWorkflowEventCreated = onDocumentCreated(
         { clockRepository: clock.repository, services: getDI().getWorkflowServices(), resume },
       );
     } catch (error) {
-      console.error(`[workflow] Falha ao retomar esperas do evento ${tenantId}/${eventId}:`, error);
+      console.error(`[workflow] Falha ao retomar esperas do evento ${tenantId}/${eventId}; ele será reentregue:`, error);
+      failures.push(error);
     }
+    // A retomada reserva cada espera antes de continuá-la (`annotateResume`), então a reentrega não repete
+    // a que já voltou a rodar.
+    if (failures.length > 0) throw failures[0];
   },
 );
