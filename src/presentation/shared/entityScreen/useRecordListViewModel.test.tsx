@@ -235,6 +235,28 @@ describe('useRecordListViewModel — ordem declarada pela tela', () => {
   };
   const naAba = { parent: { entityKey: 'cases', fieldKeys: ['caseId'], recordId: 'p1' }, paginate: true };
 
+  // #75: a aba de filhos de um registro de outro container ficava vazia — a consulta seguia o container.
+  it('na aba do pai, a tela que herda dele pede a consulta na raiz do pai; a que não herda, como antes', () => {
+    // A declaração mora na tela DONA da coleção: aqui, a que não é visão sobre outra.
+    const { dataCollection: _bound, ...own } = definition();
+    void _bound;
+    state.definition = {
+      ...own,
+      memberVisibility: { userFields: [], inheritFrom: { field: 'caseId' }, rootField: 'caseId', rootCollection: 'cases' },
+    } as ScreenDefinition;
+    doPai();
+    listar(source(naAba));
+    expect(watchQueryStub).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: 'prazos', anyOf: [{ field: 'caseId', op: '==', value: 'p1' }] }),
+      { root: { collection: 'cases', id: 'p1' } },
+    );
+
+    watchQueryStub.mockClear();
+    state.definition = definition();
+    listar(source(naAba));
+    expect(watchQueryStub).toHaveBeenCalledWith(expect.objectContaining({ collection: 'deadlines' }));
+  });
+
   it('na aba do pai, os filhos saem na ordem declarada — e a consulta continua sendo a dos filhos', () => {
     state.definition = comVencimento([{ path: 'dueDate', dir: 'asc' }]);
     doPai();

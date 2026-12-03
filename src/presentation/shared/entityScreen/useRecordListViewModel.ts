@@ -2,6 +2,7 @@ import { useActionRunGate } from '../recordActions/useActionRunGate';
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useEnsureReferencedRecords } from '../useEnsureReferencedRecords';
 import { useServerRecordSearch } from '../useServerRecordSearch';
+import { useRecordRoot } from '../useRecordRoot';
 import { useRecordQuery } from '../../../stores/useRecordQuery';
 import { planRecordListQuery, RECORD_LIST_PAGE_SIZE, recordQueryHasMore } from '../../../domain/services/recordListQuery';
 import { listOrderComparator, readListOrder } from '../../../domain/schema/ui/listOrder';
@@ -345,7 +346,10 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
       : null),
     [definition, collection, allFields, tokenMap, pageLimit, parent, recordOrder, paginate],
   );
-  const listQuery = useRecordQuery(querySpec);
+  // A aba de filhos de um registro de outro container lê na raiz DELE (#75): o container de trabalho
+  // deixaria a lista vazia, e os filhos existem.
+  const parentRoot = useRecordRoot(parent?.entityKey, parent?.recordId, collection);
+  const listQuery = useRecordQuery(querySpec, parentRoot);
 
   // Sem consulta própria, a listagem pede a janela da coleção: sem a tela aberta, ela não é lida.
   const collectionDemand = useMemo(() => (collection && !querySpec ? [collection] : []), [collection, querySpec]);
@@ -410,7 +414,7 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
    */
   const searchText = tokenMap['search']?.[0] ?? '';
   const searchCollections = useMemo(() => (searchText.trim() ? [collection] : []), [searchText, collection]);
-  const serverSearch = useServerRecordSearch(searchText, searchCollections, RECORD_SEARCH_MAX_RESULTS);
+  const serverSearch = useServerRecordSearch(searchText, searchCollections, RECORD_SEARCH_MAX_RESULTS, parentRoot);
 
   const filteredRecords = useMemo(() => {
     const searchQ = searchText.toLowerCase();

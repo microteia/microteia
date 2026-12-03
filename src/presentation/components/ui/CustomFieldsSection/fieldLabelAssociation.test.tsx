@@ -28,6 +28,8 @@ vi.mock('../../../shared/useRecordResolver', () => ({ useRecordResolver: () => r
 const candidateOf = () => null;
 vi.mock('../../../shared/useOptionsFilterCandidate', () => ({ useOptionsFilterCandidate: () => candidateOf }));
 vi.mock('../../../shared/useOptionsFilterQueries', () => ({ useOptionsFilterQueries: () => undefined }));
+const outsideAnyRoot = { root: null, inRoot: () => true };
+vi.mock('../../../shared/useRecordRootPickers', () => ({ useRecordRootPickers: () => outsideAnyRoot }));
 const opener = () => null;
 vi.mock('../../../shared/useReferenceOpener', () => ({ useReferenceOpener: () => opener }));
 const resolveLabel = (value: string | null | undefined) => value ?? '';

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RecordContext } from './useRecords';
+import type { RecordQueryScope } from './useRecords';
+import { recordQueryKey } from './useRecordQuery';
 import { useTenant } from './useTenant';
 import { useAuth } from './useAuth';
 import { useScreenDefinitions } from './useScreenDefinitions';
@@ -16,11 +18,12 @@ import { makeCountRecordsUseCase } from '../domain/usecases/records/CountRecords
 import { makeSumRecordsUseCase } from '../domain/usecases/records/SumRecordsUseCase';
 import { screenDataCollection } from '../domain/services/screenDataCollection';
 import {
+  narrowFilterToRoot,
   readMemberVisibility,
   visibilityFilterFor,
   visibilityRootCollection,
 } from '../domain/schema/memberVisibility';
-import type { MemberVisibilityFilter, MemberVisibilityLookup, RecordReader } from '../domain/schema/memberVisibility';
+import type { MemberVisibilityFilter, MemberVisibilityLookup, RecordReader, VisibilityRootScope } from '../domain/schema/memberVisibility';
 import { UNRESTRICTED_PERMISSION, isUnrestricted } from '../domain/schema/access';
 import type { DeletionActor, EntityRecord, EntityRecordValues } from '../domain/entities';
 import type { RecordCountSpec, RecordQuerySpec } from '../domain/services/recordListQuery';
@@ -143,7 +146,11 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
    * Soltar espera `DEMAND_GRACE_MS`: trocar de aba e voltar não pode custar uma reassinatura.
    */
   const [demands, setDemands] = useState<Record<string, Record<string, number>>>({});
-  const [queryDemands, setQueryDemands] = useState<Record<string, { spec: Omit<RecordQuerySpec, 'limit'>; limits: Record<string, number> }>>({});
+  const [queryDemands, setQueryDemands] = useState<Record<string, {
+    spec: Omit<RecordQuerySpec, 'limit'>;
+    scope: RecordQueryScope | null;
+    limits: Record<string, number>;
+  }>>({});
   const demandSeq = useRef(0);
   const releaseTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
@@ -265,14 +272,14 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     { tenantId: null, byKey: {} },
   );
 
-  const watchQuery = useCallback((spec: RecordQuerySpec) => {
+  const watchQuery = useCallback((spec: RecordQuerySpec, scope?: RecordQueryScope) => {
     const { limit, ...base } = spec;
-    const key = JSON.stringify(base);
+    const key = recordQueryKey(spec, scope);
     demandSeq.current += 1;
     const token = String(demandSeq.current);
     setQueryDemands((prev) => ({
       ...prev,
-      [key]: { spec: base, limits: { ...(prev[key]?.limits ?? {}), [token]: limit } },
+      [key]: { spec: base, scope: scope ?? null, limits: { ...(prev[key]?.limits ?? {}), [token]: limit } },
     }));
     return () => {
       const timer = setTimeout(() => {
@@ -294,7 +301,7 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const queryKey = useMemo(() => JSON.stringify(
     Object.entries(queryDemands)
-      .map(([key, entry]) => [key, { ...entry.spec, limit: Math.max(...Object.values(entry.limits)) }] as const)
+      .map(([key, entry]) => [key, { spec: { ...entry.spec, limit: Math.max(...Object.values(entry.limits)) }, scope: entry.scope }] as const)
       .sort(([left], [right]) => (left < right ? -1 : 1)),
   ), [queryDemands]);
 
@@ -302,7 +309,7 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   useEffect(() => {
     const current = querySubscriptions.current;
-    const wanted = new Map(JSON.parse(queryKey) as [string, RecordQuerySpec][]);
+    const wanted = new Map(JSON.parse(queryKey) as [string, { spec: RecordQuerySpec; scope: RecordQueryScope | null }][]);
     for (const [key, subscription] of current) {
       if (!tenantId || !wanted.has(key)) {
         subscription.unsubscribe();
@@ -310,8 +317,15 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     }
     if (!tenantId) return;
-    for (const [key, spec] of wanted) {
-      const filter = visibleTo.get(spec.collection) ?? null;
+    for (const [key, { spec, scope }] of wanted) {
+      const base = visibleTo.get(spec.collection) ?? null;
+      const filter = narrowFilterToRoot(base, scope?.root);
+      // O pedido que só existe para alcançar outra raiz (#75) não duplica a janela quando ela já a alcança.
+      if (scope?.narrowedOnly && filter === base) {
+        current.get(key)?.unsubscribe();
+        current.delete(key);
+        continue;
+      }
       const signature = JSON.stringify([tenantId, spec.limit, filter, derivationRevision]);
       const existing = current.get(key);
       if (existing?.signature === signature) continue;
@@ -458,9 +472,9 @@ export const RecordStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return uc.sum.execute(tenantId, spec, field, visibleTo.get(spec.collection) ?? null);
   }, [tenantId, uc.sum, visibleTo]);
 
-  const searchRecords = useCallback(async (collection: string, text: string, max: number) => {
+  const searchRecords = useCallback(async (collection: string, text: string, max: number, root?: VisibilityRootScope | null) => {
     if (!tenantId) return [];
-    const filter = visibleTo.get(collection) ?? null;
+    const filter = narrowFilterToRoot(visibleTo.get(collection) ?? null, root);
     const found = await uc.search.execute(tenantId, collection, text, max, filter);
     // A busca do servidor responde por todas as raízes que a pessoa vê; o container de trabalho (um
     // filtro de raiz com uma só) estreita aqui, pelo carimbo que o registro traz.

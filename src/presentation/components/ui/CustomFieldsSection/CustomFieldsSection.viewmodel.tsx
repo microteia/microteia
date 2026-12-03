@@ -17,6 +17,7 @@ import { fieldShownIn } from '../../../../domain/schema/fieldVisibility';
 import { useRecordResolver } from '../../../shared/useRecordResolver';
 import { useOptionsFilterCandidate } from '../../../shared/useOptionsFilterCandidate';
 import { useOptionsFilterQueries } from '../../../shared/useOptionsFilterQueries';
+import { useRecordRootPickers } from '../../../shared/useRecordRootPickers';
 import { useReferenceOpener } from '../../../shared/useReferenceOpener';
 import { useLabel } from '../../../shared/i18n/useT';
 import { useFieldChangeEffects } from './useFieldChangeEffects';
@@ -211,7 +212,8 @@ export const useCustomFieldsSectionViewModel = (props: CustomFieldsSectionProps)
     (field: FieldDefinition): ResolvedOptionsFilter | null => optionFilters.get(field.key) ?? null,
     [optionFilters],
   );
-  useOptionsFilterQueries(fields, optionFilterOf);
+  const { root: pickerRoot, inRoot } = useRecordRootPickers(entity, fields, values, !disabled);
+  useOptionsFilterQueries(fields, optionFilterOf, pickerRoot);
 
   /**
    * A opção que o filtro deixa o formulário oferecer. A já ESCOLHIDA continua na lista mesmo quando
@@ -367,13 +369,14 @@ export const useCustomFieldsSectionViewModel = (props: CustomFieldsSectionProps)
 
   const referenceOptions = useCallback(
     (field: FieldDefinition): ReferenceOption[] => {
-      const options = referenceOptionsByEntity[field.refEntity ?? ''] ?? [];
+      const options = (referenceOptionsByEntity[field.refEntity ?? ''] ?? [])
+        .filter((option) => inRoot(field, option.value));
       return optionFilterOf(field) ? options.filter((option) => isOffered(field, option.value)) : options;
     },
-    [referenceOptionsByEntity, optionFilterOf, isOffered],
+    [referenceOptionsByEntity, optionFilterOf, isOffered, inRoot],
   );
 
-  const referenceSearch = useReferenceSearch();
+  const referenceSearch = useReferenceSearch(pickerRoot);
   const onReferenceQuery = useCallback(
     (field: FieldDefinition, text: string) => referenceSearch.onQuery(field.key, field.refEntity, text),
     [referenceSearch],

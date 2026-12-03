@@ -1,6 +1,16 @@
 import { createContext, useContext } from 'react';
 import type { EntityRecord, EntityRecordValues } from '../domain/entities';
 import type { RecordCountSpec, RecordQuerySpec } from '../domain/services/recordListQuery';
+import type { VisibilityRootScope } from '../domain/schema/memberVisibility';
+
+/**
+ * A raiz que uma consulta precisa alcançar (#75): a do registro aberto, quando o container de trabalho
+ * é outro. `narrowedOnly` é o pedido que só existe por causa dela — sem nada a estreitar, não consulta.
+ */
+export interface RecordQueryScope {
+  root: VisibilityRootScope | null;
+  narrowedOnly?: boolean;
+}
 
 export interface RecordStoreState {
   /** Registros por COLEÇÃO — a mesma chave que identifica a tela e a entidade. */
@@ -21,7 +31,7 @@ export interface RecordStoreState {
    */
   demand: (collections: readonly string[], limit: number) => () => void;
   /** Pede uma consulta de listagem (`planRecordListQuery`) enquanto quem pede precisar. Use `useRecordQuery`. */
-  watchQuery: (spec: RecordQuerySpec) => () => void;
+  watchQuery: (spec: RecordQuerySpec, scope?: RecordQueryScope) => () => void;
   /** O que cada consulta pedida entregou, pela chave do plano sem o tamanho (`recordQueryKey`). */
   queryResults: Record<string, EntityRecord[]>;
   /** Quantos registros atendem às cláusulas e ao intervalo, contados no servidor, com a visibilidade de quem lê. */
@@ -30,8 +40,11 @@ export interface RecordStoreState {
   sumRecords: (spec: RecordCountSpec, field: string) => Promise<number>;
   /** Traz, numa leitura por lote, os registros pedidos que ninguém carregou ainda. Pedido repetido não lê de novo. */
   ensureRecords: (collection: string, ids: readonly string[]) => void;
-  /** A busca no servidor. O que volta passa a ser conhecido — o seletor o oferece, o cartão o nomeia. */
-  searchRecords: (collection: string, text: string, limit: number) => Promise<EntityRecord[]>;
+  /**
+   * A busca no servidor. O que volta passa a ser conhecido — o seletor o oferece, o cartão o nomeia. Com
+   * `root`, responde por aquela raiz mesmo que o container de trabalho seja outro (#75).
+   */
+  searchRecords: (collection: string, text: string, limit: number, root?: VisibilityRootScope | null) => Promise<EntityRecord[]>;
   isLoading: boolean;
   createRecord: (
     collection: string,

@@ -566,6 +566,61 @@ export const visibilityFilterFor = (
 export const visibilityRootCollection = (lookup: MemberVisibilityLookup, collection: string): string | null =>
   visibilityRootOf(lookup(collection))?.collection ?? null;
 
+/** Uma raiz: a coleção raiz e o registro dela. */
+export interface VisibilityRootScope {
+  collection: string;
+  id: string;
+}
+
+/**
+ * O filtro de uma assinatura levado à raiz de UM registro aberto (#75). Só muda o filtro de raízes que
+ * a deixa de fora — o container de trabalho estreitou a outra raiz —; o que já a alcança (a carteira
+ * inteira, ou quem lê a coleção toda) segue como está. Não é permissão: a regra continua decidindo se a
+ * pessoa vê aquela raiz.
+ */
+export const narrowFilterToRoot = (
+  filter: MemberVisibilityFilter | null,
+  scope: VisibilityRootScope | null | undefined,
+): MemberVisibilityFilter | null =>
+  filter && scope && isRootVisibilityFilter(filter) && filter.rootCollection === scope.collection && !filter.roots.includes(scope.id)
+    ? { uid: filter.uid, roots: [scope.id], rootCollection: scope.collection }
+    : filter;
+
+/**
+ * A raiz em que um registro GRAVADO mora: ele mesmo, numa tela que não herda; o carimbo, numa que herda.
+ * `null` enquanto o carimbo não chegou — quem pergunta segue o container de trabalho, como antes.
+ */
+export const recordRootScope = (
+  lookup: MemberVisibilityLookup,
+  collection: string,
+  record: { id: string } | null | undefined,
+): VisibilityRootScope | null => {
+  if (!record) return null;
+  const spec = lookup(collection);
+  if (!isInheritedVisibility(spec)) return { collection, id: record.id };
+  const root = visibilityRootOf(spec);
+  const stamp = (record as Record<string, unknown>)[VISIBILITY_ROOT_FIELD];
+  return root && typeof stamp === 'string' && stamp !== '' ? { collection: root.collection, id: stamp } : null;
+};
+
+/**
+ * A raiz que a gravação do formulário vai carimbar, sobre os valores EM EDIÇÃO — a conta de
+ * `deriveVisibilityRoot`, com a fonte da cadeia procurada entre os registros já conhecidos. É contra ela
+ * que a integridade de mesma raiz confere no servidor, e por isso é ela que escolhe as opções.
+ */
+export const formRootScope = (
+  lookup: MemberVisibilityLookup,
+  collection: string,
+  values: Record<string, unknown>,
+  sourceRootOf: (collection: string, id: string) => string | null,
+): VisibilityRootScope | null => {
+  const root = visibilityRootOf(lookup(collection));
+  const reference = root ? values[root.field] : undefined;
+  if (!root || typeof reference !== 'string' || reference === '') return null;
+  const id = root.via ? sourceRootOf(root.via, reference) : reference;
+  return id ? { collection: root.collection, id } : null;
+};
+
 /** O `visibilityRoot` já carimbado na fonte imediata de uma cadeia — `null` se ela não existe ou não o tem. */
 export type VisibilitySourceRootLoader = (collection: string, id: string) => Promise<string | null>;
 

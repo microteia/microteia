@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.267.0",
+    "version": "1.268.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -2570,7 +2570,7 @@
             "working-container.switch.title": "Trocar o container de trabalho?",
             "working-container.switch.message": "A troca fecha {count} aba(s) do container anterior. O que você não salvou nelas será perdido.",
             "working-container.switch.confirm": "Trocar",
-            "working-container.record.other": "Este registro pertence a {root}, e não ao container de trabalho. As referências são oferecidas a partir do container de trabalho: troque para {root} para alterá-las.",
+            "working-container.record.other": "Este registro pertence a {root}, e não ao container de trabalho. As referências e as listas dele mostram os registros de {root}.",
             "working-container.record.switch": "Trocar para {root}",
             "edit-window.update-closed": "Este registro não pode mais ser alterado: a tela dele só permite alterações até {minutes} minutos depois da criação.",
             "visibility.root-required": "Preencha este campo: quem vê o registro depende do registro que ele aponta.",

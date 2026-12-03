@@ -405,7 +405,7 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'working-container.switch.title': 'Switch the working container?',
   'working-container.switch.message': 'Switching closes {count} tab(s) of the previous container. Changes you have not saved in them will be lost.',
   'working-container.switch.confirm': 'Switch',
-  'working-container.record.other': 'This record belongs to {root}, not to the working container. Its references are offered from the working container: switch to {root} to change them.',
+  'working-container.record.other': 'This record belongs to {root}, not to the working container. Its references and lists show the records of {root}.',
   'working-container.record.switch': 'Switch to {root}',
   'edit-window.update-closed': 'This record can no longer be changed: its screen only allows changes within {minutes} minutes of its creation.',
   'visibility.root-required': 'Fill in this field: who can see the record depends on the record it points to.',

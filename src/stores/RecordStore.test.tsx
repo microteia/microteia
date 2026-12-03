@@ -8,6 +8,7 @@ import type { RecordQuerySpec } from '../domain/services/recordListQuery';
 interface Subscription {
   collection: string;
   limit: number | undefined;
+  visibleTo?: unknown;
   deliver: (records: EntityRecord[]) => void;
   active: boolean;
 }
@@ -20,10 +21,10 @@ const repository = {
     collection: string,
     onUpdate: (records: EntityRecord[]) => void,
     _onError: unknown,
-    _visibleTo: unknown,
+    visibleTo: unknown,
     limit?: number,
   ) => {
-    const subscription: Subscription = { collection, limit, deliver: onUpdate, active: true };
+    const subscription: Subscription = { collection, limit, visibleTo, deliver: onUpdate, active: true };
     subscriptions.push(subscription);
     return () => { subscription.active = false; };
   }),
@@ -36,7 +37,8 @@ const repository = {
 
 vi.mock('./useTenant', () => ({ useTenant: () => ({ currentTenant: { id: 't1', ownerId: 'u1' }, members: [] }) }));
 vi.mock('./useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', photoURL: null }, userRole: 'USER', effectiveName: 'Fulano' }) }));
-vi.mock('./useScreenDefinitions', () => ({ useScreenDefinitions: () => ({ definitions: [], dynamicScreens: [] }) }));
+const screens: { list: Record<string, unknown>[] } = { list: [] };
+vi.mock('./useScreenDefinitions', () => ({ useScreenDefinitions: () => ({ definitions: screens.list, dynamicScreens: screens.list }) }));
 vi.mock('../infrastructure/di/useDI', () => ({
   useDI: () => ({ recordRepository: repository, recordNoteRepository: {}, recordDocumentRepository: {} }),
 }));
@@ -44,12 +46,14 @@ vi.mock('../infrastructure/di/useDI', () => ({
 const { RecordStoreProvider } = await import('./RecordStore');
 const { useRecords } = await import('./useRecords');
 const { recordQueryKey } = await import('./useRecordQuery');
+const { WorkingContainerContext } = await import('./useWorkingContainer');
 
 const wrapper = ({ children }: { children: React.ReactNode }) => <RecordStoreProvider>{children}</RecordStoreProvider>;
 const live = (collection: string) => subscriptions.filter((subscription) => subscription.collection === collection && subscription.active);
 
 beforeEach(() => {
   vi.useFakeTimers();
+  screens.list = [];
   subscriptions.length = 0;
   repository.subscribe.mockClear();
   repository.subscribeQuery.mockClear();
@@ -135,5 +139,55 @@ describe('RecordStore — as consultas da listagem', () => {
     act(() => { result.current.watchQuery(spec(50)); });
     act(() => live('query:cases')[0].deliver([{ id: 'c9', collection: 'cases' } as EntityRecord]));
     expect(result.current.knownRecordsByCollection.cases?.map((record) => record.id)).toEqual(['c9']);
+  });
+});
+
+describe('RecordStore — a raiz de um registro de outro container (#75)', () => {
+  const containerWrapper = ({ children }: { children: React.ReactNode }) => (
+    <WorkingContainerContext.Provider value={{ collection: 'empresas', selectedId: 'E1', select: () => undefined }}>
+      <RecordStoreProvider>{children}</RecordStoreProvider>
+    </WorkingContainerContext.Provider>
+  );
+  const windowSpec: RecordQuerySpec = { collection: 'lancamentos', limit: 500, anyOf: [], allOf: [], range: null, orderBy: null };
+  const E2 = { collection: 'empresas', id: 'E2' };
+
+  beforeEach(() => {
+    screens.list = [
+      { id: 'empresas', fields: [], memberVisibility: { userFields: ['responsavel'], container: true } },
+      { id: 'lancamentos', fields: [], memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' } },
+    ];
+  });
+
+  it('a janela pedida para a raiz E2 é uma assinatura à parte, e o que chega é conhecido sem entrar na lista', () => {
+    const { result } = renderHook(() => useRecords(), { wrapper: containerWrapper });
+    act(() => { result.current.demand(['lancamentos'], 500); });
+    expect(live('lancamentos').map((subscription) => subscription.visibleTo))
+      .toEqual([{ uid: 'u1', roots: ['E1'], rootCollection: 'empresas' }]);
+
+    act(() => { result.current.watchQuery(windowSpec, { root: E2, narrowedOnly: true }); });
+    expect(live('lancamentos').map((subscription) => subscription.visibleTo)).toEqual([
+      { uid: 'u1', roots: ['E1'], rootCollection: 'empresas' },
+      { uid: 'u1', roots: ['E2'], rootCollection: 'empresas' },
+    ]);
+
+    act(() => live('lancamentos')[0].deliver([{ id: 'a1', collection: 'lancamentos' } as EntityRecord]));
+    act(() => live('lancamentos')[1].deliver([{ id: 'b1', collection: 'lancamentos' } as EntityRecord]));
+    expect(result.current.recordsByCollection.lancamentos.map((record) => record.id)).toEqual(['a1']);
+    expect(result.current.knownRecordsByCollection.lancamentos.map((record) => record.id)).toEqual(['a1', 'b1']);
+  });
+
+  it('pedir a raiz que o container de trabalho já alcança não lê nada a mais', () => {
+    const { result } = renderHook(() => useRecords(), { wrapper: containerWrapper });
+    act(() => { result.current.watchQuery(windowSpec, { root: { collection: 'empresas', id: 'E1' }, narrowedOnly: true }); });
+    expect(live('lancamentos')).toHaveLength(0);
+    expect(live('query:lancamentos')).toHaveLength(0);
+  });
+
+  it('a consulta da aba de filhos alcança a raiz pedida no lugar do container de trabalho', () => {
+    const { result } = renderHook(() => useRecords(), { wrapper: containerWrapper });
+    const children: RecordQuerySpec = { ...windowSpec, anyOf: [{ field: 'empresa', op: '==', value: 'E2' }] };
+    act(() => { result.current.watchQuery(children, { root: E2 }); });
+    expect(live('lancamentos').map((subscription) => subscription.visibleTo))
+      .toEqual([{ uid: 'u1', roots: ['E2'], rootCollection: 'empresas' }]);
   });
 });

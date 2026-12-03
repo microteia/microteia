@@ -21,6 +21,9 @@ import {
   crossRootReference,
   containerCollectionOf,
   narrowReaderToContainer,
+  narrowFilterToRoot,
+  recordRootScope,
+  formRootScope,
   resolveVisibilityChains,
   sameRootReferences,
   type MemberVisibilityLookup,
@@ -398,6 +401,36 @@ describe('o container de trabalho e o teto de containers', () => {
   it('estreitar a um container respeita o teto que o leitor já tem', () => {
     expect(narrowReaderToContainer({ uid: 'a', permissions: [] }, 'E2')).toEqual({ uid: 'a', permissions: [], containers: ['E2'] });
     expect(narrowReaderToContainer({ uid: 'a', permissions: [], containers: ['E1'] }, 'E2')).toBeNull();
+  });
+
+  // #75: o registro de E2 aberto com o container E1 escolhido oferecia as opções de E1.
+  it('o filtro vai à raiz do registro aberto só quando o container a deixou de fora', () => {
+    const working = { uid: 'ana', roots: ['E1'], rootCollection: 'empresas' };
+    expect(narrowFilterToRoot(working, { collection: 'empresas', id: 'E2' })).toEqual({ uid: 'ana', roots: ['E2'], rootCollection: 'empresas' });
+    expect(narrowFilterToRoot(working, { collection: 'empresas', id: 'E1' })).toBe(working);
+    const carteira = { uid: 'ana', roots: ['E1', 'E2'], rootCollection: 'empresas' };
+    expect(narrowFilterToRoot(carteira, { collection: 'empresas', id: 'E2' })).toBe(carteira);
+    expect(narrowFilterToRoot(working, { collection: 'clientes', id: 'C1' })).toBe(working);
+    expect(narrowFilterToRoot(null, { collection: 'empresas', id: 'E2' })).toBeNull();
+    expect(narrowFilterToRoot(working, null)).toBe(working);
+  });
+
+  it('a raiz de um registro gravado: ele mesmo na tela raiz, o carimbo na que herda', () => {
+    expect(recordRootScope(look, 'empresas', { id: 'E2' })).toEqual({ collection: 'empresas', id: 'E2' });
+    expect(recordRootScope(look, 'lancamentos', { id: 'l1', visibilityRoot: 'E2' } as { id: string })).toEqual({ collection: 'empresas', id: 'E2' });
+    expect(recordRootScope(look, 'lancamentos', { id: 'l1' })).toBeNull();
+    expect(recordRootScope(look, 'lancamentos', null)).toBeNull();
+  });
+
+  it('a raiz do formulário sai do valor em edição — direto, ou pela fonte da cadeia', () => {
+    const LINHAS: MemberVisibilitySpec = { userFields: [], inheritFrom: { field: 'lancamento' }, rootField: 'lancamento', rootCollection: 'empresas', viaCollection: 'lancamentos' };
+    const chain: MemberVisibilityLookup = (collection) => (collection === 'linhas' ? LINHAS : look(collection));
+    const sourceRootOf = (collection: string, id: string) => (collection === 'lancamentos' && id === 'l1' ? 'E2' : null);
+    expect(formRootScope(chain, 'lancamentos', { empresa: 'E2' }, sourceRootOf)).toEqual({ collection: 'empresas', id: 'E2' });
+    expect(formRootScope(chain, 'linhas', { lancamento: 'l1' }, sourceRootOf)).toEqual({ collection: 'empresas', id: 'E2' });
+    expect(formRootScope(chain, 'linhas', { lancamento: 'sumido' }, sourceRootOf)).toBeNull();
+    expect(formRootScope(chain, 'lancamentos', { empresa: '' }, sourceRootOf)).toBeNull();
+    expect(formRootScope(chain, 'empresas', {}, sourceRootOf)).toBeNull();
   });
 
   it('o container que herda é recusado', () => {

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { MEMBER_REFERENCE_ENTITY } from '../../domain/schema/memberVisibility';
 import { RECORD_SEARCH_MAX_RESULTS } from '../../domain/schema/recordSearch';
 import { useServerRecordSearch } from './useServerRecordSearch';
+import type { VisibilityRootScope } from '../../domain/schema/memberVisibility';
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -19,8 +20,10 @@ export interface ReferenceSearch {
  * quais opções valem mesmo sem o rótulo conter o texto.
  *
  * Membro não é coleção de registro: a lista de membros do escritório já está inteira na memória.
+ *
+ * `root` é a raiz do registro em edição (#75): a busca responde por ela, e não pelo container de trabalho.
  */
-export const useReferenceSearch = (): ReferenceSearch => {
+export const useReferenceSearch = (root?: VisibilityRootScope | null): ReferenceSearch => {
   const [active, setActive] = useState<{ slot: string; collection: string; text: string } | null>(null);
 
   const collection = active?.collection ?? null;
@@ -28,7 +31,7 @@ export const useReferenceSearch = (): ReferenceSearch => {
     () => (collection && collection !== MEMBER_REFERENCE_ENTITY ? [collection] : []),
     [collection],
   );
-  const { results } = useServerRecordSearch(active?.text ?? '', collections, RECORD_SEARCH_MAX_RESULTS);
+  const { results } = useServerRecordSearch(active?.text ?? '', collections, RECORD_SEARCH_MAX_RESULTS, root);
   const ids = useMemo(() => new Set(results.map((record) => record.id)), [results]);
 
   const onQuery = useCallback((slot: string, target: string | null | undefined, text: string) => {

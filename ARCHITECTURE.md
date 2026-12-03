@@ -18542,9 +18542,18 @@ e a que herda). Sem a declaração, nada muda: não há seletor nem filtro.
 | Seletor | `WorkingContainerSelector`, no `TopBar` | os registros do container que a pessoa VÊ, mais "Todos os meus". Trocar fecha as abas presas ao container (listas e registros das telas que herdam dele) e pergunta antes — o app não tem registro de edição não salva, então a pergunta vem sempre que houver aba a fechar |
 | Listas | `RecordStore` (`visibilityKey`) | as telas que herdam do container passam a `visibilityRoot in [escolhido]` — mesmo para quem supervisiona; a escolha que a pessoa já não vê é ignorada assim que a lista do container chega. A busca do servidor é estreitada pelo carimbo, que o registro passou a trazer na LEITURA (`withoutServerFields` o descarta só na gravação) |
 | Registro novo | `ViewDynamicRecord` | a referência DIRETA ao container vem preenchida e oculta; na cadeia, o seletor da fonte já vem estreitado |
-| Registro de outro container | `ViewDynamicRecord` (`otherContainer`) | aviso e "trocar para"; as referências seguem o container de trabalho, e a integridade de mesma raiz recusa misturar |
+| Registro de outro container | `ViewDynamicRecord` (`otherContainer`), `useRecordRootPickers`, `useRecordRoot` | aviso e "trocar para", como informação. Os seletores seguem a raiz DO REGISTRO (#75): a que a gravação vai carimbar, tirada dos valores em edição (`formRootScope`) — só nos campos que a integridade de mesma raiz confere (`sameRootReferences`); a referência à fonte continua livre, porque apontar outra raiz ali é mover o registro. A aba de filhos lista os filhos da raiz do pai (`recordRootScope`) |
 
 **Não é permissão.** O container só estreita o que a pessoa já vê; as regras não mudam.
+
+**A raiz de um registro aberto (#75).** O `RecordStore` aceita, numa consulta (`watchQuery(spec, { root })`)
+e na busca (`searchRecords(..., root)`), a raiz que ela precisa alcançar. `narrowFilterToRoot` troca o
+filtro de raízes por aquela raiz SÓ quando o filtro a deixa de fora — o container de trabalho escolheu
+outra —; quem já a alcança (a carteira inteira, ou quem supervisiona sem container) segue como estava.
+`useRootWindows` pede a janela de uma coleção na raiz com `narrowedOnly`: sem nada a estreitar, não lê nada.
+O que chega é CONHECIDO (opção de seletor, nome de cartão) e não entra na lista de ninguém — as listas e o
+⌘K continuam no container de trabalho. Também sem container, os seletores daqueles campos oferecem só a
+raiz do registro: são as opções que a gravação aceita.
 
 **O agente.** Segurança e escopo são perguntas separadas: o agente já lê como a pessoa (#66), e o escopo vem
 por chamada ou pelo acesso.
