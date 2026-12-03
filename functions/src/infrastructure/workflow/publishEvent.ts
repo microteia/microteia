@@ -1,6 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type { PublishedActor } from '../../domain/engine/workflowActor';
 import { workflowEventDocument, workflowEventsRef } from '../../data/services/workflowEventDocument';
+import { createOnce } from '../../data/utils/createOnce';
 
 /**
  * Publica um evento de domínio para o Workflow Engine, gravando em
@@ -21,7 +22,15 @@ export const publishEvent = async (
   name: string,
   payload: Record<string, unknown>,
   actor?: PublishedActor,
+  /**
+   * O id do evento, para o gatilho reentregue (#109): a segunda entrega encontra o evento da primeira e
+   * não o publica de novo — a automação não roda duas vezes pela mesma gravação.
+   */
+  eventId?: string,
 ): Promise<string> => {
-  const ref = await workflowEventsRef(db, tenantId).add(workflowEventDocument(name, payload, { actor }));
-  return ref.id;
+  const events = workflowEventsRef(db, tenantId);
+  const document = workflowEventDocument(name, payload, { actor });
+  if (!eventId) return (await events.add(document)).id;
+  await createOnce(events.doc(eventId), document);
+  return eventId;
 };

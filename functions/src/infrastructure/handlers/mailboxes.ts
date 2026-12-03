@@ -28,6 +28,7 @@ import { runMailboxPollRound, subscribedWorkflows, withResolvedFilters } from '.
 import type { MailboxRoundDeps } from '../../domain/services/mailboxPolling';
 import type { StoredMailbox } from '../../domain/repositories/IMailboxRepository';
 import { MailReadError } from '../../domain/repositories/IMailReader';
+import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -348,7 +349,7 @@ export const mailInbound = onRequest(
  * documento, e um documento com o caminho errado não pode levar consigo o arquivo de outro lugar.
  */
 export const onMailMessageDeleted = onDocumentDeleted(
-  { document: `tenants/{tenantId}/${MAIL_MESSAGES_COLLECTION}/{key}`, region: REGION },
+  { document: `tenants/{tenantId}/${MAIL_MESSAGES_COLLECTION}/{key}`, ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, key } = event.params;
     const path = event.data?.data()?.rawStoragePath;
@@ -357,6 +358,7 @@ export const onMailMessageDeleted = onDocumentDeleted(
       await getBucket().file(path).delete({ ignoreNotFound: true });
     } catch (error) {
       console.error(`[mailboxes] Falha ao apagar a mensagem guardada ${key} do escritório ${tenantId}:`, error);
+      if (!isTooOldToRetry(event.time)) throw error;
     }
   },
 );

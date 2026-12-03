@@ -5,6 +5,7 @@ import { getDI } from '../di/container';
 import { planDefinitionOf, planStamp } from '../../domain/schema/plans';
 import { defaultExtensionsOnboardingOf } from '../../domain/schema/plugin/defaultExtensions';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
+import { RETRIED_EVENT_OPTIONS, runRetriedEvent } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -33,7 +34,7 @@ const rebuild = async (tenantId: string, userIds?: string[]): Promise<void> => {
  * uma leitura do escritório inteiro.
  */
 export const materializePermissionsOnMemberChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/members/{userId}', region: REGION },
+  { document: 'tenants/{tenantId}/members/{userId}', ...RETRIED_EVENT_OPTIONS },
   async (event: WriteEvent) => {
     const before = event.data?.before;
     const after = event.data?.after;
@@ -44,15 +45,15 @@ export const materializePermissionsOnMemberChange = onDocumentWritten(
     if (rolesUnchanged && alreadyMaterialized) return;
 
     const userId = (after.data()?.userId as string | undefined) ?? after.id;
-    await rebuild(event.params.tenantId, [userId]);
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId, [userId]));
   },
 );
 
 /** Mudou o perfil: recalcula o escritório inteiro — quem o tinha e quem acabou de perdê-lo. */
 export const materializePermissionsOnRoleChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/roles/{roleId}', region: REGION },
+  { document: 'tenants/{tenantId}/roles/{roleId}', ...RETRIED_EVENT_OPTIONS },
   async (event: WriteEvent) => {
-    await rebuild(event.params.tenantId);
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId));
   },
 );
 
@@ -86,12 +87,12 @@ export const materializePermissionsOnExtensionChange = onDocumentWritten(
  * leitura de todos os membros por nada.
  */
 export const materializePermissionsOnTenantPlanChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}', region: REGION },
+  { document: 'tenants/{tenantId}', ...RETRIED_EVENT_OPTIONS },
   async (event: WriteEvent) => {
     const after = event.data?.after;
     if (!after?.exists) return;
     if (event.data?.before?.data()?.plan === after.data()?.plan) return;
-    await rebuild(event.params.tenantId);
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId));
   },
 );
 
@@ -141,10 +142,10 @@ const onboardingWindowKey = (snapshot: DocumentSnapshot | undefined): string => 
  * uma extensão da lista sem esvaziá-la não muda a janela, e não acorda nada.
  */
 export const materializePermissionsOnOnboardingChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/extension_onboarding/{documentId}', region: REGION },
+  { document: 'tenants/{tenantId}/extension_onboarding/{documentId}', ...RETRIED_EVENT_OPTIONS },
   async (event: OnboardingWriteEvent) => {
     if (onboardingWindowKey(event.data?.before) === onboardingWindowKey(event.data?.after)) return;
-    await rebuild(event.params.tenantId);
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId));
   },
 );
 
@@ -162,20 +163,20 @@ const flagOn = (snapshot: DocumentSnapshot | undefined, path: readonly string[])
  * O nome não entra: o rótulo é resolvido na tela, e renomear não muda o que ninguém tem.
  */
 export const materializePermissionsOnWorkflowAccessChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/workflow_definitions/{workflowId}', region: REGION },
+  { document: 'tenants/{tenantId}/workflow_definitions/{workflowId}', ...RETRIED_EVENT_OPTIONS },
   async (event: WriteEvent) => {
     const path = ['access', 'restricted'];
     if (flagOn(event.data?.before, path) === flagOn(event.data?.after, path)) return;
-    await rebuild(event.params.tenantId);
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId));
   },
 );
 
 /** O mesmo, para o relatório do escritório que vira (ou deixa de ser) porta: "Abrir: <relatório>". */
 export const materializePermissionsOnReportAccessChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/reports/{reportId}', region: REGION },
+  { document: 'tenants/{tenantId}/reports/{reportId}', ...RETRIED_EVENT_OPTIONS },
   async (event: WriteEvent) => {
     const path = ['spec', 'access', 'restricted'];
     if (flagOn(event.data?.before, path) === flagOn(event.data?.after, path)) return;
-    await rebuild(event.params.tenantId);
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId));
   },
 );

@@ -16,6 +16,7 @@ import { isOfficeMember, requirePermission } from './shared/requirePermission';
 import { searchVisibleRecordIds } from '../../domain/services/recordSearchQuery';
 import { collectionPermissionId } from '../../domain/schema/access/permission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
+import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -31,7 +32,7 @@ const MAX_EVENT_AGE_MS = 15 * 60_000;
  * jobs da busca, cuja gravação acorda este mesmo gatilho.
  */
 export const deriveRecordSearchOnEntityChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION },
+  { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
     if (RESERVED_COLLECTIONS.has(collection)) return;
@@ -41,6 +42,10 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
     // contabilidade: é justamente o carimbo gravado pelo backfill ou pela própria propagação que leva o
     // nível seguinte. Mora neste gatilho, e não num sétimo, porque cada gatilho curinga a mais acorda uma
     // instância a cada gravação de registro — e o caso comum aqui compara dois valores e sai.
+    // As três gravações são condicionadas à versão do registro: a entrega atrasada que chega depois de
+    // uma gravação mais nova é descartada pelo Firestore, e a reentrega não volta o registro para trás.
+    // Uma falha não impede as outras; a reentrega vem no fim, refazendo as três (#109).
+    const failures: unknown[] = [];
     try {
       await propagateVisibilityRootOnWrite(
         tenantId,
@@ -52,6 +57,7 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
       );
     } catch (error) {
       console.error(`[visibility-root] Falha ao propagar a raiz de ${tenantId}/${collection}/${docId}:`, error);
+      failures.push(error);
     }
     // O `createdAt` que faltava (#77) é carimbado ANTES da busca, e a busca grava sobre a versão do
     // carimbo: as duas gravações condicionadas à mesma versão disputariam, e se o carimbo ganhasse, a
@@ -73,6 +79,7 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
         : null;
     } catch (error) {
       console.error(`[record-created-at] Falha ao carimbar a criação de ${tenantId}/${collection}/${docId}:`, error);
+      failures.push(error);
     }
     try {
       await deriveRecordSearchOnWrite(
@@ -89,7 +96,9 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
       );
     } catch (error) {
       console.error(`[record-search] Falha ao derivar a busca de ${tenantId}/${collection}/${docId}:`, error);
+      failures.push(error);
     }
+    if (failures.length > 0 && !isTooOldToRetry(event.time)) throw failures[0];
   },
 );
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { getBucket } from '../firebase/initFirebase';
+import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 
 /**
  * Cold storage: sempre que um AuditLog é apagado (seja manualmente, seja pelo TTL de 90 dias
@@ -8,7 +9,7 @@ import { getBucket } from '../firebase/initFirebase';
  * Storage antes de ser perdido definitivamente. Um arquivo por log, pasta por entidade.
  */
 export const backupDeletedAuditLog = onDocumentDeleted(
-  { document: 'auditLogs/{logId}', region: 'southamerica-east1' },
+  { document: 'auditLogs/{logId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { logId } = event.params;
     try {
@@ -42,6 +43,7 @@ export const backupDeletedAuditLog = onDocumentDeleted(
       });
     } catch (error) {
       console.error(`[audit] Falha ao fazer backup do log ${logId} no Storage:`, error);
+      if (!isTooOldToRetry(event.time)) throw error;
     }
   },
 );

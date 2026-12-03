@@ -1,6 +1,7 @@
 import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { getBucket } from '../firebase/initFirebase';
 import { DOWNLOADS_COLLECTION, isDownloadStoragePath } from '../../domain/schema/document/documentDownloads';
+import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 
 /**
  * O arquivo de um item de Downloads sai do bucket quando o documento sai do Firestore.
@@ -13,7 +14,7 @@ import { DOWNLOADS_COLLECTION, isDownloadStoragePath } from '../../domain/schema
  * e um documento com o caminho errado não pode levar consigo o arquivo de outro lugar.
  */
 export const onDownloadDeleted = onDocumentDeleted(
-  { document: `tenants/{tenantId}/${DOWNLOADS_COLLECTION}/{downloadId}`, region: 'southamerica-east1' },
+  { document: `tenants/{tenantId}/${DOWNLOADS_COLLECTION}/{downloadId}`, ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, downloadId } = event.params;
     const storagePath = event.data?.data()?.storagePath;
@@ -22,6 +23,7 @@ export const onDownloadDeleted = onDocumentDeleted(
       await getBucket().file(storagePath).delete({ ignoreNotFound: true });
     } catch (error) {
       console.error(`Falha ao apagar o arquivo do download ${downloadId} do escritório ${tenantId}:`, error);
+      if (!isTooOldToRetry(event.time)) throw error;
     }
   },
 );

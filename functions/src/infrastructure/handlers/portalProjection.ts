@@ -5,6 +5,8 @@ import { PORTAL_REPROJECTIONS_COLLECTION } from '../../domain/schema/portal';
 import { portalReprojectionScope } from '../../domain/usecases/PortalReprojectionUseCases';
 import { ensurePortalProjectionRevision } from '../portal/portalProjectionRevision';
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
+import { getDb } from '../firebase/initFirebase';
+import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -19,45 +21,57 @@ const asStrings = (value: unknown): string[] =>
  * `portalRecords`, cuja gravação acorda este mesmo gatilho.
  */
 export const projectPortalRecord = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION },
+  { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
     if (RESERVED_COLLECTIONS.has(collection)) return;
     const after = event.data?.after;
-    const data = after?.exists ? (after.data() as Record<string, unknown>) : null;
+    const written = after?.exists ? (after.data() as Record<string, unknown>) : null;
     const previous = event.data?.before;
     const before = previous?.exists ? (previous.data() as Record<string, unknown>) : null;
     // Os termos de busca e as reservas de chave não saem no portal, nem mudam título nenhum.
-    if (isBookkeepingWrite(before, data)) return;
+    if (isBookkeepingWrite(before, written)) return;
+    // A entrega atrasada — a reentrega, ou a fila de uma rajada — projeta o registro como ele está
+    // AGORA: a foto do evento pode ser mais velha que a gravação que já foi projetada (#109).
+    const data = isLateDelivery(event.time)
+      ? ((await getDb().doc(`tenants/${tenantId}/${collection}/${docId}`).get()).data() ?? null)
+      : written;
+    const failures: unknown[] = [];
     try {
       const inPortal = await getDI().getProjectPortalRecordUseCase().execute({ tenantId, collection, recordId: docId, data });
       if (inPortal) await ensurePortalProjectionRevision(tenantId);
     } catch (error) {
       console.error(`[portal] Falha ao projetar ${tenantId}/${collection}/${docId}:`, error);
+      failures.push(error);
     }
     // A coleção pode estar FORA do portal e ainda assim dar nome a um rótulo dele (`referenceTitles`).
     try {
       await getDI().getRefreshPortalReferenceLabelsUseCase().execute({ tenantId, collection, recordId: docId, before, after: data });
     } catch (error) {
       console.error(`[portal] Falha ao refazer os rótulos que mostram ${tenantId}/${collection}/${docId}:`, error);
+      failures.push(error);
     }
+    if (failures.length > 0 && !isTooOldToRetry(event.time)) throw failures[0];
   },
 );
 
 /** O documento compartilhado — e o que deixou de ser — no registro do portal. */
 export const projectPortalDocument = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{recordId}/documents/{documentId}', region: REGION },
+  { document: 'tenants/{tenantId}/{collection}/{recordId}/documents/{documentId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, recordId, documentId } = event.params;
     if (RESERVED_COLLECTIONS.has(collection)) return;
     try {
       const after = event.data?.after;
-      const data = after?.exists ? (after.data() as Record<string, unknown>) : null;
+      const data = isLateDelivery(event.time)
+        ? ((await getDb().doc(`tenants/${tenantId}/${collection}/${recordId}/documents/${documentId}`).get()).data() ?? null)
+        : after?.exists ? (after.data() as Record<string, unknown>) : null;
       const previous = event.data?.before;
       const before = previous?.exists ? (previous.data() as Record<string, unknown>) : null;
       await getDI().getProjectPortalDocumentUseCase().execute({ tenantId, collection, recordId, documentId, data, before });
     } catch (error) {
       console.error(`[portal] Falha ao projetar o documento ${tenantId}/${collection}/${recordId}/${documentId}:`, error);
+      if (!isTooOldToRetry(event.time)) throw error;
     }
   },
 );
@@ -66,13 +80,14 @@ export const projectPortalDocument = onDocumentWritten(
  * O convite mudou: refaz QUEM vê, só nas projeções dos sujeitos que entraram ou saíram dele.
  */
 export const refreshPortalAudience = onDocumentWritten(
-  { document: 'tenants/{tenantId}/portalUsers/{userId}', region: REGION, timeoutSeconds: 540 },
+  { document: 'tenants/{tenantId}/portalUsers/{userId}', ...RETRIED_EVENT_OPTIONS, timeoutSeconds: 540 },
   async (event) => {
     const { tenantId } = event.params;
     const before = new Set(asStrings(event.data?.before?.get('subjectKeys')));
     const after = new Set(asStrings(event.data?.after?.get('subjectKeys')));
     const changed = [...before, ...after].filter((key) => before.has(key) !== after.has(key));
     if (changed.length === 0) return;
+    if (isTooOldToRetry(event.time)) return;
     await getDI().getRefreshPortalAudienceUseCase().execute(tenantId, changed);
   },
 );
@@ -151,9 +166,11 @@ const startReprojection = async (
  * mexe no portal, e a conferência custa uma leitura de coleção.
  */
 export const reprojectPortalOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: REGION },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, screenId } = event.params;
+    // Refazer abre a passada de novo, sobre as telas lidas na hora: a reentrega não projeta nada velho.
+    if (isTooOldToRetry(event.time)) return;
     const before = event.data?.before?.exists ? (event.data.before.data() as Record<string, unknown>) : undefined;
     const after = event.data?.after?.exists ? (event.data.after.data() as Record<string, unknown>) : undefined;
     const di = getDI();

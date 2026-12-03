@@ -2,6 +2,7 @@ import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { getDI } from '../di/container';
 import { buildTenantDeletedText } from '../../domain/services/auditDiff';
 import { logAuditError } from './shared/logAuditError';
+import { RETRIED_EVENT_OPTIONS, RETRY_WINDOW_EXPIRED, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
 
 /**
  * Exclusão de um Tenant inteiro é o evento mais crítico do sistema (cascata de todos os
@@ -9,10 +10,10 @@ import { logAuditError } from './shared/logAuditError';
  * genérica de `auditFlatEntityChange`.
  */
 export const auditTenantDeleted = onDocumentDeleted(
-  { document: 'tenants/{tenantId}', region: 'southamerica-east1' },
+  { document: 'tenants/{tenantId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
-    try {
+    await runRetriedEvent('audit', tenantId, event.time, async () => {
       const data = (event.data?.data() as Record<string, unknown>) ?? {};
       const tenantName = (data.name as string | undefined) || tenantId;
       const actorUid = (data.ownerId as string | undefined) || '';
@@ -20,6 +21,7 @@ export const auditTenantDeleted = onDocumentDeleted(
 
       const auditText = buildTenantDeletedText(actor.name, tenantName);
       await getDI().getCreateAuditLogUseCase().execute({
+        id: eventOutputId('audit', event.id),
         tenantId,
         title: '@core.admin/audit.tenant-deleted.title',
         userId: actorUid || 'system',
@@ -32,8 +34,6 @@ export const auditTenantDeleted = onDocumentDeleted(
         text: auditText.message,
         textParams: auditText.messageParams,
       });
-    } catch (error) {
-      await logAuditError(tenantId, 'tenants', tenantId, error);
-    }
+    }, { onGiveUp: () => logAuditError(tenantId, 'tenants', tenantId, new Error(RETRY_WINDOW_EXPIRED)) });
   },
 );

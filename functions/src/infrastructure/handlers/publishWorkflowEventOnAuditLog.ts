@@ -7,6 +7,7 @@ import {
   auditEventPayload,
   isAuditEventEligible,
 } from '../../domain/schema/workflowAuditTrigger';
+import { RETRIED_EVENT_OPTIONS, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
 
 /**
  * Publica `audit.recorded` para cada log da Auditoria que uma pessoa causou. Fica FORA do
@@ -25,22 +26,20 @@ import {
  * automação de auditoria grava como o motor. É o que faz o que ela grava voltar como log de máquina.
  */
 export const publishWorkflowEventOnAuditLog = onDocumentCreated(
-  { document: 'auditLogs/{logId}', region: 'southamerica-east1' },
+  { document: 'auditLogs/{logId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { logId } = event.params;
     const data = event.data?.data() as Record<string, unknown> | undefined;
     if (!data || !isAuditEventEligible(data)) return;
     const tenantId = data.tenantId as string;
 
-    try {
+    await runRetriedEvent('workflow', `${tenantId}/auditLogs/${logId}`, event.time, async () => {
       const listening = await getDI()
         .getWorkflowDefinitionRepository()
         .findEnabledByEvent(tenantId, WORKFLOW_AUDIT_EVENT);
       if (listening.length === 0) return;
 
-      await publishEvent(getDb(), tenantId, WORKFLOW_AUDIT_EVENT, auditEventPayload(logId, data));
-    } catch (error) {
-      console.error(`[workflow] Falha ao publicar o evento de auditoria ${tenantId}/${logId}:`, error);
-    }
+      await publishEvent(getDb(), tenantId, WORKFLOW_AUDIT_EVENT, auditEventPayload(logId, data), undefined, eventOutputId('audit-log', event.id));
+    });
   },
 );

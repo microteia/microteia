@@ -1,3 +1,5 @@
+import { RETRIED_EVENT_MAX_AGE_MS, RETRIED_EVENT_OPTIONS, runRetriedEvent } from './retriedEvent';
+
 /**
  * As opções de quem CONFERE o escritório a cada mudança de declaração (tela, extensão instalada).
  *
@@ -12,33 +14,17 @@
  * repeti-la custa leituras, não um estado diferente.
  */
 export const SCHEMA_CHANGE_TRIGGER_OPTIONS = {
-  region: 'southamerica-east1',
-  retry: true,
+  ...RETRIED_EVENT_OPTIONS,
   concurrency: 1,
 } as const;
 
-/** O mesmo teto dos backfills: uma conferência que falha sempre igual não vira reentrega sem fim. */
-export const SCHEMA_CHANGE_MAX_EVENT_AGE_MS = 15 * 60_000;
+export const SCHEMA_CHANGE_MAX_EVENT_AGE_MS = RETRIED_EVENT_MAX_AGE_MS;
 
-/**
- * Roda a conferência e RELANÇA a falha, que é o que pede a reentrega. Passado o teto de idade, o evento é
- * descartado com aviso — a próxima gravação de tela confere de novo.
- */
-export const runSchemaChangeReconciler = async (
+/** A conferência como gatilho reentregue: relança a falha e descarta a entrega velha. */
+export const runSchemaChangeReconciler = (
   label: string,
   tenantId: string,
   eventTime: string,
   reconcile: () => Promise<unknown>,
   now: () => number = Date.now,
-): Promise<void> => {
-  if (now() - new Date(eventTime).getTime() > SCHEMA_CHANGE_MAX_EVENT_AGE_MS) {
-    console.warn(`[${label}] Evento de ${eventTime} descartado para ${tenantId}: passou do teto de reentrega.`);
-    return;
-  }
-  try {
-    await reconcile();
-  } catch (error) {
-    console.error(`[${label}] Falha ao conferir ${tenantId}:`, error);
-    throw error;
-  }
-};
+): Promise<void> => runRetriedEvent(label, tenantId, eventTime, reconcile, { now });

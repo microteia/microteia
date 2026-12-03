@@ -11,6 +11,7 @@ import {
 import { getWorkflowEventPrefix } from '../../domain/services/workflowEventEntities';
 import { isOfficeMember } from './shared/requirePermission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
+import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -52,7 +53,7 @@ export const runRecordKeyAdoption = onDocumentWritten(
  * registro sem a reserva que o valor pede, ou com reserva trocando de mãos, chega a ler o job.
  */
 export const recheckRecordKeysOnEntityChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION },
+  { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
     if (!getWorkflowEventPrefix(collection)) return;
@@ -72,6 +73,7 @@ export const recheckRecordKeysOnEntityChange = onDocumentWritten(
       );
     } catch (error) {
       console.error(`[record-key-adoption] Falha ao reconferir ${tenantId}/${collection}/${docId}:`, error);
+      if (!isTooOldToRetry(event.time)) throw error;
     }
   },
 );

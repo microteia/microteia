@@ -7,6 +7,7 @@ import { resolveEventPrefix } from '../workflow/resolveEventPrefix';
 import { isAggregateBackfillWriteFresh } from '../../domain/services/aggregateBackfill';
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
 import { isRecordSeedWrite } from '../../domain/schema/screenSeed';
+import { RETRIED_EVENT_OPTIONS, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
 
 /**
  * Publica eventos de entidades com o payload cru do documento:
@@ -22,7 +23,7 @@ import { isRecordSeedWrite } from '../../domain/schema/screenSeed';
  * própria coleção — ver `getWorkflowEventPrefix`).
  */
 export const publishWorkflowEventOnEntityChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{docId}', region: 'southamerica-east1' },
+  { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
     if (collection === 'screenDefinitions') {
@@ -31,7 +32,7 @@ export const publishWorkflowEventOnEntityChange = onDocumentWritten(
     const convention = getWorkflowEventPrefix(collection);
     if (!convention) return;
 
-    try {
+    await runRetriedEvent('workflow', `${tenantId}/${collection}/${docId}`, event.time, async () => {
       // A coleção do registro resolve sem leitura; para as demais, a TELA pode declarar outro
       // prefixo (uma entidade que saiu do kernel mantendo o nome dos eventos). O cache de telas já
       // é carregado pelo motor e tem TTL, então a consulta não custa uma leitura por escrita.
@@ -90,9 +91,7 @@ export const publishWorkflowEventOnEntityChange = onDocumentWritten(
         payload.collection = collection;
       }
 
-      await publishEvent(getDb(), tenantId, eventName, payload);
-    } catch (error) {
-      console.error(`[workflow] Falha ao publicar evento para ${tenantId}/${collection}/${docId}:`, error);
-    }
+      await publishEvent(getDb(), tenantId, eventName, payload, undefined, eventOutputId('entity', event.id));
+    });
   },
 );

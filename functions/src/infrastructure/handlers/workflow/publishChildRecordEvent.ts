@@ -7,6 +7,7 @@ import { getWorkflowEventPrefix } from '../../../domain/services/workflowEventEn
 import { childRecordEvent } from '../../../domain/services/childRecordEvent';
 import type { ChildRecordKind } from '../../../domain/schema/eventCatalog';
 import { resolveEntity } from '../../../domain/schema/screenEntity';
+import { eventOutputId, runRetriedEvent } from '../shared/retriedEvent';
 
 type ChildWriteEvent = FirestoreEvent<
   Change<DocumentSnapshot> | undefined,
@@ -33,7 +34,7 @@ export const publishChildRecordEvent = async (
   const convention = getWorkflowEventPrefix(parent);
   if (!convention || convention === 'lookup') return;
 
-  try {
+  await runRetriedEvent('workflow', `${tenantId}/${parent}/${parentId}/${kind}/${childId}`, event.time, async () => {
     const before = dataOf(event.data?.before);
     const written = dataOf(event.data?.after);
     const after = written && stamped ? { ...written, ...stamped } : written;
@@ -55,8 +56,6 @@ export const publishChildRecordEvent = async (
       parentData: dataOf(parentSnapshot),
       parentEntity: resolveEntity(schema, parent),
     });
-    if (published) await publishEvent(getDb(), tenantId, published.name, published.payload);
-  } catch (error) {
-    console.error(`[workflow] Falha ao publicar o evento de ${kind} ${tenantId}/${parent}/${parentId}/${childId}:`, error);
-  }
+    if (published) await publishEvent(getDb(), tenantId, published.name, published.payload, undefined, eventOutputId(kind, event.id));
+  });
 };

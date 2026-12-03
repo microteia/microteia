@@ -9061,6 +9061,23 @@ leitura de antes do pedido, ou a de carimbo mais velho, nunca é guardada por ci
 gravados juntos num escritório com telas grandes davam 4 linhas de auditoria de 100 e derrubavam a
 publicação do evento de automação de todos; com a espera, 100 de 100.
 
+**Toda function de evento é reentregue, ou diz por que não (#109).** Um evento que falha numa function
+sem `retry` some, e o efeito dele nunca acontece. A reentrega traz o MESMO evento (mesmo `event.id`, mesmos
+dados de antes e depois), e repeti-la é seguro por um de três caminhos (`shared/retriedEvent.ts`):
+
+| A function... | Caminho | Exemplo |
+|---|---|---|
+| cria um documento | id derivado do evento (`eventOutputId`) + `createOnce`; "já existe" é sucesso | a linha da auditoria (`CreateAuditLogInput.id`), o evento de automação (`publishEvent(..., eventId)`) |
+| mantém estado derivado | grava a diferença; a entrega ATRASADA (`isLateDelivery`, mais de 30 s) relê o documento atual em vez de gravar a foto velha, ou a gravação é condicionada à versão do registro | a projeção do portal, o relógio da automação, os termos da busca |
+| acumula | o `event.id` tratado entra na mesma transação | os rollups |
+
+`runRetriedEvent` relança a falha (é o que pede a reentrega) e descarta a entrega com mais de 15 min
+(`RETRIED_EVENT_MAX_AGE_MS`); a auditoria registra nesse ponto a linha de erro, uma vez, e não a cada
+tentativa. `retriedEvent.test.ts` carrega os exports de `functions/src/index.ts` e reprova a function de
+evento que não é reentregue nem está em `NOT_RETRIED` com a razão por escrito — a automação que roda
+(efeito fora do Firebase), a chamada HTTP, a versão de fluxo e de script (a reentrega depois de um
+sucesso parcial numeraria uma segunda versão), e os agendamentos, cujo próximo disparo recupera.
+
 ### Publicação automática de eventos
 
 Nenhum módulo de domínio chama `publishEvent()` diretamente. Em vez disso, a Cloud Function

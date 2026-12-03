@@ -16,6 +16,7 @@ import { FirestoreNotificationDirectory } from '../../data/repositories/Firestor
 import { getDb } from '../firebase/initFirebase';
 import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
 import { sweepStaleAggregateClaims } from '../../domain/services/recomputeAggregates';
+import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -62,17 +63,22 @@ const TICK_DEADLINE_MS = 200_000;
  * Gravação de automação que não é nem foi de horário sai sem ler nada.
  */
 export const syncWorkflowClock = onDocumentWritten(
-  { document: 'tenants/{tenantId}/workflow_definitions/{definitionId}', region: REGION },
+  { document: 'tenants/{tenantId}/workflow_definitions/{definitionId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const before = event.data?.before.data() as ClockedDefinition | undefined;
-    const after = event.data?.after.data() as ClockedDefinition | undefined;
-    if (!isClockedDefinition(before) && !isClockedDefinition(after)) return;
+    const written = event.data?.after.data() as ClockedDefinition | undefined;
+    if (!isClockedDefinition(before) && !isClockedDefinition(written)) return;
 
     const { tenantId, definitionId } = event.params;
     try {
+      // A entrega atrasada acerta o relógio pela definição de AGORA, não pela foto do evento (#109).
+      const after = isLateDelivery(event.time)
+        ? ((await getDb().doc(`tenants/${tenantId}/workflow_definitions/${definitionId}`).get()).data() as ClockedDefinition | undefined)
+        : written;
       await syncWorkflowClockEntry(tenantId, definitionId, after ?? null, getDI().getWorkflowClockDeps());
     } catch (error) {
       console.error(`[workflow-clock] Falha ao acertar o relógio de ${tenantId}/${definitionId}:`, error);
+      if (!isTooOldToRetry(event.time)) throw error;
     }
   },
 );

@@ -1,4 +1,5 @@
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { RETRIED_EVENT_OPTIONS } from '../shared/retriedEvent';
 import { getDI } from '../../di/container';
 import { RECORD_DOCUMENT_HASH_FIELD, recordDocumentFileToHash } from '../../../domain/services/recordDocumentHash';
 import { publishChildRecordEvent } from './publishChildRecordEvent';
@@ -13,7 +14,7 @@ import { publishChildRecordEvent } from './publishChildRecordEvent';
 export const onDocumentChange = onDocumentWritten(
   {
     document: 'tenants/{tenantId}/{parent}/{parentId}/documents/{childId}',
-    region: 'southamerica-east1',
+    ...RETRIED_EVENT_OPTIONS,
     timeoutSeconds: 120,
   },
   async (event) => {

@@ -3,6 +3,7 @@ import { getDI } from '../di/container';
 import { resolveNestedEntityConfig } from '../../domain/services/auditableEntities';
 import { computeChangedFields, normalizeAllFields, buildAuditText, resolveSeverity, ACTION_TITLE } from '../../domain/services/auditDiff';
 import { logAuditError } from './shared/logAuditError';
+import { RETRIED_EVENT_OPTIONS, RETRY_WINDOW_EXPIRED, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
 import { nestedAuditActor } from '../../domain/services/nestedAuditActor';
 import { RECORD_DOCUMENT_LINK_STAMPS } from '../../domain/services/recordDocumentLinks';
 import type { AuditAction } from '../../domain/entities/AuditLog';
@@ -13,11 +14,11 @@ import type { AuditAction } from '../../domain/entities/AuditLog';
  * (`resolveNestedEntityConfig`), como em `auditFlatEntityChange`.
  */
 export const auditNestedEntityChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{parent}/{parentId}/{sub}/{docId}', region: 'southamerica-east1' },
+  { document: 'tenants/{tenantId}/{parent}/{parentId}/{sub}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, parent, parentId, sub, docId } = event.params;
     const collectionLabel = `${parent}/${parentId}/${sub}`;
-    try {
+    await runRetriedEvent('audit', `${tenantId}/${collectionLabel}/${docId}`, event.time, async () => {
       const config = await resolveNestedEntityConfig(getDI().getScreenDefinitionCache(), tenantId, parent, sub);
       if (!config) return;
 
@@ -57,6 +58,7 @@ export const auditNestedEntityChange = onDocumentWritten(
       const entityLink = config.getEntityLink?.(tenantId, docId, parentId, referenceData);
 
       await getDI().getCreateAuditLogUseCase().execute({
+        id: eventOutputId('audit', event.id),
         tenantId,
         title: '@core.admin/audit.title',
         // `entity` fica de fora pelo mesmo motivo do texto: quem o preenche é a tela que exibe.
@@ -75,8 +77,6 @@ export const auditNestedEntityChange = onDocumentWritten(
         text: auditText.message,
         textParams: auditText.messageParams,
       });
-    } catch (error) {
-      await logAuditError(tenantId, collectionLabel, docId, error);
-    }
+    }, { onGiveUp: () => logAuditError(tenantId, collectionLabel, docId, new Error(RETRY_WINDOW_EXPIRED)) });
   },
 );

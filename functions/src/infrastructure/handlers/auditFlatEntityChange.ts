@@ -3,6 +3,7 @@ import { getDI } from '../di/container';
 import { resolveFlatEntityConfig } from '../../domain/services/auditableEntities';
 import { computeChangedFields, normalizeAllFields, buildAuditText, resolveSeverity, ACTION_TITLE } from '../../domain/services/auditDiff';
 import { logAuditError } from './shared/logAuditError';
+import { RETRIED_EVENT_OPTIONS, RETRY_WINDOW_EXPIRED, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
 import type { AuditAction } from '../../domain/entities/AuditLog';
 import { isAggregateBackfillWriteFresh } from '../../domain/services/aggregateBackfill';
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
@@ -22,11 +23,11 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * inclusão significaria um log por documento recebido.
  */
 export const auditFlatEntityChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{docId}', region: 'southamerica-east1' },
+  { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
 
-    try {
+    await runRetriedEvent('audit', `${tenantId}/${collection}/${docId}`, event.time, async () => {
       const config = await resolveFlatEntityConfig(getDI().getScreenDefinitionCache(), tenantId, collection);
       if (!config) return;
 
@@ -106,6 +107,7 @@ export const auditFlatEntityChange = onDocumentWritten(
       const entityLink = config.getEntityLink?.(tenantId, docId, undefined, referenceData);
 
       await getDI().getCreateAuditLogUseCase().execute({
+        id: eventOutputId('audit', event.id),
         tenantId,
         title: '@core.admin/audit.title',
         // `entity` fica de fora pelo mesmo motivo do texto: quem o preenche é a tela que exibe.
@@ -123,8 +125,6 @@ export const auditFlatEntityChange = onDocumentWritten(
         text: auditText.message,
         textParams: auditText.messageParams,
       });
-    } catch (error) {
-      await logAuditError(tenantId, collection, docId, error);
-    }
+    }, { onGiveUp: () => logAuditError(tenantId, collection, docId, new Error(RETRY_WINDOW_EXPIRED)) });
   },
 );

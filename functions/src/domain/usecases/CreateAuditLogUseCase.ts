@@ -2,6 +2,8 @@ import type { AuditAction, AuditSeverity, AuditType } from '../entities/AuditLog
 import type { IAuditLogRepository } from '../repositories/IAuditLogRepository';
 
 export interface CreateAuditLogInput {
+  /** O id da linha, para o gatilho reentregue (#109): a segunda entrega não grava outra. */
+  id?: string;
   tenantId: string;
   /** REFERÊNCIA de mensagem; os `*Params` trazem o que a frase interpola. */
   title: string;
@@ -27,6 +29,7 @@ export type CreateAuditLogUseCase = {
 
 export const makeCreateAuditLogUseCase = (repo: IAuditLogRepository): CreateAuditLogUseCase => ({
   execute: (input) => repo.create({
+    ...(input.id ? { id: input.id } : {}),
     tenantId: input.tenantId,
     title: input.title,
     ...(input.titleParams ? { titleParams: input.titleParams } : {}),
