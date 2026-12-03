@@ -161,7 +161,15 @@ const toSharedDocument = (id: string, data: DocumentData): SharedRecordDocument 
 });
 
 export class FirebasePortalRepository implements IPortalRepository {
-  private readonly screens = new Map<string, { screens: PortalScreen[]; loadedAt: number }>();
+  private readonly screens = new Map<string, { screens: PortalScreen[]; loadedAt: number; sequence: number }>();
+  /**
+   * A leitura das telas em andamento, por escritório (#108). Sem ela, 100 registros gravados juntos numa
+   * instância recém-criada faziam 100 leituras de todas as telas ao mesmo tempo, e a projeção do portal
+   * caía por memória. Quem aceita a cópia do TTL espera pela leitura em andamento; quem pede `fresh`
+   * começa a sua, que passa a ser a que os outros esperam.
+   */
+  private readonly pendingScreens = new Map<string, Promise<PortalScreen[]>>();
+  private screensSequence = 0;
 
   constructor(private readonly db: Firestore) {}
 
@@ -197,10 +205,22 @@ export class FirebasePortalRepository implements IPortalRepository {
   async getScreens(tenantId: string, options?: { fresh?: boolean }): Promise<PortalScreen[]> {
     const cached = this.screens.get(tenantId);
     if (!options?.fresh && cached && Date.now() - cached.loadedAt < SCREENS_TTL_MS) return cached.screens;
-    const snapshot = await this.tenant(tenantId).collection('screenDefinitions').get();
-    const screens = snapshot.docs.map((doc) => toScreen(doc.id, doc.data()));
-    this.screens.set(tenantId, { screens, loadedAt: Date.now() });
-    return screens;
+    const pending = this.pendingScreens.get(tenantId);
+    if (!options?.fresh && pending) return pending;
+
+    const sequence = ++this.screensSequence;
+    const load = this.tenant(tenantId).collection('screenDefinitions').get()
+      .then((snapshot) => {
+        const screens = snapshot.docs.map((doc) => toScreen(doc.id, doc.data()));
+        const current = this.screens.get(tenantId);
+        if (!current || current.sequence < sequence) this.screens.set(tenantId, { screens, loadedAt: Date.now(), sequence });
+        return screens;
+      })
+      .finally(() => {
+        if (this.pendingScreens.get(tenantId) === load) this.pendingScreens.delete(tenantId);
+      });
+    this.pendingScreens.set(tenantId, load);
+    return load;
   }
 
   async getLookupOptions(tenantId: string, collection: string): Promise<PortalFieldOption[]> {

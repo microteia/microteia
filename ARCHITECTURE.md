@@ -9050,6 +9050,17 @@ A reentrega só é segura porque toda conferência compara o declarado com o apl
 gatilho novo dessa família entra nas opções e em `schemaChangeTrigger.test.ts`, e precisa da mesma
 propriedade.
 
+**Uma leitura da declaração por escritório de cada vez (#108).** Os gatilhos de REGISTRO
+(`auditFlatEntityChange`, `publishWorkflowEventOnEntityChange`, `deriveRecordSearchOnEntityChange`,
+`projectPortalRecord`…) rodam a cada gravação e não podem ficar com uma execução por instância. Quem
+segura a memória é o cache: `RevisionedTenantCache` faz quem chega durante uma leitura em andamento
+esperar por ela, desde que ela cubra o carimbo que ele leu (o carimbo só sobe). `invalidate` corta a
+espera — quem pede a declaração fresca nunca aproveita a leitura que começou antes do pedido —, e a
+leitura de antes do pedido, ou a de carimbo mais velho, nunca é guardada por cima da mais nova.
+`FirebasePortalRepository.getScreens` tem o seu cache e a mesma espera. No microteia-dev, 100 registros
+gravados juntos num escritório com telas grandes davam 4 linhas de auditoria de 100 e derrubavam a
+publicação do evento de automação de todos; com a espera, 100 de 100.
+
 ### Publicação automática de eventos
 
 Nenhum módulo de domínio chama `publishEvent()` diretamente. Em vez disso, a Cloud Function
