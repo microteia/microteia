@@ -20,6 +20,16 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.308.0] — 2026-12-02
+
+- feat(extensions): an extension declares rollups on another extension's screen through screenPatches — the installation stamps it as their owner, the owner's update keeps them, uninstalling removes only them, and the per-screen limit and the rollup name are checked across every author before anything is written (#104)
+- feat(records): on a screen that inherits visibility, every rollup keeps one group per root — keyed by the record's visibilityRoot stamp, recounted once by the backfill, moved when propagation re-stamps a record, and merged back by declared keys when a report reads it, so a supervisor sees the same report as before (#103)
+- feat(reports): a rollup report on a screen that inherits visibility opens for whoever reads the collection and returns only the groups of the roots they see — a member named on companies A and B gets A and B, asking for C returns no rows, a supervisor still gets every group, and the agent's container ceiling narrows the roots (#103)
+- perf(reports): a filter answered by choosing a record reaches the database — a one-value list goes down as equality and up to 30 values as `in`, so a report on the chosen customer reads only its records and comes back complete, with the exact count still from the database (#86)
+- fix(records): a reference picker names every option it offers — the record a reference-titled option is named after is fetched for the loaded options and for what the server search finds, so a record created after the session started no longer shows "No title" (#70)
+- perf(records): a record write updates every rollup it touches in parallel instead of one after another, so a screen can keep up to 10 rollups — counted across its owner, the organization and the extensions that patch it — and stays exact within about a minute of a 300-record burst into the same group of all ten (#104)
+- fix(records): on a screen that inherits visibility, a reference to the same screen (a parent account, a parent task) must point inside the record's root — the form, an automation, the agent and an import refuse a parent of another company, and only a record pointing at itself is left out of the check (#105)
+
 #### [9.307.2] — 2026-12-02
 
 - fix(records): a declared field that a write leaves out is null in every expression over the record — compute is written, derive is read and an aggregate filter counts the child, as they already were in the form, instead of failing on an undefined variable (#101)
