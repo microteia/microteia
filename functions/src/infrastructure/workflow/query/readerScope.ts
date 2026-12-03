@@ -103,7 +103,44 @@ export const scanVisibleRows = async (
 };
 
 /** O teto do `in` do Firestore — no servidor, sem regra, o lote é o do banco. */
-const ROOT_IN_CHUNK = 30;
+export const ROOT_IN_CHUNK = 30;
+
+export interface VisibleRoots {
+  ids: string[];
+  /** A varredura das raízes não bateu no teto. */
+  complete: boolean;
+}
+
+/**
+ * As raízes que o leitor vê numa coleção que herda (#66): as que o nomeiam — ou, para quem supervisiona,
+ * as do teto de containers dele —, sempre estreitadas pelo teto (#74). É a primeira etapa de
+ * `scanReaderRows`, e é também o que o relatório de rollup separado por raiz pergunta (#103): os grupos que
+ * ele entrega são os destas raízes.
+ *
+ * Só para quem NÃO vê a coleção inteira (`readerSeesWholeCollection`): o supervisor sem teto não tem uma
+ * lista de raízes, tem todas.
+ */
+export const visibleRootIds = async (
+  queryRepository: IWorkflowQueryRepository,
+  tenantId: string,
+  governing: GoverningVisibility,
+  reader: RecordReader,
+  maxScan: number,
+): Promise<VisibleRoots> => {
+  const ceiling = containerCeilingOf(governing, reader);
+  if (readerSeesAll(governing.spec, governing.collection, reader.permissions)) {
+    return { ids: ceiling ? [...ceiling] : [], complete: true };
+  }
+  const roots = await scanVisibleRows(queryRepository, tenantId, governing.collection, [], governing.spec, reader.uid, maxScan);
+  return { ids: roots.rows.map((row) => row.id).filter((id) => ceiling === null || ceiling.includes(id)), complete: roots.complete };
+};
+
+/** Os ids em lotes do tamanho do `in`. */
+export const rootChunks = (ids: readonly string[]): string[][] => {
+  const chunks: string[][] = [];
+  for (let index = 0; index < ids.length; index += ROOT_IN_CHUNK) chunks.push(ids.slice(index, index + ROOT_IN_CHUNK));
+  return chunks;
+};
 
 /**
  * A varredura de quem a visibilidade restringe, pela declaração que GOVERNA a coleção: a dela, ou a da
@@ -132,17 +169,10 @@ export const scanReaderRows = async (
     if (ceiling === null) return seesAll ? { rows: scan.rows, complete: scan.rows.length < maxScan } : scan;
     return { rows: scan.rows.filter((row) => ceiling.includes(row.id)), complete: seesAll ? scan.rows.length < maxScan : scan.complete };
   }
-  const visible = seesAll
-    ? { ids: ceiling ? [...ceiling] : [], complete: true }
-    : await (async () => {
-      const roots = await scanVisibleRows(queryRepository, tenantId, governing.collection, [], governing.spec, reader.uid, maxScan);
-      return { ids: roots.rows.map((row) => row.id).filter((id) => ceiling === null || ceiling.includes(id)), complete: roots.complete };
-    })();
+  const visible = await visibleRootIds(queryRepository, tenantId, governing, reader, maxScan);
   const ids = visible.ids;
   if (ids.length === 0) return { rows: [], complete: visible.complete };
-  const chunks: string[][] = [];
-  for (let index = 0; index < ids.length; index += ROOT_IN_CHUNK) chunks.push(ids.slice(index, index + ROOT_IN_CHUNK));
-  const scans = await Promise.all(chunks.map((chunk) => queryRepository.queryByEquality(
+  const scans = await Promise.all(rootChunks(ids).map((chunk) => queryRepository.queryByEquality(
     tenantId,
     collection,
     [...equalityFilters, { path: VISIBILITY_ROOT_FIELD, value: chunk, op: 'in' }],

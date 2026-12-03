@@ -6969,7 +6969,7 @@ filtros, dimensões calculadas, agregador, gráficos, CSV.
 | Medidas do relatório | a linha é um GRUPO: `count` contaria grupos (recusa — some a contagem do rollup), `avg` seria média de somas (recusa — medida calculada soma ÷ contagem). `count` distinto vale. `rollupReportIssues`, chamada pela validação de forma: vale na autoria, no servidor e no pacote |
 | Caminho com salto | recusado (`rollup.path-hop`): o grupo guarda o id do apontado, não o registro |
 | Relacionados e detalhamento | fora: não há registro atrás da linha |
-| Quem lê | `rollupReportPermissions`: a leitura da coleção e, onde a tela restringe por registro, a supervisão (`governingBypass` — numa tela que herda, a da raiz). No servidor, `readerSeesWholeCollection` recusa também o agente com teto de containers (`rollup.restricted`). A porta avalizada (#33) lê sem o leitor, como sempre |
+| Quem lê | `rollupReportPermissions`: a leitura da coleção e, onde a tela restringe POR PESSOA (`userFields`), a supervisão (`governingBypass`); no servidor, quem não vê a coleção inteira é recusado ali (`rollup.restricted`). Numa tela que HERDA, a leitura da coleção basta e o servidor entrega os grupos das raízes que o leitor vê (#103, abaixo). A porta avalizada (#33) lê sem o leitor, como sempre |
 | Rollup que saiu da tela | falha fechada: `reportAccessPermissions` devolve `null`, e `reportSourceMissing` dá a frase às três portas (callable, aval, agente) |
 | Autoria | a lista de fontes oferece "Totais de …" para cada rollup declarado; o esquema do app (`toSchemaScreens`) lê os rollups pela mesma `readRollups` do servidor |
 | Rascunho por IA | não propõe (`dataset.rollup: null` na gramática): ele não vê quais rollups o escritório declarou |
@@ -7021,7 +7021,7 @@ descobre ao ler.
 **Rollup separado por raiz (#103).** A visibilidade herdada (#61) e o rollup não se combinavam no caso que
 motivou a primeira: o escritório contábil multicliente. O grupo somava registros de TODAS as raízes, e por
 isso o relatório exigia a supervisão — quem faz os impostos da empresa A não abria o livro da empresa A.
-A fase 1 separa os grupos por raiz; a leitura que entrega a cada um os grupos das raízes que ele vê é a fase 2.
+A fase 1 separa os grupos por raiz; a fase 2 entrega a cada um os grupos das raízes que ele vê.
 
 | Ponto | Decisão |
 |---|---|
@@ -7032,6 +7032,16 @@ A fase 1 separa os grupos por raiz; a leitura que entrega a cada um os grupos da
 | Assinatura | `byRoot` entra em `rollupSignature` só quando existe: a tela que passa a herdar (ou o kernel que passa a separar) reconta UMA vez pelo preenchimento de sempre, com o aviso `rollup.filling`; a que não herda mantém grupos e assinatura |
 | Relatório | `mergeRollupRootGroups` junta os grupos pelas chaves DECLARADAS e tira a raiz da linha: quem supervisiona vê o mesmo relatório de antes (inclusive a lista, onde a linha é o grupo), e o id de uma raiz não viaja |
 | Custo | quando o `groupBy` não determina a raiz, os grupos se multiplicam pelas raízes — e a leitura tem o teto de `REPORT_ROLLUP_MAX_GROUPS` |
+| Leitura (fase 2) | quem não vê a coleção inteira, numa tela que herda com raiz resolvida e rollup `byRoot`, não é mais recusado: `visibleRootIds` (`readerScope.ts`, a primeira etapa de `scanReaderRows`, agora exportada) acha as raízes que o nomeiam — ou, para quem supervisiona com teto de containers, as do teto — e o `rollupScan` lê os grupos com `keys.visibilityRoot in [lote de 30]`, uma consulta por lote. O lote é o `in` da consulta: a lista que o leitor respondeu num prompt fica para a memória. Leitor sem raiz nenhuma não lê grupo algum. Raízes além do teto da varredura (`REPORT_MAX_SCAN`) deixam o resultado parcial |
+| Raiz pedida que não vê | zero linhas, sem erro — o grupo dela nem é lido. Vale pela tela, pelo agente e por quem monta a chamada à mão |
+| Grupo sem raiz | nenhum lote o alcança (`in` não casa `null`): só quem supervisiona o lê, como o registro sem carimbo |
+| Permissão | `rollupReportPermissions` tira a supervisão quando o rollup é `byRoot` e a herança resolve (`governingVisibility(...).root`); a `access.permission` do relatório continua somando. Herança que não resolve, e o retrato de antes da separação, seguem pedindo a supervisão |
+| Automação | o passo `run-report` não tem leitor (lê como o escritório, `WorkflowContext.reader`): vê todos os grupos, como antes |
+| Agente | o teto de containers vira o teto das raízes; `describe_screen` marca o rollup com `perRoot` — o total menor que o do escritório é a carteira da pessoa, não um erro |
+| Fora | `access: { restricted: true }` (a porta, #33) continua sem leitor: quem tem o aval vê todas as raízes, que é o que o aval diz. O container de trabalho escolhido NA TELA não chega à callable de relatório (vale para todo relatório, não só o de rollup) |
+
+Contrato `2.160.0` (`REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL`). Sem guarda no pacote: um kernel anterior recusa o
+relatório a quem não supervisiona — falha fechada, nada vaza.
 
 | Arquivo | Papel |
 |---|---|

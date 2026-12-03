@@ -128,6 +128,25 @@ describe('quem lê o rollup', () => {
     expect(rollupReportPermissions(spec, restricted)).toEqual(['lines.read', 'lines.read-all']);
   });
 
+  it('numa tela que herda, o rollup é separado por raiz e a leitura da coleção basta (#103)', () => {
+    const companies: SchemaScreen = {
+      id: 'companies', titleSingular: 'Company', titlePlural: 'Companies', titleFieldKey: 'owner',
+      fields: [field('owner', 'reference', { refEntity: 'members' })],
+      memberVisibility: { userFields: ['owner'], container: true },
+    };
+    const inherits = { userFields: [], inheritFrom: { field: 'company' }, rootField: 'company', rootCollection: 'companies' };
+    const perRoot = createSchemaContext([companies, { ...lines, memberVisibility: inherits, rollups: [{ ...byAccount, byRoot: true }] }]);
+    expect(rollupReportPermissions(spec, perRoot)).toEqual(['lines.read']);
+
+    // Sem a separação (um retrato de antes da #103), ou com a herança sem raiz resolvida, segue a supervisão.
+    const unsplit = createSchemaContext([companies, { ...lines, memberVisibility: inherits }]);
+    expect(rollupReportPermissions(spec, unsplit)).toEqual(['lines.read', 'companies.read-all']);
+    const unresolved = createSchemaContext([companies, {
+      ...lines, memberVisibility: { userFields: [], inheritFrom: 'parent' }, rollups: [{ ...byAccount, byRoot: true }],
+    }]);
+    expect(rollupReportPermissions(spec, unresolved)).toHaveLength(2);
+  });
+
   it('a permissão própria do relatório soma-se às da coleção', () => {
     const own: ReportSpec = { ...spec, access: { permission: 'acme.finance' } };
     expect(rollupReportPermissions(own, ctx)).toEqual(['acme.finance', 'lines.read']);

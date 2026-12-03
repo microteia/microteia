@@ -34,9 +34,11 @@ import {
   rollupReportView,
   rollupSchemaContext,
 } from '../../domain/schema/report/reportRollup';
-import { mergeRollupRootGroups, rollupSignature } from '../../domain/schema/rollupSpec';
+import { mergeRollupRootGroups, ROLLUP_ROOT_KEY, rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
-import { readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
+import { governingVisibility, readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
+import { rootChunks, visibleRootIds } from '../workflow/query/readerScope';
+import type { VisibleRoots } from '../workflow/query/readerScope';
 import { rollupSignatureHash } from '../../domain/services/rollupLedger';
 import { aggregateReportRows, drillReportRows } from '../../domain/schema/report/aggregateRows';
 import type { ReportDrillResult, ReportDrillTarget } from '../../domain/schema/report/aggregateRows';
@@ -303,11 +305,13 @@ export const runReportQuery = async ({
 
   /*
    * O ROLLUP (#62): os grupos que o kernel mantém, vistos como uma coleção sintética. O grupo foi somado
-   * sobre TODOS os registros, e por isso o leitor que não vê a coleção inteira — restrito pela visibilidade
-   * por registro, ou um agente com teto de containers — é RECUSADO: não há como tirar da soma o que a regra
-   * lhe esconde, e entregar a soma inteira contaria o sigilo dele.
+   * sobre todos os registros DELE, e por isso o leitor que não vê a coleção inteira — restrito pela
+   * visibilidade por registro, ou um agente com teto de containers — só lê quando cada grupo pertence a uma
+   * raiz só: o rollup separado por raiz de uma tela que herda (#103). Ali ele recebe os grupos das raízes que
+   * vê, inteiros. Fora disso é RECUSADO: não há como tirar da soma o que a regra lhe esconde, e entregar a
+   * soma inteira contaria o sigilo dele.
    */
-  let rollupRead: { collection: string; rollup: RollupSpec } | null = null;
+  let rollupRead: RollupRead | null = null;
   if (isRollupReport(requested)) {
     if (!rollupReader) return { ok: false, error: '@core.reports/rollup.unavailable' };
     const collection = requested.dataset.table;
@@ -315,12 +319,18 @@ export const runReportQuery = async ({
     if (!rollup) {
       return { ok: false, error: '@core.reports/rollup.missing', errorParams: { collection, rollup: requested.dataset.rollup ?? '' } };
     }
-    if (!readerSeesWholeCollection(visibilityLookupOf(baseSchema), collection, context.reader)) {
-      return { ok: false, error: '@core.reports/rollup.restricted', errorParams: { collection } };
+    const lookup = visibilityLookupOf(baseSchema);
+    let roots: VisibleRoots | null = null;
+    if (!readerSeesWholeCollection(lookup, collection, context.reader)) {
+      const governing = governingVisibility(lookup, collection);
+      if (!rollup.byRoot || !governing?.root || !context.reader) {
+        return { ok: false, error: '@core.reports/rollup.restricted', errorParams: { collection } };
+      }
+      roots = await visibleRootIds(deps.queryRepository, tenantId, governing, context.reader, REPORT_MAX_SCAN);
     }
     schema = rollupSchemaContext(baseSchema, collection, rollup);
     spec = rollupReportView(requested);
-    rollupRead = { collection, rollup };
+    rollupRead = { collection, rollup, roots };
   }
 
   const issues = validateReportSpec(spec, { schema, scanCeiling: REPORT_MAX_SCAN });
@@ -515,31 +525,47 @@ const groupKeyFilter = (filter: ResolvedPredicate, inTaken: boolean): RollupGrou
  * É COMPLETO só quando o preenchimento já passou por esta declaração: antes disso, os grupos dos registros
  * que já existiam ainda estão sendo contados, e o número sairia menor com o mesmo rótulo.
  */
+interface RollupRead {
+  collection: string;
+  rollup: RollupSpec;
+  /** As raízes que o leitor vê (#103); `null` = ele lê a coleção inteira. */
+  roots: VisibleRoots | null;
+}
+
 const rollupScan = async (
   reader: IRollupReader,
   tenantId: string,
-  read: { collection: string; rollup: RollupSpec },
+  read: RollupRead,
   query: QuerySpec,
   context: WorkflowContext,
 ): Promise<{ ok: true; value: WorkflowQueryResult; filling: boolean }> => {
   const filters = resolvedFilters(query.where ?? [], context);
   const groupKeys = new Set(read.rollup.groupBy);
   const pushdown: RollupGroupFilter[] = [];
+  // O lote de raízes é o `in` da consulta: a lista que o leitor respondeu fica para a memória.
+  const inTaken = (): boolean => read.roots !== null || pushdown.some((one) => one.op === 'in');
   for (const filter of filters) {
-    const down = groupKeys.has(filter.path) ? groupKeyFilter(filter, pushdown.some((one) => one.op === 'in')) : null;
+    const down = groupKeys.has(filter.path) ? groupKeyFilter(filter, inTaken()) : null;
     if (down) pushdown.push(down);
   }
-  const [groups, job] = await Promise.all([
-    reader.readGroups(tenantId, {
-      collection: read.collection,
-      rollup: read.rollup.name,
-      signatureHash: rollupSignatureHash(read.rollup),
-      filters: pushdown,
-      limit: REPORT_ROLLUP_MAX_GROUPS + 1,
-    }),
+  const readWith = (extra: RollupGroupFilter[]) => reader.readGroups(tenantId, {
+    collection: read.collection,
+    rollup: read.rollup.name,
+    signatureHash: rollupSignatureHash(read.rollup),
+    filters: [...pushdown, ...extra],
+    limit: REPORT_ROLLUP_MAX_GROUPS + 1,
+  });
+  // Uma consulta por lote de raízes, e nenhuma quando o leitor não vê raiz alguma: o grupo de uma raiz que
+  // ele não vê não chega a ser lido — a resposta a um prompt com ela é vazia, não um erro que a revele.
+  const roots = read.roots;
+  const [batches, job] = await Promise.all([
+    roots === null
+      ? readWith([]).then((groups) => [groups])
+      : Promise.all(rootChunks(roots.ids).map((chunk) => readWith([{ path: ROLLUP_ROOT_KEY, value: chunk, op: 'in' }]))),
     reader.readJobState(tenantId, read.collection),
   ]);
-  const capped = groups.length > REPORT_ROLLUP_MAX_GROUPS;
+  const groups = batches.flat();
+  const capped = groups.length > REPORT_ROLLUP_MAX_GROUPS || (roots !== null && !roots.complete);
   // As chaves vencem uma medida de mesmo nome: é a chave que a tela sintética descreve.
   const rows = mergeRollupRootGroups(read.rollup, groups.slice(0, REPORT_ROLLUP_MAX_GROUPS))
     .map((group) => ({ ...group.values, ...group.keys, id: group.id }));

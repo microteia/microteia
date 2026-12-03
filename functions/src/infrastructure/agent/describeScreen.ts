@@ -274,6 +274,9 @@ export const describeScreen = (
           // O rollup de complemento (#104) é de outra extensão: o agente diz de quem, para não propor
           // mudá-lo na tela como se fosse do escritório.
           ...(rollup.ownerPluginId ? { addedBy: rollup.ownerPluginId } : {}),
+          // Separado por raiz (#103): o relatório dele devolve ao agente os grupos das raízes que a pessoa vê —
+          // um total menor que o do escritório não é erro, é a carteira dela.
+          ...(rollup.byRoot ? { perRoot: true as const } : {}),
         })),
       }
       : {}),

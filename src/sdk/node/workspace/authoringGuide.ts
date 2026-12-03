@@ -73,7 +73,7 @@ import {
   ROLLUP_LEGACY_MAX_PER_SCREEN,
   ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
 } from '../../../domain/schema/rollupSpec';
-import { REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
+import { REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL, REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -2669,9 +2669,22 @@ A report reads it with \`dataset: { kind: 'rollup', table: '<collection>', rollu
 per group, already summed. Group and filter by the rollup's keys, and SUM its measures — a report \`count\`
 would count groups, and a report \`avg\` would average sums, so both are refused; to count records, sum the
 count measure. A path through a reference (\`company.name\`) is refused too: the group keeps the id, and the
-report shows its label. The report needs the read permission of the collection and, where the screen
-restricts who reads each record, the permission that sees all of them — a total over every record would
-otherwise count what the rule hides.
+report shows its label.
+
+Who reads it depends on how the screen restricts its records:
+
+- **No restriction:** the read permission of the collection.
+- **Restricted per person** (\`memberVisibility.userFields\`): also the permission that sees every record. A
+  group mixes everyone's records, and its total would count what the rule hides.
+- **Inheriting from a root** (\`memberVisibility.inheritFrom\`): the read permission of the collection is
+  enough. The kernel keeps every rollup of that screen one group per ROOT — the root the record is stamped
+  with, never a field you group by — and each person receives the groups of the roots they see, whole: the
+  accountant of companies A and B gets A and B, and asking for C returns no rows. Nothing to declare. If your
+  \`groupBy\` does not include the root, the screen keeps one group per root and value, and the report adds
+  them back by your keys. Needs kernel ${REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL}; an older one refuses the report to whoever
+  does not supervise the root.
+
+A report's own \`access.permission\` is required on top of these, as in any report.
 
 Rollups need kernel ${ROLLUPS_SINCE_KERNEL} — declare \`kernel: "^${ROLLUPS_SINCE_KERNEL}"\` or later, or \`check\`
 refuses the package: an older kernel would drop the declaration. A report over a rollup needs

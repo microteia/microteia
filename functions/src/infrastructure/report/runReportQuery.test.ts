@@ -1392,6 +1392,132 @@ describe('runReportQuery — o rollup (#62)', () => {
   });
 });
 
+describe('runReportQuery — o rollup separado por raiz, numa tela que herda (#103)', () => {
+  const empresas: SchemaScreen = {
+    id: 'empresas',
+    titleSingular: 'Empresa',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'fiscal', label: 'Fiscal', type: 'reference', refEntity: 'members', required: false, order: 1, origin: 'design' },
+    ],
+    memberVisibility: { userFields: ['fiscal'], container: true },
+  };
+  const livro: RollupSpec = {
+    name: 'livro',
+    groupBy: ['empresa', 'mes'],
+    measures: [{ key: 'receita', op: 'sum', field: 'receita' }],
+    byRoot: true,
+  };
+  const itens: SchemaScreen = {
+    id: 'itens',
+    titleSingular: 'Item',
+    titleFieldKey: 'empresa',
+    fields: [
+      { key: 'empresa', label: 'Empresa', type: 'reference', refEntity: 'empresas', required: false, order: 0, origin: 'design' },
+      { key: 'mes', label: 'Mês', type: 'text', required: false, order: 1, origin: 'design' },
+      { key: 'receita', label: 'Receita', type: 'currency', required: false, order: 2, origin: 'design' },
+    ],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' },
+    rollups: [livro],
+  };
+  // Ana é a fiscal de A e B; Bruno, de C; ninguém é de D.
+  const raizes: WorkflowQueryRow[] = [
+    { id: 'A', data: { nome: 'A', fiscal: 'ana' } },
+    { id: 'B', data: { nome: 'B', fiscal: 'ana' } },
+    { id: 'C', data: { nome: 'C', fiscal: 'bruno' } },
+    { id: 'D', data: { nome: 'D' } },
+  ];
+  const grupos = ['A', 'B', 'C', 'D'].map((raiz, index) => ({
+    id: `g${raiz}`, keys: { empresa: raiz, mes: '2026-07', visibilityRoot: raiz }, values: { receita: (index + 1) * 100 },
+  }));
+  const leitor = () => {
+    const reads: ReadonlyArray<{ path: string; value: unknown; op?: string }>[] = [];
+    return {
+      reads,
+      readGroups: async (_t: string, query: { filters: ReadonlyArray<{ path: string; value: unknown; op?: string }> }) => {
+        reads.push(query.filters);
+        return grupos.filter((group) => query.filters.every((filter) => {
+          const key = (group.keys as Record<string, unknown>)[filter.path];
+          return Array.isArray(filter.value) ? filter.value.includes(key) : key === filter.value;
+        }));
+      },
+      readJobState: async () => readAggregateBackfillState({ status: 'done', reconciled: { livro: rollupSignature(livro) } }),
+    };
+  };
+  const livroSpec = (where: NonNullable<ReportSpec['dataset']['where']> = []): ReportSpec => ({
+    v: 1,
+    dataset: {
+      kind: 'rollup',
+      table: 'itens',
+      rollup: 'livro',
+      where,
+      dimensions: [{ key: 'empresa', path: 'empresa' }],
+      measures: [{ key: 'receita', op: 'sum', path: 'receita' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'empresa' }], values: ['receita'], grandTotal: true },
+  });
+  const comoLeitor = (uid: string, extra: { permissions?: string[]; containers?: string[] } = {}) =>
+    ({ ...context(), reader: { uid, permissions: ['itens.read', ...(extra.permissions ?? [])], ...(extra.containers ? { containers: extra.containers } : {}) } });
+  const run = async (spec: ReportSpec, ctx: WorkflowContext, groups = leitor()) => {
+    const outcome = await runReportQuery({
+      spec,
+      context: ctx,
+      deps: { ...deps(raizes), screenProvider: fakeScreenProvider([empresas, itens]) },
+      rollups: groups,
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    return {
+      empresas: outcome.value.rows.map((row) => row.keys[0].key),
+      total: outcome.value.totals?.values.receita,
+      complete: outcome.value.complete,
+      reads: groups.reads,
+    };
+  };
+
+  it('quem é nomeado em A e B recebe os grupos de A e B — e o total soma só os dois', async () => {
+    const result = await run(livroSpec(), comoLeitor('ana'));
+    expect(result.empresas).toEqual(['A', 'B']);
+    expect(result.total).toBe(300);
+    expect(result.complete).toBe(true);
+    expect(result.reads).toEqual([[{ path: 'visibilityRoot', value: ['A', 'B'], op: 'in' }]]);
+  });
+
+  it('pedir a raiz que não vê devolve zero linhas, não um erro que a revele', async () => {
+    const pedeC = livroSpec([{ path: 'empresa', op: 'eq', value: { kind: 'Literal', value: 'C' } }]);
+    const result = await run(pedeC, comoLeitor('ana'));
+    expect(result.empresas).toEqual([]);
+    expect(result.total ?? 0).toBe(0);
+  });
+
+  it('quem não é nomeado em raiz nenhuma não chega a ler grupo', async () => {
+    const result = await run(livroSpec(), comoLeitor('zeca'));
+    expect(result.empresas).toEqual([]);
+    expect(result.reads).toEqual([]);
+  });
+
+  it('quem supervisiona lê todos os grupos, como antes; com teto de containers, só os dele', async () => {
+    expect((await run(livroSpec(), comoLeitor('carla', { permissions: ['empresas.read-all'] }))).empresas).toEqual(['A', 'B', 'C', 'D']);
+    expect((await run(livroSpec(), comoLeitor('carla', { permissions: ['empresas.read-all'], containers: ['D'] }))).empresas).toEqual(['D']);
+    expect((await run(livroSpec(), comoLeitor('ana', { containers: ['B', 'C'] }))).empresas).toEqual(['B']);
+  });
+
+  it('a automação, sem leitor, segue lendo tudo', async () => {
+    expect((await run(livroSpec(), context())).empresas).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('sem a separação — a tela que restringe por pessoa — segue recusado', async () => {
+    const porPessoa = { ...itens, memberVisibility: { userFields: ['empresa'] }, rollups: [{ ...livro, byRoot: undefined }] };
+    const outcome = await runReportQuery({
+      spec: livroSpec(),
+      context: comoLeitor('ana'),
+      deps: { ...deps(raizes), screenProvider: fakeScreenProvider([empresas, porPessoa]) },
+      rollups: leitor(),
+    });
+    expect(outcome).toMatchObject({ ok: false, error: '@core.reports/rollup.restricted' });
+  });
+});
+
 describe('runReportQuery — com filtro, só a contagem vai ao banco (#84)', () => {
   // Pagos acima do teto: a varredura FILTRADA não alcança todos, e o total exato entra em jogo.
   const pagosDemais: WorkflowQueryRow[] = Array.from({ length: REPORT_MAX_SCAN + 300 }, (_, index) => ({

@@ -5,7 +5,7 @@
 
 import type { FieldDefinition } from '../../entities/entitySchemas';
 import { collectionPermissionId } from '../access/permission';
-import { governingBypass, visibilityLookupOf } from '../memberVisibility';
+import { governingBypass, governingVisibility, visibilityLookupOf } from '../memberVisibility';
 import type { RollupSpec } from '../rollupSpec';
 import type { SchemaContext, SchemaScreen } from '../screenEntity';
 import { isAggregateMeasure, REPORT_ROLLUP_DATASET_KIND, reportPaths, reportSourceCollections } from './reportSpec';
@@ -30,6 +30,13 @@ export { REPORT_ROLLUP_DATASET_KIND };
 
 /** O kernel a partir do qual o relatório lê um rollup. */
 export const REPORT_ROLLUPS_SINCE_KERNEL = '2.158.0';
+
+/**
+ * O kernel a partir do qual o relatório de um rollup numa tela que herda abre para quem NÃO supervisiona a
+ * raiz, com os grupos das raízes que ele vê (#103). Um anterior recusa — falha fechada, nada vaza —, e por
+ * isso o pacote não é obrigado a exigi-lo: só a extensão que conta com o relatório aberto a todos o declara.
+ */
+export const REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL = '2.160.0';
 
 /** O prefixo da tabela sintética — nenhuma coleção começa por ele, porque nome de coleção não leva `:`. */
 const ROLLUP_TABLE_PREFIX = `${REPORT_ROLLUP_DATASET_KIND}:`;
@@ -178,11 +185,16 @@ export const rollupReportIssues = (spec: ReportSpec): RollupReportIssue[] => {
  * TODA permissão que ler o relatório do rollup exige — ou `null` quando a tela não declara mais o rollup:
  * falha FECHADA, quem chama recusa.
  *
- * O grupo foi somado sobre TODOS os registros da coleção, e por isso a leitura dela não basta: onde a tela
- * restringe quem lê cada registro, entra a supervisão (`<coleção>.read-all`, ou a `bypassPermission`
- * declarada — numa tela que herda, a da RAIZ). Sem ela, o vendedor que só vê as próprias vendas leria o
- * total de todas. As referências que uma dimensão atravessa (`company.name`) cobram a leitura delas, como
- * em qualquer relatório.
+ * Onde a tela restringe quem lê cada registro POR PESSOA (`userFields`), o grupo mistura donos, e a leitura
+ * da coleção não basta: entra a supervisão (`<coleção>.read-all`, ou a `bypassPermission` declarada). Sem
+ * ela, o vendedor que só vê as próprias vendas leria o total de todas.
+ *
+ * Numa tela que HERDA, o rollup é separado por raiz (#103), e cada grupo é de uma carteira só: a leitura da
+ * coleção basta, e o servidor entrega a cada um os grupos das raízes que ele vê. Herança que não resolve
+ * continua pedindo a supervisão — não há raiz para separar.
+ *
+ * As referências que uma dimensão atravessa (`company.name`) cobram a leitura delas, como em qualquer
+ * relatório.
  */
 export const rollupReportPermissions = (spec: ReportSpec, ctx: SchemaContext): string[] | null => {
   const rollup = rollupOfReport(spec, ctx);
@@ -193,7 +205,9 @@ export const rollupReportPermissions = (spec: ReportSpec, ctx: SchemaContext): s
     .filter((table) => table !== view.dataset.table)
     .map((table) => collectionPermissionId(table, 'read'));
   const own = spec.access?.permission?.trim();
-  const bypass = governingBypass(visibilityLookupOf(ctx), collection);
+  const lookup = visibilityLookupOf(ctx);
+  const perRoot = rollup.byRoot === true && Boolean(governingVisibility(lookup, collection)?.root);
+  const bypass = perRoot ? null : governingBypass(lookup, collection);
   return [...new Set([
     ...(own ? [own] : []),
     collectionPermissionId(collection, 'read'),

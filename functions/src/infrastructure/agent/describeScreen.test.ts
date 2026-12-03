@@ -106,3 +106,21 @@ describe('describeScreen — a visibilidade herdada (#73)', () => {
     expect(describeScreen(ctx, { locale: 'en', messages: {} }, { ...session, permissions: ['notas.read', 'clientes.read-all'] }, 'notas')?.memberVisibility?.seesAll).toBe(true);
   });
 });
+
+describe('describeScreen — o rollup separado por raiz (#103)', () => {
+  it('diz ao agente que o rollup é separado por raiz, e só esse', () => {
+    const measures = [{ key: 'n', op: 'count' as const }];
+    const ctx = createSchemaContext([{
+      id: 'comunicacoes',
+      titleSingular: 'Comunicação',
+      titleFieldKey: 'assunto',
+      fields: [{ key: 'assunto', label: 'Assunto', type: 'text', required: true, order: 0, origin: 'plugin' }],
+      rollups: [
+        { name: 'por-assunto', groupBy: ['assunto'], measures, byRoot: true },
+        { name: 'geral', groupBy: ['assunto'], measures },
+      ],
+    }]);
+    const rollups = describeScreen(ctx, { locale: 'en', messages: {} }, session, 'comunicacoes')?.rollups ?? [];
+    expect(rollups.map((rollup) => [rollup.name, 'perRoot' in rollup])).toEqual([['por-assunto', true], ['geral', false]]);
+  });
+});
