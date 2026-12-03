@@ -9075,8 +9075,19 @@ dados de antes e depois), e repeti-la é seguro por um de três caminhos (`share
 (`RETRIED_EVENT_MAX_AGE_MS`); a auditoria registra nesse ponto a linha de erro, uma vez, e não a cada
 tentativa. `retriedEvent.test.ts` carrega os exports de `functions/src/index.ts` e reprova a function de
 evento que não é reentregue nem está em `NOT_RETRIED` com a razão por escrito — a automação que roda
-(efeito fora do Firebase), a chamada HTTP, a versão de fluxo e de script (a reentrega depois de um
-sucesso parcial numeraria uma segunda versão), e os agendamentos, cujo próximo disparo recupera.
+(efeito fora do Firebase; ver #110), a chamada HTTP (a retentativa é da fila, com a reserva que vence),
+e os agendamentos, cujo próximo disparo recupera.
+
+Dois casos em que repetir o efeito NÃO basta, e a reentrega precisa saber o que a tentativa anterior fez:
+
+- **A versão de fluxo e de script** guarda o `eventId` que a numerou. A tentativa que guardou a versão N e
+  caiu antes de gravar o número na definição faria a reentrega contar a partir de N e numerar N+1 com o
+  mesmo conteúdo; com o id, ela acha a própria versão no topo e só completa o número. Conteúdo igual não
+  serve de prova: reinstalar o mesmo pacote é versão nova, de propósito.
+- **O bootstrap da conta** (`onUserCreated`, `failurePolicy`) cria `users/{uid}` com
+  `provisioning: 'pending'` e só tira a marca no fim. A reentrega que acha a marca retoma: reaproveita o
+  escritório de que a conta já é dona (`findOwnedTenantId`) e só põe o dono dentro se ele ainda não está.
+  Sem a marca, a conta criada antes da queda parecia pronta, e ficava sem escritório.
 
 ### Publicação automática de eventos
 

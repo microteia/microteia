@@ -4,6 +4,14 @@ import type { IUserRepository, CreateUserInput, CreatedUser, StoredUser } from '
 import type { UserInfo } from '../../domain/entities/UserInfo';
 import { REGISTRATION_POLICY_PATH } from '../../domain/schema/registration';
 
+/**
+ * A marca de que o bootstrap da conta ainda não terminou. Sem ela, a reentrega do `onUserCreated` depois
+ * de uma queda entre criar a conta e abrir o escritório acharia a conta pronta e sairia — e ela ficaria
+ * sem escritório para sempre (#109).
+ */
+const PROVISIONING_FIELD = 'provisioning';
+const PROVISIONING_PENDING = 'pending';
+
 export class FirebaseUserRepository implements IUserRepository {
   constructor(private readonly db: Firestore) {}
 
@@ -60,7 +68,11 @@ export class FirebaseUserRepository implements IUserRepository {
 
     return this.db.runTransaction(async (tx) => {
       const userSnap = await tx.get(userRef);
-      if (userSnap.exists) return null;
+      if (userSnap.exists) {
+        return userSnap.get(PROVISIONING_FIELD) === PROVISIONING_PENDING
+          ? { firstUser: userSnap.get('role') === 'SYSTEM', resumed: true }
+          : null;
+      }
 
       const bootstrapSnap = await tx.get(bootstrapRef);
       let isFirstUser = false;
@@ -92,10 +104,15 @@ export class FirebaseUserRepository implements IUserRepository {
         photoURL: data.photoURL,
         role: isFirstUser ? 'SYSTEM' : 'USER',
         ...(data.origin ? { origin: data.origin } : {}),
+        [PROVISIONING_FIELD]: PROVISIONING_PENDING,
         createdAt: FieldValue.serverTimestamp(),
       });
       return { firstUser: isFirstUser };
     });
+  }
+
+  async finishProvisioning(userId: string): Promise<void> {
+    await this.db.collection('users').doc(userId).update({ [PROVISIONING_FIELD]: FieldValue.delete() });
   }
 
   async setOrigin(userId: string, origin: 'invitation'): Promise<void> {

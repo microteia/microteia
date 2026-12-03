@@ -12,9 +12,13 @@ export interface CreateUserInput {
   origin?: 'portal' | 'invitation';
 }
 
-/** O que a criação fez. `firstUser`: a primeira conta da instalação, que nasce `SYSTEM`. */
+/**
+ * O que a criação fez. `firstUser`: a primeira conta da instalação, que nasce `SYSTEM`. `resumed`: a conta
+ * já existia, criada por uma entrega anterior do gatilho que caiu antes de terminar o provisionamento.
+ */
 export interface CreatedUser {
   firstUser: boolean;
+  resumed?: boolean;
 }
 
 /** A conta como `users/{uid}` a guarda — o bastante para abrir um escritório em nome dela. */
@@ -34,10 +38,13 @@ export interface IUserRepository {
   /** Quem, entre estas contas, é o administrador global (`role: 'SYSTEM'`) — numa leitura só. */
   getSystemAccounts(userIds: string[]): Promise<Set<string>>;
   /**
-   * Idempotente — não sobrescreve e devolve `null` se o documento já existir. A PRIMEIRA conta da
+   * Idempotente — não sobrescreve. A conta nasce com o provisionamento PENDENTE; devolve `null` se ela já
+   * existe e o provisionamento terminou, e `resumed` se ele ficou pela metade. A PRIMEIRA conta da
    * instalação também fecha a trava de contas novas (`system/registration`), na mesma transação.
    */
   createUserIfMissing(userId: string, data: CreateUserInput): Promise<CreatedUser | null>;
+  /** Tira a marca de provisionamento pendente — o último passo do bootstrap. */
+  finishProvisioning(userId: string): Promise<void>;
   /**
    * Carimba a origem DEPOIS da criação. Existe para `invitation`: só a transação de criação sabe se a
    * conta é a primeira da instalação — que ganha escritório mesmo com o autocadastro desligado —, então

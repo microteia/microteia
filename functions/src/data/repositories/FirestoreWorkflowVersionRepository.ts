@@ -26,9 +26,12 @@ export class FirestoreWorkflowVersionRepository {
 
   async saveVersionIfAbsent(
     tenantId: string, definitionId: string, version: number, content: Record<string, unknown>, origin: WorkflowContentOrigin,
+    eventId?: string,
   ): Promise<void> {
     try {
-      await this.versionRef(tenantId, definitionId, version).create({ version, content, origin, savedAt: Timestamp.now() });
+      await this.versionRef(tenantId, definitionId, version).create({
+        version, content, origin, savedAt: Timestamp.now(), ...(eventId ? { eventId } : {}),
+      });
     } catch (error) {
       if ((error as { code?: number }).code !== ALREADY_EXISTS) throw error;
     }
@@ -46,7 +49,13 @@ export class FirestoreWorkflowVersionRepository {
     const head = snapshot.docs[0];
     if (!head) return null;
     const version = head.get('version');
-    return typeof version === 'number' ? { version, origin: head.get('origin') ? contentOriginOf(head.get('origin')) : null } : null;
+    if (typeof version !== 'number') return null;
+    const eventId = head.get('eventId');
+    return {
+      version,
+      origin: head.get('origin') ? contentOriginOf(head.get('origin')) : null,
+      eventId: typeof eventId === 'string' ? eventId : null,
+    };
   }
 
   async setDefinitionVersion(tenantId: string, definitionId: string, version: number): Promise<void> {

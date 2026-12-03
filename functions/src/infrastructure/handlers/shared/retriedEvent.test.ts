@@ -22,13 +22,10 @@ const endpointOf = (handler: unknown): Endpoint | undefined =>
  * com a razão por escrito.
  */
 const NOT_RETRIED: Record<string, string> = {
-  onWorkflowEventCreated: 'runs the automation: a redelivery could repeat steps with side effects outside Firebase; needs its own analysis (#109)',
-  onHttpDispatchWritten: 'calls an external endpoint: a redelivery could repeat the request; needs an idempotency key (#109)',
+  onWorkflowEventCreated: 'runs the automation: a redelivery could repeat steps with side effects outside Firebase; needs one run per event and automation first (#110)',
+  onHttpDispatchWritten: 'the queue owns the retry, with its own interval and ceiling: a delivery that dies leaves its reservation to expire, and the clock puts the request back in the queue',
   installDefaultExtensions: 'the step locks, installs and records the outcome; a crash is resumed by the lock timeout and the sign-in gate, and a blind redelivery would install in parallel',
-  versionWorkflowDefinition: 'a redelivery after a partial success would number a second version of the same content (#109)',
-  versionScript: 'a redelivery after a partial success would number a second version of the same content (#109)',
   materializePermissionsOnPlanChange: 'loops over every office on the plan; a member whose plan fingerprint diverges asks for the rebuild from the browser (syncTenantPermissions)',
-  onUserCreated: 'first-generation auth trigger, not analyzed yet (#109)',
   runWorkflowClock: 'scheduled: the next tick finds the entries still due',
   pollMailboxes: 'scheduled: the next tick fetches what was not read',
   exportAuditArchive: 'scheduled: the next tick exports the days still pending',

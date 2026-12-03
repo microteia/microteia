@@ -12,6 +12,7 @@ const setup = (alreadyProvisioned = false, firstUser = false) => {
     createUserIfMissing: vi.fn(async () => (alreadyProvisioned ? null : { firstUser })),
     createUserProfileIfMissing: vi.fn(async () => undefined),
     setOrigin: vi.fn(async () => undefined),
+    finishProvisioning: vi.fn(async () => undefined),
   } as unknown as IUserRepository;
   const tenants = {
     createTenant: vi.fn(async (input: CreateTenantInput) => {
@@ -19,6 +20,8 @@ const setup = (alreadyProvisioned = false, firstUser = false) => {
       return { id: 't1' };
     }),
     addMemberIfWithinLimit: vi.fn(async () => undefined),
+    findOwnedTenantId: vi.fn(async () => null as string | null),
+    hasMember: vi.fn(async () => false),
   } as unknown as ITenantRepository;
   return { users, tenants, created };
 };
@@ -161,6 +164,79 @@ describe('BootstrapUserUseCase', () => {
 
       expect(registration.refuse).not.toHaveBeenCalled();
       expect(created).toHaveLength(1);
+    });
+  });
+
+  /**
+   * O gatilho é reentregue (#109). Uma queda entre criar a conta e abrir o escritório deixava a conta sem
+   * escritório: a reentrega achava a conta e saía.
+   */
+  describe('reentrega depois de uma queda no meio (#109)', () => {
+    const resumed = (tenants: ITenantRepository, users: IUserRepository) => {
+      vi.mocked(users.createUserIfMissing).mockResolvedValue({ firstUser: false, resumed: true });
+      return makeBootstrapUserUseCase(users, tenants, () => 0);
+    };
+
+    it('o provisionamento só é dado por concluído no fim, depois de o dono entrar', async () => {
+      const { users, tenants } = setup();
+      const order: string[] = [];
+      vi.mocked(tenants.addMemberIfWithinLimit).mockImplementation(async () => { order.push('member'); });
+      vi.mocked(users.finishProvisioning).mockImplementation(async () => { order.push('finish'); });
+
+      await makeBootstrapUserUseCase(users, tenants).execute(input);
+
+      expect(order).toEqual(['member', 'finish']);
+    });
+
+    it('a falha no meio não dá o provisionamento por concluído', async () => {
+      const { users, tenants } = setup();
+      vi.mocked(tenants.addMemberIfWithinLimit).mockRejectedValue(new Error('caiu'));
+
+      await expect(makeBootstrapUserUseCase(users, tenants).execute(input)).rejects.toThrow('caiu');
+
+      expect(users.finishProvisioning).not.toHaveBeenCalled();
+    });
+
+    it('sem escritório aberto ainda, abre um', async () => {
+      const { users, tenants, created } = setup();
+
+      await resumed(tenants, users).execute(input);
+
+      expect(created).toHaveLength(1);
+      expect(tenants.addMemberIfWithinLimit).toHaveBeenCalledWith('t1', expect.objectContaining({ userId: 'u1' }));
+      expect(users.finishProvisioning).toHaveBeenCalledWith('u1');
+    });
+
+    it('com o escritório aberto e o dono fora, reaproveita o escritório e põe o dono dentro', async () => {
+      const { users, tenants, created } = setup();
+      vi.mocked(tenants.findOwnedTenantId).mockResolvedValue('t-antes');
+
+      await resumed(tenants, users).execute(input);
+
+      expect(created).toHaveLength(0);
+      expect(tenants.addMemberIfWithinLimit).toHaveBeenCalledWith('t-antes', expect.objectContaining({ userId: 'u1' }));
+      expect(users.finishProvisioning).toHaveBeenCalledWith('u1');
+    });
+
+    it('com o dono já dentro, só dá o provisionamento por concluído', async () => {
+      const { users, tenants, created } = setup();
+      vi.mocked(tenants.findOwnedTenantId).mockResolvedValue('t-antes');
+      vi.mocked(tenants.hasMember).mockResolvedValue(true);
+
+      await resumed(tenants, users).execute(input);
+
+      expect(created).toHaveLength(0);
+      expect(tenants.addMemberIfWithinLimit).not.toHaveBeenCalled();
+      expect(users.finishProvisioning).toHaveBeenCalledWith('u1');
+    });
+
+    it('a conta já provisionada não refaz nada', async () => {
+      const { users, tenants } = setup(true);
+
+      await makeBootstrapUserUseCase(users, tenants).execute(input);
+
+      expect(users.createUserProfileIfMissing).not.toHaveBeenCalled();
+      expect(users.finishProvisioning).not.toHaveBeenCalled();
     });
   });
 });

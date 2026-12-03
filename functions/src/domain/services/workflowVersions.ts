@@ -12,12 +12,15 @@ type VersionContent = Record<string, unknown>;
 export interface StoredVersionHead {
   version: number;
   origin: WorkflowContentOrigin | null;
+  /** O evento do gatilho que numerou esta versão — é o que deixa a reentrega dele reaproveitá-la (#109). */
+  eventId?: string | null;
 }
 
 export interface WorkflowVersionDeps {
   /** Grava a versão se ela ainda não existe — uma versão é imutável, e um reenvio do gatilho não a reescreve. */
   saveVersionIfAbsent(
     tenantId: string, definitionId: string, version: number, content: VersionContent, origin: WorkflowContentOrigin,
+    eventId?: string,
   ): Promise<void>;
   /** Completa a versão com a segunda passada da MESMA instalação. */
   replaceVersion(
@@ -53,6 +56,11 @@ const versionOf = (definition: Stored): number => {
  * execução parada desde antes do versionamento precisa achar para retomar como começou.
  *
  * A gravação do número dispara este gatilho de novo, e é o conteúdo igual que o encerra ali.
+ *
+ * A versão nova leva o id do evento que a numerou. Se a tentativa que a guardou cair antes de gravar o
+ * número, a REENTREGA do mesmo evento acha a versão dela no topo e só completa o número; sem isso, ela
+ * contaria a partir da versão recém-guardada e numeraria uma segunda com o mesmo conteúdo (#109). O
+ * conteúdo igual não serve de prova: reinstalar o mesmo pacote é versão nova, de propósito.
  */
 export const versionArtifactOnWrite = async (
   tenantId: string,
@@ -61,6 +69,7 @@ export const versionArtifactOnWrite = async (
   after: Stored,
   contentKeys: readonly string[],
   deps: WorkflowVersionDeps,
+  eventId?: string,
 ): Promise<number | null> => {
   if (!after) return null;
   if (before && sameVersionContent(contentKeys, before, after)) return null;
@@ -69,6 +78,11 @@ export const versionArtifactOnWrite = async (
   const content = versionContentOf(contentKeys, after);
   const latest = await deps.latestVersion(tenantId, definitionId);
   const current = versionOf(before);
+
+  if (eventId && latest?.eventId === eventId) {
+    if (versionOf(after) !== latest.version) await deps.setDefinitionVersion(tenantId, definitionId, latest.version);
+    return latest.version;
+  }
 
   if (before && latest && latest.version === current && sameInstallation(latest.origin, origin)) {
     await deps.replaceVersion(tenantId, definitionId, latest.version, content, origin);
@@ -82,7 +96,7 @@ export const versionArtifactOnWrite = async (
     );
   }
   const next = Math.max(current, latest?.version ?? 0) + 1;
-  await deps.saveVersionIfAbsent(tenantId, definitionId, next, content, origin);
+  await deps.saveVersionIfAbsent(tenantId, definitionId, next, content, origin, eventId);
   if (versionOf(after) !== next) await deps.setDefinitionVersion(tenantId, definitionId, next);
   return next;
 };
@@ -94,4 +108,6 @@ export const versionWorkflowOnWrite = (
   before: Stored,
   after: Stored,
   deps: WorkflowVersionDeps,
-): Promise<number | null> => versionArtifactOnWrite(tenantId, definitionId, before, after, WORKFLOW_VERSION_CONTENT_KEYS, deps);
+  eventId?: string,
+): Promise<number | null> =>
+  versionArtifactOnWrite(tenantId, definitionId, before, after, WORKFLOW_VERSION_CONTENT_KEYS, deps, eventId);

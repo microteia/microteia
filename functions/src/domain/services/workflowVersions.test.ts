@@ -5,20 +5,20 @@ import type { WorkflowVersionDeps } from './workflowVersions';
 import type { WorkflowContentOrigin } from '../schema/workflowVersion';
 
 const setup = (stored: Record<number, WorkflowContentOrigin> = {}) => {
-  const saved = new Map<number, { content: Record<string, unknown>; origin: WorkflowContentOrigin }>(
+  const saved = new Map<number, { content: Record<string, unknown>; origin: WorkflowContentOrigin; eventId?: string }>(
     Object.entries(stored).map(([version, origin]) => [Number(version), { content: {}, origin }]),
   );
   const numbers: number[] = [];
   const deps: WorkflowVersionDeps = {
-    saveVersionIfAbsent: async (_t, _d, version, content, origin) => {
-      if (!saved.has(version)) saved.set(version, { content, origin });
+    saveVersionIfAbsent: async (_t, _d, version, content, origin, eventId) => {
+      if (!saved.has(version)) saved.set(version, { content, origin, eventId });
     },
     replaceVersion: async (_t, _d, version, content, origin) => { saved.set(version, { content, origin }); },
     latestVersion: async () => {
       const versions = [...saved.keys()];
       if (versions.length === 0) return null;
       const version = Math.max(...versions);
-      return { version, origin: saved.get(version)?.origin ?? null };
+      return { version, origin: saved.get(version)?.origin ?? null, eventId: saved.get(version)?.eventId ?? null };
     },
     setDefinitionVersion: async (_t, _d, version) => { numbers.push(version); },
   };
@@ -75,6 +75,23 @@ describe('versionWorkflowOnWrite', () => {
     const { deps, saved } = setup({ 1: extension(3), 2: { kind: 'edit' }, 3: extension(5) });
     expect(await versionWorkflowOnWrite('t1', 'wf', undefined, definition(['a'], 1, extension(5)), deps)).toBe(4);
     expect(saved.get(4)?.origin).toEqual(extension(5));
+  });
+
+  it('a reentrega do evento que guardou a versão e caiu antes do número completa o número, sem numerar outra (#109)', async () => {
+    const { deps, saved, numbers } = setup({ 1: { kind: 'edit' } });
+    const failing: WorkflowVersionDeps = { ...deps, setDefinitionVersion: async () => { throw new Error('caiu'); } };
+    await expect(versionWorkflowOnWrite('t1', 'wf', definition(['a'], 1), definition(['b'], 1), failing, 'ev-1'))
+      .rejects.toThrow('caiu');
+    expect(await versionWorkflowOnWrite('t1', 'wf', definition(['a'], 1), definition(['b'], 1), deps, 'ev-1')).toBe(2);
+    expect([...saved.keys()]).toEqual([1, 2]);
+    expect(numbers).toEqual([2]);
+  });
+
+  it('OUTRO evento com o mesmo conteúdo continua sendo versão nova — a prova é o evento, não o conteúdo', async () => {
+    const { deps, saved } = setup({ 1: { kind: 'edit' } });
+    expect(await versionWorkflowOnWrite('t1', 'wf', definition(['a'], 1), definition(['b'], 1), deps, 'ev-1')).toBe(2);
+    expect(await versionWorkflowOnWrite('t1', 'wf', definition(['a'], 1), definition(['b'], 1), deps, 'ev-2')).toBe(3);
+    expect([...saved.keys()]).toEqual([1, 2, 3]);
   });
 
   it('ligar/desligar e a gravação do próprio número não são versão nova', async () => {

@@ -57,14 +57,25 @@ export const openOwnedTenant = async (
     artifactPrefix: generateArtifactPrefix(random),
   });
 
+  await seatOwner(tenantRepo, tenant.id, owner, addedBy, officeDefaults);
+  return tenant;
+};
+
+const seatOwner = async (
+  tenantRepo: ITenantRepository,
+  tenantId: string,
+  owner: TenantOwner,
+  addedBy: string,
+  officeDefaults: StageOfficeDefaultsUseCase,
+) => {
   // ANTES do dono entrar: o navegador dá o provisionamento por concluído quando o membro aparece, e lê
   // o idioma e a lista de extensões padrão na primeira carga. Gravados depois, poderiam não estar lá.
-  await officeDefaults.execute(tenant.id);
+  await officeDefaults.execute(tenantId);
 
   // Sem perfil nenhum, e é de propósito: quem dá poder ao DONO é o curinga que
   // `materializeMemberPermissions` carimba a partir de `Tenant.ownerId`. Semear um perfil aqui
   // seria vocabulário nosso dentro do escritório — o defeito que este modelo existe para não ter.
-  await tenantRepo.addMemberIfWithinLimit(tenant.id, {
+  await tenantRepo.addMemberIfWithinLimit(tenantId, {
     userId: owner.userId,
     roleIds: [],
     displayName: owner.displayName,
@@ -72,7 +83,29 @@ export const openOwnedTenant = async (
     photoURL: owner.photoURL,
     addedBy,
   });
-  return tenant;
+};
+
+/**
+ * A reentrega de um bootstrap que caiu no meio (#109): o escritório que a tentativa anterior abriu é
+ * reaproveitado, nunca aberto de novo. Com o dono já dentro, não há o que fazer; sem ele, os padrões são
+ * gravados outra vez — a instalação das extensões padrão só começa quando o dono entra, então regravar a
+ * lista antes disso não desfaz nada.
+ */
+const resumeOwnedTenant = async (
+  tenantRepo: ITenantRepository,
+  owner: TenantOwner,
+  name: string,
+  random: () => number,
+  officeDefaults: StageOfficeDefaultsUseCase,
+  plans: NewTenantPlans,
+) => {
+  const tenantId = await tenantRepo.findOwnedTenantId(owner.userId);
+  if (!tenantId) {
+    await openOwnedTenant(tenantRepo, owner, name, owner.userId, random, officeDefaults, plans);
+    return;
+  }
+  if (await tenantRepo.hasMember(tenantId, owner.userId)) return;
+  await seatOwner(tenantRepo, tenantId, owner, owner.userId, officeDefaults);
 };
 
 export type BootstrapUserUseCase = {
@@ -130,16 +163,19 @@ export const makeBootstrapUserUseCase = (
     if (!created) return; // já provisionado (execução duplicada do trigger)
 
     await userRepo.createUserProfileIfMissing(userId);
-    if (fromPortal) return;
-    if (!created.firstUser && !policy.selfServiceTenants) {
+    if (!fromPortal && !created.firstUser && !policy.selfServiceTenants) {
       await userRepo.setOrigin(userId, 'invitation');
-      return;
+    } else if (!fromPortal) {
+      // O nome do escritório é DADO gravado, não texto de interface: nasce uma vez e o escritório
+      // o renomeia quando quiser — traduzi-lo depois mudaria o nome que ele escolheu manter. Por
+      // isso é montado só com o que o usuário trouxe: sem palavra nossa, não há idioma para ficar
+      // preso. O e-mail entra porque dois usuários homônimos precisam se distinguir na lista.
+      const owner = { userId, email, displayName, photoURL };
+      const name = `${displayName}(${email})`;
+      if (created.resumed) await resumeOwnedTenant(tenantRepo, owner, name, random, officeDefaults, plans);
+      else await openOwnedTenant(tenantRepo, owner, name, userId, random, officeDefaults, plans);
     }
-
-    // O nome do escritório é DADO gravado, não texto de interface: nasce uma vez e o escritório
-    // o renomeia quando quiser — traduzi-lo depois mudaria o nome que ele escolheu manter. Por
-    // isso é montado só com o que o usuário trouxe: sem palavra nossa, não há idioma para ficar
-    // preso. O e-mail entra porque dois usuários homônimos precisam se distinguir na lista.
-    await openOwnedTenant(tenantRepo, { userId, email, displayName, photoURL }, `${displayName}(${email})`, userId, random, officeDefaults, plans);
+    // Só depois de tudo: é a ausência desta marca que faz a reentrega achar a conta pronta.
+    await userRepo.finishProvisioning(userId);
   },
 });

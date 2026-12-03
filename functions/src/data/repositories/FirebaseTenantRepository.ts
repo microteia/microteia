@@ -75,6 +75,15 @@ export class FirebaseTenantRepository implements ITenantRepository {
     }
   }
 
+  async findOwnedTenantId(ownerId: string): Promise<string | null> {
+    const snapshot = await this.db.collection('tenants').where('ownerId', '==', ownerId).limit(1).get();
+    return snapshot.docs[0]?.id ?? null;
+  }
+
+  async hasMember(tenantId: string, userId: string): Promise<boolean> {
+    return (await this.db.collection('tenants').doc(tenantId).collection('members').doc(userId).get()).exists;
+  }
+
   async addMemberIfWithinLimit(tenantId: string, member: AddTenantMemberInput): Promise<void> {
     const tenantRef = this.db.collection('tenants').doc(tenantId);
     const memberRef = tenantRef.collection('members').doc(member.userId);

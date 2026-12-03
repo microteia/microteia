@@ -24,5 +24,8 @@ export interface ITenantRepository {
   getById(tenantId: string): Promise<Tenant | null>;
   createTenant(data: CreateTenantInput): Promise<Tenant>;
   addMemberIfWithinLimit(tenantId: string, member: AddTenantMemberInput): Promise<void>;
+  /** Um escritório de que esta conta é dona — é como o bootstrap retomado acha o que já abriu. */
+  findOwnedTenantId(ownerId: string): Promise<string | null>;
+  hasMember(tenantId: string, userId: string): Promise<boolean>;
   removeMember(tenantId: string, userId: string, removedBy: string): Promise<void>;
 }

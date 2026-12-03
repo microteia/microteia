@@ -16,7 +16,7 @@ import { FirestoreNotificationDirectory } from '../../data/repositories/Firestor
 import { getDb } from '../firebase/initFirebase';
 import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
 import { sweepStaleAggregateClaims } from '../../domain/services/recomputeAggregates';
-import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry } from './shared/retriedEvent';
+import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry, runRetriedEvent } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
 
@@ -89,20 +89,17 @@ export const syncWorkflowClock = onDocumentWritten(
  * horário — e toda automação tem versão.
  */
 export const versionWorkflowDefinition = onDocumentWritten(
-  { document: 'tenants/{tenantId}/workflow_definitions/{definitionId}', region: REGION },
+  { document: 'tenants/{tenantId}/workflow_definitions/{definitionId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, definitionId } = event.params;
-    try {
-      await versionWorkflowOnWrite(
-        tenantId,
-        definitionId,
-        event.data?.before.data(),
-        event.data?.after.data(),
-        getDI().getWorkflowVersionRepository(),
-      );
-    } catch (error) {
-      console.error(`[workflow-version] Falha ao guardar a versão de ${tenantId}/${definitionId}:`, error);
-    }
+    await runRetriedEvent('workflow-version', `${tenantId}/${definitionId}`, event.time, () => versionWorkflowOnWrite(
+      tenantId,
+      definitionId,
+      event.data?.before.data(),
+      event.data?.after.data(),
+      getDI().getWorkflowVersionRepository(),
+      event.id,
+    ));
   },
 );
 
@@ -112,21 +109,18 @@ export const versionWorkflowDefinition = onDocumentWritten(
  * `changedDependencies`) —; a versão é o histórico e a restauração.
  */
 export const versionScript = onDocumentWritten(
-  { document: 'tenants/{tenantId}/scripts/{scriptId}', region: REGION },
+  { document: 'tenants/{tenantId}/scripts/{scriptId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, scriptId } = event.params;
-    try {
-      await versionArtifactOnWrite(
-        tenantId,
-        scriptId,
-        event.data?.before.data(),
-        event.data?.after.data(),
-        SCRIPT_VERSION_CONTENT_KEYS,
-        getDI().getScriptVersionRepository(),
-      );
-    } catch (error) {
-      console.error(`[script-version] Falha ao guardar a versão de ${tenantId}/${scriptId}:`, error);
-    }
+    await runRetriedEvent('script-version', `${tenantId}/${scriptId}`, event.time, () => versionArtifactOnWrite(
+      tenantId,
+      scriptId,
+      event.data?.before.data(),
+      event.data?.after.data(),
+      SCRIPT_VERSION_CONTENT_KEYS,
+      getDI().getScriptVersionRepository(),
+      event.id,
+    ));
   },
 );
 
