@@ -439,6 +439,7 @@ export async function runWorkflowUpsert(
       root,
       async (target, ids) => new Map(await Promise.all(ids.map(async (targetId) =>
         [targetId, storedRootOf(await deps.mutationRepository.getById(tenantId, target, targetId))] as const))),
+      id ? { collection, id } : undefined,
     );
     if (crossing) {
       return {

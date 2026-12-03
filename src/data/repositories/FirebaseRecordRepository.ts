@@ -503,7 +503,7 @@ export class FirebaseRecordRepository implements IRecordRepository {
     const applied = applyRecordRules(collection, omitSequenceFields(stripIdentity(data), sequences));
     // A raiz vem ANTES das chaves e dos números: o escopo `root` (#72) é delimitado pelo carimbo.
     const loaders = visibilityLoaders(tenantId);
-    const stamp = await visibilityRootStampFor(collection, applied, applied, loaders.source, loaders.roots);
+    const stamp = await visibilityRootStampFor(collection, applied, applied, loaders.source, loaders.roots, recordId);
     const ruled = { ...applied, ...stamp };
     const plan = planRecordKeysFor(collection, ruled);
     if (plan.gaps.length > 0) throw new RecordKeyMissingError(collection, plan.gaps);
@@ -618,6 +618,7 @@ export class FirebaseRecordRepository implements IRecordRepository {
           applied as Record<string, unknown>,
           loaders.source,
           loaders.roots,
+          recordId,
         );
         ruled = { ...applied, ...stamp };
       } catch (error) {

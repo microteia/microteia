@@ -18508,8 +18508,10 @@ fonte ainda sem carimbo dá `null`, e o dependente é acertado quando ela for ca
 
 **A mesma raiz.** Um registro que herda não aponta, num campo, um registro de OUTRA raiz da mesma cadeia —
 o lançamento da empresa A com o centro de custo da empresa B (`sameRootReferences`, `crossRootReference`).
-Entram as referências a coleções que herdam da mesma raiz última; ficam fora a referência à fonte (o
-carimbo sai dela) e a referência à própria raiz (apontar outra empresa é dado legítimo). O formulário
+Entram as referências a coleções que herdam da mesma raiz última — inclusive à PRÓPRIA coleção (#105):
+a conta-mãe da empresa B numa conta da empresa A é recusada como o centro de custo, e só o registro que
+aponta para si fica de fora (o carimbo lido dele seria o de antes da gravação). Ficam fora a referência
+à fonte (o carimbo sai dela) e a referência à própria raiz (apontar outra empresa é dado legítimo). O formulário
 (`CrossRootReferenceError`) e `runWorkflowUpsert` (`mutation.upsert.visibility-cross-root`) recusam, e
 só os campos que a gravação TOCA são conferidos. É integridade, não segurança: a regra não a cobra (custaria
 uma leitura por campo), e quem lê continua governado pela regra.

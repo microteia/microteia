@@ -347,6 +347,22 @@ describe('a integridade de mesma raiz', () => {
     expect(await crossRootReference(refs, { centro: 'sumido' }, 'A', load)).toBe('centro');
     expect(await crossRootReference(refs, { nome: 'x' }, 'A', load)).toBeNull();
   });
+
+  // #105: a conta-mãe da empresa B era aceita na conta da empresa A — a autorreferência saía da conferência.
+  it('confere a referência à PRÓPRIA coleção, e deixa de fora só o registro que aponta para si', async () => {
+    const own = [...fields, { key: 'notaMae', type: 'reference', refEntity: 'notas' }];
+    const refs = sameRootReferences(lookup2, 'notas', own);
+    expect(refs).toEqual([{ field: 'centro', collection: 'centros' }, { field: 'notaMae', collection: 'notas' }]);
+    const roots: Record<string, string | null> = { n1: 'A', n2: 'B', eu: 'B' };
+    const load = async (_collection: string, ids: readonly string[]) => new Map(ids.map((id) => [id, roots[id] ?? null] as const));
+    expect(await crossRootReference(refs, { notaMae: 'n1' }, 'A', load)).toBeNull();
+    expect(await crossRootReference(refs, { notaMae: 'n2' }, 'A', load)).toBe('notaMae');
+    // Mudando de empresa, o carimbo lido do próprio registro é o de antes: ele não conta contra a gravação.
+    expect(await crossRootReference(refs, { notaMae: 'eu' }, 'A', load, { collection: 'notas', id: 'eu' })).toBeNull();
+    expect(await crossRootReference(refs, { notaMae: ['eu', 'n2'] }, 'A', load, { collection: 'notas', id: 'eu' })).toBe('notaMae');
+    // O id coincidente em OUTRA coleção não é o próprio registro.
+    expect(await crossRootReference(refs, { centro: 'eu' }, 'A', load, { collection: 'notas', id: 'eu' })).toBe('centro');
+  });
 });
 
 // ─── O container de trabalho (#74) ───────────────────────────────────────────────────────────────

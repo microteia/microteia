@@ -138,13 +138,20 @@ export const visibilityRootStampFor = async (
   touched: Record<string, unknown>,
   loadSourceRoot: VisibilitySourceRootLoader,
   loadRoots: VisibilityRootsLoader,
+  recordId?: string,
 ): Promise<Record<string, string>> => {
   const spec = resolveMemberVisibility(schemaContext, table);
   const root = await deriveVisibilityRoot(spec, merged, loadSourceRoot);
   if (root === undefined) return {};
   if (root === null) throw new VisibilityRootMissingError(table, visibilityRootOf(spec)?.field ?? '');
   const fields = resolveEntity(schemaContext, table)?.fields ?? [];
-  const crossing = await crossRootReference(sameRootReferences(visibilityLookupOf(schemaContext), table, fields), touched, root, loadRoots);
+  const crossing = await crossRootReference(
+    sameRootReferences(visibilityLookupOf(schemaContext), table, fields),
+    touched,
+    root,
+    loadRoots,
+    recordId ? { collection: table, id: recordId } : undefined,
+  );
   if (crossing) throw new CrossRootReferenceError(table, crossing);
   return { [VISIBILITY_ROOT_FIELD]: root };
 };

@@ -606,6 +606,10 @@ export interface SameRootReference {
  * Os campos que têm de apontar para DENTRO da mesma raiz (#71): referência a uma coleção que herda da
  * MESMA raiz última que esta. A referência à fonte não entra — o carimbo sai dela. Referência à própria
  * raiz também não: apontar outra empresa (uma transferência entre empresas) é dado legítimo.
+ *
+ * A referência à PRÓPRIA coleção entra (#105): a conta-mãe, a tarefa-mãe, a categoria-mãe. A árvore que
+ * mora dentro de uma raiz era ligada a outra por todo caminho que não fosse o formulário — o filtro de
+ * opções só esconde, e a importação, a automação e o agente gravam o id direto.
  */
 export const sameRootReferences = (
   lookup: MemberVisibilityLookup,
@@ -618,7 +622,7 @@ export const sameRootReferences = (
     const target = typeof field.refEntity === 'string' ? field.refEntity : '';
     // A referência é reconhecida pelo `refEntity`, e não pelo tipo: a entidade resolvida (`resolveEntity`)
     // já entrega o tipo normalizado do valor gravado, e a referência ali é `string`.
-    if (field.key === own.field || target === '' || target === collection) return [];
+    if (field.key === own.field || target === '') return [];
     const targetRoot = visibilityRootOf(lookup(target));
     return targetRoot && targetRoot.collection === own.collection ? [{ field: field.key, collection: target }] : [];
   });
@@ -635,16 +639,21 @@ const referenceIds = (value: unknown): string[] =>
  * O primeiro campo cuja referência sai da raiz do registro — ou `null`. Só os campos que a gravação TOCA:
  * o que já estava gravado não é reavaliado a cada alteração. O apontado que não se lê (de uma raiz que
  * quem grava não vê, ou que não existe) conta como de fora: não há como provar que é da mesma raiz.
+ *
+ * O registro que aponta para SI mesmo (`self`, numa autorreferência) não é conferido: o carimbo lido
+ * seria o de antes da gravação, e mudar a empresa dele seria recusado por apontar a empresa antiga.
  */
 export const crossRootReference = async (
   references: readonly SameRootReference[],
   data: Record<string, unknown>,
   root: string,
   loadRoots: VisibilityRootsLoader,
+  self?: { collection: string; id: string },
 ): Promise<string | null> => {
   for (const reference of references) {
     if (!(reference.field in data)) continue;
-    const ids = referenceIds(data[reference.field]);
+    const ids = referenceIds(data[reference.field])
+      .filter((id) => !(self && reference.collection === self.collection && id === self.id));
     if (ids.length === 0) continue;
     const roots = await loadRoots(reference.collection, ids);
     if (ids.some((id) => roots.get(id) !== root)) return reference.field;

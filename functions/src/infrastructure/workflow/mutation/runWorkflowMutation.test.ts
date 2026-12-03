@@ -942,6 +942,25 @@ describe('visibilidade herdada pela cadeia e mesma raiz (#71)', () => {
       .toEqual({ ok: false, error: '@core.automation/mutation.upsert.visibility-cross-root', errorParams: { field: 'Centro de custo' } });
     expect((await runWorkflowUpsert({ table: 'lancamentos', data: { memo: 'x', lote: 'L1', centro: 'C1' } } as UpsertSpec, context(), chainDeps(repo))).ok).toBe(true);
   });
+
+  // #105: a árvore dentro de uma raiz (o centro-mãe) era ligada a outra raiz por toda gravação fora do formulário.
+  describe('a autorreferência (#105)', () => {
+    const arvore: SchemaScreen = { ...centros, fields: [...centros.fields, ref('mae', 'Centro-mãe', 'centros')] };
+    const treeDeps = (repo: FakeMutationRepository): WorkflowMutationDeps =>
+      ({ mutationRepository: repo, screenProvider: fakeScreenProvider([empresas, lotes, arvore, lancamentos]) });
+
+    it('o centro-mãe de outra empresa é recusado; o da mesma empresa passa', async () => {
+      const repo = seeded();
+      expect(await runWorkflowUpsert({ table: 'centros', data: { empresa: 'E1', mae: 'C2' } } as UpsertSpec, context(), treeDeps(repo)))
+        .toEqual({ ok: false, error: '@core.automation/mutation.upsert.visibility-cross-root', errorParams: { field: 'Centro-mãe' } });
+      expect((await runWorkflowUpsert({ table: 'centros', data: { empresa: 'E1', mae: 'C1' } } as UpsertSpec, context(), treeDeps(repo))).ok).toBe(true);
+    });
+
+    it('o registro que aponta para si muda de empresa — o carimbo antigo dele não conta', async () => {
+      const repo = seeded();
+      expect((await runWorkflowUpsert({ table: 'centros', id: 'C1', data: { empresa: 'E2', mae: 'C1' } } as UpsertSpec, context(), treeDeps(repo))).ok).toBe(true);
+    });
+  });
 });
 
 describe('chave e número por raiz (#72)', () => {

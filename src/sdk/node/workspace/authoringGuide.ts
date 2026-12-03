@@ -2950,7 +2950,8 @@ screen gets no \`<collection>.${READ_ALL_ACTION}\` of its own.
   through it follows, re-stamped by the server in the background within seconds.
 - **Same root.** A record that inherits cannot point, in a reference field, at a record of another root of
   the same chain — an invoice of client A with a cost centre of client B is refused, on every path that
-  writes. A reference to the root screen itself is not checked: pointing at another client is data.
+  writes. That includes a reference to the screen itself (a parent account, a parent task): a tree stays
+  inside one root. A reference to the root screen itself is not checked: pointing at another client is data.
 - **Writing.** A record is created with its root derived from its own data — never from who is logged in —,
   so a workflow with no person behind it, the AI agent and an import reach the same root. A record whose
   root cannot be derived (the reference is empty, or its source has no root yet) is refused, like an empty
