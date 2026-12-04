@@ -3,6 +3,7 @@ import { ReportDefinitionContext } from './useReportDefinitions';
 import type { ReportSaveInput } from './useReportDefinitions';
 import { useTenant } from './useTenant';
 import { useAuth } from './useAuth';
+import { useWorkingContainer } from './useWorkingContainer';
 import { useDI } from '../infrastructure/di/useDI';
 import { storeEvents, StoreEvents } from '../infrastructure/events/StoreEventEmitter';
 import {
@@ -158,11 +159,22 @@ export const ReportDefinitionStoreProvider: React.FC<{ children: React.ReactNode
     await uc.vouch.execute(currentTenant.id, reportId);
   }, [currentTenant, uc.vouch]);
 
-  // Quem chama passa o `report.id` que tem na mão; é aqui que se sabe de qual coleção ele é.
+  /*
+   * Quem chama passa o `report.id` que tem na mão; é aqui que se sabe de qual coleção ele é. E é aqui
+   * que entra o container de trabalho (#107): toda execução feita por uma pessoa passa por este ponto — a
+   * aba, o detalhamento, o número do painel, a pré-visualização e o `useReport` das extensões —, e a troca
+   * de container muda a identidade desta função, o que faz quem depende dela rodar de novo.
+   */
+  const { selectedId: workingContainer } = useWorkingContainer();
   const runReport = useCallback(async (input: Omit<RunReportInput, 'tenantId'>) => {
     if (!currentTenant) throw new LocalizedError('@core.ui/tenant.none-selected');
-    return uc.run.execute({ ...input, tenantId: currentTenant.id, ...(isPersonal(input.reportId) ? { personal: true } : {}) });
-  }, [currentTenant, isPersonal, uc.run]);
+    return uc.run.execute({
+      ...input,
+      tenantId: currentTenant.id,
+      ...(isPersonal(input.reportId) ? { personal: true } : {}),
+      ...(workingContainer ? { container: workingContainer } : {}),
+    });
+  }, [currentTenant, isPersonal, uc.run, workingContainer]);
 
   return (
     <ReportDefinitionContext.Provider value={{

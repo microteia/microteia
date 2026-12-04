@@ -17,6 +17,7 @@ import type { ReportSnapshot } from '../../domain/schema/report/reportSnapshot';
 import { readAggregateBackfillState } from '../../domain/schema/aggregateBackfill';
 import { rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
+import type { IRollupReader } from '../../domain/repositories/IRollupRepository';
 
 const permissionsByUser: Record<string, string[]> = {};
 
@@ -1696,5 +1697,194 @@ describe('runReportQuery — o filtro respondido por registro desce ao banco (#8
     const { value, repo } = await run(spec, { polo: ['c2'] }, processos);
     expect(repo.calls[0].filters).toEqual([]);
     expect(value.totals?.values.qtd).toBe(1);
+  });
+});
+
+describe('runReportQuery — o container de trabalho escolhido na barra do topo (#107)', () => {
+  const empresas: SchemaScreen = {
+    id: 'empresas',
+    titleSingular: 'Empresa',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'fiscal', label: 'Fiscal', type: 'reference', refEntity: 'members', required: false, order: 1, origin: 'design' },
+    ],
+    memberVisibility: { userFields: ['fiscal'], container: true },
+  };
+  const livro: RollupSpec = {
+    name: 'livro',
+    groupBy: ['empresa', 'mes'],
+    measures: [{ key: 'valor', op: 'sum', field: 'valor' }],
+    byRoot: true,
+  };
+  const geral: RollupSpec = { name: 'geral', groupBy: ['mes'], measures: [{ key: 'valor', op: 'sum', field: 'valor' }] };
+  const notas: SchemaScreen = {
+    id: 'notas',
+    titleSingular: 'Nota',
+    titleFieldKey: 'mes',
+    fields: [
+      { key: 'empresa', label: 'Empresa', type: 'reference', refEntity: 'empresas', required: false, order: 0, origin: 'design' },
+      { key: 'mes', label: 'Mês', type: 'text', required: false, order: 1, origin: 'design' },
+      { key: 'valor', label: 'Valor', type: 'currency', required: false, order: 2, origin: 'design' },
+    ],
+    memberVisibility: { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' },
+    rollups: [livro, geral],
+  };
+  // Ana é a fiscal de A e B; Bruno, de C.
+  const raizes: WorkflowQueryRow[] = [
+    { id: 'A', data: { nome: 'A', fiscal: 'ana' } },
+    { id: 'B', data: { nome: 'B', fiscal: 'ana' } },
+    { id: 'C', data: { nome: 'C', fiscal: 'bruno' } },
+  ];
+  const nota = (id: string, empresa: string, valor: number): WorkflowQueryRow =>
+    ({ id, data: { empresa, visibilityRoot: empresa, mes: '2026-07', valor } });
+  const linhas = [nota('n1', 'A', 100), nota('n2', 'A', 50), nota('n3', 'B', 200), nota('n4', 'C', 400)];
+
+  /** O banco por coleção, com a agregação que ele responde quando a varredura não alcança tudo. */
+  class Banco implements IWorkflowQueryRepository {
+    calls: { collection: string; filters: WorkflowEqualityFilter[] }[] = [];
+    aggregated = 0;
+    constructor(private readonly byCollection: Record<string, WorkflowQueryRow[]>) {}
+    private matching(collection: string, filters: WorkflowEqualityFilter[]) {
+      return (this.byCollection[collection] ?? []).filter((row) => filters.every((filter) => {
+        const value = row.data[filter.path];
+        if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(value);
+        if (filter.op === 'array-contains') return Array.isArray(value) && value.includes(filter.value);
+        return value === filter.value;
+      }));
+    }
+    async queryByEquality(_t: string, collection: string, filters: WorkflowEqualityFilter[], limit: number) {
+      this.calls.push({ collection, filters });
+      return this.matching(collection, filters).slice(0, limit);
+    }
+    async aggregateByEquality(_t: string, collection: string, filters: WorkflowEqualityFilter[], measures: { key: string; op: string }[]) {
+      this.aggregated += 1;
+      const all = this.matching(collection, filters);
+      return {
+        count: all.length,
+        values: Object.fromEntries(measures.map((measure) => [
+          measure.key,
+          measure.op === 'count' ? all.length : all.reduce((sum, row) => sum + Number(row.data.valor), 0),
+        ])),
+      };
+    }
+  }
+  const total: ReportSpec = {
+    v: 1,
+    dataset: {
+      table: 'notas',
+      dimensions: [{ key: 'mes', path: 'mes' }],
+      measures: [{ key: 'valor', op: 'sum', path: 'valor' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'mes' }], values: ['valor'], grandTotal: true },
+  };
+  const comoLeitor = (uid: string, permissions: string[] = []) =>
+    ({ ...context(), reader: { uid, permissions: ['notas.read', 'lancamentos.read', ...permissions] } });
+  const escolha = (ctx: WorkflowContext, id: string) =>
+    ({ id, reader: { ...(ctx.reader as NonNullable<WorkflowContext['reader']>), containers: [id] } });
+  const run = async (spec: ReportSpec, ctx: WorkflowContext, container?: string, notasRows = linhas, groups?: IRollupReader) => {
+    const banco = new Banco({ empresas: raizes, notas: notasRows, lancamentos: rows });
+    const outcome = await runReportQuery({
+      spec,
+      context: ctx,
+      deps: { queryRepository: banco, fetcher: new FakeFetcher(), screenProvider: fakeScreenProvider([empresas, notas, lancamentosScreen, personsScreen]) },
+      ...(groups ? { rollups: groups } : {}),
+      ...(container ? { workingContainer: escolha(ctx, container) } : {}),
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    return { outcome, banco, total: outcome.value.totals?.values.valor ?? 0, container: outcome.container };
+  };
+
+  it('quem é nomeado em A e B, com A escolhido, soma só A — e a resposta diz que estreitou', async () => {
+    const result = await run(total, comoLeitor('ana'), 'A');
+    expect(result.total).toBe(150);
+    expect(result.container).toBe('A');
+  });
+
+  it('com "todos os meus", o relatório é o de hoje', async () => {
+    const result = await run(total, comoLeitor('ana'));
+    expect(result.total).toBe(350);
+    expect(result.container).toBeUndefined();
+  });
+
+  it('quem supervisiona, com A escolhido, soma só A — pela igualdade da raiz, não pela varredura restrita', async () => {
+    const result = await run(total, comoLeitor('carla', ['empresas.read-all']), 'A');
+    expect(result.total).toBe(150);
+    expect(result.banco.calls.filter((call) => call.collection === 'notas').map((call) => call.filters))
+      .toEqual([[{ path: 'visibilityRoot', value: 'A' }]]);
+  });
+
+  it('quem supervisiona, estreitado a um container maior que o teto, mantém a contagem exata do banco', async () => {
+    // A soma com filtro pediria índice composto (#84): é a contagem que o banco responde com a igualdade.
+    const contagem: ReportSpec = {
+      ...total,
+      dataset: { ...total.dataset, measures: [{ key: 'qtd', op: 'count' }] },
+      shape: { kind: 'summary', groupBy: [{ dimension: 'mes' }], values: ['qtd'], grandTotal: true },
+    };
+    const grande = [
+      ...Array.from({ length: REPORT_MAX_SCAN + 100 }, (_, index) => nota(`a${index}`, 'A', 1)),
+      nota('b1', 'B', 1000),
+    ];
+    const result = await run(contagem, comoLeitor('carla', ['empresas.read-all']), 'A', grande);
+    expect(result.outcome.ok && result.outcome.value.totalsExact).toBe(true);
+    expect(result.outcome.ok && result.outcome.value.totals?.values.qtd).toBe(REPORT_MAX_SCAN + 100);
+  });
+
+  it('o container que a pessoa não vê, mandado à mão, não traz dado de container nenhum', async () => {
+    const result = await run(total, comoLeitor('ana'), 'C');
+    expect(result.total).toBe(0);
+    expect(result.outcome.ok && result.outcome.value.rows).toEqual([]);
+  });
+
+  it('a porta estreitada lê o container inteiro, sem o recorte de quem a abre', async () => {
+    const porta = context();
+    const outcome = await runReportQuery({
+      spec: total,
+      context: porta,
+      deps: { queryRepository: new Banco({ empresas: raizes, notas: linhas }), fetcher: new FakeFetcher(), screenProvider: fakeScreenProvider([empresas, notas]) },
+      workingContainer: { id: 'C', reader: { uid: 'ana', permissions: ['*'], containers: ['C'] } },
+    });
+    expect(outcome.ok && outcome.value.totals?.values.valor).toBe(400);
+    expect(outcome.ok && outcome.container).toBe('C');
+  });
+
+  it('a coleção que o container não governa não é estreitada, e a resposta não diz que foi', async () => {
+    const result = await run(spec, comoLeitor('ana'), 'A');
+    expect(new Set(result.outcome.ok ? result.outcome.value.rows.map((row) => row.values.total) : [])).toEqual(new Set([300, 50]));
+    expect(result.container).toBeUndefined();
+  });
+
+  describe('o rollup', () => {
+    const grupos = [
+      { id: 'gA', keys: { empresa: 'A', mes: '2026-07', visibilityRoot: 'A' }, values: { valor: 150 } },
+      { id: 'gB', keys: { empresa: 'B', mes: '2026-07', visibilityRoot: 'B' }, values: { valor: 200 } },
+      { id: 'gC', keys: { empresa: 'C', mes: '2026-07', visibilityRoot: 'C' }, values: { valor: 400 } },
+      { id: 'gT', keys: { mes: '2026-07' }, values: { valor: 750 } },
+    ];
+    const leitor = (name: string, signature: RollupSpec): IRollupReader => ({
+      readGroups: async (_t: string, query: { filters: ReadonlyArray<{ path: string; value: unknown; op?: string }> }) =>
+        grupos.filter((group) => (name === 'livro' ? group.id !== 'gT' : group.id === 'gT') && query.filters.every((filter) => {
+          const key = (group.keys as Record<string, unknown>)[filter.path];
+          return Array.isArray(filter.value) ? filter.value.includes(key) : key === filter.value;
+        })),
+      readJobState: async () => readAggregateBackfillState({ status: 'done', reconciled: { [name]: rollupSignature(signature) } }),
+    } as unknown as IRollupReader);
+    const rollupSpec = (rollup: string): ReportSpec => ({
+      v: 1,
+      dataset: { kind: 'rollup', table: 'notas', rollup, dimensions: [{ key: 'mes', path: 'mes' }], measures: [{ key: 'valor', op: 'sum', path: 'valor' }] },
+      shape: { kind: 'summary', groupBy: [{ dimension: 'mes' }], values: ['valor'], grandTotal: true },
+    });
+
+    it('separado por raiz, entrega só os grupos do container escolhido', async () => {
+      const result = await run(rollupSpec('livro'), comoLeitor('carla', ['empresas.read-all']), 'B', linhas, leitor('livro', livro));
+      expect(result.total).toBe(200);
+      expect(result.container).toBe('B');
+    });
+
+    it('sem a separação, quem supervisiona recebe o total inteiro, dito como não estreitado — nunca um erro', async () => {
+      const result = await run(rollupSpec('geral'), comoLeitor('carla', ['empresas.read-all']), 'B', linhas, leitor('geral', geral));
+      expect(result.total).toBe(750);
+      expect(result.container).toBeUndefined();
+    });
   });
 });

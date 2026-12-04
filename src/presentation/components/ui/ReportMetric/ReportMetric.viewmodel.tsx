@@ -7,6 +7,7 @@ import { isAggregateMeasure } from '../../../../domain/schema/report/reportSpec'
 import { previousReportPeriod, REPORT_PROMPT_PERIOD_CONTROL } from '../../../../domain/schema/report/reportPeriod';
 import { resolveWidgetAnswers } from '../../../../domain/schema/ui/widgetSpec';
 import type { WidgetReportAnswers } from '../../../../domain/schema/ui/widgetSpec';
+import { useNarrowedContainerTitle } from '../../../shared/report/useNarrowedContainerTitle';
 
 export interface ReportMetricProps extends WidgetReportAnswers {
   reportKey: string;
@@ -26,11 +27,15 @@ export interface ReportMetricViewModel {
   trend: ReportMetricTrend;
   /** REFERÊNCIA resolvida do que impediu o número. */
   error: string | null;
+  /** O container de trabalho que estreitou o número (#107) — o indicador não pode passar pelo do escritório. */
+  narrowed: string | null;
 }
 
 interface MetricState {
   current: number | null;
   previous: number | null;
+  /** O container que o servidor diz ter estreitado o número atual. */
+  container: string | null;
   error: string | null;
   loading: boolean;
 }
@@ -79,25 +84,26 @@ export const useReportMetricViewModel = ({
     return previous ? JSON.stringify({ ...answers, [period.key]: previous }) : null;
   })();
 
-  const [state, setState] = useState<MetricState>({ current: null, previous: null, error: null, loading: true });
+  const [state, setState] = useState<MetricState>({ current: null, previous: null, container: null, error: null, loading: true });
+  const containerTitle = useNarrowedContainerTitle();
 
   useEffect(() => {
     if (!report) return undefined;
     let active = true;
-    const totalOf = async (key: string): Promise<number | null> => {
+    const totalOf = async (key: string): Promise<{ total: number | null; container: string | null }> => {
       const outcome = await runReport({ reportId: report.id, prompts: JSON.parse(key) as Record<string, unknown> });
       if (outcome.error) throw new Error(label(outcome.error, outcome.errorParams));
-      return outcome.result?.totals?.values[measureKey] ?? null;
+      return { total: outcome.result?.totals?.values[measureKey] ?? null, container: outcome.container ?? null };
     };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- estado de carga antes da chamada
     setState((current) => ({ ...current, loading: true, error: null }));
     void Promise.all([totalOf(answersKey), previousAnswersKey ? totalOf(previousAnswersKey) : Promise.resolve(null)])
       .then(([current, previous]) => {
-        if (active) setState({ current, previous, error: null, loading: false });
+        if (active) setState({ current: current.total, previous: previous?.total ?? null, container: current.container, error: null, loading: false });
       })
       .catch((caught: unknown) => {
         if (active) {
-          setState({ current: null, previous: null, loading: false, error: caught instanceof Error ? label(caught.message) : String(caught) });
+          setState({ current: null, previous: null, container: null, loading: false, error: caught instanceof Error ? label(caught.message) : String(caught) });
         }
       });
     return () => { active = false; };
@@ -118,5 +124,6 @@ export const useReportMetricViewModel = ({
       }),
     trend: variation === null || variation === 0 ? 'flat' : (variation > 0 ? 'up' : 'down'),
     error: report ? state.error : t('handler.not-found', { id: reportKey }),
+    narrowed: state.container ? t('metric.narrowed', { container: containerTitle(state.container) ?? state.container }) : null,
   };
 };

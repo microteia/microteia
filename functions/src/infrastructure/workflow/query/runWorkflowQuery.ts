@@ -20,7 +20,7 @@ import { compareValues, evaluateResolvedPredicate } from '../../../domain/schema
 import { deterministicRecordOrder } from '../../../domain/schema/recordOrder';
 import type { ResolvedPredicate as SharedResolvedPredicate } from '../../../domain/schema/predicateMatch';
 import type { RecordReader } from '../../../domain/schema/memberVisibility';
-import { containerCeilingOf, governingVisibility, readerSeesAll, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
+import { containerCeilingOf, governingVisibility, readerSeesAll, VISIBILITY_ROOT_FIELD, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
 import { readerFetcher, scanReaderRows } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
 import { pushableList } from './equalityPushdown';
@@ -433,9 +433,15 @@ export async function runRecordQuery(
   const fetcher = readerFetcher(deps.fetcher, ctx, scope.reader);
   // Quem decide é a declaração que GOVERNA a coleção: a dela, ou a da raiz, na que herda (#66).
   const governing = governingVisibility(visibilityLookupOf(ctx), resolved.physicalCollection);
+  const seesAll = governing !== null && !!scope.reader && readerSeesAll(governing.spec, governing.collection, scope.reader.permissions);
+  const ceiling = containerCeilingOf(governing, scope.reader);
+  // Quem supervisiona estreitado a UM container (#107) pergunta só `visibilityRoot == container`: é uma
+  // igualdade como outra, e é ela que deixa o banco somar o total exato quando a varredura não cabe no
+  // teto — a varredura restrita não desce, e o total do mês da empresa grande sairia parcial.
+  const singleRoot = governing?.root && seesAll && ceiling?.length === 1 ? ceiling[0] : null;
+  if (singleRoot !== null) equalityFilters.push({ path: VISIBILITY_ROOT_FIELD, value: singleRoot });
   // Restringe quem não supervisiona, e também quem tem teto de containers (#74) — que a supervisão não supera.
-  const restriction = governing && scope.reader
-    && (!readerSeesAll(governing.spec, governing.collection, scope.reader.permissions) || containerCeilingOf(governing, scope.reader) !== null)
+  const restriction = governing && scope.reader && singleRoot === null && (!seesAll || ceiling !== null)
     ? governing
     : null;
 

@@ -1951,7 +1951,11 @@ const REPORT_MODULE_DEFS = `declare module '@microteia/report' {
     run: (prompts?: Record<string, unknown>) => Promise<void>;
   }
 
-  /** Runs a report from the organization's catalogue, by its key. */
+  /**
+   * Runs a report from the organization's catalogue, by its key. Like every report a person runs, it
+   * follows the working container chosen in the top bar: over a screen that container governs, the
+   * numbers are that container's only, and the hook runs again when the person switches.
+   */
   export function useReport(reportKey: string, prompts?: Record<string, unknown>): UseReportResult;
 
   /** What the report tab hands to the view that draws a report's body. */

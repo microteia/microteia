@@ -12,6 +12,7 @@ export const ReportMetric: React.FC<ReportMetricProps> = (props) => {
       <S.Value $muted={vm.isLoading}>{vm.value}</S.Value>
       <S.Label>{vm.label}</S.Label>
       {vm.delta && <S.Delta $trend={vm.trend}>{vm.delta}</S.Delta>}
+      {vm.narrowed && <S.Scope>{vm.narrowed}</S.Scope>}
       {vm.error && <S.Error>{vm.error}</S.Error>}
     </S.Metric>
   );

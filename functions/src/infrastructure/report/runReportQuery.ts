@@ -37,6 +37,7 @@ import {
 import { mergeRollupRootGroups, ROLLUP_ROOT_KEY, rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
 import { governingVisibility, readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
+import type { RecordReader } from '../../domain/schema/memberVisibility';
 import { rootChunks, visibleRootIds } from '../workflow/query/readerScope';
 import type { VisibleRoots } from '../workflow/query/readerScope';
 import { rollupSignatureHash } from '../../domain/services/rollupLedger';
@@ -71,7 +72,8 @@ import {
 } from './reportLimits';
 
 export type ReportOutcome =
-  | { ok: true; value: ReportResult; issues: ReportSpecIssue[]; drill?: ReportDrillResult }
+  /** `container`: o container de trabalho que de fato estreitou a leitura (#107); ausente, nenhum. */
+  | { ok: true; value: ReportResult; issues: ReportSpecIssue[]; drill?: ReportDrillResult; container?: string }
   /** `error` é uma REFERÊNCIA de mensagem; `errorParams` traz o que a frase interpola. */
   | { ok: false; error: string; errorParams?: Record<string, string>; issues?: ReportSpecIssue[] };
 
@@ -257,6 +259,19 @@ export interface RunReportInput {
   series?: ReportSeriesDeps;
   /** De onde vêm os grupos de um relatório de rollup. Sem isto, ele é recusado. */
   rollups?: IRollupReader;
+  /** O container de trabalho escolhido por quem roda (#107). */
+  workingContainer?: WorkingContainerChoice;
+}
+
+/**
+ * O container que a PESSOA escolheu na barra do topo (#107). É ESCOLHA, não teto — o teto é do acesso
+ * de agente e vem no próprio leitor —, e por isso ele estreita só onde pode: na coleção que o container
+ * governa, e nunca a ponto de trocar um número que existia por uma recusa.
+ */
+export interface WorkingContainerChoice {
+  id: string;
+  /** O leitor estreitado a ele, já conferido por quem chama — o da porta inclusive. */
+  reader: RecordReader;
 }
 
 export interface ReportSeriesDeps {
@@ -273,14 +288,15 @@ export interface ReportSeriesDeps {
  */
 export const runReportQuery = async ({
   spec: requested,
-  context,
+  context: callerContext,
   deps,
   prompts,
   drill,
   series: seriesDeps,
   rollups: rollupReader,
+  workingContainer,
 }: RunReportInput): Promise<ReportOutcome> => {
-  const tenantId = context.execution.tenantId;
+  const tenantId = callerContext.execution.tenantId;
   const baseSchema = await deps.screenProvider.getSchemaContext(tenantId);
 
   /*
@@ -311,6 +327,20 @@ export const runReportQuery = async ({
    * vê, inteiros. Fora disso é RECUSADO: não há como tirar da soma o que a regra lhe esconde, e entregar a
    * soma inteira contaria o sigilo dele.
    */
+  /*
+   * O container de trabalho (#107) estreita só a coleção que ele GOVERNA — a de container, ou a que herda
+   * dela. Fora dela o leitor estreitado mudaria a resposta sem dizer, apagando o rótulo da referência a
+   * outro container numa coleção cujas linhas seguem todas na conta. A série é de fotos tiradas sem
+   * leitor, e não se recorta.
+   */
+  const lookup = visibilityLookupOf(baseSchema);
+  const datasetCollection = resolveQueryTable(requested.dataset.table, baseSchema)?.physicalCollection ?? requested.dataset.table;
+  const choice = !snapshots && workingContainer
+    && governingVisibility(lookup, datasetCollection)?.spec.container === true
+    ? workingContainer
+    : null;
+  let reader = choice?.reader ?? callerContext.reader;
+
   let rollupRead: RollupRead | null = null;
   if (isRollupReport(requested)) {
     if (!rollupReader) return { ok: false, error: '@core.reports/rollup.unavailable' };
@@ -319,19 +349,24 @@ export const runReportQuery = async ({
     if (!rollup) {
       return { ok: false, error: '@core.reports/rollup.missing', errorParams: { collection, rollup: requested.dataset.rollup ?? '' } };
     }
-    const lookup = visibilityLookupOf(baseSchema);
+    // O rollup que não se separa por raiz não tem como tirar da soma os outros containers. A escolha não é
+    // teto: ele roda como rodaria sem ela, e a resposta não diz que estreitou — recusar trocaria um número
+    // que a pessoa tinha por um erro.
+    if (choice && (rollup.byRoot !== true || !governingVisibility(lookup, collection)?.root)) reader = callerContext.reader;
     let roots: VisibleRoots | null = null;
-    if (!readerSeesWholeCollection(lookup, collection, context.reader)) {
+    if (!readerSeesWholeCollection(lookup, collection, reader)) {
       const governing = governingVisibility(lookup, collection);
-      if (!rollup.byRoot || !governing?.root || !context.reader) {
+      if (!rollup.byRoot || !governing?.root || !reader) {
         return { ok: false, error: '@core.reports/rollup.restricted', errorParams: { collection } };
       }
-      roots = await visibleRootIds(deps.queryRepository, tenantId, governing, context.reader, REPORT_MAX_SCAN);
+      roots = await visibleRootIds(deps.queryRepository, tenantId, governing, reader, REPORT_MAX_SCAN);
     }
     schema = rollupSchemaContext(baseSchema, collection, rollup);
     spec = rollupReportView(requested);
     rollupRead = { collection, rollup, roots };
   }
+  const narrowedTo = choice && reader === choice.reader ? choice.id : null;
+  const context: WorkflowContext = reader === callerContext.reader ? callerContext : { ...callerContext, reader };
 
   const issues = validateReportSpec(spec, { schema, scanCeiling: REPORT_MAX_SCAN });
   if (hasBlockingReportIssue(issues)) {
@@ -477,6 +512,7 @@ export const runReportQuery = async ({
   return {
     ok: true,
     issues,
+    ...(narrowedTo !== null ? { container: narrowedTo } : {}),
     ...(drill
       ? {
           drill: drillReportRows({

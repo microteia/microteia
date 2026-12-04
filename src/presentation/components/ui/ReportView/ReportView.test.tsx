@@ -17,7 +17,7 @@ const result = {
   completeGroups: true,
   generatedAt: '2026-11-18T12:00:00.000Z',
 };
-const runReport = vi.fn(async () => ({ result, issues: [] }));
+const runReport = vi.fn(async (): Promise<Record<string, unknown>> => ({ result, issues: [] }));
 
 const report = {
   id: 'r1',
@@ -32,13 +32,16 @@ const report = {
   },
 } as unknown as ReportDefinition;
 
+/** O que o Store entrega agora: a troca de container (#107) troca a identidade de `runReport`. */
+const store = { report, runReport };
+
 vi.mock('../../../shared/i18n/useT', () => ({
   useLabel: () => (value: string | null | undefined) => value ?? '',
   useT: () => (key: string) => key,
   useLocaleFormat: () => ({ formatNumber: String, formatDate: String, formatDateTime: String }),
 }));
 vi.mock('../../../../stores/useReportDefinitions', () => ({
-  useReportDefinitions: () => ({ getReport: () => report, runReport }),
+  useReportDefinitions: () => ({ getReport: () => store.report, runReport: store.runReport }),
 }));
 vi.mock('../../../../stores/useWorkspace', () => ({ useWorkspace: () => ({ setTabTitle: () => {} }) }));
 vi.mock('../../../../stores/useAuthorization', () => ({ useAuthorization: () => ({ can: () => true }) }));
@@ -56,6 +59,9 @@ vi.mock('../ReportSubscribe', () => ({
   ReportSubscribe: (props: { prompts: Record<string, unknown> }) => <span>{`subscribe:${JSON.stringify(props.prompts)}`}</span>,
 }));
 vi.mock('../FieldFilterInput', () => ({ FieldFilterInput: () => <span>standard-prompt</span> }));
+vi.mock('../../../shared/report/useNarrowedContainerTitle', () => ({
+  useNarrowedContainerTitle: () => (id: string | null | undefined) => id ?? null,
+}));
 
 /** A view da extensão: um seletor próprio, e o resultado que a moldura lhe entrega. */
 const CustomerBody: React.FC<{ tabKey: string }> = () => {
@@ -72,15 +78,17 @@ const Broken: React.FC<{ tabKey: string }> = () => {
   throw new Error('boom');
 };
 
-const renderView = (body?: React.ComponentType<{ tabKey: string }>) =>
-  render(
-    <ThemeProvider theme={baseDarkTheme}>
-      <ReportView reportKey="acme-revenue" tabKey="rep:acme-revenue" body={body} />
-    </ThemeProvider>,
-  );
+const tree = (body?: React.ComponentType<{ tabKey: string }>) => (
+  <ThemeProvider theme={baseDarkTheme}>
+    <ReportView reportKey="acme-revenue" tabKey="rep:acme-revenue" body={body} />
+  </ThemeProvider>
+);
+const renderView = (body?: React.ComponentType<{ tabKey: string }>) => render(tree(body));
 
 beforeEach(() => {
   runReport.mockClear();
+  store.report = report;
+  store.runReport = runReport;
 });
 
 /**
@@ -123,5 +131,47 @@ describe('ReportView — o corpo desenhado pela extensão', () => {
 
     expect(screen.getByText('view.failed')).toBeDefined();
     expect(screen.getByText('prompts.required')).toBeDefined();
+  });
+});
+
+/** O container de trabalho escolhido na barra do topo (#107). */
+describe('ReportView — o container de trabalho', () => {
+  const semFiltros = { ...report, spec: { ...report.spec, presentation: {} } } as unknown as ReportDefinition;
+
+  it('diz a que container o número foi estreitado — quando o SERVIDOR diz que estreitou', async () => {
+    store.report = semFiltros;
+    store.runReport = vi.fn(async () => ({ result, issues: [], container: 'A' }));
+    await act(async () => { renderView(); });
+
+    expect(screen.getByText('result.narrowed')).toBeDefined();
+  });
+
+  it('sem estreitamento dito pelo servidor, não há linha nenhuma', async () => {
+    store.report = semFiltros;
+    await act(async () => { renderView(); });
+
+    expect(runReport).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('result.narrowed')).toBeNull();
+  });
+
+  it('a troca de container refaz a pergunta que está na tela, e não a de abertura', async () => {
+    const view = renderView(CustomerBody);
+    await act(async () => { fireEvent.click(screen.getByText('pick-customer')); });
+
+    const outroContainer = vi.fn(async () => ({ result, issues: [], container: 'B' }));
+    store.runReport = outroContainer;
+    await act(async () => { view.rerender(tree(CustomerBody)); });
+
+    expect(outroContainer).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: ['c1'] } });
+  });
+
+  it('o relatório que ainda espera a resposta de quem o abre não roda com a troca', async () => {
+    const view = renderView();
+    const outroContainer = vi.fn(async () => ({ result, issues: [] }));
+    store.runReport = outroContainer;
+    await act(async () => { view.rerender(tree()); });
+
+    expect(runReport).not.toHaveBeenCalled();
+    expect(outroContainer).not.toHaveBeenCalled();
   });
 });

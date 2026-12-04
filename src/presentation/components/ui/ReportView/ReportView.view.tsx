@@ -50,6 +50,7 @@ export const ReportView: React.FC<ReportViewProps> = ({ reportKey, tabKey, view 
           <div>
             <S.Title>{vm.title}</S.Title>
             {vm.description && <S.Description>{vm.description}</S.Description>}
+            {vm.narrowed && <S.Scope>{vm.narrowed}</S.Scope>}
           </div>
           <S.Actions data-print-hide>
             {vm.meta && <S.Meta>{vm.meta}</S.Meta>}
@@ -121,6 +122,7 @@ export const ReportView: React.FC<ReportViewProps> = ({ reportKey, tabKey, view 
         </S.Prompts>
       )}
 
+      {!vm.showChrome && vm.narrowed && <S.Scope>{vm.narrowed}</S.Scope>}
       {vm.bodyFailed && <InfoBanner message={vm.bodyFailed} variant="warning" />}
       {vm.error && <InfoBanner message={vm.error} variant="warning" />}
       {vm.partial && <InfoBanner message={vm.partial} variant="warning" />}

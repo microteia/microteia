@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
 import { useReportDefinitions } from '../../../../stores/useReportDefinitions';
 import { useWorkspace } from '../../../../stores/useWorkspace';
@@ -23,6 +23,7 @@ import { resolveWidgetAnswers } from '../../../../domain/schema/ui/widgetSpec';
 import type { WidgetReportAnswers, WidgetReportView } from '../../../../domain/schema/ui/widgetSpec';
 import { useWidgetFilterValues } from '../../../shared/widgetFilterContext';
 import type { ReportFrame } from '../../../shared/report/reportFrame';
+import { useNarrowedContainerTitle } from '../../../shared/report/useNarrowedContainerTitle';
 
 /** Um filtro que o LEITOR preenche, já com o que a tela precisa para desenhá-lo. */
 export interface ReportPromptField {
@@ -61,6 +62,11 @@ export interface ReportViewViewModel {
   partial: string | null;
   /** Na série de instantâneos: quantas fotos e de quando a quando — ou que ainda não há nenhuma. */
   series: string | null;
+  /**
+   * O container de trabalho que estreitou o número (#107), dito na tela e no papel: um total de uma
+   * empresa não pode ser lido como o do escritório. Só quando o SERVIDOR diz que estreitou.
+   */
+  narrowed: string | null;
   seriesPartial: string | null;
   meta: string | null;
   run: () => Promise<void>;
@@ -152,6 +158,10 @@ export const useReportViewViewModel = (
   const [issues, setIssues] = useState<ReportSpecIssue[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [narrowedId, setNarrowedId] = useState<string | null>(null);
+  const containerTitle = useNarrowedContainerTitle();
+  /** Já houve uma execução: a troca de quem executa (o container, #107) a refaz. */
+  const hasRunRef = useRef(false);
   /**
    * O que o LEITOR mexeu, por chave. Ausente = ainda não tocou, e vale o padrão do autor.
    *
@@ -255,16 +265,19 @@ export const useReportViewViewModel = (
    */
   const runPayload = useCallback(async (filled: Record<string, unknown>) => {
     if (!report) return;
+    hasRunRef.current = true;
     setIsLoading(true);
     setError(null);
     setLastPayload(filled);
     try {
       const outcome = await runReport({ reportId: report.id, prompts: filled });
       setResult(outcome.result);
+      setNarrowedId(outcome.container ?? null);
       setIssues(outcome.issues ?? []);
       setError(outcome.error ? label(outcome.error, outcome.errorParams) : null);
     } catch (caught) {
       setResult(null);
+      setNarrowedId(null);
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setIsLoading(false);
@@ -310,14 +323,15 @@ export const useReportViewViewModel = (
   );
 
   /**
-   * Abrir a aba executa o relatório — MENOS quando ele pergunta algo a quem o abre.
+   * Abrir a aba executa o relatório — MENOS quando ele pergunta algo a quem o abre. Os efeitos que executam
+   * moram abaixo de `currentPayload`, porque são eles também que refazem a pergunta quando quem responde muda.
    *
    * Executá-lo antes da resposta é gastar a varredura inteira do servidor para mostrar o que ninguém
    * pediu: o relatório que existe PARA ser filtrado por mês abria com o ano todo, e quem o abriu
    * esperava por um número que ia trocar. Com pergunta, a tela espera o gesto de executar; sem
    * pergunta, não há o que esperar.
    *
-   * O `setState` síncrono é o `setIsLoading(true)` de dentro de `runWith` — ele PRECISA acontecer
+   * O `setState` síncrono é o `setIsLoading(true)` de dentro de `runPayload` — ele PRECISA acontecer
    * antes do await, senão a tela fica parada sem dizer que está buscando.
    */
   /*
@@ -325,10 +339,6 @@ export const useReportViewViewModel = (
    * de abertura ("este mês"), e esperar o gesto seria pedir ao leitor que confirmasse o óbvio.
    */
   const opensAnswered = declaredPrompts.every((prompt) => prompt.default !== undefined);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- estado de carga antes da chamada
-    if (opensAnswered) void runWith({});
-  }, [opensAnswered, runWith]);
 
   // A aba passa a se chamar como o RELATÓRIO. É por esse nome que a pessoa reconhece a aba aberta —
   // "Relatório" é o nome do tipo, e três abas com o mesmo nome não se distinguem.
@@ -373,6 +383,37 @@ export const useReportViewViewModel = (
     (): Record<string, unknown> => (customBody ? lastPayload : promptPayload(promptValues)),
     [customBody, lastPayload, promptPayload, promptValues],
   );
+
+  // A primeira execução, pela regra de abertura acima.
+  useEffect(() => {
+    if (opensAnswered && !hasRunRef.current) void runWith({});
+  }, [opensAnswered, runWith]);
+
+  /*
+   * Depois dela, mudou QUEM RESPONDE — o container de trabalho (#107), que troca a identidade de
+   * `runReport` —, o relatório ou as respostas de fora: o relatório roda de novo com a PERGUNTA QUE ESTÁ
+   * NA TELA. Com as respostas de abertura, a barra mostraria um filtro e o número seria de outro; sem
+   * rodar, o número da empresa anterior ficava sob o nome da nova.
+   *
+   * `runPayload` é lido pela ref, e não é dependência: ele muda com o `label`, e um rótulo que mudasse a
+   * cada render faria cada resposta disparar a pergunta seguinte, sem fim.
+   */
+  const runPayloadRef = useRef(runPayload);
+  const payloadRef = useRef(currentPayload);
+  useEffect(() => {
+    runPayloadRef.current = runPayload;
+    payloadRef.current = currentPayload;
+  }, [runPayload, currentPayload]);
+  // Por TEXTO: a função que monta a pergunta muda de identidade sem a pergunta mudar.
+  const openingKey = useMemo(() => JSON.stringify(promptPayload({})), [promptPayload]);
+  const armedRef = useRef(false);
+  useEffect(() => {
+    if (!armedRef.current) {
+      armedRef.current = true;
+      return;
+    }
+    if (hasRunRef.current) void runPayloadRef.current({ ...payloadRef.current(), ...fixed });
+  }, [runReport, report, openingKey, fixed]);
 
   const frame = useMemo<ReportFrame | null>(
     () => (report && customBody
@@ -431,6 +472,7 @@ export const useReportViewViewModel = (
     partial,
     series,
     seriesPartial,
+    narrowed: narrowedId && result ? t('result.narrowed', { container: containerTitle(narrowedId) ?? narrowedId }) : null,
     meta: result ? t('result.meta', {
       count: formatters.formatNumber(result.scanned, { maximumFractionDigits: 0 }),
       at: formatters.formatDateTime(result.generatedAt),

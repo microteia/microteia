@@ -22,6 +22,7 @@ import { FirebaseRollupRepository } from '../../data/repositories/FirebaseRollup
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
 import { tenantTimeZone } from '../settings/tenantTimeZone';
 import { tenantBusinessCalendars } from '../settings/tenantBusinessCalendars';
+import { workingContainerChoice } from '../report/workingContainer';
 
 interface RunReportRequest {
   tenantId: string;
@@ -35,6 +36,8 @@ interface RunReportRequest {
   prompts?: Record<string, unknown>;
   /** O recorte clicado: devolve, além do agregado, os registros dele. */
   drill?: ReportDrillTarget;
+  /** O container de trabalho escolhido na barra do topo (#107); ausente = "todos os meus". */
+  container?: string;
 }
 
 interface RunReportResponse {
@@ -49,6 +52,12 @@ interface RunReportResponse {
    * e ela é limitada ao que o leitor pediu para ver e ao teto de registros do relatório.
    */
   drill?: ReportDrillResult;
+  /**
+   * O container que DE FATO estreitou o relatório (#107), ou `null`. É o servidor que diz, e não a tela
+   * que supõe: a coleção que o container não governa, o rollup que não se separa por raiz e a série de
+   * instantâneos rodam inteiros mesmo com um container escolhido.
+   */
+  container: string | null;
 }
 
 /**
@@ -69,7 +78,7 @@ export const runReport = onCall(
       throw new HttpsError('unauthenticated', '@core.automation/handler.unauthenticated');
     }
 
-    const { tenantId, reportId, personal, spec: rawSpec, prompts, drill } = request.data as RunReportRequest;
+    const { tenantId, reportId, personal, spec: rawSpec, prompts, drill, container } = request.data as RunReportRequest;
     if (!tenantId) {
       throw new HttpsError('invalid-argument', '@core.automation/handler.tenant.missing');
     }
@@ -160,12 +169,23 @@ export const runReport = onCall(
       input: prompts ?? {},
     };
 
+    const workingContainer = await workingContainerChoice({
+      tenantId, container, person: { uid: userId, permissions }, door, schema, fetcher: deps.fetcher,
+    });
+
     const outcome = await runReportQuery({
       spec, context, deps, prompts, drill, series, rollups: new FirebaseRollupRepository(db),
+      ...(workingContainer ? { workingContainer } : {}),
     });
 
     return outcome.ok
-      ? { result: outcome.value, issues: outcome.issues, error: null, ...(outcome.drill ? { drill: outcome.drill } : {}) }
-      : { result: null, issues: outcome.issues ?? [], error: outcome.error, errorParams: outcome.errorParams };
+      ? {
+        result: outcome.value,
+        issues: outcome.issues,
+        error: null,
+        container: outcome.container ?? null,
+        ...(outcome.drill ? { drill: outcome.drill } : {}),
+      }
+      : { result: null, issues: outcome.issues ?? [], error: outcome.error, errorParams: outcome.errorParams, container: null };
   },
 );

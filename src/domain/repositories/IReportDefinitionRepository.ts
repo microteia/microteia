@@ -22,6 +22,8 @@ export interface RunReportInput {
   prompts?: Record<string, unknown>;
   /** O recorte clicado — devolve também os registros dele (`RunReportResult.drill`). */
   drill?: ReportDrillTarget;
+  /** O container de trabalho escolhido na barra do topo (#107); ausente = "todos os meus". */
+  container?: string;
 }
 
 export interface RunReportResult {
@@ -33,6 +35,12 @@ export interface RunReportResult {
   errorParams?: Record<string, string>;
   /** Os registros do recorte, quando o pedido trouxe `drill`. */
   drill?: ReportDrillResult;
+  /**
+   * O container que DE FATO estreitou o relatório (#107). É o servidor que diz: a coleção que o
+   * container não governa, o rollup que não se separa por raiz e a série rodam inteiros mesmo com um
+   * container escolhido. Opcional porque um servidor anterior à #107 não o manda.
+   */
+  container?: string | null;
 }
 
 export interface IReportDefinitionRepository {

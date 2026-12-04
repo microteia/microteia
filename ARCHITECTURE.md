@@ -7038,7 +7038,7 @@ A fase 1 separa os grupos por raiz; a fase 2 entrega a cada um os grupos das ra�
 | Permissão | `rollupReportPermissions` tira a supervisão quando o rollup é `byRoot` e a herança resolve (`governingVisibility(...).root`); a `access.permission` do relatório continua somando. Herança que não resolve, e o retrato de antes da separação, seguem pedindo a supervisão |
 | Automação | o passo `run-report` não tem leitor (lê como o escritório, `WorkflowContext.reader`): vê todos os grupos, como antes |
 | Agente | o teto de containers vira o teto das raízes; `describe_screen` marca o rollup com `perRoot` — o total menor que o do escritório é a carteira da pessoa, não um erro |
-| Fora | `access: { restricted: true }` (a porta, #33) continua sem leitor: quem tem o aval vê todas as raízes, que é o que o aval diz. O container de trabalho escolhido NA TELA não chega à callable de relatório (vale para todo relatório, não só o de rollup) |
+| Fora | `access: { restricted: true }` (a porta, #33) continua sem leitor: quem tem o aval vê todas as raízes, que é o que o aval diz. O container de trabalho escolhido NA TELA chega à callable desde a #107 — ver "Relatórios" em "O container de trabalho" |
 
 Contrato `2.160.0` (`REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL`). Sem guarda no pacote: um kernel anterior recusa o
 relatório a quem não supervisiona — falha fechada, nada vaza.
@@ -18608,6 +18608,22 @@ e a que herda). Sem a declaração, nada muda: não há seletor nem filtro.
 | Registro de outro container | `ViewDynamicRecord` (`otherContainer`), `useRecordRootPickers`, `useRecordRoot` | aviso e "trocar para", como informação. Os seletores seguem a raiz DO REGISTRO (#75): a que a gravação vai carimbar, tirada dos valores em edição (`formRootScope`) — só nos campos que a integridade de mesma raiz confere (`sameRootReferences`); a referência à fonte continua livre, porque apontar outra raiz ali é mover o registro. A aba de filhos lista os filhos da raiz do pai (`recordRootScope`) |
 
 **Não é permissão.** O container só estreita o que a pessoa já vê; as regras não mudam.
+
+**Relatórios (#107).** A escolha chega à callable `runReport` (`container`) por um ponto só, o `runReport`
+do `ReportDefinitionStore` — a aba, o detalhamento, o `ReportMetric`, a pré-visualização da autoria e o
+`useReport` das extensões passam por ele, e a troca de container muda a identidade dele, o que faz quem
+depende rodar de novo (o `ReportView` refaz a pergunta que está na tela, não a de abertura). É ESCOLHA, não
+teto, e por isso:
+
+| Ponto | Decisão |
+|---|---|
+| Onde estreita | só na coleção do relatório que o container governa (`governingVisibility(...).spec.container`): a de container, pelo id, e as que herdam, pelo carimbo. Fora dela, o leitor da pessoa segue inteiro — estreitado, ele apagaria o rótulo da referência a outro container numa coleção cujas linhas seguem todas na conta |
+| Quem supervisiona | é estreitado, como nas listas. Estreitado a UM container, a pergunta é a igualdade `visibilityRoot == c` (`runWorkflowQuery`), e não a varredura restrita: a contagem exata do banco (`withTotalsFromDatabase`) sobrevive à empresa maior que o teto. A soma e a média seguem a regra da #84 — com filtro, pediriam índice composto |
+| Rollup sem separação por raiz, série de instantâneos | rodam INTEIROS e a resposta não diz que estreitou. Recusar trocaria por erro um número que a pessoa tinha |
+| Container que a pessoa não vê | o leitor estreitado não alcança nada — volta vazio, nunca com outro container |
+| A porta (#33) | estreita só ao container que a pessoa VÊ (`workingContainerChoice`, com o leitor dela), lendo-o inteiro; ao que ela não vê, a nenhum. Estreitar a qualquer id daria o total por empresa de um relatório que só entregava o do escritório |
+| A resposta | `container` diz o que DE FATO estreitou; a tela só escreve "Somente {container}" (aba, papel, indicador, pré-visualização) quando o servidor o diz |
+| Fora | assinatura de relatório, passo `run-report` e o `run_report` do agente: sem pessoa escolhendo, como antes |
 
 **A raiz de um registro aberto (#75).** O `RecordStore` aceita, numa consulta (`watchQuery(spec, { root })`)
 e na busca (`searchRecords(..., root)`), a raiz que ela precisa alcançar. `narrowFilterToRoot` troca o

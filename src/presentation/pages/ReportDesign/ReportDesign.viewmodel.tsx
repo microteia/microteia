@@ -84,6 +84,7 @@ import type { WorkflowVariable } from '../../components/ui/ExpressionEditor/auto
 import type { CustomFieldValue, FieldDefinition } from '../../../domain/entities/entitySchemas';
 import type { ReportDefinition } from '../../../domain/entities/Report';
 import { errorParamsOf } from '../../../domain/errors/LocalizedError';
+import { useNarrowedContainerTitle } from '../../shared/report/useNarrowedContainerTitle';
 import type { DesignerMetaItem } from '../../components/layout/DesignerShell';
 
 export type ReportShapeKindChoice = 'tabular' | 'summary' | 'matrix';
@@ -559,6 +560,8 @@ export interface ReportDesignViewModel {
   preview: ReportResult | null;
   isPreviewing: boolean;
   previewError: string | null;
+  /** A pré-visualização também segue o container de trabalho (#107), e diz quando ele a estreitou. */
+  previewNarrowed: string | null;
   runPreview: () => Promise<void>;
 
   save: () => Promise<void>;
@@ -1060,6 +1063,8 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
   const [preview, setPreview] = useState<ReportResult | null>(null);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewContainer, setPreviewContainer] = useState<string | null>(null);
+  const containerTitle = useNarrowedContainerTitle();
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -1789,9 +1794,11 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     try {
       const outcome = await runReport({ spec });
       setPreview(outcome.result);
+      setPreviewContainer(outcome.container ?? null);
       setPreviewError(outcome.error ? label(outcome.error, outcome.errorParams) : null);
     } catch (caught) {
       setPreview(null);
+      setPreviewContainer(null);
       setPreviewError(caught instanceof Error ? label(caught.message, errorParamsOf(caught)) : String(caught));
     } finally {
       setIsPreviewing(false);
@@ -2073,6 +2080,9 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     preview,
     isPreviewing,
     previewError,
+    previewNarrowed: preview && previewContainer
+      ? t('result.narrowed', { container: containerTitle(previewContainer) ?? previewContainer })
+      : null,
     runPreview,
     save,
     isSaving,

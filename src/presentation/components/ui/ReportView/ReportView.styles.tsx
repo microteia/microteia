@@ -24,6 +24,13 @@ export const S = {
     font-size: ${({ theme }) => theme.fontSizes.sm};
     color: ${({ theme }) => theme.colors.textSecondary};
   `,
+  /** O container que estreitou o número (#107). Fica no papel: o total impresso também é só dele. */
+  Scope: styled.p`
+    margin: 0;
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    font-weight: 600;
+    color: ${({ theme }) => theme.colors.textSecondary};
+  `,
   Meta: styled.span`
     font-size: ${({ theme }) => theme.fontSizes.xs};
     color: ${({ theme }) => theme.colors.textMuted};

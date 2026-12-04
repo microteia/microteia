@@ -829,6 +829,7 @@ export const ReportDesignView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
           </Button>
         </S.PreviewHeader>
         {vm.previewError && <InfoBanner message={vm.previewError} variant="warning" />}
+        {vm.previewNarrowed && <InfoBanner message={vm.previewNarrowed} variant="info" />}
         {!vm.preview && !vm.previewError && <S.PreviewEmpty>{vm.labels.previewEmpty}</S.PreviewEmpty>}
         {vm.preview && <ReportChart spec={vm.spec} result={vm.preview} />}
         {vm.preview && (vm.spec.shape.kind === 'matrix'

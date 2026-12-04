@@ -32,6 +32,10 @@ export const S = {
     font-variant-numeric: tabular-nums;
     color: ${({ theme, $trend }) => ($trend === 'up' ? theme.colors.success : $trend === 'down' ? theme.colors.danger : theme.colors.textMuted)};
   `,
+  Scope: styled.span`
+    font-size: ${({ theme }) => theme.fontSizes.xs};
+    color: ${({ theme }) => theme.colors.textSecondary};
+  `,
   Error: styled.span`
     font-size: ${({ theme }) => theme.fontSizes.xs};
     color: ${({ theme }) => theme.colors.warning};
