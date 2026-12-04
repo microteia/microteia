@@ -29,10 +29,19 @@ export interface UpsertStepConfig {
    * como duplicata, que é o comportamento de sempre: ligar é pedir, nunca padrão.
    */
   matchPrimaryKey?: boolean;
+  /**
+   * Só ALTERA: o registro que o `id` (ou a chave `primary`) não acha é recusado, em vez de criado. Sem a
+   * opção, um id lido de uma referência vazia cria um registro órfão, e o de um registro já excluído o
+   * ressuscita com os poucos campos do passo — o fluxo "grava no registro apontado" precisa da recusa.
+   */
+  updateOnly?: boolean;
 }
 
 /** O kernel em que o passo `upsert` e o `upsert()` do Script passaram a endereçar pela chave `primary`. */
 export const UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL = '2.82.0';
+
+/** O kernel em que o passo `upsert` passou a aceitar `updateOnly` — antes, a opção era ignorada e o passo criava. */
+export const UPSERT_UPDATE_ONLY_SINCE_KERNEL = '2.161.0';
 
 export interface RemoveStepConfig {
   table: string;

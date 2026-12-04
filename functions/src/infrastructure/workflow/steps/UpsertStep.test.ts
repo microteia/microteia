@@ -87,3 +87,40 @@ describe('passo upsert — endereçamento pela chave primary', () => {
     expect(repo.createCalls).toHaveLength(2);
   });
 });
+
+describe('passo upsert — updateOnly só altera', () => {
+  const soAltera: UpsertStepConfig = { table: 'notas', source: 'input', updateOnly: true };
+
+  it('o id de um registro que existe é alterado como sempre', async () => {
+    const repo = new FakeMutationRepository();
+    const first = await gravar(repo, { table: 'notas', source: 'input' }, { texto: 'a' });
+    const again = await gravar(repo, soAltera, { id: first.outputs?.id, texto: 'b' });
+
+    expect(again).toMatchObject({ success: true, outputs: { created: false, id: first.outputs?.id } });
+    expect(repo.store.get(`notas/${String(first.outputs?.id)}`)).toMatchObject({ texto: 'b' });
+  });
+
+  it('o id de um registro que não existe é recusado, e nada é criado com ele — não ressuscita o excluído', async () => {
+    const repo = new FakeMutationRepository();
+    const result = await gravar(repo, soAltera, { id: 'excluido', texto: 'b' });
+
+    expect(result).toMatchObject({ success: false, message: '@core.automation/mutation.upsert.not-found' });
+    expect(repo.createCalls).toHaveLength(0);
+  });
+
+  it('sem id — a referência vazia — é recusado em vez de criar um órfão', async () => {
+    const repo = new FakeMutationRepository();
+    const result = await gravar(repo, soAltera, { id: '', texto: 'b' });
+
+    expect(result).toMatchObject({ success: false, message: '@core.automation/mutation.upsert.not-found' });
+    expect(repo.createCalls).toHaveLength(0);
+  });
+
+  it('com matchPrimaryKey, a chave que ninguém ocupa é recusada em vez de criar', async () => {
+    const repo = new FakeMutationRepository();
+    const result = await gravar(repo, { table: 'lotes', source: 'input', matchPrimaryKey: true, updateOnly: true }, { codigo: 'L-9', total: 1 });
+
+    expect(result).toMatchObject({ success: false, message: '@core.automation/mutation.upsert.not-found' });
+    expect(repo.createCalls).toHaveLength(0);
+  });
+});

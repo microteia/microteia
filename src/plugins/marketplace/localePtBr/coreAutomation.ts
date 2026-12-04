@@ -302,6 +302,9 @@ export const CORE_AUTOMATION: Record<string, string> = {
   'upsert.match-primary-key': 'Localizar o registro pela chave primária',
   'upsert.match-primary-key.hint':
     'Sem id no objeto, o registro que já ocupa a mesma chave primária é alterado em vez de recusado como duplicata. Permite repetir o passo sem falhar.',
+  'upsert.update-only': 'Somente alterar um registro existente',
+  'upsert.update-only.hint':
+    'Quando nenhum registro tem o id (ou a chave primária), o passo falha em vez de criar um. Use quando o id vem de uma referência: uma referência vazia ou excluída não pode criar registro.',
   'validate.property.hint': 'Deixe em branco para validar o objeto inteiro da origem.',
   'parameter.object-fields': 'Campos do objeto',
   'parameter.label.placeholder': 'ex: Order ID',

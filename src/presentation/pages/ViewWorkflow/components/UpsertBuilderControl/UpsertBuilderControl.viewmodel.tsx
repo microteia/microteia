@@ -23,6 +23,7 @@ export interface UpsertBuilderControlViewModel {
   setSource: (source: string) => void;
   setProperty: (property: string) => void;
   setMatchPrimaryKey: (match: boolean) => void;
+  setUpdateOnly: (updateOnly: boolean) => void;
 }
 
 export const useUpsertBuilderControlViewModel = (
@@ -79,5 +80,10 @@ export const useUpsertBuilderControlViewModel = (
     [emit, config],
   );
 
-  return { config, tableOptions, sourceOptions, setTable, setSource, setProperty, setMatchPrimaryKey };
+  const setUpdateOnly = useCallback(
+    (updateOnly: boolean) => emit({ ...config, updateOnly: updateOnly || undefined }),
+    [emit, config],
+  );
+
+  return { config, tableOptions, sourceOptions, setTable, setSource, setProperty, setMatchPrimaryKey, setUpdateOnly };
 };

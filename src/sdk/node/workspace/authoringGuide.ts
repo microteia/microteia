@@ -24,7 +24,7 @@ import {
 import { AGGREGATION_OP_SINCE_KERNEL } from '../../../domain/schema/aggregationSpec';
 import { AGGREGATE_BACKFILL_SINCE_KERNEL, AGGREGATION_MAX_CHILDREN } from '../../../domain/schema/aggregateBackfill';
 import { RECORD_KEY_ADOPTION_SINCE_KERNEL } from '../../../domain/schema/recordKeyAdoption';
-import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL } from '../../../domain/schema/mutationSpec';
+import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../../domain/schema/mutationSpec';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../../domain/schema/querySpec';
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
 import {
@@ -460,7 +460,7 @@ const STEP_CATALOG_NOTES: Record<string, string> = {
   'ai-generate': 'Writes a text with the organization\'s AI from `prompt` (an expression can bring the record in) and optional `instructions`. Publishes `text`, cut at `maxCharacters` (default 2000, max 20000), and `truncated`.',
   'run-report': 'Runs one of the organization\'s reports by its key (`report`), answering its filters with `param.<key>` or `prompts`. Publishes `total` (first measure), `totals.<measure>`, `count`, `groups`, `rows` (raw keys, capped), `complete`, `link` (`rep:<key>`) and `table` (header and rows as the organization reads them: option labels, record titles, numbers). With `file` (`xlsx`, `pdf` or `csv`) it also writes the report to Downloads and publishes `fileId`, `fileName`, `fileUrl`. With `snapshot: true` (kernel 2.124.0+) it stores the result for a snapshot series and publishes `snapshotId`.',
   query: 'Asks the database. Publishes `count`, `results`, `first`, plus `first.<projection>`.',
-  upsert: 'Writes one record. An `id` in the object means update, no `id` means insert — or, with `matchPrimaryKey: true`, update the record that holds the same `primary` key.',
+  upsert: 'Writes one record. An `id` in the object means update, no `id` means insert — or, with `matchPrimaryKey: true`, update the record that holds the same `primary` key. With `updateOnly: true` it never inserts: a record it cannot find fails the step.',
   remove: 'Deletes one record.',
   'render-document': 'Fills a document template (`document.template`, or the organization\'s own on the same key) with a record and attaches the PDF or Word file to its Documents tab. The template names the screen; `recordId` must be a record of it. `portalShared: true` attaches it already shared with the portal (see "Sharing documents with the portal" in section 10). Publishes `documentId`, `name`, `url`, `format` and `emptyFields`.',
   'save-mail-attachment': 'Saves the attachments of a received e-mail to the Documents tab of a record (kernel 2.133.0+). `message` is the e-mail — `event.id` in a `mail.received` flow —, `collection` and `recordId` name the record (its screen must have documents); `nameContains` and `contentType` (e.g. `application/pdf`) narrow which attachments. The e-mail is kept for 32 days after it is delivered; past that the step fails. No matching attachment is a success with `count` 0. Publishes `count`, `documents` and `tooLarge`.',
@@ -2756,6 +2756,16 @@ twice — instead of querying by the key's fields before each write. A package w
 \`matchPrimaryKey\` declares \`kernel: '^${UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL}'\` or later, and \`check\`
 refuses one that admits an earlier kernel, where the option is ignored and the second run fails.
 
+**Only update, never create.** An \`upsert\` that finds no record creates one — with the \`id\` it was
+given, or a new one when the \`id\` is empty. When the \`id\` comes from a reference (\`{ kind: 'Event',
+path: 'recordId.registration' }\`), that is the wrong answer twice over: an empty reference creates an
+orphan holding only the fields the step writes, and a reference to a record deleted since then brings
+it back with those few fields. \`updateOnly: true\` in the \`UpsertStepConfig\` makes the step fail with
+"the record to change no longer exists" instead. Check the reference is not empty in the flow's
+condition first, so an empty one is skipped rather than failed. A package that uses it declares
+\`kernel: '^${UPSERT_UPDATE_ONLY_SINCE_KERNEL}'\` or later — on an earlier kernel the option is ignored and the
+step creates — and \`check\` refuses one that admits less.
+
 **On a collection that already has records**, you write nothing beyond the declaration. A key that
 is new — or whose \`fields\`, \`normalize\`, \`scope\` or \`sparse\` changed, or whose \`formatPreset\`
 now formats differently — is ADOPTED by the platform, whoever declared it: your package on install or
@@ -3773,7 +3783,7 @@ name suggests.** \`query\` really does take a \`QuerySpec\`; the other four do N
 | Input type | The type inside the \`Literal\` | |
 |---|---|---|
 | \`Query\` | \`QuerySpec\` | \`{ table, where, orderBy?, limit, projections, page? }\` — see "How much a query reads" below |
-| \`Upsert\` | \`UpsertStepConfig\` | \`{ table, source: 'input' \\| 'event', property?, matchPrimaryKey? }\` — no \`data\`: the step reads the object from \`source\`, and an \`id\` in it means update; \`matchPrimaryKey: true\` updates, with no \`id\`, the record that holds the same \`primary\` key (§8) |
+| \`Upsert\` | \`UpsertStepConfig\` | \`{ table, source: 'input' \\| 'event', property?, matchPrimaryKey?, updateOnly? }\` — no \`data\`: the step reads the object from \`source\`, and an \`id\` in it means update; \`matchPrimaryKey: true\` updates, with no \`id\`, the record that holds the same \`primary\` key (§8); \`updateOnly: true\` refuses instead of inserting when no record has the \`id\` (or the key) — the write into the record a reference points at (kernel \`^${UPSERT_UPDATE_ONLY_SINCE_KERNEL}\`) |
 | \`Remove\` | \`RemoveStepConfig\` | \`{ table, id }\` |
 | \`Map\` | \`MapStepConfig\` | \`{ name?, type?, fields: { name, value }[] }\` |
 | \`Validate\` | \`ValidateStepConfig\` | ask \`describe_sdk_type\` |

@@ -26,7 +26,7 @@ import {
 } from '../../schema/portal';
 import { PORTAL_IDENTITY_CLAIM_SINCE_KERNEL } from '../../schema/portalIdentity';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../schema/portalRole';
-import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, type UpsertStepConfig } from '../../schema/mutationSpec';
+import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, UPSERT_UPDATE_ONLY_SINCE_KERNEL, type UpsertStepConfig } from '../../schema/mutationSpec';
 import { QUERY_PAGE_SINCE_KERNEL, type QuerySpec } from '../../schema/querySpec';
 import {
   HTTP_REQUEST_SINCE_KERNEL,
@@ -520,27 +520,31 @@ const portalSharingKernelIssues = (
 };
 
 /**
- * O `upsert` que endereça pela chave `primary`, num pacote que admite kernel anterior: lá a opção é
- * ignorada em silêncio, e a segunda execução do fluxo é recusada como duplicata em vez de alterar.
+ * As opções do `upsert` que um kernel anterior ignora em silêncio, cada uma com o kernel que a entende.
+ * `matchPrimaryKey` ignorada faz a segunda execução do fluxo ser recusada como duplicata em vez de
+ * alterar; `updateOnly` ignorada faz o passo CRIAR o registro que devia recusar.
  */
+const UPSERT_KERNEL_OPTIONS: readonly { option: 'matchPrimaryKey' | 'updateOnly'; minimum: string }[] = [
+  { option: 'matchPrimaryKey', minimum: UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL },
+  { option: 'updateOnly', minimum: UPSERT_UPDATE_ONLY_SINCE_KERNEL },
+];
+
 const upsertMatchKernelIssues = (
   steps: WorkflowStep[],
   ref: PackageRef,
   pkg: MarketplacePlugin,
-): PackageValidationIssue[] => {
-  if (rangeExcludesBelow(pkg.manifest?.kernel ?? '', UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL)) return [];
-  return steps.flatMap((step): PackageValidationIssue[] => {
-    const config = step.stepDefinitionId === 'upsert' ? step.configuration?.upsert : undefined;
-    if (config?.kind !== 'Literal') return [];
-    const value = config.value as Partial<UpsertStepConfig> | null | undefined;
-    if (value?.matchPrimaryKey !== true) return [];
-    return [{
+): PackageValidationIssue[] => steps.flatMap((step): PackageValidationIssue[] => {
+  const config = step.stepDefinitionId === 'upsert' ? step.configuration?.upsert : undefined;
+  if (config?.kind !== 'Literal') return [];
+  const value = config.value as Partial<UpsertStepConfig> | null | undefined;
+  return UPSERT_KERNEL_OPTIONS
+    .filter(({ option, minimum }) => value?.[option] === true && !rangeExcludesBelow(pkg.manifest?.kernel ?? '', minimum))
+    .map(({ option, minimum }) => ({
       ref,
       message: '@core.marketplace/issue.step.input-kernel',
-      messageParams: { step: step.id, input: 'upsert.matchPrimaryKey', minimum: UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL },
-    }];
-  });
-};
+      messageParams: { step: step.id, input: `upsert.${option}`, minimum },
+    }));
+});
 
 /** As entradas do `notify` cujo caminho do evento vale pelo TIPO — e não só pelo valor que traz. */
 const NOTIFY_TYPED_PATH_INPUTS = ['recipientAddresses', 'recipientPhones', 'portalRecord'] as const;

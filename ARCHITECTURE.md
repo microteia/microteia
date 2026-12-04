@@ -17868,6 +17868,19 @@ seria ignorada em silêncio — o fluxo repetido voltaria a falhar. `workflowInt
 (`issue.step.input-kernel`). O `upsert()` de Script não tem como ser lido estaticamente sem falso-positivo,
 e fica com a nota no AUTHORING.
 
+### Só alterar — `updateOnly` (#102)
+
+O `upsert` que não acha o registro CRIA: com o `id` que recebeu, ou com um novo quando o `id` veio vazio.
+Para a gravação no registro APONTADO (o `id` lido de uma referência, `event.recordId.<referência>`), as duas
+saídas são defeito: a referência vazia cria um órfão só com os campos do passo, e a que aponta para um
+registro excluído o ressuscita com eles. `UpsertStepConfig.updateOnly: true` liga no passo a opção que o
+`runWorkflowUpsert` já tinha para o portal: sem registro achado (pelo `id` ou pela chave `primary`), recusa
+com `mutation.upsert.not-found`. O construtor visual oferece a caixa. Opt-in pela mesma razão do
+`matchPrimaryKey`: fluxos publicados contam com o `upsert` que cria. Num kernel anterior a
+`UPSERT_UPDATE_ONLY_SINCE_KERNEL` (2.161.0) a opção seria ignorada e o passo criaria — `workflowIntegrity`
+cobra o kernel do pacote do mesmo jeito. O `upsert()` de Script não ganhou a opção: quem escreve código
+confere o registro antes. É o que o modelo de comportamento usa no efeito `update-record` com `through`.
+
 O planejamento é sempre sobre o registro **completo** — payload mesclado com o que já está gravado. Um
 update parcial de chave composta continua sendo a mesma chave, e planejar sobre o payload sozinho
 reservaria metade dos valores vazios.
@@ -18762,6 +18775,7 @@ todas aditivas — quem não as passa grava exatamente como antes:
 | Opção | O que faz | Por que é do núcleo e não da importação |
 |---|---|---|
 | `matchPrimaryKey` | sem `id`, acha o registro pela chave `primary` (lê a reserva em `recordKeys`, que já guarda `recordId`) e ALTERA; não achando, cria | é o que "a chave `primary` é um endereço" sempre prometeu (ver "Chave primária e chave única"). A chave é calculada sobre o valor JÁ formatado pelas regras do campo — o mesmo que a reserva guardou. A importação a liga sempre; o passo e o Script, quando DECLARAM (ver "A chave `primary` como endereço") |
+| `updateOnly` | sem registro achado (pelo `id` ou pela chave), recusa com `mutation.upsert.not-found` em vez de criar | o portal a usa para o convidado só alterar o que já é dele; o passo `upsert` a expõe desde 2.161.0 (ver "Só alterar — `updateOnly`") |
 | `dryRun` | confere tudo e não grava; a reserva ocupada por OUTRO registro vira a mesma recusa que o `tx.create` daria | simular por outro código seria simular outra coisa |
 | `requireCollectionPermission` | cobra do ator `<coleção>.create` ou `.update` conforme o que a linha VAI fazer | só se sabe se a linha cria ou altera depois de achar o registro pela chave — portanto, dentro do caminho |
 | `enforceRequired` | cobra `required` sobre o registro INTEIRO (gravado + linha), como o formulário | o `upsert` de sempre não cobra, de propósito (a automação grava em etapas); a importação cobra, porque um arquivo de cadastros pela metade é o erro que o formulário existe para impedir |

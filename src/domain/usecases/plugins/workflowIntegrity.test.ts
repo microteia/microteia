@@ -5,6 +5,7 @@ import { workflowStepIssues } from './workflowIntegrity';
 import { PORTAL_TRACK_VIEWS_SINCE_KERNEL } from '../../schema/portal';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../schema/portalRole';
 import { QUERY_PAGE_SINCE_KERNEL } from '../../schema/querySpec';
+import { UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../schema/mutationSpec';
 import { CALLED_WORKFLOW_PATH_TYPES_SINCE_KERNEL } from '../../schema/eventCatalog';
 import { HTTP_ASYNC_SINCE_KERNEL, HTTP_REQUEST_SINCE_KERNEL } from '../../schema/httpRequestSpec';
 import { HTTP_CONNECTION_SINCE_KERNEL } from '../../schema/httpConnection';
@@ -712,6 +713,15 @@ describe('upsert que endereça pela chave primary', () => {
   it('o upsert sem a opção não cobra kernel nenhum', () => {
     expect(workflowStepIssues(comKernel([gravar({ table: 'lotes', source: 'input' })], '^2.0.0'))).toEqual([]);
     expect(workflowStepIssues(comKernel([gravar({ table: 'lotes', source: 'input', matchPrimaryKey: false })], '^2.0.0'))).toEqual([]);
+  });
+
+  it('updateOnly exige o kernel que a entende — num anterior o passo criaria o registro que devia recusar', () => {
+    const soAltera = gravar({ table: 'lotes', source: 'input', updateOnly: true });
+    expect(workflowStepIssues(comKernel([soAltera], '^2.160.0')).map((issue) =>
+      [issue.message, issue.messageParams?.input, issue.messageParams?.minimum])).toEqual([
+      ['@core.marketplace/issue.step.input-kernel', 'upsert.updateOnly', UPSERT_UPDATE_ONLY_SINCE_KERNEL],
+    ]);
+    expect(workflowStepIssues(comKernel([soAltera], `^${UPSERT_UPDATE_ONLY_SINCE_KERNEL}`))).toEqual([]);
   });
 });
 

@@ -38,6 +38,7 @@ export const makeUpsertStepDefinition = (deps: WorkflowMutationDeps): StepDefini
       const outcome = await runWorkflowUpsert(spec, context, deps, {
         ignoreUnwritableFields: true,
         matchPrimaryKey: config.matchPrimaryKey === true,
+        updateOnly: config.updateOnly === true,
       });
       if (!outcome.ok) {
         return { success: false, message: outcome.error, messageParams: outcome.errorParams };

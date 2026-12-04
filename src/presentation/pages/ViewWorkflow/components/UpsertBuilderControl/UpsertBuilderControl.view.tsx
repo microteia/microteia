@@ -53,6 +53,15 @@ export const UpsertBuilderControl: React.FC<UpsertBuilderControlProps> = (props)
         />
         <S.Empty>{t('upsert.match-primary-key.hint')}</S.Empty>
       </S.Section>
+
+      <S.Section>
+        <Checkbox
+          checked={config.updateOnly === true}
+          onChange={vm.setUpdateOnly}
+          label={t('upsert.update-only')}
+        />
+        <S.Empty>{t('upsert.update-only.hint')}</S.Empty>
+      </S.Section>
     </S.Container>
   );
 };

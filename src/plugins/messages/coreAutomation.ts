@@ -303,6 +303,9 @@ export const CORE_AUTOMATION_MESSAGES: Record<string, string> = {
   'upsert.match-primary-key': 'Find the record by its primary key',
   'upsert.match-primary-key.hint':
     'Without an id in the object, the record that already holds the same primary key is updated instead of refused as a duplicate. Lets the step run again without failing.',
+  'upsert.update-only': 'Only update an existing record',
+  'upsert.update-only.hint':
+    'When no record has the id (or the primary key), the step fails instead of creating one. Use it when the id comes from a reference: an empty or deleted reference must not create a record.',
   'validate.property.hint': 'Leave it empty to validate the whole object of the source.',
   'parameter.object-fields': 'Object fields',
   'parameter.label.placeholder': 'ex: Order ID',
