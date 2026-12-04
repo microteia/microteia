@@ -20,6 +20,18 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.309.0] — 2026-12-04
+
+- feat(records): in a record of another container, the reference pickers offer that record's root and its child tabs list its children — the store narrows a query or a search to the open record's root only when the working container leaves it out, so lists and Cmd+K keep following the working container (#75)
+- feat(reports): reports follow the working container chosen in the top bar — the report tab, its drill-down, the dashboard metric, the authoring preview and extension views add up only the chosen container over the screens it governs, say so on screen and on paper, and a supervisor narrowed to one container keeps exact counts (#107)
+- feat(assistant): the workspace assistant follows the working container chosen in the top bar — each question carries the choice, the system prompt names it as the default scope, tool calls that omit a container receive it when proposed, and run_report treats a per-call container as a choice for the agent too, returning the whole total of a rollup that cannot be split by container instead of refusing it (#111)
+- fix(functions): the triggers that re-read the whole office on a screen or extension change run one per instance and are retried — a multi-package update no longer packs ten copies of the schema into one 256 MiB instance, and a lost event no longer leaves a visibility chain wrong until a reinstall (#106)
+- fix(functions): a burst of record writes no longer runs the per-record triggers out of memory — the schema cache shares one read per office among the events that arrive together, so audit entries, workflow events, search terms and portal projections of an import are no longer lost (#108)
+- fix(functions): event-driven functions are retried without duplicating their effect — audit entries and workflow events are written under an id derived from the event, derived state rereads the current document on a late delivery, and a guard test fails on any event function that neither retries nor states why (#109)
+- fix(functions): workflow and script versioning and account bootstrap are retried — a redelivery reuses the version its event numbered instead of numbering a duplicate, and a bootstrap interrupted between creating the account and opening its office resumes on the office it already opened (#109)
+- fix(workflow): the automation event bus is retried and runs each automation once per event — every run is claimed under an id derived from the event and the automation, so a redelivery runs only the automations that never started, and a duplicate delivery no longer runs them all twice (#110)
+- fix(sdk): a domain model can link a field to an option list owned by a dependency — a lookup relationship resolves against the lists the catalog knows, the plan uses that list without claiming it in the rule ledger or relabelling it in the consumer's messages, and the plan tool reports what the parser dropped (#112)
+
 #### [9.308.0] — 2026-12-02
 
 - feat(extensions): an extension declares rollups on another extension's screen through screenPatches — the installation stamps it as their owner, the owner's update keeps them, uninstalling removes only them, and the per-screen limit and the rollup name are checked across every author before anything is written (#104)
