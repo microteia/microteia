@@ -1,6 +1,17 @@
 import type { AssistantWriteMode } from '../schema/assistant/assistantConversation';
 import { AGENT_ENFORCED, AGENT_UNENFORCED } from '../schema/agent/agentOps';
 
+/** O container de trabalho escolhido na barra do topo (#111), já conferido contra o que a pessoa vê. */
+export interface AssistantWorkingContainer {
+  id: string;
+  /** O título do registro, ou o id quando ele não tem título. */
+  title: string;
+  /** A coleção da tela de container. */
+  collection: string;
+  /** O rótulo da tela de container, no idioma da pessoa. */
+  screen: string;
+}
+
 export interface AssistantPromptContext {
   officeName: string;
   userName: string;
@@ -8,7 +19,28 @@ export interface AssistantPromptContext {
   timeZone: string;
   now: Date;
   writeMode: AssistantWriteMode;
+  workingContainer?: AssistantWorkingContainer | null;
 }
+
+/**
+ * A escolha é o ESCOPO PADRÃO do turno, como na lista e no relatório ao lado do painel. As ferramentas
+ * já a recebem quando a chamada não diz nada; o modelo precisa saber dela para não apresentar como
+ * total da organização o que é de um container só, e para saber como sair dela quando a pessoa pede.
+ */
+const workingContainerRules = (container: AssistantWorkingContainer | null | undefined): string[] =>
+  container
+    ? [
+      '',
+      'Working container:',
+      `- The person is working on the ${container.screen} "${container.title}" (collection ${container.collection}, `
+        + `id ${container.id}), chosen in the top bar. It is the default scope of every tool that takes "container": `
+        + 'leave "container" out and the call covers only it.',
+      '- To answer about another one the person names, pass its id as "container". Pass "container": "" only when the '
+        + 'person asks about all of them.',
+      '- Say which container an answer covers. When a run_report result has "container": null, the total covers every '
+        + 'container: say so.',
+    ]
+    : [];
 
 /**
  * Texto para o MODELO, não para a pessoa: fica em inglês e fora do catálogo pelo mesmo motivo das
@@ -56,6 +88,7 @@ export const assistantSystemPrompt = (context: AssistantPromptContext): string =
   // já abre esse caminho numa aba, resolvendo a tela pela coleção.
   '- When you mention a specific record, link it as [label](/microteia/record:<collection>:<recordId>).',
   `- Today is ${todayIn(context.now, context.timeZone)} (time zone ${context.timeZone}).`,
+  ...workingContainerRules(context.workingContainer),
   '',
   'Guarantees of the tools:',
   ...AGENT_ENFORCED.map((line) => `- ${line}`),

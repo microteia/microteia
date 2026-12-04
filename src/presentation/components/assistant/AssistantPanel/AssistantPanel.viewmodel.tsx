@@ -4,6 +4,7 @@ import { useAuth } from '../../../../stores/useAuth';
 import { useTenant } from '../../../../stores/useTenant';
 import { useWorkspaceDock } from '../../../../stores/useWorkspaceDock';
 import { useWorkspace } from '../../../../stores/useWorkspace';
+import { useWorkingContainer } from '../../../../stores/useWorkingContainer';
 import { useAuthorization } from '../../../../stores/useAuthorization';
 import { PERMISSION_AI_MANAGE } from '../../../../domain/schema/access';
 import { useLabel, useT } from '../../../shared/i18n/useT';
@@ -237,6 +238,10 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     return { text: t(canManageAI ? 'panel.ai-setup' : 'panel.ai-setup.ask', { detail }), setup: true };
   }, [label, t, canManageAI]);
 
+  // A escolha da barra do topo viaja em CADA pergunta (#111): trocar de container no meio da conversa
+  // vale a partir da próxima, como na lista e no relatório ao lado.
+  const { selectedId: workingContainer } = useWorkingContainer();
+
   const runTurn = useCallback(async (request: Omit<AssistantTurnRequest, 'tenantId'>, pendingUser: string | null) => {
     if (!tenantId || abortRef.current) return;
     const controller = new AbortController();
@@ -247,7 +252,11 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     setNotices([]);
     setDraft({ ...EMPTY_DRAFT, pendingUser });
     try {
-      await uc.send.execute({ tenantId, ...request }, onChunk, controller.signal);
+      await uc.send.execute(
+        { tenantId, ...request, ...(workingContainer ? { container: workingContainer } : {}) },
+        onChunk,
+        controller.signal,
+      );
     } catch (failure) {
       if (!controller.signal.aborted) setError(describeFailure(failure));
     } finally {
@@ -260,7 +269,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       setBusy(false);
       setCompacting(false);
     }
-  }, [tenantId, uc, onChunk, describeFailure, flushText]);
+  }, [tenantId, uc, onChunk, describeFailure, flushText, workingContainer]);
 
   const resetView = useCallback(() => {
     setDraft(EMPTY_DRAFT);

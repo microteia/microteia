@@ -17,3 +17,18 @@ export const assistantTools = (permissions: string[], writeMode: AssistantWriteM
 /** Só `confirm` pede decisão, e só para o que grava. */
 export const toolNeedsApproval = (tool: AgentToolDefinition | null, writeMode: AssistantWriteMode): boolean =>
   writeMode === 'confirm' && tool?.writes === true;
+
+/**
+ * O container de trabalho do turno (#111) entra na chamada que o OMITE, e só nas ferramentas que o
+ * aceitam. A chave presente — outro id, ou `""` para "todos os meus" — é a decisão do modelo e passa
+ * intacta: é assim que a pessoa pergunta pelo container B enquanto trabalha no A.
+ */
+export const withWorkingContainer = (
+  tool: AgentToolDefinition | null,
+  input: Record<string, unknown>,
+  container: string | null,
+): Record<string, unknown> => {
+  if (container === null || tool === null || Object.prototype.hasOwnProperty.call(input, 'container')) return input;
+  const properties = (tool.inputSchema as { properties?: Record<string, unknown> }).properties;
+  return properties && Object.prototype.hasOwnProperty.call(properties, 'container') ? { ...input, container } : input;
+};

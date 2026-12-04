@@ -32,6 +32,7 @@ import type { WorkflowQueryLimits } from '../workflow/query/runWorkflowQuery';
 import { runWorkflowQuery } from '../workflow/query/runWorkflowQuery';
 import { runWorkflowRemove, runWorkflowUpsert } from '../workflow/mutation/runWorkflowMutation';
 import { runReportQuery } from '../report/runReportQuery';
+import { workingContainerChoice } from '../report/workingContainer';
 import { publishEvent } from '../workflow/publishEvent';
 import { FirestoreWorkflowQueryRepository } from '../../data/services/FirestoreWorkflowQueryRepository';
 import { FirestoreWorkflowRecordFetcher } from '../../data/services/FirestoreWorkflowRecordFetcher';
@@ -399,7 +400,9 @@ export const runAgentOperation = async (
       return fromDocumentOutcome(catalog, await attachAgentDocument(schema, session, input, catalog));
 
     case 'run_report':
-      return runAgentReport(input, session, catalog, schema);
+      // O relatório recebe a sessão SEM o estreitamento da chamada: o container pedido é escolha (#111),
+      // aplicada onde ele governa, e não um teto que recusaria o rollup que não se separa por raiz.
+      return runAgentReport(input, requestSession, catalog, schema, container);
 
     case 'list_workflows':
       return {
@@ -692,6 +695,7 @@ const runAgentReport = async (
   session: AgentSession,
   catalog: MessageCatalog,
   schema: SchemaContext,
+  container: string,
 ): Promise<AgentOperationOutcome> => {
   const reportId = asText(input.report);
   const found = await findAgentReport(session, reportId);
@@ -744,15 +748,23 @@ const runAgentReport = async (
 
   const { context: agentContext } = await agentRun(session, 'run_report');
   // A porta avalizada lê com a visão de quem a avalizou, como na callable (#33).
-  const context = isReportDoor(door) ? { ...agentContext, reader: undefined } : agentContext;
+  const isDoor = isReportDoor(door);
+  const context = isDoor ? { ...agentContext, reader: undefined } : agentContext;
+  const deps = queryDeps();
+  // O container da chamada pelo MESMO caminho da callable de relatório (#107): o leitor do acesso —
+  // com o teto dele — estreitado à escolha, e a porta só ao container que esse leitor vê.
+  const workingContainer = await workingContainerChoice({
+    tenantId: session.tenantId, container, person: agentReader(session), door: isDoor, schema, fetcher: deps.fetcher,
+  });
   const outcome = await runReportQuery({
-    spec, context, deps: queryDeps(), prompts,
+    spec, context, deps, prompts,
     series: { reports, snapshots: new FirestoreReportSnapshotRepository(getDb()) },
     rollups: new FirebaseRollupRepository(getDb()),
+    ...(workingContainer ? { workingContainer } : {}),
   });
-  return outcome.ok
-    ? { ok: true, value: outcome.value }
-    : refuse(catalog, outcome.error, outcome.errorParams);
+  if (!outcome.ok) return refuse(catalog, outcome.error, outcome.errorParams);
+  // Com container pedido, a resposta diz qual DE FATO estreitou: `null` é o relatório inteiro.
+  return { ok: true, value: workingContainer ? { ...outcome.value, container: outcome.container ?? null } : outcome.value };
 };
 
 /**

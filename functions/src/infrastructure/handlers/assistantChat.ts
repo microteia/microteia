@@ -25,7 +25,7 @@ import {
 import { ASSISTANT_CHAT_FUNCTION } from '../../domain/schema/assistant/assistantBackend';
 import type { AgentToolDefinition } from '../../domain/schema/agent/agentOps';
 import { agentToolByName } from '../../domain/schema/agent/agentOps';
-import { assistantTools, toolNeedsApproval } from '../../domain/services/assistantTools';
+import { assistantTools, toolNeedsApproval, withWorkingContainer } from '../../domain/services/assistantTools';
 import { runAssistantTurn, summarizeConversation } from '../../domain/services/assistantTurn';
 import { toModelHistory } from '../../domain/services/assistantHistory';
 import { assistantSystemPrompt } from '../../domain/services/assistantPrompt';
@@ -37,6 +37,9 @@ import { runAgentOperation } from '../agent/runAgentOperation';
 import { agentCatalog } from '../agent/agentMessages';
 import { agentLocale } from '../agent/agentLocale';
 import { tenantTimeZone } from '../settings/tenantTimeZone';
+import { assistantContainer } from '../agent/assistantContainer';
+import { FirestoreWorkflowRecordFetcher } from '../../data/services/FirestoreWorkflowRecordFetcher';
+import { getDb } from '../firebase/initFirebase';
 
 const REGION = 'southamerica-east1';
 
@@ -63,7 +66,8 @@ const parseRequest = (data: unknown): AssistantTurnRequest => {
     throw new HttpsError('invalid-argument', '@core.assistant/error.message-too-long', { max: String(ASSISTANT_MESSAGE_MAX_CHARS) });
   }
   if (!conversationId && !message) throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');
-  return { tenantId, conversationId, message, approvals, command };
+  const container = typeof raw.container === 'string' && raw.container.trim() ? raw.container.trim() : undefined;
+  return { tenantId, conversationId, message, approvals, command, ...(container ? { container } : {}) };
 };
 
 /**
@@ -193,7 +197,7 @@ export const assistantChat = onCall(
         ceiling: [],
         expiresAt: null,
         lastUsedAt: null,
-  containers: [],
+        containers: [],
       };
       const [bundles, locale, timeZone, tenant] = await Promise.all([
         getDI().getInstalledExtensionCache().messageBundles(tenantId),
@@ -202,6 +206,16 @@ export const assistantChat = onCall(
         getDI().getTenantRepository().getById(tenantId),
       ]);
       const catalog = agentCatalog(bundles, locale);
+      // A escolha da barra do topo (#111) é o escopo PADRÃO do turno, nunca um teto: a sessão continua
+      // sem container, e a chamada que diz outro — ou `""` — é atendida como a pessoa pediu.
+      const workingContainer = await assistantContainer({
+        tenantId,
+        container: input.container,
+        person: { uid, permissions },
+        schema: await getDI().getScreenDefinitionCache().getSchemaContext(tenantId),
+        fetcher: new FirestoreWorkflowRecordFetcher(getDb()),
+        catalog,
+      });
       const token = request.auth.token as Record<string, unknown>;
       const userName = typeof token.name === 'string' && token.name ? token.name : typeof token.email === 'string' ? token.email : uid;
 
@@ -218,9 +232,11 @@ export const assistantChat = onCall(
             timeZone,
             now: new Date(),
             writeMode,
+            workingContainer,
           }),
           tools: assistantTools(permissions, writeMode).map(asChatTool),
           needsApproval: (name) => toolNeedsApproval(agentToolByName(name), writeMode),
+          prepareInput: (name, toolInput) => withWorkingContainer(agentToolByName(name), toolInput, workingContainer?.id ?? null),
           runTool: async (name, toolInput) => {
             try {
               const result = await runAgentOperation(name, toolInput, session, catalog);

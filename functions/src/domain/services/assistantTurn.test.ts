@@ -114,6 +114,25 @@ describe('runAssistantTurn', () => {
     expect(h.chunks.at(-1)).toEqual({ t: 'approval', calls: outcome.pendingCalls });
   });
 
+  it('o argumento é completado quando o modelo PROPÕE a chamada: o que se aprova é o que roda (#111)', async () => {
+    const ran: Record<string, unknown>[] = [];
+    const h = harness([callTool('w', 'create_record', { collection: 'x' })], {
+      prepareInput: (_name, input) => ({ ...input, container: 'A' }),
+      runTool: async (_name, input) => {
+        ran.push(input);
+        return { content: '{}', isError: false };
+      },
+    });
+    const outcome = await runAssistantTurn(h.deps, { history: [], userText: 'cadastre' });
+    expect(outcome.pendingCalls).toEqual([
+      { id: 'w', name: 'create_record', input: { collection: 'x', container: 'A' }, needsApproval: true },
+    ]);
+
+    const resumed = harness([reply('Feito.')], { runTool: h.deps.runTool, prepareInput: () => ({ container: 'B' }) });
+    await runAssistantTurn(resumed.deps, { history: [], resume: { pending: outcome.pendingCalls, approvals: { w: true } } });
+    expect(ran).toEqual([{ collection: 'x', container: 'A' }]);
+  });
+
   it('na retomada, roda a aprovada e a de leitura, e devolve a recusada como recusa', async () => {
     const h = harness([reply('Feito.')]);
     await runAssistantTurn(h.deps, {
@@ -316,6 +335,23 @@ describe('assistantSystemPrompt', () => {
     expect(confirm).toContain('Friday, November 13, 2026');
     expect(confirm).not.toMatch(/\d{1,2}:\d{2}/);
     expect(confirm).toContain('"pt-BR"');
+  });
+
+  it('sem container de trabalho, o prompt não fala de container (#111)', () => {
+    expect(assistantSystemPrompt({ ...base, writeMode: 'confirm' })).not.toContain('Working container');
+    expect(assistantSystemPrompt({ ...base, writeMode: 'confirm', workingContainer: null })).not.toContain('Working container');
+  });
+
+  it('com container de trabalho, nomeia o atual como escopo padrão e diz como sair dele (#111)', () => {
+    const prompt = assistantSystemPrompt({
+      ...base,
+      writeMode: 'confirm',
+      workingContainer: { id: 'emp1', title: 'Padaria Sol', collection: 'empresas', screen: 'Empresa' },
+    });
+    expect(prompt).toContain('the Empresa "Padaria Sol" (collection empresas, id emp1)');
+    expect(prompt).toContain('leave "container" out');
+    expect(prompt).toContain('"container": ""');
+    expect(prompt).toContain('"container": null');
   });
 
   it('fuso inválido cai na data ISO em vez de lançar', () => {

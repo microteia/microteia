@@ -137,6 +137,8 @@ export interface AssistantTurnRequest {
   /** A decisão sobre as chamadas pendentes, por id: `true` aprova. */
   approvals?: Record<string, boolean>;
   command?: 'compact';
+  /** O container de trabalho escolhido na barra do topo (#111); ausente = "todos os meus". */
+  container?: string;
 }
 
 export interface AssistantTurnResult {

@@ -146,7 +146,7 @@ const CONTAINER = {
   description: 'Optional: the id of a record of the organization\'s working-container screen (describe_screen marks it '
     + 'with memberVisibility.container). The call then sees only what belongs to that record — a company, a client — '
     + 'and create_record fills the reference to it when the data leaves it empty. A container this access cannot see '
-    + 'answers as if it did not exist.',
+    + 'answers as if it did not exist. An empty string means no container: everything this access sees.',
 };
 
 /**
@@ -606,7 +606,9 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       'Run one of the office reports and get the aggregate back. Reports listed in the '
       + 'microteia://office/reports resource say which filters they ask for, with the type of each. '
       + 'A filter key the report does not declare, or a required filter left out, is refused with '
-      + 'the list of accepted keys.',
+      + 'the list of accepted keys. With a container, the answer\'s "container" says which one narrowed it: '
+      + 'null means the report covers every container — its screen is not governed by the container, '
+      + 'or it is a rollup that cannot be separated by container, or a snapshot series.',
     inputSchema: object(
       {
         report: { type: 'string', description: 'The report key.' },

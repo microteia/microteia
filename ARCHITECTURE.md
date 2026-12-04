@@ -18623,7 +18623,8 @@ teto, e por isso:
 | Container que a pessoa não vê | o leitor estreitado não alcança nada — volta vazio, nunca com outro container |
 | A porta (#33) | estreita só ao container que a pessoa VÊ (`workingContainerChoice`, com o leitor dela), lendo-o inteiro; ao que ela não vê, a nenhum. Estreitar a qualquer id daria o total por empresa de um relatório que só entregava o do escritório |
 | A resposta | `container` diz o que DE FATO estreitou; a tela só escreve "Somente {container}" (aba, papel, indicador, pré-visualização) quando o servidor o diz |
-| Fora | assinatura de relatório, passo `run-report` e o `run_report` do agente: sem pessoa escolhendo, como antes |
+| O `run_report` do agente (#111) | o `container` da chamada segue o MESMO caminho (`workingContainerChoice` sobre o leitor do acesso): escolha dentro do teto do acesso, e a resposta traz `container` — `null` quando nada estreitou. Antes ele estreitava a sessão como teto, e o rollup que não se separa por raiz recusava com `rollup.restricted` até quem vê tudo |
+| Fora | assinatura de relatório e passo `run-report`: sem pessoa escolhendo, como antes |
 
 **A raiz de um registro aberto (#75).** O `RecordStore` aceita, numa consulta (`watchQuery(spec, { root })`)
 e na busca (`searchRecords(..., root)`), a raiz que ela precisa alcançar. `narrowFilterToRoot` troca o
@@ -18639,7 +18640,8 @@ por chamada ou pelo acesso.
 
 - **`container` nas ferramentas de registro** (`search_records`, `get_record`, `create_record`,
   `update_record`, `delete_record`, `run_report`): estreita a sessão a um container dentro do teto que o
-  acesso tem; o container fora do teto responde como o que não existe. Em `create_record`, preenche a
+  acesso tem; o container fora do teto responde como o que não existe; `""` é "nenhum" — tudo o que o acesso
+  vê. No `run_report` ele é escolha, não teto (#111: ver "Relatórios" acima). Em `create_record`, preenche a
   referência direta vazia e recusa a que aponta outro (`agent.container.mismatch`). `describe_screen` marca
   a tela de container (`memberVisibility.container`).
 - **Teto de containers no acesso** (`AgentGrant.containers`, até `AGENT_GRANT_MAX_CONTAINERS`): o robô de
@@ -18649,6 +18651,18 @@ por chamada ou pelo acesso.
   existe para o token ver menos que o dono. A varredura do servidor (`scanReaderRows`) consulta só as raízes
   do teto; a leitura por id passa o id ao juiz (`readerSeesRecords(..., ids)`), e sem o id a tela de
   container fecha.
+
+**O assistente do workspace (#111).** O painel manda a escolha da barra do topo em CADA pergunta
+(`AssistantTurnRequest.container`); trocar de container no meio da conversa vale a partir da próxima. Ela é
+o escopo PADRÃO do turno, nunca teto:
+
+| Ponto | Decisão |
+|---|---|
+| O modelo | o prompt de sistema nomeia o container atual (título, coleção, id) e diz como sair dele: outro id para o que a pessoa nomear, `""` só quando ela pede todos; e que diga qual container a resposta cobre (`assistantContainer`, `assistantSystemPrompt`) |
+| As ferramentas | a chamada que OMITE `container`, numa ferramenta que o aceita, o recebe (`withWorkingContainer`). A que o diz passa intacta — é assim que se pergunta pelo B trabalhando no A |
+| Quando | no momento em que o modelo PROPÕE a chamada (`prepareInput` do `runAssistantTurn`), antes da aprovação: o que a pessoa aprova é o que roda, ainda que ela troque de container antes de aprovar |
+| Container que a pessoa não vê | lido com o leitor dela: vira "todos os meus", sem título no prompt — o mesmo que as ferramentas dariam |
+| A sessão | segue sem container (`containers: []`): a escolha não é teto, e a conversa não a grava |
 
 ### O que NÃO esconde — dito com todas as letras
 

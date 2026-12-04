@@ -30,6 +30,11 @@ export interface AssistantTurnDeps {
   /** Se a chamada desta ferramenta precisa da decisão da pessoa antes de rodar. */
   needsApproval: (toolName: string) => boolean;
   runTool: (name: string, input: Record<string, unknown>) => Promise<AssistantToolOutcome>;
+  /**
+   * Completa o argumento da chamada no momento em que o modelo a PROPÕE — antes da aprovação. O que a
+   * pessoa aprova é o que roda, ainda que ela troque o container de trabalho antes de aprovar (#111).
+   */
+  prepareInput?: (name: string, input: Record<string, unknown>) => Record<string, unknown>;
   /** Grava a mensagem e devolve o `seq` dela. */
   append: (message: Omit<AssistantMessageRecord, 'seq' | 'createdAt'>) => Promise<number>;
   emit: (chunk: AssistantStreamChunk) => void;
@@ -159,7 +164,7 @@ export const runAssistantTurn = async (
     const pending: AssistantPendingCall[] = calls.map((call) => ({
       id: call.id,
       name: call.name,
-      input: call.input,
+      input: deps.prepareInput ? deps.prepareInput(call.name, call.input) : call.input,
       needsApproval: deps.needsApproval(call.name),
     }));
     if (pending.some((call) => call.needsApproval)) {

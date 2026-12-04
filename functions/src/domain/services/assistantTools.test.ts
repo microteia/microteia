@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_TOOLS, agentToolByName } from '../schema/agent/agentOps';
-import { assistantTools, toolNeedsApproval } from './assistantTools';
+import { assistantTools, toolNeedsApproval, withWorkingContainer } from './assistantTools';
 
 const names = (tools: ReturnType<typeof assistantTools>) => tools.map((tool) => tool.name);
 const fixed = AGENT_TOOLS.filter((tool) => tool.permission.kind === 'fixed' && tool.mcpOnly !== true);
@@ -48,5 +48,27 @@ describe('ferramenta só do MCP (#59)', () => {
   it('install_extension nunca é oferecida ao assistente, nem com o curinga', () => {
     expect(names(assistantTools(['*'], 'auto'))).not.toContain('install_extension');
     expect(agentToolByName('install_extension')?.mcpOnly).toBe(true);
+  });
+});
+
+describe('withWorkingContainer (#111)', () => {
+  const search = agentToolByName('search_records');
+  const report = agentToolByName('run_report');
+  const screens = agentToolByName('list_screens');
+
+  it('a chamada que omite o container recebe o da barra do topo, nas ferramentas que o aceitam', () => {
+    expect(withWorkingContainer(search, { collection: 'notas' }, 'A')).toEqual({ collection: 'notas', container: 'A' });
+    expect(withWorkingContainer(report, { report: 'vendas' }, 'A')).toEqual({ report: 'vendas', container: 'A' });
+  });
+
+  it('o container dito pelo modelo — outro, ou "" para todos — passa intacto', () => {
+    expect(withWorkingContainer(search, { collection: 'notas', container: 'B' }, 'A')).toEqual({ collection: 'notas', container: 'B' });
+    expect(withWorkingContainer(search, { collection: 'notas', container: '' }, 'A')).toEqual({ collection: 'notas', container: '' });
+  });
+
+  it('sem escolha, ou em ferramenta sem container, nada muda', () => {
+    expect(withWorkingContainer(search, { collection: 'notas' }, null)).toEqual({ collection: 'notas' });
+    expect(withWorkingContainer(screens, {}, 'A')).toEqual({});
+    expect(withWorkingContainer(null, {}, 'A')).toEqual({});
   });
 });
