@@ -642,8 +642,19 @@ export const reportRequiredPermissions = (spec: ReportSpec, ctx: SchemaContext):
   ];
 };
 
-/** Uma coluna do detalhe: uma dimensão, ou o campo que uma medida agrega, lido registro a registro. */
+/**
+ * A chave da coluna do TÍTULO no detalhe — reservada, como a do "Outros", para não colidir com a chave
+ * de uma dimensão declarada.
+ */
+export const REPORT_DRILL_TITLE_KEY = '\u001etitle';
+
+/**
+ * Uma coluna do detalhe: o título do registro, uma dimensão, ou o campo que uma medida agrega, lido
+ * registro a registro. O título é lido como uma dimensão sobre o campo-título — é o que deixa a célula
+ * dele passar pela mesma tradução de opção e de referência das outras.
+ */
 export type ReportDrillColumn =
+  | { kind: 'title'; key: string; dimension: ReportDimension }
   | { kind: 'dimension'; key: string; dimension: ReportDimension }
   | { kind: 'measure'; key: string; path: string; measure: ReportAggregateMeasure };
 
@@ -663,12 +674,23 @@ const DRILL_MEASURE_OPS: readonly NumericAggregationOp[] = ['sum', 'avg', 'min',
  *
  * Sem `columns` declarado, o padrão são as outras dimensões mais o campo de cada medida mostrada — as
  * parcelas que compõem o número clicado. Tudo isso já está em `reportPaths`: nenhuma coluna aqui amplia
- * a leitura nem a permissão cobrada. Se nada sobrar, volta às dimensões inteiras: um detalhe sem coluna
- * nenhuma esconderia os registros que ele existe para mostrar.
+ * a leitura nem a permissão cobrada.
+ *
+ * À frente de todas, declaradas ou não, vem o TÍTULO do registro (`titleFieldKey`, o campo-título da
+ * tela da fonte): o detalhe é uma lista de registros, e sem ele um resumo de um nível só com contagem
+ * listava a dimensão clicada repetida — `cat`, `cat` — em vez dos registros (#114). É campo da PRÓPRIA
+ * fonte, que o registro do detalhe já traz inteiro: não atravessa referência, e por isso não muda
+ * `reportPaths` nem quem consegue ver o relatório — a razão por que o "título + `showInList`" da #5 foi
+ * recusado. O título fica de fora quando uma coluna já o mostra, ou quando é a dimensão clicada (seria o
+ * mesmo em toda linha).
+ *
+ * Sem título e sem nada que sobre, volta às dimensões inteiras: um detalhe sem coluna nenhuma
+ * esconderia os registros que ele existe para mostrar.
  */
 export const reportDrillColumns = (
   spec: ReportSpec,
   fixed: readonly { dimension: string; key: string }[],
+  titleFieldKey = '',
 ): ReportDrillColumn[] => {
   const dimensions = spec.dataset.dimensions ?? [];
   const byKey = new Map(dimensions.map((dimension) => [dimension.key, dimension]));
@@ -685,7 +707,18 @@ export const reportDrillColumns = (
       .map(asColumn)
     : defaultDrillColumns(spec, dimensions.filter((dimension) => !constant.has(dimension.key)));
 
+  const title = drillTitleColumn(titleFieldKey, dimensions.filter((dimension) =>
+    constant.has(dimension.key) || chosen.some((column) => column.key === dimension.key)));
+  if (title) return [title, ...chosen];
   return chosen.length > 0 ? chosen : dimensions.map(asColumn);
+};
+
+/** A coluna do título, salvo quando uma das dimensões dadas — mostradas ou clicadas — já lê o campo dele. */
+const drillTitleColumn = (titleFieldKey: string, covered: ReportDimension[]): ReportDrillColumn | null => {
+  const path = titleFieldKey.trim();
+  if (path === '') return null;
+  if (covered.some((dimension) => !isComputedDimension(dimension) && trimmed(dimension.path) === path)) return null;
+  return { kind: 'title', key: REPORT_DRILL_TITLE_KEY, dimension: { key: REPORT_DRILL_TITLE_KEY, path } };
 };
 
 const defaultDrillColumns = (spec: ReportSpec, dimensions: ReportDimension[]): ReportDrillColumn[] => {

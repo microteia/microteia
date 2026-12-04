@@ -7,6 +7,7 @@ import {
   REPORT_OTHERS_KEY,
   REPORT_SPEC_VERSION,
   reportDrillColumns,
+  REPORT_DRILL_TITLE_KEY,
   reportGranularityOf,
   reportPaths,
   reportRequiredPermissions,
@@ -321,5 +322,76 @@ describe('reportDrillColumns — as colunas do detalhe (#5)', () => {
     const measureColumns = reportDrillColumns(invoices, [unit]).filter((column) => column.kind === 'measure');
     expect(measureColumns.map((column) => column.kind === 'measure' && column.path)).toEqual(['consumo']);
     expect(reportPaths(invoices)).toContain('consumo');
+  });
+});
+
+describe('reportDrillColumns — o título do registro à frente (#114)', () => {
+  const TITLE = REPORT_DRILL_TITLE_KEY;
+  /** O cenário da issue: bichos por espécie, só com a contagem. */
+  const pets: ReportSpec = {
+    v: 1,
+    dataset: {
+      table: 'pets',
+      dimensions: [
+        { key: 'species', path: 'species', label: 'Espécie' },
+        { key: 'breed', path: 'breed', label: 'Raça' },
+        { key: 'name', path: 'name', label: 'Nome' },
+      ],
+      measures: [{ key: 'count', label: 'Bichos', op: 'count' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'species' }], values: ['count'] },
+  };
+  const bySpecies: ReportSpec = {
+    ...pets,
+    dataset: { ...pets.dataset, dimensions: [pets.dataset.dimensions![0]] },
+  };
+  const cat = { dimension: 'species', key: 'cat' };
+  const keys = (spec: ReportSpec, fixed: { dimension: string; key: string }[], title = 'name'): string[] =>
+    reportDrillColumns(spec, fixed, title).map((column) => column.key);
+
+  it('um nível só com contagem lista os registros pelo título, e não a espécie clicada repetida', () => {
+    expect(keys(bySpecies, [cat])).toEqual([TITLE]);
+    expect(reportDrillColumns(bySpecies, [cat], 'name')[0]).toMatchObject({ kind: 'title', dimension: { path: 'name' } });
+  });
+
+  it('o título vem à frente do padrão e das colunas declaradas', () => {
+    const withoutName: ReportSpec = { ...pets, dataset: { ...pets.dataset, dimensions: pets.dataset.dimensions!.slice(0, 2) } };
+    expect(keys(withoutName, [cat])).toEqual([TITLE, 'breed']);
+    expect(keys({ ...withoutName, presentation: { drillDown: { columns: ['breed'] } } }, [cat])).toEqual([TITLE, 'breed']);
+  });
+
+  it('não se repete quando uma coluna já mostra o campo-título', () => {
+    expect(keys(pets, [cat])).toEqual(['breed', 'name']);
+    expect(keys({ ...pets, presentation: { drillDown: { columns: ['name', 'breed'] } } }, [cat])).toEqual(['name', 'breed']);
+  });
+
+  it('a coluna declarada que NÃO lê o título não o substitui', () => {
+    expect(keys({ ...pets, presentation: { drillDown: { columns: ['breed'] } } }, [cat])).toEqual([TITLE, 'breed']);
+  });
+
+  it('fica de fora quando é a dimensão clicada — seria o mesmo em toda linha', () => {
+    const byName: ReportSpec = { ...pets, shape: { kind: 'summary', groupBy: [{ dimension: 'name' }], values: ['count'] } };
+    expect(keys(byName, [{ dimension: 'name', key: 'Mia' }])).toEqual(['species', 'breed']);
+  });
+
+  it('sem título (coleção sem tela), o detalhe é o de antes', () => {
+    expect(keys(bySpecies, [cat], '')).toEqual(['species']);
+    expect(keys(pets, [cat], '  ')).toEqual(['breed', 'name']);
+  });
+
+  it('a dimensão calculada nunca conta como o título, ainda que leia o campo dele', () => {
+    const computed: ReportSpec = {
+      ...bySpecies,
+      dataset: { ...bySpecies.dataset, dimensions: [...bySpecies.dataset.dimensions!, { key: 'upper', path: 'name', expression: 'name' }] },
+    };
+    expect(keys(computed, [cat])).toEqual([TITLE, 'upper']);
+  });
+
+  /**
+   * O que a #5 recusou foi ampliar a LEITURA: o título é campo da própria fonte, que o registro do
+   * detalhe já traz inteiro. O relatório lê os mesmos caminhos com ou sem a coluna dele.
+   */
+  it('não entra nos caminhos que o relatório lê', () => {
+    expect(reportPaths(bySpecies)).toEqual(['species']);
   });
 });

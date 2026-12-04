@@ -259,7 +259,7 @@ export const CORE_REPORTS: Record<string, string> = {
   'design.format': 'Mostrar como',
   'design.grand-total': 'Mostrar o total geral',
   'design.drill': 'Registros por trás de um número',
-  'design.drill.hint': 'Clicar num número lista os registros que o compõem. Escolha as colunas dessa lista; sem nenhuma, ela mostra os outros campos e o campo de cada número.',
+  'design.drill.hint': 'Clicar num número lista os registros que o compõem, cada um pelo nome. Escolha as outras colunas dessa lista; sem nenhuma, ela mostra os outros campos e o campo de cada número.',
   'design.drill.columns-default': 'Colunas padrão',
   'design.drill.order': 'Ordem dos registros',
   'design.drill.order.default': 'Ordem padrão',

@@ -83,7 +83,7 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
     '"required": true on a prompt makes the reader answer before it runs.',
   'presentation.drilldown': null,
   'presentation.drilldown.columns':
-    '"presentation.drillDown": { "columns": ["<dimension key>", …], "orderBy": [{ "dimension": "<key>", "dir": "asc" | "desc" }] } — the columns and order of the records listed when the reader clicks a figure, only when the request says what to see there ("show the month and the amount of each invoice"). Dimension keys only: a field shown only there is still declared as a dimension. Without it the list shows the other dimensions and the field of each measure.',
+    '"presentation.drillDown": { "columns": ["<dimension key>", …], "orderBy": [{ "dimension": "<key>", "dir": "asc" | "desc" }] } — the columns and order of the records listed when the reader clicks a figure, only when the request says what to see there ("show the month and the amount of each invoice"). Dimension keys only: a field shown only there is still declared as a dimension. The list always starts with the record\'s title, so never declare a dimension only to name the record; without `columns`, the title is followed by the other dimensions and the field of each measure.',
   // A série de instantâneos depende de uma automação que tire as fotos: o rascunho descreve uma pergunta
   // sobre os registros, e propor uma série sem fotos seria um relatório vazio.
   'dataset.snapshot': null,

@@ -13117,7 +13117,15 @@ recusa o pedido feito à mão (`@core.reports/drill.disabled`).
   também (o caminho dela é o que se conta).
 - **A dimensão do recorte clicado sai** — era o que fazia o detalhe de um resumo de um nível repetir o
   nome do grupo em toda linha. Fica no "Outros" do Top N e na dimensão com faixas, em que a célula
-  mostra o valor cru de cada registro. Se nada sobrar, voltam todas as dimensões.
+  mostra o valor cru de cada registro.
+- **À frente de toda linha vem o TÍTULO do registro** (#114) — o campo-título da tela da fonte, com ou
+  sem `columns` (`REPORT_DRILL_TITLE_KEY`, `kind: 'title'`). Sem ele, um resumo de um nível só com
+  contagem não tinha coluna que sobrasse, e o detalhe de "Gato" listava `cat`, `cat`. Estreita a recusa
+  da #5: o título da PRÓPRIA fonte não atravessa referência, o registro do detalhe já o traz inteiro
+  (inclusive derivado), e `reportPaths` não muda — nem a leitura, nem as permissões. Fica de fora
+  quando uma dimensão já lê o campo-título (ela toma o lugar) ou quando ele é a dimensão clicada; sem
+  título, e sem nada que sobre, voltam todas as dimensões. A célula passa pela mesma tradução das
+  dimensões, e o registro sem título diz "Sem título", como a listagem.
 - **O registro sai com o lugar reservado das dimensões calculadas** (`REPORT_DIMENSION_SLOT`), e
   `reportDimensionValue` é a leitura única do agregador, da tela e do arquivo da automação. Antes,
   `recordOut` o retirava e cada um lia `dimension.path`, que a calculada não tem: a coluna dela saía

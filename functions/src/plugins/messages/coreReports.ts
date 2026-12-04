@@ -273,7 +273,7 @@ export const CORE_REPORTS_MESSAGES: Record<string, string> = {
   'design.format': 'Shown as',
   'design.grand-total': 'Show the grand total',
   'design.drill': 'Records behind a figure',
-  'design.drill.hint': 'Clicking a figure lists the records that make it up. Choose the columns of that list; with none chosen, it shows the other fields and the field of each figure.',
+  'design.drill.hint': 'Clicking a figure lists the records that make it up, each by its name. Choose the other columns of that list; with none chosen, it shows the other fields and the field of each figure.',
   'design.drill.columns-default': 'Default columns',
   'design.drill.order': 'Order of the records',
   'design.drill.order.default': 'Default order',
