@@ -5,7 +5,8 @@ import { BEHAVIOR_MECHANISMS, SCHEDULE_TRIGGER_SUPPORTED } from './behaviorMappi
 import { CONTROL_STEP_TYPES, CORE_STEP_DEFINITION_IDS } from '../../domain/schema/workflowStepCatalog';
 import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
 import { parseDomainModel } from './domainModel';
-import { salesBehavior, salesBehaviorModel } from './fixtures.test-support';
+import { reference, salesBehavior, salesBehaviorModel } from './fixtures.test-support';
+import { UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../domain/schema/mutationSpec';
 import { schoolModel } from './corpus.test-support';
 import { validateDomainModel } from './validateDomainModel';
 
@@ -650,6 +651,153 @@ describe('os registros de uma relação — update-record com via (#93)', () => 
     model.entities = model.entities.map((one) => (one.name === 'StockReservation' ? { ...one, editWindow: { minutes: 60 } } : one));
     const warning = check(model).issues.find((one) => one.code === 'behavior.transition.writes-after-edit-window');
     expect(warning?.message).toContain('follow-up');
+  });
+});
+
+describe('o registro apontado — update-record com through (#102)', () => {
+  type Effect = BehaviorTransition['effects'][number];
+  const pointing = (
+    effects: Record<string, unknown>[],
+    patch: Partial<BehaviorTransition> = {},
+    mutate: (model: DomainModel) => DomainModel = (model) => model,
+  ) => mutate(withBehavior((behavior) => replaceTransition(behavior, 'invoice', {
+    effects: effects.map((effect) => ({
+      kind: 'update-record', entity: 'Customer', through: 'customerId', field: 'email', value: 'code', ...effect,
+    }) as Effect),
+    ...patch,
+  })));
+  const throughErrors = (model: DomainModel) => check(model).issues.filter((one) => one.code === 'behavior.effect.through-invalid');
+  const mapped = (model: DomainModel) => check(model).transitions.find((one) => one.transition.name === 'invoice');
+  /** O cliente ganha um gerente de conta — o segundo trecho do caminho. */
+  const withAccountManager = (required = true) => (model: DomainModel): DomainModel => ({
+    ...model,
+    entities: model.entities.map((one) => (one.name === 'Customer'
+      ? { ...one, fields: [...one.fields, reference('accountManagerId', 'Employee')] }
+      : one)),
+    relationships: [...model.relationships, {
+      sourceEntity: 'Customer', targetEntity: 'Employee', sourceField: 'accountManagerId',
+      type: 'many-to-one', storage: 'reference', ownership: 'association', required,
+    }],
+  });
+  const saved: Partial<BehaviorTransition> = { trigger: { kind: 'entity-event', event: 'saved' } };
+
+  it('vira passos do próprio fluxo, ANTES do estado: condição, um map e um upsert que só altera, por caminho', () => {
+    const model = pointing([{}, { field: 'phone', value: '"x"' }]);
+    expect(throughErrors(model)).toEqual([]);
+    expect(codes(check(model).issues)).not.toContain('behavior.effect.record-unspecified');
+    expect(mapped(model)?.steps).toEqual([CONTROL_STEP_TYPES[0], 'map', 'upsert', 'upsert', 'map']);
+    expect(mapped(model)?.followUps).toBeUndefined();
+    expect(mapped(model)?.referenceWrites).toEqual([{
+      effects: [0, 1],
+      entity: 'Customer',
+      through: 'customerId',
+      table: 'customers',
+      id: 'event.recordId.customerId',
+      condition: 'not isEmpty(event.recordId.customerId)',
+      set: [{ field: 'email', value: 'event.recordId.code' }, { field: 'phone', value: '"x"' }],
+      updateOnly: true,
+      steps: [CONTROL_STEP_TYPES[0]],
+      body: ['map', 'upsert'],
+      requiresKernel: UPSERT_UPDATE_ONLY_SINCE_KERNEL,
+    }]);
+  });
+
+  it('fora do botão, o registro é o próprio evento', () => {
+    const model = pointing([{}], saved);
+    expect(throughErrors(model)).toEqual([]);
+    const [write] = mapped(model)?.referenceWrites ?? [];
+    expect(write?.id).toBe('event.customerId');
+    expect(write?.set).toEqual([{ field: 'email', value: 'event.code' }]);
+    expect(mapped(model)?.steps).toEqual([CONTROL_STEP_TYPES[0], 'map', 'upsert', 'upsert']);
+  });
+
+  it('a resposta do gesto é lida onde chega, em event — e não no registro', () => {
+    const model = pointing([{ value: 'reason' }], { asks: [{ key: 'reason', label: 'Reason', type: 'text' }] });
+    expect(throughErrors(model)).toEqual([]);
+    expect(mapped(model)?.referenceWrites?.[0]?.set).toEqual([{ field: 'email', value: 'event.reason' }]);
+  });
+
+  it('atravessa mais de um trecho, e cada caminho é um grupo', () => {
+    const model = pointing([{}, { entity: 'Employee', through: 'customerId.accountManagerId', field: 'name' }], {}, withAccountManager());
+    expect(throughErrors(model)).toEqual([]);
+    expect(mapped(model)?.referenceWrites?.map((one) => one.id)).toEqual([
+      'event.recordId.customerId',
+      'event.recordId.customerId.accountManagerId',
+    ]);
+    expect(mapped(model)?.steps.filter((one) => one === CONTROL_STEP_TYPES[0])).toHaveLength(2);
+  });
+
+  it('recusa o caminho mais longo que a hidratação lê — no botão, o recordId já é um trecho', () => {
+    const long = { entity: 'Employee', through: 'customerId.accountManagerId.x', field: 'name' };
+    expect(throughErrors(pointing([long], {}, withAccountManager()))[0]?.message).toContain('at most 2');
+    expect(throughErrors(pointing([long], saved, withAccountManager()))[0]?.message).toContain('"x" is not a declared relationship');
+  });
+
+  it('recusa o trecho que não é relacionamento declarado, e o caminho que termina em outra entidade', () => {
+    expect(throughErrors(pointing([{ through: 'code' }]))[0]?.message).toContain('"code" is not a declared relationship of "Sale"');
+    expect(throughErrors(pointing([{ through: 'employeeId' }]))[0]?.message).toContain('ends at "Employee", not at "Customer"');
+  });
+
+  it('recusa o trecho multi — "todos eles" é o via, do lado deles', () => {
+    const model = pointing([{ entity: 'Product', through: 'productIds', field: 'name' }], {}, (base) => ({
+      ...base,
+      entities: base.entities.map((one) => (one.name === 'Sale' ? { ...one, fields: [...one.fields, reference('productIds', 'Product', true)] } : one)),
+      relationships: [...base.relationships, {
+        sourceEntity: 'Sale', targetEntity: 'Product', sourceField: 'productIds',
+        type: 'many-to-many', storage: 'association', ownership: 'association',
+      }],
+    }));
+    expect(throughErrors(model)[0]?.message).toContain('list of records');
+  });
+
+  it('recusa o gatilho sem registro em mãos: o relógio e a exclusão', () => {
+    expect(throughErrors(pointing([{}], { trigger: { kind: 'schedule', when: '0 5 * * *' } }))[0]?.message).toContain('clock');
+    expect(throughErrors(pointing([{}], { from: 'confirmed', to: 'confirmed', trigger: { kind: 'entity-event', event: 'deleted' } }))[0]?.message)
+      .toContain('the record is gone');
+  });
+
+  it('recusa through com via, e through fora de update-record', () => {
+    expect(throughErrors(pointing([{ via: 'saleId', entity: 'StockReservation', field: 'quantity', value: '0' }]))[0]?.message)
+      .toContain('both `via` and `through`');
+    for (const kind of ['delete-record', 'set-field']) {
+      const model = pointing([{ kind }]);
+      expect(throughErrors(model)[0]?.message, kind).toContain('only an update-record');
+      expect(codes(check(model).issues), kind).not.toContain('behavior.effect.record-unspecified');
+    }
+  });
+
+  it('recusa o campo que o alvo não tem e o valor que lê o que o registro não tem', () => {
+    expect(throughErrors(pointing([{ field: 'nope' }]))[0]?.message).toContain('"Customer" has no field "nope"');
+    expect(throughErrors(pointing([{ value: 'ghost' }]))[0]?.message).toContain('"ghost"');
+    expect(throughErrors(pointing([{ value: 'customerId.name' }]))).toEqual([]);
+    expect(throughErrors(pointing([{ value: 'if(not isEmpty(code) and code != "x" or code == "y", code, "z")' }]))).toEqual([]);
+  });
+
+  it('avisa o trecho opcional: vazio, a gravação é pulada', () => {
+    const optional = pointing([{}], {}, (model) => ({
+      ...model,
+      relationships: model.relationships.map((one) => (one.sourceField === 'customerId' ? { ...one, required: false } : one)),
+    }));
+    const [warning] = check(optional).issues.filter((one) => one.code === 'behavior.effect.through-optional');
+    expect(warning?.severity).toBe('warning');
+    expect(warning?.message).toContain('"Sale.customerId"');
+    expect(check(pointing([{}])).issues.map((one) => one.code)).not.toContain('behavior.effect.through-optional');
+  });
+
+  it('avisa o alvo que congela em qualquer gatilho — ele nasceu antes da passagem', () => {
+    const freezing = pointing([{}], saved, (model) => ({
+      ...model,
+      entities: model.entities.map((one) => (one.name === 'Customer' ? { ...one, editWindow: { minutes: 60 } } : one)),
+    }));
+    const warnings = check(freezing).issues.filter((one) => one.code === 'behavior.transition.writes-after-edit-window');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toContain('points at through "customerId"');
+  });
+
+  it('sem through nem via, a recusa de sempre aponta os dois', () => {
+    const [issue] = check(pointing([{ through: undefined }])).issues.filter((one) => one.code === 'behavior.effect.record-unspecified');
+    expect(issue?.suggestion).toContain('`via`');
+    expect(issue?.suggestion).toContain('`through`');
   });
 });
 

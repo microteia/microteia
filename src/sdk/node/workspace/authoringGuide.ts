@@ -25,6 +25,7 @@ import { AGGREGATION_OP_SINCE_KERNEL } from '../../../domain/schema/aggregationS
 import { AGGREGATE_BACKFILL_SINCE_KERNEL, AGGREGATION_MAX_CHILDREN } from '../../../domain/schema/aggregateBackfill';
 import { RECORD_KEY_ADOPTION_SINCE_KERNEL } from '../../../domain/schema/recordKeyAdoption';
 import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../../domain/schema/mutationSpec';
+import { DEFAULT_MAX_FK_DEPTH } from '../../../domain/schema/pathResolver';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../../domain/schema/querySpec';
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
 import {
@@ -2413,6 +2414,22 @@ item; paging by id is what keeps removing inside the loop safe. On a transition 
 parent it follows \`<collection>.deleted\` instead, reading the state the record was in — that is the cascade
 \`onDelete: "cascade"\` refuses to promise. A transition whose \`steps\` come back empty needs no workflow of its
 own: its \`followUps\` are all of it.
+
+**"The registration this request points at" is \`through\`.** The other direction of \`via\`: the ONE record
+the record of the transition points at, reached by its own reference — \`{ kind: "update-record", entity:
+"Registration", through: "registration", field: "email", value: "newEmail" }\`. \`through\` is a path of single
+references declared in the model (\`domain.registration\` has two hops), ending at a record of \`entity\`; the
+value is an expression over the record of the transition or an answer of the gesture. It becomes steps of the
+transition's OWN flow — a button's included, since there is no query and no page — and \`validate_domain_model\`
+answers them as \`referenceWrites\`: a \`Condition\` that the reference is not empty, then a \`map\` (the id read
+from the reference, every field written by the same path) and an \`upsert\` with \`updateOnly: true\`, all BEFORE
+the upsert of the state. Before, so that a write the record pointed at refuses (frozen, a rule, gone) leaves the
+passage undone and pressing again repeats it; \`updateOnly\`, so that a reference to a deleted record fails
+instead of bringing it back with two fields. An empty reference skips the write, and an optional hop is warned
+for it. Refused: a hop that is not a declared single reference (a \`multi\` one is \`via\` from the other side),
+a path that ends elsewhere, more hops than the engine reads (${DEFAULT_MAX_FK_DEPTH}, counting \`recordId\` on a
+button), a clock or a delete trigger, and \`through\` together with \`via\`. The package requires
+\`kernel: '^${UPSERT_UPDATE_ONLY_SINCE_KERNEL}'\`.
 
 **"Cancelling asks for the reason" is \`asks\`.** A user-action transition declares what the gesture asks
 before it fires — \`asks: [{ key, label, type, required?, default? }]\`, \`type\` one of \`text\`, \`number\`,

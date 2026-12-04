@@ -458,13 +458,20 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
           description: 'kind "update-record" or "delete-record" on ANOTHER entity: the reference field of that entity that '
             + 'points at the record of the transition — "every Enrollment whose classId is this class". It becomes a '
             + 'follow-up workflow that pages through them, with no ceiling. A delete only reaches a COMPOSITION child, and '
-            + 'a person\'s gesture that deletes must declare `confirm`; on a delete trigger it is the cascade. Without it, '
-            + 'touching another entity is refused: nothing says which records.',
+            + 'a person\'s gesture that deletes must declare `confirm`; on a delete trigger it is the cascade. Without it (or '
+            + '`through`, for the one record this points at), touching another entity is refused: nothing says which records.',
         },
         where: {
           type: 'object',
           additionalProperties: { type: ['string', 'number', 'boolean'] },
           description: 'With `via`: fixed values the records must also have, equality only — { "status": "active" }.',
+        },
+        through: {
+          type: 'string',
+          description: 'kind "update-record" on ANOTHER entity: the reference field of the record of the transition that holds '
+            + 'the id of the record to write — "the Registration this request points at" — or a path of single references '
+            + 'ending there ("domain.registration"). It becomes steps of the transition\'s own flow, before the state is '
+            + 'written, skipped when the reference is empty. `via` reads from the other side; never both.',
         },
         role: {
           type: 'string',

@@ -226,7 +226,7 @@ const PUBLISHED_TYPES = [
   'ApprovalWorkflow', 'AskType', 'BehaviorApproval', 'BehaviorAsk', 'BehaviorConcern', 'BehaviorEffect', 'BehaviorGuard', 'BehaviorInvariant', 'BehaviorMechanism',
   'BehaviorModel', 'BehaviorState', 'BehaviorStateOption', 'BehaviorTransition', 'BehaviorTrigger',
   'BehaviorValidation', 'EffectKind', 'FollowUpWorkflow', 'InvariantEnforcement', 'InvariantScope', 'MappedTransition',
-  'TimeoutWait', 'TransitionFromCheck', 'TriggerKind',
+  'ReferenceWrite', 'TimeoutWait', 'TransitionFromCheck', 'TriggerKind',
   // O retrato da instalação — ver a nota na lista de runtime.
   'InstalledCatalogExporter', 'InstalledCatalogSnapshot', 'InstalledCatalogSnapshotInput',
   'InstalledCatalogSourceDocument', 'InstalledCatalogSources',

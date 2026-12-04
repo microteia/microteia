@@ -16,6 +16,7 @@ const EFFECT_PROPERTIES: Record<keyof BehaviorEffect, true> = {
   message: true,
   via: true,
   where: true,
+  through: true,
   role: true,
 };
 

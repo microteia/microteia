@@ -653,6 +653,7 @@ export type {
   BehaviorValidation,
   EffectKind,
   FollowUpWorkflow,
+  ReferenceWrite,
   InvariantEnforcement,
   InvariantScope,
   MappedTransition,

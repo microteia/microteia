@@ -213,11 +213,22 @@ export interface BehaviorEffect {
   /** Com `via`: o recorte por valor fixo, campo → valor, só igualdade. */
   where?: Record<string, string | number | boolean>;
   /**
+   * `update-record` em OUTRA entidade: o caminho de referências SIMPLES que sai do registro da transição e
+   * chega a um registro de `entity` — `registration`, ou `domain.registration`. É o lado "um" de um
+   * muitos-para-um: o registro é sempre um, e o id dele já está no registro em mãos. O `via` lê do lado do
+   * alvo; o `through`, do lado da transição.
+   */
+  through?: string;
+  /**
    * `portal-invite`: o papel do convidado NESTE registro — a chave que a condição da tela compara em
    * `actor.portalRoles`. Ausente, o convite não mexe no papel.
    */
   role?: string;
 }
+
+/** O efeito que grava no registro APONTADO por uma referência da transição — passos do próprio fluxo. */
+export const writesThroughReference = (effect: BehaviorEffect): boolean =>
+  effect.kind === 'update-record' && effect.through !== undefined && effect.via === undefined;
 
 /** O efeito que alcança os registros de uma relação — vira um fluxo de acompanhamento, não um passo. */
 export const isFanOut = (effect: BehaviorEffect): boolean =>
@@ -508,6 +519,7 @@ const readEffect = (raw: unknown, name: string, issues: DomainIssue[]): Behavior
   if (str(raw.title) !== undefined) effect.title = str(raw.title) as string;
   if (str(raw.message) !== undefined) effect.message = str(raw.message) as string;
   if (str(raw.via) !== undefined) effect.via = str(raw.via) as string;
+  if (str(raw.through) !== undefined) effect.through = str(raw.through) as string;
   if (str(raw.role) !== undefined) effect.role = str(raw.role) as string;
   if (isRecord(raw.where)) {
     effect.where = Object.fromEntries(Object.entries(raw.where).filter((entry): entry is [string, string | number | boolean] =>

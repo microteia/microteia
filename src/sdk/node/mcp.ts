@@ -88,6 +88,7 @@ import { actionReturnReport } from './actionReturns';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../domain/schema/querySpec';
 import { EDIT_WINDOW_SINCE_KERNEL } from '../../domain/schema/editWindow';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
+import { UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../domain/schema/mutationSpec';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
 import { ACTION_RECORD_PARAMETER } from '../../domain/entities/Action';
 import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
@@ -850,6 +851,9 @@ const TOOLS: ToolDefinition[] = [
           // Os efeitos com `via`: cada um é um SEGUNDO fluxo, que escuta a gravação desta passagem e percorre
           // os registros da relação em páginas. Não cabe no fluxo do botão, que não pode pausar.
           followUps: one.followUps,
+          // Os efeitos com `through`: passos DESTE fluxo, antes do estado, pulados quando a referência está
+          // vazia — e o `upsert` só altera, para a referência a um registro excluído não o ressuscitar.
+          referenceWrites: one.referenceWrites,
           // O timeout: a espera do nível principal, e a saída que diz que o prazo venceu.
           timeoutWait: one.timeoutWait,
           // A decisão: o estado cuja aprovação esta transição é um ramo — o fluxo está em `approvals`.
@@ -1066,6 +1070,12 @@ const TOOLS: ToolDefinition[] = [
                 + `relationship, never steps inside the transition's flow — and the package requires \`kernel: "^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}"\`. `
                 + 'A `kind: "delete"` entry removes each record with the id of the loop\'s item, and a transition whose own steps '
                 + 'are empty (a delete trigger) needs no workflow besides its followUps.']
+              : []),
+            ...((parsed.model.behavior?.transitions ?? []).some((one) => one.effects.some((effect) => effect.through !== undefined))
+              ? ['Each `referenceWrites` entry of validate_domain_model is steps of the transition\'s OWN flow, placed before the '
+                + 'upsert of the state: a Condition on its `condition` whose whenTrue branch holds a map (`id` from its `id`, '
+                + 'plus every `set`) and an upsert with `updateOnly: true` — never a separate workflow, and never without '
+                + `the condition or the option. The package requires \`kernel: "^${UPSERT_UPDATE_ONLY_SINCE_KERNEL}"\`.`]
               : []),
             ...(() => {
               const portal = (parsed.model.behavior?.transitions ?? []).flatMap((one) => one.effects)

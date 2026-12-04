@@ -6,7 +6,9 @@ import { ACTION_RECORD_PARAMETER, ACTION_RETURN_KEYS } from '../../domain/entiti
 import type { BehaviorApproval, BehaviorEffect, BehaviorTransition, EffectKind } from './behaviorModel';
 import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
 import { MAX_WAIT_DAYS, WAIT_FOR_STEP_ID, WORKFLOW_WAIT_FOR_SINCE_KERNEL } from '../../domain/schema/workflowWait';
-import { effectEntity, isFanOut, isSelfLoop } from './behaviorModel';
+import { effectEntity, isFanOut, isSelfLoop, writesThroughReference } from './behaviorModel';
+import { DEFAULT_MAX_FK_DEPTH } from '../../domain/schema/pathResolver';
+import { UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../domain/schema/mutationSpec';
 import { PAGED_LOOP_DEFAULT_PAGE_SIZE, WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
 import { extractFieldExpressionDependencies } from '../../domain/schema/fieldExpression';
 import { PORTAL_AUTOMATION_INVITES_SINCE_KERNEL } from '../../domain/schema/portal';
@@ -176,7 +178,8 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
     concern: 'effect',
     declares: 'set-field / create-record / update-record',
     mechanism: 'the data step that writes ONE record, by id: the record of the transition, or a new one with '
-      + 'create-record. Another entity\'s existing records are refused — the model cannot say which',
+      + 'create-record. Another entity\'s existing records need `via` or `through`, below — without them the model '
+      + 'cannot say which',
     declaredAs: "a step { stepDefinitionId: 'upsert' } with an UpsertStepConfig",
     stepIds: ['upsert'],
     supported: true,
@@ -193,6 +196,20 @@ export const BEHAVIOR_MECHANISMS: BehaviorMechanism[] = [
       + "<via>, op: 'eq', value: { kind: 'Event', path: 'id' } }, ...where], limit, projections: [] }, pageSize }, "
       + `body: [map { id, <field>: <value> }, upsert] } }] }] — and the package requires kernel ^${WORKFLOW_PAGED_LOOP_SINCE_KERNEL}`,
     stepIds: ['Loop', 'map', 'upsert'],
+    supported: true,
+  },
+  {
+    concern: 'effect',
+    declares: 'update-record with through',
+    mechanism: 'steps of the transition\'s OWN flow, before the state is written: a condition that the reference is not '
+      + 'empty, then a map whose id is the reference read from the record of the transition and an upsert that only '
+      + 'updates. The record pointed at is always one and its id is already in hand — no query, no ceiling, no pause, so '
+      + 'a button\'s flow carries it too',
+    declaredAs: "{ type: 'Condition', condition: 'not isEmpty(<record>.<through>)', branches: { whenTrue: [map { id: "
+      + "{ kind: 'Expression', expression: '<record>.<through>' }, <field>: <value> }, upsert { table, source: 'input', "
+      + "property: <the map>, updateOnly: true }] } } — <record> is event.recordId on a button and event on a save, a date, "
+      + `a decision or a timeout; and the package requires kernel ^${UPSERT_UPDATE_ONLY_SINCE_KERNEL}`,
+    stepIds: [CONTROL_STEP_TYPES[0], 'map', 'upsert'],
     supported: true,
   },
   {
@@ -459,8 +476,9 @@ export const enteringState = (stateField: string, state: string): string =>
 
 /** Os passos de UMA passagem já decidida: a gravação do estado e os efeitos, sem a guarda. */
 const passageSteps = (transition: BehaviorTransition): string[] => [
+  ...referenceWriteSteps(transition),
   ...(isSelfLoop(transition) ? [] : ['upsert']),
-  ...transition.effects.filter((effect) => !isFanOut(effect)).flatMap(stepsOfEffect),
+  ...transition.effects.filter((effect) => !isFanOut(effect) && !writesThroughReference(effect)).flatMap(stepsOfEffect),
 ];
 
 export const approvalWorkflowOf = (
@@ -543,6 +561,8 @@ export interface MappedTransition {
   supported: boolean;
   /** Os fluxos de acompanhamento dos efeitos com `via` — um por efeito, fora do fluxo da transição. */
   followUps?: FollowUpWorkflow[];
+  /** As gravações dos efeitos com `through` — passos deste fluxo, antes da gravação do estado. */
+  referenceWrites?: ReferenceWrite[];
   /** Só no gatilho `timeout`: a espera que precede a passagem. */
   timeoutWait?: TimeoutWait;
   /** Só no gatilho `decision`: o estado cuja aprovação esta transição é um ramo. */
@@ -612,6 +632,108 @@ export const followUpOf = (
     body: removes ? ['remove'] : ['map', 'upsert'],
     requiresKernel: WORKFLOW_PAGED_LOOP_SINCE_KERNEL,
   };
+};
+
+/**
+ * Quantos trechos um `through` pode ter. A hidratação lê no máximo `DEFAULT_MAX_FK_DEPTH` referências por
+ * caminho, e conta a ÚLTIMA também; no botão, o próprio `recordId` já é uma delas. Um caminho mais longo
+ * não falha: o id sai vazio — e é exatamente a referência vazia que a gravação precisa pular.
+ */
+export const maxThroughHops = (trigger: BehaviorTransition['trigger']): number =>
+  DEFAULT_MAX_FK_DEPTH - (trigger.kind === 'user-action' ? 1 : 0);
+
+/** Onde o registro da transição está, no escopo do fluxo: no botão ele chega em `recordId`. */
+export const recordRootOf = (trigger: BehaviorTransition['trigger']): string =>
+  trigger.kind === 'user-action' ? `${WORKFLOW_EVENT_ROOT}.${ACTION_RECORD_PARAMETER}` : WORKFLOW_EVENT_ROOT;
+
+/**
+ * A gravação no registro APONTADO por uma referência da transição — um grupo por caminho, porque dois
+ * campos gravados pelo mesmo caminho são o mesmo registro: um `map` e um `upsert`, não dois.
+ *
+ * Ela é passo do PRÓPRIO fluxo, e vem ANTES da gravação do estado: se ela falha (o registro congelou, uma
+ * regra recusou, ele foi excluído), o registro da transição fica onde estava, e repetir o gesto regrava os
+ * mesmos valores. Na ordem inversa, o pedido ficava "aprovado" com o cadastro intacto.
+ */
+export interface ReferenceWrite {
+  /** As posições dos efeitos que o grupo reúne. */
+  effects: number[];
+  /** A entidade alcançada. */
+  entity: string;
+  through: string;
+  table: string;
+  /** O id do alcançado: a referência lida do registro da transição. */
+  id: string;
+  /** A referência vazia PULA a gravação — sem isso o `upsert` falharia o fluxo inteiro. */
+  condition: string;
+  /** O que o alcançado recebe; o valor já no escopo do fluxo. */
+  set: { field: string; value: string }[];
+  /** Sem o registro (excluído desde então), o passo recusa em vez de criar um com estes poucos campos. */
+  updateOnly: true;
+  steps: string[];
+  body: string[];
+  requiresKernel: string;
+}
+
+/**
+ * O valor no escopo do fluxo: os campos do registro da transição sob a raiz dele, e a resposta do gesto
+ * (`asks`) sob `event`, onde ela chega. Um literal passa intacto.
+ */
+const inRecordScope = (expression: string, recordRoot: string, parameterKeys: ReadonlySet<string>): string => {
+  const roots = new Set(
+    extractFieldExpressionDependencies(expression).filter((name) => !WORKFLOW_SCOPE_ROOTS.has(name)),
+  );
+  if (roots.size === 0) return expression;
+  return expression.replace(
+    /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(\.\s*)?\b([A-Za-z_][A-Za-z0-9_]*)\b/g,
+    (token: string, member: string | undefined, name: string | undefined) => {
+      if (member !== undefined || name === undefined || !roots.has(name)) return token;
+      return parameterKeys.has(name) ? `${WORKFLOW_EVENT_ROOT}.${name}` : `${recordRoot}.${name}`;
+    },
+  );
+};
+
+/** A chave que reúne os efeitos que gravam o mesmo registro: a entidade como escrita, e o caminho. */
+const referenceGroupKey = (effect: BehaviorEffect): string => `${effect.entity ?? ''}\u0000${effect.through ?? ''}`;
+
+/** Os passos de cada grupo, na ordem — sem precisar da coleção, que só o validador resolve. */
+const referenceWriteSteps = (transition: BehaviorTransition): string[] => {
+  const groups = new Set(transition.effects.filter(writesThroughReference).map(referenceGroupKey));
+  return [...groups].flatMap(() => [CONTROL_STEP_TYPES[0], 'map', 'upsert']);
+};
+
+/** As gravações no registro apontado de uma transição. `tableOf` resolve a entidade alcançada. */
+export const referenceWritesOf = (
+  transition: BehaviorTransition,
+  tableOf: (entity: string) => string | undefined,
+): ReferenceWrite[] => {
+  const recordRoot = recordRootOf(transition.trigger);
+  const parameterKeys = new Set((transition.asks ?? []).map((one) => one.key));
+  const groups = new Map<string, ReferenceWrite>();
+  transition.effects.forEach((effect, index) => {
+    if (!writesThroughReference(effect)) return;
+    const entity = effectEntity(effect, transition);
+    const table = tableOf(entity);
+    if (table === undefined) return;
+    const key = referenceGroupKey(effect);
+    const id = `${recordRoot}.${effect.through ?? ''}`;
+    const group = groups.get(key) ?? {
+      effects: [],
+      entity,
+      through: effect.through ?? '',
+      table,
+      id,
+      condition: `not isEmpty(${id})`,
+      set: [],
+      updateOnly: true as const,
+      steps: [CONTROL_STEP_TYPES[0]],
+      body: ['map', 'upsert'],
+      requiresKernel: UPSERT_UPDATE_ONLY_SINCE_KERNEL,
+    };
+    group.effects.push(index);
+    group.set.push({ field: effect.field ?? '', value: inRecordScope(effect.value ?? '', recordRoot, parameterKeys) });
+    groups.set(key, group);
+  });
+  return [...groups.values()];
 };
 
 /**
@@ -696,14 +818,17 @@ export const mapTransition = (
   const waits = transition.effects.some((effect) => effect.kind === 'wait');
   const guardSteps = transition.guard && !waits ? [CONTROL_STEP_TYPES[0]] : [];
   const guardClause = waits && transition.guard ? ` and (${inWorkflowScope(transition.guard.expression)})` : '';
-  // O efeito com `via` não é passo deste fluxo: ele é o fluxo de acompanhamento (`followUpOf`).
-  const effectSteps = transition.effects.filter((effect) => !isFanOut(effect)).flatMap(stepsOfEffect);
+  // O efeito com `via` não é passo deste fluxo: ele é o fluxo de acompanhamento (`followUpOf`). O com
+  // `through` é, mas vem antes do estado (`ReferenceWrite`).
+  const effectSteps = transition.effects
+    .filter((effect) => !isFanOut(effect) && !writesThroughReference(effect))
+    .flatMap(stepsOfEffect);
   const deletes = trigger.kind === 'entity-event' && trigger.event === 'deleted';
   // Numa exclusão não há documento em que gravar o estado novo: o `upsert` que estava aqui
   // ressuscitaria o registro que a pessoa acabou de apagar, com um campo só.
   const stateSteps = isSelfLoop(transition) || deletes ? [] : ['upsert'];
   const permission = transition.permission === undefined ? {} : { permission: transition.permission };
-  const steps = [...guardSteps, ...stateSteps, ...effectSteps];
+  const steps = [...guardSteps, ...referenceWriteSteps(transition), ...stateSteps, ...effectSteps];
   const fromInEvent = `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.from}"`;
 
   if (trigger.kind === 'user-action') {

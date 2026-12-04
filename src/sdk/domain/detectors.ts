@@ -100,6 +100,8 @@ export const DOMAIN_ISSUE_CODES = [
   'behavior.effect.record-unspecified',
   'behavior.effect.notify-text-missing',
   'behavior.effect.fan-out-invalid',
+  'behavior.effect.through-invalid',
+  'behavior.effect.through-optional',
   'behavior.effect.portal-invalid',
 
   'behavior.invariant.cross-record',
@@ -241,7 +243,9 @@ export const DETECTORS: Record<DomainIssueCode, Detector> = {
   'behavior.effect.fan-out-invalid': { severity: 'error', summary: 'An update or delete of the records of a relationship whose via is not a declared relationship (a composition, for a delete), whose where or value cannot run in a paged loop, with no event to follow, or a delete a person fires without being asked.' },
   'behavior.effect.notify-text-missing': { severity: 'error', summary: 'A notification with no title or no body: the step requires both, and the model is where the text comes from.' },
   'behavior.effect.portal-invalid': { severity: 'error', summary: 'A portal invite or revoke on another record, from a field that is not plain text, with a role that is not a key, or an invite on a delete.' },
-  'behavior.effect.record-unspecified': { severity: 'error', summary: 'A set-field, update-record or delete-record on another entity with no via: the model cannot say which of its records.' },
+  'behavior.effect.record-unspecified': { severity: 'error', summary: 'A set-field, update-record or delete-record on another entity with neither via nor through: the model cannot say which of its records.' },
+  'behavior.effect.through-invalid': { severity: 'error', summary: 'A write into the record a reference points at whose path is not a chain of declared single references ending at the entity, is too long for the engine to read, has no record to start from (a clock, a delete), or is not an update-record.' },
+  'behavior.effect.through-optional': { severity: 'warning', summary: 'A write through a reference that may be empty: the flow skips it then, and nothing else says so.' },
   'behavior.effect.total-not-an-aggregation': { severity: 'error', summary: 'A total written by a step or an expression instead of declared as an aggregation.' },
 
   'behavior.invariant.cross-record': { severity: 'error', summary: 'An invariant that has to compare records by expression; only a declared key compares records here.' },

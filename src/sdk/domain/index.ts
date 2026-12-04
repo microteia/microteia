@@ -81,6 +81,7 @@ export type {
   BehaviorConcern,
   BehaviorMechanism,
   FollowUpWorkflow,
+  ReferenceWrite,
   MappedTransition,
   TimeoutWait,
   TransitionFromCheck,

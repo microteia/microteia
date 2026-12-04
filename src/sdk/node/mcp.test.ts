@@ -16,6 +16,7 @@ import {
 } from '../../domain/schema/eventCatalog';
 import { WORKFLOW_AUDIT_EVENT } from '../../domain/schema/workflowAuditTrigger';
 import { WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
+import { UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../domain/schema/mutationSpec';
 import { clinicModel, schoolModel, supportModel } from '../domain/corpus.test-support';
 import { PORTAL_ROLES_SINCE_KERNEL } from '../../domain/schema/portalRole';
 import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
@@ -562,6 +563,29 @@ describe('o servidor MCP de autoria', () => {
 
       const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model }, ROOT)) as { howToWriteIt: string[] };
       expect(plan.howToWriteIt.some((one) => one.includes('followUps') && one.includes(WORKFLOW_PAGED_LOOP_SINCE_KERNEL))).toBe(true);
+    });
+
+    /**
+     * O registro apontado (#102): passos do próprio fluxo, com a condição e o `upsert` que só altera — e o
+     * plano diz o kernel em que `updateOnly` existe.
+     */
+    it('a transição que grava no registro apontado traz as gravações desenhadas, e o plano o kernel', () => {
+      const model = schoolModel();
+      const activate = model.behavior?.transitions.find((one) => one.name === 'activate');
+      if (activate) activate.effects = [{ kind: 'update-record', entity: 'Guardian', through: 'studentId.guardianId', field: 'phone', value: '"pending"' }];
+      const validated = JSON.parse(runMcpTool('validate_domain_model', { model }, ROOT)) as {
+        transitions: { reads: string; referenceWrites?: { table: string; id: string; condition: string; updateOnly: boolean }[] }[];
+      };
+      const written = validated.transitions.find((one) => one.referenceWrites !== undefined);
+      expect(written?.referenceWrites?.[0]).toEqual(expect.objectContaining({
+        table: 'guardians',
+        id: 'event.recordId.studentId.guardianId',
+        condition: 'not isEmpty(event.recordId.studentId.guardianId)',
+        updateOnly: true,
+      }));
+
+      const plan = JSON.parse(runMcpTool('generate_artifact_plan', { model }, ROOT)) as { howToWriteIt: string[] };
+      expect(plan.howToWriteIt.some((one) => one.includes('referenceWrites') && one.includes(UPSERT_UPDATE_ONLY_SINCE_KERNEL))).toBe(true);
     });
 
     /** O portal (#95): o kernel do papel, e a porta que o agente não escreve sozinho. */

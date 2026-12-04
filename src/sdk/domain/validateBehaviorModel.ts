@@ -8,7 +8,7 @@ import type {
   BehaviorState,
   BehaviorTransition,
 } from './behaviorModel';
-import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop } from './behaviorModel';
+import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop, writesThroughReference } from './behaviorModel';
 import type { ApprovalWorkflow, MappedTransition } from './behaviorMapping';
 import {
   DESCRIPTION_REQUIRED_BECAUSE,
@@ -16,6 +16,8 @@ import {
   approvalWorkflowOf,
   followUpOf,
   mapTransition,
+  maxThroughHops,
+  referenceWritesOf,
   timeoutDays,
 } from './behaviorMapping';
 import { APPROVAL_EXPIRED_OUTCOME, DEFAULT_APPROVAL_OUTCOMES, MAX_APPROVAL_DAYS } from '../../domain/schema/workflowTask';
@@ -799,7 +801,23 @@ const editWindowIssues = (
       howToDeclareException: 'None needed when every record reached is still inside its window.',
     })];
   });
-  if (transition.trigger.kind === 'entity-event') return fanOut;
+  // O registro APONTADO nasceu antes da transição, e congela seja qual for o gatilho dela — até a gravação
+  // que a dispara é a de outro registro.
+  const pointed = transition.effects.filter(writesThroughReference).flatMap((effect): DomainIssue[] => {
+    const handle = handles.get(effectEntity(effect, transition));
+    if (handle?.editWindow === undefined) return [];
+    return [make('behavior.transition.writes-after-edit-window', 'warning', {
+      entity: transition.entity,
+      field: transition.name,
+      message: `"${transition.name}" writes "${effect.field ?? 'a field'}" of the "${handle.name}" it points at through `
+        + `"${effect.through ?? ''}", and that record froze ${handle.editWindow.minutes} minute(s) after it was created — `
+        + 'long before this passage, as a rule. Past its window the write is refused, and the passage fails with it.',
+      suggestion: 'If the record pointed at is always fresh, keep it. Otherwise what changes does not belong on a record '
+        + 'that freezes: put it on a record of its own, or drop the window.',
+      howToDeclareException: 'None needed when the record pointed at is still inside its window.',
+    })];
+  });
+  if (transition.trigger.kind === 'entity-event') return [...fanOut, ...pointed];
   const written = new Map<BehaviorEntityHandle, string[]>();
   const writes = (entity: string, what: string): void => {
     const handle = handles.get(entity);
@@ -809,11 +827,13 @@ const editWindowIssues = (
   if (!isSelfLoop(transition)) writes(transition.entity, `its state ("${transition.to}")`);
   for (const effect of transition.effects) {
     const target = effectEntity(effect, transition);
-    if ((effect.kind === 'set-field' || effect.kind === 'update-record') && !isFanOut(effect)) writes(target, `"${effect.field ?? 'a field'}"`);
+    if ((effect.kind === 'set-field' || effect.kind === 'update-record') && !isFanOut(effect) && effect.through === undefined) {
+      writes(target, `"${effect.field ?? 'a field'}"`);
+    }
     if (effect.kind === 'delete-record' && handles.get(target)?.editWindow?.delete === true) writes(target, 'the record itself (delete)');
   }
   const by = triggeredBy(transition.trigger);
-  return [...fanOut, ...[...written.entries()].map(([handle, what]) => make('behavior.transition.writes-after-edit-window', 'warning', {
+  return [...fanOut, ...pointed, ...[...written.entries()].map(([handle, what]) => make('behavior.transition.writes-after-edit-window', 'warning', {
     entity: transition.entity,
     field: transition.name,
     message: `"${transition.name}" is fired by ${by} and writes ${what.join(', ')} of "${handle.name}", whose records freeze `
@@ -899,6 +919,122 @@ const fanOutIssues = (
         + `${transition.entity}>", where: { <field>: <fixed value> }, field: "<field>", value: "<a literal>" } on a passage `
         + 'that moves the state. It becomes a follow-up workflow that pages through every one of them.',
     howToDeclareException: 'None that the model can express. Anything else is a workflow written by hand.',
+  })];
+});
+
+/**
+ * O registro APONTADO. O `through` é um caminho de referências SIMPLES declaradas, que sai do registro da
+ * transição e termina num registro da entidade do efeito: o id está no registro em mãos, e por isso não há
+ * consulta, teto nem pausa — a gravação cabe no próprio fluxo, inclusive no do botão.
+ *
+ * O que recusa, e por quê: um trecho que o modelo não declara é texto com cara de vínculo; um `multi` é
+ * uma lista de registros (o trabalho do `via`, ou de uma entidade de junção); uma lista de opções guarda
+ * uma CHAVE, não um id; um caminho mais longo que a hidratação lê sai vazio. Sem registro de partida — o
+ * relógio, que não traz nenhum, e a exclusão, que o levou — não há o que ler. Na exclusão a imagem anterior
+ * ainda guarda os ids, e isso pode ser liberado um dia, de propósito.
+ *
+ * O valor é expressão sobre o registro da transição (ou a resposta do gesto): ele roda no fluxo dela, ao
+ * contrário do laço do `via`.
+ */
+const throughIssues = (
+  transition: BehaviorTransition,
+  handles: ReadonlyMap<string, BehaviorEntityHandle>,
+  relationships: readonly DomainRelationship[],
+): DomainIssue[] => transition.effects.flatMap((effect): DomainIssue[] => {
+  if (effect.through === undefined) return [];
+  const own = handles.get(transition.entity);
+  const target = handles.get(effectEntity(effect, transition));
+  if (own === undefined || target === undefined) return [];
+  const problems: string[] = [];
+  const optional: string[] = [];
+  const trigger = transition.trigger;
+
+  if (effect.kind !== 'update-record') {
+    problems.push(`only an update-record writes through a reference, and this is a ${effect.kind}`);
+  }
+  if (effect.via !== undefined) problems.push('it says both `via` and `through` — one is "the records that point here", the other "the record this points at"');
+  if (trigger.kind === 'schedule') problems.push('a clock carries no record to read the reference from');
+  if (trigger.kind === 'entity-event' && trigger.event === 'deleted') problems.push('on a delete the record is gone');
+
+  const hops = effect.through.split('.').map((one) => one.trim());
+  const limit = maxThroughHops(trigger);
+  if (hops.some((one) => one === '')) problems.push(`"${effect.through}" has an empty segment`);
+  else if (hops.length > limit) {
+    problems.push(`"${effect.through}" has ${hops.length} hops, and the engine reads at most ${limit} here`
+      + `${trigger.kind === 'user-action' ? ' — on a button the record itself, in recordId, is one of them' : ''}`);
+  } else {
+    let current: BehaviorEntityHandle = own;
+    let walked = true;
+    for (const hop of hops) {
+      const declared = relationships.map(canonicalRelationship)
+        .find((one) => handles.get(one.sourceEntity) === current && one.sourceField === hop);
+      if (declared === undefined) {
+        problems.push(`"${hop}" is not a declared relationship of "${current.name}"`);
+        walked = false;
+        break;
+      }
+      if (declared.storage === 'association' || declared.type === 'many-to-many') {
+        problems.push(`"${current.name}.${hop}" holds a list of records — "every one of them" is \`via\` from their side, or a junction entity`);
+        walked = false;
+        break;
+      }
+      if (declared.storage === 'lookup') {
+        problems.push(`"${current.name}.${hop}" holds an option key of a list, not the id of a record`);
+        walked = false;
+        break;
+      }
+      const next = handles.get(declared.targetEntity);
+      if (next === undefined) {
+        walked = false;
+        break;
+      }
+      if (declared.required !== true) optional.push(`${current.name}.${hop}`);
+      current = next;
+    }
+    if (walked && current !== target) {
+      problems.push(`"${effect.through}" ends at "${current.name}", not at "${target.name}"`);
+    }
+  }
+
+  if (effect.kind === 'update-record') {
+    if (effect.field === undefined || effect.value === undefined) problems.push('it says no field and value to write');
+    else if (target.fields.size > 0 && !target.fields.has(effect.field)) {
+      problems.push(`"${target.name}" has no field "${effect.field}"`);
+    } else if (own.fields.size > 0) {
+      const asks = new Set((transition.asks ?? []).map((one) => one.key));
+      // O parser, e não o `rootTokens`: ele sabe que `and`, `or` e `not` são operadores, não campos.
+      const unknown = extractFieldExpressionDependencies(effect.value)
+        .filter((name) => !SCOPE_TOKENS.has(name) && !own.fields.has(name) && !own.denormKeys.has(name) && !asks.has(name));
+      if (unknown.length > 0) {
+        problems.push(`the value reads ${[...new Set(unknown)].map((one) => `"${one}"`).join(', ')}, which is neither a `
+          + `field of "${own.name}" nor an answer of the gesture`);
+      }
+    }
+  }
+
+  if (problems.length > 0) {
+    return [make('behavior.effect.through-invalid', 'error', {
+      entity: transition.entity,
+      field: transition.name,
+      message: `"${transition.name}" writes the "${target.name}" that "${transition.entity}" points at through `
+        + `"${effect.through}", and ${problems.join('; ')}.`,
+      suggestion: `{ kind: "update-record", entity: "${target.name}", through: "<the reference field of ${transition.entity} `
+        + `that holds the id of a ${target.name}, or a path of single references ending there>", field: "<a field of `
+        + `${target.name}>", value: "<an expression over ${transition.entity}>" } on a passage that has a record in hand — a `
+        + 'button, a save, a date, a decision or a timeout. It becomes steps of the transition\'s own flow.',
+      howToDeclareException: 'None that the model can express. Anything else is a workflow written by hand.',
+    })];
+  }
+  if (optional.length === 0) return [];
+  return [make('behavior.effect.through-optional', 'warning', {
+    entity: transition.entity,
+    field: transition.name,
+    message: `"${transition.name}" writes "${effect.field ?? ''}" of the "${target.name}" it points at through `
+      + `"${effect.through}", and ${optional.map((one) => `"${one}"`).join(', ')} may be empty. Then there is no record `
+      + 'to write: the flow skips the write, and the passage happens without it.',
+    suggestion: 'If the passage must not happen without that record, make the reference required, or guard the passage '
+      + `on it ({ guard: { expression: "not isEmpty(${effect.through})" } }).`,
+    howToDeclareException: 'None needed when the passage is fine without the write — this is the warning that it happens.',
   })];
 });
 
@@ -1055,7 +1191,7 @@ const recordSelectorIssues = (
 ): DomainIssue[] => {
   const own = handles.get(transition.entity);
   return transition.effects
-    .filter((effect) => EXISTING_RECORD_EFFECTS.has(effect.kind) && !isFanOut(effect))
+    .filter((effect) => EXISTING_RECORD_EFFECTS.has(effect.kind) && !isFanOut(effect) && effect.through === undefined)
     .flatMap((effect): DomainIssue[] => {
       const target = handles.get(effectEntity(effect, transition));
       if (own === undefined || target === undefined || target === own) return [];
@@ -1069,10 +1205,13 @@ const recordSelectorIssues = (
             + 'cannot be undone' : ''}.`,
         suggestion: `When it is "every ${target.name} of this ${transition.entity}", say so with \`via\`: the reference `
           + `field of ${target.name} that points here${removes ? ' — for a delete, only on a composition child' : ''}. `
+          + (removes ? '' : `When it is "the ${target.name} this ${transition.entity} points at", say so with \`through\`: `
+            + `the reference field of ${transition.entity} that holds its id — or a path of them, like "domain.registration" `
+            + '— as an update-record. ')
           + `Otherwise declare the ${effect.kind} on a transition of "${target.name}" itself, triggered by what happens `
           + 'to it. A number kept over the children is an aggregation on the parent, not an effect.',
-        howToDeclareException: 'None. Without `via`, create-record is the only effect that may name another entity: it '
-          + 'creates a new record, so there is none to choose.',
+        howToDeclareException: 'None. Without `via` or `through`, create-record is the only effect that may name another '
+          + 'entity: it creates a new record, so there is none to choose.',
       })];
     });
 };
@@ -1131,6 +1270,7 @@ const transitionIssues = (
     issues.push(...irreversibleIssues(behavior, transition));
     issues.push(...editWindowIssues(transition, handles));
     issues.push(...fanOutIssues(transition, behavior, handles, relationships));
+    issues.push(...throughIssues(transition, handles, relationships));
 
     if (transition.trigger.kind === 'date-reached') {
       const declared = [...handle.fields.entries()].filter(([, one]) => one.type === 'date').map(([key]) => key);
@@ -1178,6 +1318,8 @@ const transitionIssues = (
         : [];
     });
     if (followUps.length > 0) mapped.followUps = followUps;
+    const referenceWrites = referenceWritesOf(transition, (entity) => handles.get(entity)?.collection);
+    if (referenceWrites.length > 0) mapped.referenceWrites = referenceWrites;
     // A DESCRIÇÃO, e ela é do MECANISMO, não da documentação: onde o fluxo é candidato de uma
     // superfície que escolhe sozinha, a ausência não tem sintoma — instala, roda quando alguém
     // aperta o botão, e desaparece da única lista que o escolheria.

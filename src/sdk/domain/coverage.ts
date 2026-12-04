@@ -130,7 +130,8 @@ const stepItems = (): CoverageItem[] => {
  * aparece como lacuna, e é o que faz um input novo no kernel chegar à lista em vez de ao acaso.
  */
 const STEP_INPUT_REACH: Record<string, string | null> = {
-  'upsert.upsert': 'effect "update-record" with `via` — the follow-up workflow\'s map + upsert, per record of the relationship',
+  'upsert.upsert': 'effect "update-record" with `via` — the follow-up workflow\'s map + upsert, per record of the '
+    + 'relationship — or with `through`, the map + update-only upsert of the one record the transition points at',
   'remove.remove': 'effect "delete-record" with `via` — the follow-up workflow\'s remove, per owned record of the relationship',
   'notify.title': 'effect "notify" (title) — a message reference in an extension',
   'notify.message': 'effect "notify" (message) — a message reference in an extension',
