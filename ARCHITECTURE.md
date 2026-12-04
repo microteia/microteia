@@ -12898,6 +12898,13 @@ a célula vem do registro e não do agregador: sem isso, a autoria escolhia "Por
 mostrava o instante cru — a pergunta feita na tela de desenho não tinha resposta nenhuma na tela do
 relatório.
 
+A mesma célula é a do **detalhamento** e a do CSV da tela, e o que o campo guarda como CHAVE sai pelo
+rótulo do GRUPO (`useReportGroupLabels`): a opção de uma lista pelo rótulo dela, e a referência que a
+varredura não hidratou pelo título do apontado. O caminho que para na própria referência (`owner`)
+não ganha salto em `buildHydrationPlan`, e a linha traz o id: o grupo dizia "Gato" e o dono pelo nome,
+e o detalhe do mesmo grupo listava `cat` e o id cru (#114). Duas palavras para o mesmo dado na mesma
+tela; agora é uma tradução só. O CSV da automação já resolvia o título no servidor (`reportFileText`).
+
 Três defeitos de autoria vinham do mesmo lugar, e valem como regra:
 
 | O que acontecia | Por que | O que passou a valer |

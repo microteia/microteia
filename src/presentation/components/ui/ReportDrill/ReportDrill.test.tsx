@@ -36,6 +36,11 @@ vi.mock('../../../shared/useSchemaContext', () => ({
   useSchemaContext: () => createSchemaContext(SCREENS),
 }));
 
+// A célula do detalhe traduz a chave pelo rótulo do grupo (#114), que lê os stores da listagem.
+vi.mock('../../../shared/report/useReportGroupLabels', () => ({
+  useReportGroupLabels: () => (entry: { key: string } | undefined) => entry?.key ?? '',
+}));
+
 const { ReportDrill } = await import('./ReportDrill.view');
 
 /** O cenário da issue #5: um resumo de UM nível, por unidade, com o consumo e o valor somados. */

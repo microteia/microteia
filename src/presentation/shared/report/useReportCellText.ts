@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useLabel, useLocaleFormat } from '../i18n/useT';
 import { useReportSchema } from './useReportSchema';
+import { useReportGroupLabels } from './useReportGroupLabels';
 import { fieldAtPath } from './reportFilterFields';
 import type { SchemaContext, SchemaScreen } from '../../../domain/schema/pathResolver';
 import { resolveRecordTitle } from '../../../domain/services/customFieldValues';
@@ -23,7 +24,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * O texto de uma célula da LISTA SIMPLES — a mesma para a tabela e para o CSV.
+ * O texto de uma célula de REGISTRO — a da lista simples, a do detalhe e a do CSV da tela.
  *
  * O registro chega HIDRATADO: onde o documento guarda o id de uma referência, a linha traz o
  * registro apontado inteiro, e uma referência de vários traz a lista deles. Passar isso por
@@ -38,6 +39,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * vigor. Uma lista simples é a única dobra em que a célula vem do registro e não do agregador: sem
  * isto, a autoria escolhia "Por mês" e a coluna mostrava o instante cru — a pergunta feita na tela
  * de desenho não tinha resposta nenhuma na tela do relatório.
+ *
+ * O que o campo guarda como CHAVE — a opção de uma lista, o id de uma referência que a varredura não
+ * hidratou (o caminho que para na própria referência não ganha salto) — sai pelo MESMO rótulo do
+ * grupo. Sem isto, o detalhe de "Gato" listava `cat`, e o dono aparecia como o id cru (#114): a tela
+ * dizia uma palavra no grupo e outra na linha sobre o mesmo dado.
  */
 export const useReportCellText = (
   spec: ReportSpec,
@@ -45,6 +51,7 @@ export const useReportCellText = (
   const { ctx, table } = useReportSchema(spec);
   const label = useLabel();
   const { formatDate } = useLocaleFormat();
+  const groupLabel = useReportGroupLabels(spec);
 
   const titleFieldByDimension = useMemo(() => {
     const byDimension = new Map<string, string>();
@@ -64,6 +71,15 @@ export const useReportCellText = (
     return keys;
   }, [ctx, spec, table]);
 
+  const keyedDimensions = useMemo(() => {
+    const keys = new Set<string>();
+    for (const dimension of spec.dataset.dimensions ?? []) {
+      const type = fieldAtPath(ctx, table, dimension.path)?.type;
+      if (type === 'select' || type === 'reference') keys.add(dimension.key);
+    }
+    return keys;
+  }, [ctx, spec, table]);
+
   return useCallback((record, dimension) => {
     const raw = reportDimensionValue(record, dimension);
     if (raw === null || raw === undefined) return '';
@@ -78,14 +94,16 @@ export const useReportCellText = (
 
     const titleFieldKey = titleFieldByDimension.get(dimension.key);
     const isDate = dateDimensions.has(dimension.key);
+    const isKeyed = keyedDimensions.has(dimension.key);
     const textOf = (value: unknown): string => {
-      if (value === null || value === undefined) return '';
+      if (value === null || value === undefined || value === '') return '';
       if (titleFieldKey !== undefined && isRecord(value)) return label(resolveRecordTitle(value, titleFieldKey));
       if (isDate) return formatDate(value);
+      if (isKeyed && !isRecord(value)) return groupLabel({ dimension: dimension.key, key: String(value) });
       return String(value);
     };
 
     if (!Array.isArray(raw)) return textOf(raw);
     return raw.map(textOf).filter((text) => text !== '').join(', ');
-  }, [titleFieldByDimension, dateDimensions, label, formatDate]);
+  }, [titleFieldByDimension, dateDimensions, keyedDimensions, label, formatDate, groupLabel]);
 };

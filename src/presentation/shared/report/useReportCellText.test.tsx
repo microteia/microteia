@@ -26,6 +26,7 @@ const SCREENS: SchemaScreen[] = [
       field({ key: 'dueDate', type: 'date' }),
       field({ key: 'activeIds', type: 'reference', refEntity: 'persons', multi: true }),
       field({ key: 'passiveId', type: 'reference', refEntity: 'persons' }),
+      field({ key: 'stage', type: 'select', options: [{ key: 'filed', label: 'Ajuizado' }] }),
     ],
   },
   {
@@ -39,6 +40,21 @@ const SCREENS: SchemaScreen[] = [
 
 vi.mock('../useSchemaContext', () => ({
   useSchemaContext: () => createSchemaContext(SCREENS),
+}));
+
+/**
+ * O rótulo do GRUPO, dublado com o que a listagem diria: a opção pelo rótulo, o id pelo título do
+ * apontado. É o mesmo rótulo que a célula tem de usar — o que se prova aqui é a célula pedir a ele.
+ */
+const GROUP_LABELS: Record<string, string> = {
+  'stage:filed': 'Ajuizado',
+  'passivo:p3': 'Carla',
+  'ativo:p1': 'Ana',
+  'ativo:p2': 'Bruno',
+};
+vi.mock('./useReportGroupLabels', () => ({
+  useReportGroupLabels: () => (entry: { dimension: string; key: string } | undefined) =>
+    (entry ? GROUP_LABELS[`${entry.dimension}:${entry.key}`] ?? entry.key : ''),
 }));
 
 const { useReportCellText } = await import('./useReportCellText');
@@ -55,6 +71,7 @@ const SPEC: ReportSpec = {
       { key: 'venc', path: 'dueDate' },
       { key: 'venc_mes', path: 'dueDate', granularity: 'month', timeZone: 'UTC' },
       { key: 'atraso', path: '', expression: 'dateDiff(today(), dueDate)' },
+      { key: 'stage', path: 'stage' },
     ],
   },
   shape: { kind: 'tabular', columns: ['titulo', 'ativo', 'passivo', 'venc', 'venc_mes'] },
@@ -116,6 +133,24 @@ describe('useReportCellText', () => {
 
   it('o corte declarado é honrado — quem escolheu "Por mês" vê o mês', () => {
     expect(cellOf({ id: '1', dueDate: '2026-03-01T12:00:00.000Z' }, 'venc_mes')).toBe('2026-03');
+  });
+
+  /**
+   * #114: o caminho que para na própria referência não é hidratado, e a opção é gravada pela chave.
+   * O detalhe de "Ajuizado" listava `filed`, e a parte contrária saía como o id cru — enquanto o
+   * grupo, sobre o mesmo dado, dizia o nome.
+   */
+  it('a opção gravada pela chave sai pelo rótulo do grupo', () => {
+    expect(cellOf({ id: '1', stage: 'filed' }, 'stage')).toBe('Ajuizado');
+  });
+
+  it('a referência NÃO hidratada sai pelo título, e não pelo id cru', () => {
+    expect(cellOf({ id: '1', passiveId: 'p3' }, 'passivo')).toBe('Carla');
+    expect(cellOf({ id: '1', activeIds: ['p1', 'p2'] }, 'ativo')).toBe('Ana, Bruno');
+  });
+
+  it('o campo que não guarda chave não passa pelo rótulo do grupo', () => {
+    expect(cellOf({ id: '1', title: 'filed' }, 'titulo')).toBe('filed');
   });
 
   // A coluna da calculada saía em branco: lia `path`, que ela não tem (#5).
