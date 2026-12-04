@@ -156,11 +156,17 @@ const deleteIssues = (relationship: DomainRelationship): DomainIssue[] => {
  * Traduz um relacionamento canônico para o mecanismo real, ou recusa. Recebe as entidades porque
  * `lookup` só é válido contra uma entidade `kind: 'lookup'`, e `child` só contra um `kind: 'child'`
  * — a coerência entre as duas declarações é o que faz o plano ter uma definição só.
+ *
+ * `knownLists` são as listas que JÁ existem (`catalog.lookups`). Sem elas, a lista de uma dependência
+ * não resolvia como alvo de `lookup` — enquanto a tela de uma dependência resolvia como alvo de
+ * `reference` —, e o único jeito de passar era apagar o vínculo do modelo (#112). Elas não entram no
+ * `collectionOf` geral porque ali servem também a campo `reference`, que nunca aponta para lista.
  */
 export const mapRelationship = (
   raw: DomainRelationship,
   entityByName: ReadonlyMap<string, DomainEntity>,
   collectionOf: (entityName: string) => string | undefined,
+  knownLists: ReadonlySet<string> = new Set(),
 ): MappingResult => {
   const relationship = canonicalRelationship(raw);
   const mechanism = mechanismFor(relationship.storage);
@@ -183,7 +189,11 @@ export const mapRelationship = (
   }
 
   const target = entityByName.get(relationship.targetEntity);
-  const points = collectionOf(relationship.targetEntity);
+  const existingList = target === undefined && knownLists.has(relationship.targetEntity);
+  const points = collectionOf(relationship.targetEntity) ?? (existingList ? relationship.targetEntity : undefined);
+  // Telas e listas dividem um espaço de nomes: o que não é entidade do modelo nem lista conhecida, e
+  // ainda assim resolveu, é a coleção de uma TELA que já existe.
+  const targetIsList = target === undefined ? existingList : target.kind === 'lookup';
   if (points === undefined) {
     issues.push(issue(
       'domain.relationship.unknown-target',
@@ -196,31 +206,33 @@ export const mapRelationship = (
     return { ok: false, issues };
   }
 
-  if (relationship.storage === 'lookup' && target !== undefined && target.kind !== 'lookup') {
+  if (relationship.storage === 'lookup' && !targetIsList) {
     issues.push(issue(
       'domain.relationship.lookup-target-not-a-list',
       'error',
       relationship,
-      `storage: "lookup" points at "${relationship.targetEntity}", which is declared kind: "${target.kind}".`,
+      target === undefined
+        ? `storage: "lookup" points at "${relationship.targetEntity}", which is the collection of a screen that already exists here, not a list of options.`
+        : `storage: "lookup" points at "${relationship.targetEntity}", which is declared kind: "${target.kind}".`,
       'A list of options is vocabulary — key and label, no attributes of its own. If the target has attributes, it is an entity: use storage "reference".',
       'None. The two are stored differently: a list stores the option KEY, a reference stores a record id.',
     ));
     return { ok: false, issues };
   }
 
-  if (relationship.storage === 'reference' && target !== undefined && target.kind === 'lookup') {
+  if ((relationship.storage === 'reference' || relationship.storage === 'association') && targetIsList) {
     issues.push(issue(
       'domain.relationship.reference-target-is-a-list',
       'error',
       relationship,
-      `storage: "reference" points at "${relationship.targetEntity}", which is a list of options, not an entity.`,
+      `storage: "${relationship.storage}" points at "${relationship.targetEntity}", which is a list of options, not an entity.`,
       'Use storage: "lookup" — the record stores the option key, and the list is declared in `lookups`.',
       'None. A reference to a list would store a record id in a collection that has no records.',
     ));
     return { ok: false, issues };
   }
 
-  if (relationship.storage === 'child' && target !== undefined && target.kind === 'lookup') {
+  if (relationship.storage === 'child' && targetIsList) {
     issues.push(issue(
       'domain.relationship.storage-mismatch',
       'error',

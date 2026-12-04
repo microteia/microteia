@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyPlanToCatalog, buildArtifactPlan } from './artifactPlan';
 import type { ArtifactPlan } from './artifactPlan';
+import { parseBusinessRule } from './businessRule';
 import { buildDomainCatalog } from './catalog';
 import type { DomainKey } from './domainModel';
 import type { ScreenSourcePackage } from './packageScreens';
@@ -453,5 +454,63 @@ describe('relacionamento guardado como lista de opções (#49)', () => {
     const plan = buildArtifactPlan(orderModel(), catalog);
     expect(plan.issues.map((one) => one.code)).not.toContain('domain.plan.field-type-immutable');
     expect(fieldOps(plan, 'acme_order').status).toBe('unchanged');
+  });
+});
+
+/**
+ * Issue #112: a lista de uma dependência é USADA pelo modelo, nunca produzida pela regra — sem rótulo
+ * no catálogo de quem consome e fora do livro de rastreabilidade, que antes a reclamava e cobrava.
+ */
+describe('a lista de uma dependência no plano (#112)', () => {
+  const RULE = parseBusinessRule('Every order has a status from the shared list.', 'pasted').rule ?? undefined;
+  const ordersModel = (relationships: DomainModel['relationships'] = []): DomainModel => ({
+    version: 1,
+    target: 'extension',
+    extensionId: 'com.example.orders',
+    entities: [{
+      name: 'Order', kind: 'entity', collection: 'orders', titleField: 'number',
+      fields: [
+        { key: 'number', label: 'Number', semanticType: 'scalar', type: 'text', required: true },
+        { key: 'status', label: 'Status', semanticType: 'scalar', type: 'select', required: true, lookup: 'sharedStatuses' },
+      ],
+    }],
+    relationships,
+  } as DomainModel);
+  const LOOKUP_RELATIONSHIP = {
+    sourceEntity: 'Order', targetEntity: 'sharedStatuses', sourceField: 'status',
+    type: 'many-to-one', storage: 'lookup', ownership: 'association', required: true,
+  } as DomainModel['relationships'][number];
+  const catalogWith = (owner: string) => buildDomainCatalog([], [
+    { collection: 'sharedStatuses', label: '@com.example.statuses/list.sharedStatuses', source: 'workspace', ownerPluginId: owner },
+  ]);
+
+  it('a lista de outra extensão vem unchanged, com o rótulo do dono e o dono dito', () => {
+    const plan = buildArtifactPlan(ordersModel([LOOKUP_RELATIONSHIP]), catalogWith('com.example.statuses'), { rule: RULE });
+    expect(plan.ok).toBe(true);
+    expect(plan.lookups).toStrictEqual([{
+      operation: 'unchanged',
+      collection: 'sharedStatuses',
+      label: '@com.example.statuses/list.sharedStatuses',
+      usedBy: ['Order.status'],
+      ownedBy: 'com.example.statuses',
+    }]);
+    expect(plan.messages?.entries.map((one) => one.key)).not.toContain('list.sharedStatuses');
+    expect(plan.trace?.entry.lists).toStrictEqual([]);
+  });
+
+  it('o vínculo sem lookup no campo também serve o campo pela lista da dependência', () => {
+    const model = ordersModel([LOOKUP_RELATIONSHIP]);
+    delete (model.entities[0].fields[1] as { lookup?: string }).lookup;
+    const plan = buildArtifactPlan(model, catalogWith('com.example.statuses'));
+    expect(fieldOps(plan, 'orders').status).toBe('create');
+    expect(plan.screens[0].fields.find((one) => one.key === 'status')).toMatchObject({ type: 'select', lookupCollection: 'sharedStatuses' });
+    expect(plan.lookups.map((one) => [one.collection, one.ownedBy])).toStrictEqual([['sharedStatuses', 'com.example.statuses']]);
+  });
+
+  it('a lista da PRÓPRIA extensão segue produzida pela regra, como antes', () => {
+    const plan = buildArtifactPlan(ordersModel([LOOKUP_RELATIONSHIP]), catalogWith('com.example.orders'), { rule: RULE });
+    expect(plan.lookups[0].ownedBy).toBeUndefined();
+    expect(plan.messages?.entries.map((one) => one.key)).toContain('list.sharedStatuses');
+    expect(plan.trace?.entry.lists).toStrictEqual(['sharedStatuses']);
   });
 });

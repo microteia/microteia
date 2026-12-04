@@ -239,12 +239,13 @@ export const entityToScreenInput = (
    * tabela de armazenamento. O campo declarado `semanticType: "reference"` (que é o que o vínculo
    * significa) era planejado como `reference`, e o plano seguinte, com a tela já instalada como
    * `select`, travava em `field-type-immutable` (#49). A lista é a do campo ou, sem ela, a coleção da
-   * entidade apontada.
+   * entidade apontada — e, quando o alvo não é entidade do modelo nem coleção de tela, o próprio nome:
+   * é a lista que já existe, de uma dependência, que o validador aceitou como alvo (#112).
    */
   const listByField = new Map(mine.flatMap((one) => {
     if (one.storage !== 'lookup') return [];
     const declared = entity.fields.find((field) => field.key === one.sourceField)?.lookup;
-    const list = declared ?? resolve(one.targetEntity);
+    const list = declared ?? resolve(one.targetEntity) ?? one.targetEntity;
     return list ? [[one.sourceField, list] as const] : [];
   }));
   const storedAs = (field: DomainField): DomainField => {

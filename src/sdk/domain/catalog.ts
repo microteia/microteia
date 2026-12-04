@@ -4,7 +4,7 @@ import type { EntityMetadata, NativeFieldSpec } from '../../domain/schema/entity
 import type { QueryOrderBy } from '../../domain/schema/querySpec';
 import type { RecordKeySpec } from '../../domain/schema/recordKeys';
 import type { SchemaContext, SchemaLookup, SchemaScreen, SchemaTagList } from '../../domain/schema/screenEntity';
-import { createSchemaContext, nativeSpecToFieldDefinition, resolveEntity } from '../../domain/schema/screenEntity';
+import { BUILTIN_LOOKUPS, createSchemaContext, nativeSpecToFieldDefinition, resolveEntity } from '../../domain/schema/screenEntity';
 
 /**
  * O CATÁLOGO — o que já existe, lido do kernel e nunca reinventado aqui.
@@ -103,7 +103,18 @@ export interface CatalogEntity {
 export interface CatalogList {
   collection: string;
   label: string;
+  /**
+   * DE QUEM é a lista, quando se sabe (#112). Uma lista que já existe e é de outra extensão — ou do
+   * kernel — é vocabulário que o modelo USA: a regra não a produz, não responde pelo rótulo dela, e o
+   * livro de rastreabilidade não a reclama. Ausente = origem desconhecida (catálogo montado à mão), e
+   * aí o plano segue tratando a lista como tratava.
+   */
+  source?: 'kernel' | 'workspace' | 'installation';
+  ownerPluginId?: string;
 }
+
+/** A lista como chega a `buildDomainCatalog`: a do schema, mais o que se sabe da origem dela. */
+export type CatalogListInput = SchemaLookup & Pick<CatalogList, 'source' | 'ownerPluginId'>;
 
 /**
  * Uma DUPLICAÇÃO já declarada e aceita, gravada por coleção e chave.
@@ -251,7 +262,7 @@ const entityFrom = (
  */
 export const buildDomainCatalog = (
   screens: readonly CatalogScreenInput[] = [],
-  lookups: readonly SchemaLookup[] = [],
+  lookups: readonly CatalogListInput[] = [],
   tagLists: readonly SchemaTagList[] = [],
   exceptions: readonly CatalogException[] = [],
 ): DomainCatalog => {
@@ -290,11 +301,36 @@ export const buildDomainCatalog = (
 
   return {
     entities: entities.sort((a, b) => a.collection.localeCompare(b.collection)),
-    lookups: [...ctx.lookups.values()].map((lookup) => ({ collection: lookup.collection, label: lookup.label })),
+    lookups: [...ctx.lookups.values()].map((lookup) => listWithOrigin(lookup, lookups)),
     tagLists: [...ctx.tagLists.values()].map((list) => ({ collection: list.collection, label: list.label })),
     screens: [...screens],
     exceptions: [...exceptions],
   };
+};
+
+const BUILTIN_LIST_COLLECTIONS = new Set(BUILTIN_LOOKUPS.map((lookup) => lookup.collection));
+
+/** A MESMA precedência de `createSchemaContext`: a última declaração de uma coleção é a que vale. */
+const listWithOrigin = (lookup: SchemaLookup, declared: readonly CatalogListInput[]): CatalogList => {
+  const input = declared.filter((one) => one.collection === lookup.collection).at(-1);
+  const source = input?.source ?? (input === undefined && BUILTIN_LIST_COLLECTIONS.has(lookup.collection) ? 'kernel' : undefined);
+  return {
+    collection: lookup.collection,
+    label: lookup.label,
+    ...(source === undefined ? {} : { source }),
+    ...(input?.ownerPluginId ? { ownerPluginId: input.ownerPluginId } : {}),
+  };
+};
+
+/**
+ * Lista que JÁ existe e não é da extensão que o modelo descreve: do kernel, ou declarada por outro
+ * pacote. É o que o modelo pode USAR sem produzir (#112).
+ */
+export const foreignList = (catalog: DomainCatalog, collection: string, extensionId: string | undefined): CatalogList | undefined => {
+  const list = catalog.lookups.find((one) => one.collection === collection);
+  if (list === undefined) return undefined;
+  if (list.source === 'kernel') return list;
+  return list.ownerPluginId !== undefined && list.ownerPluginId !== extensionId ? list : undefined;
 };
 
 export const catalogEntity = (catalog: DomainCatalog, collection: string): CatalogEntity | undefined =>

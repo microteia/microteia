@@ -6045,7 +6045,9 @@ import MODEL from './domain-model.json';
 it('stays modelled', () => {
   const parsed = parseDomainModel(MODEL);
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
-  const issues = validateDomainModel(parsed.model, buildDomainCatalog()).issues;
+  // A piece the parser could not read (a relationship without ownership) is reported and DROPPED:
+  // \`ok\` stays true while anything of the model is left, so the parse issues are checked too.
+  const issues = [...parsed.issues, ...validateDomainModel(parsed.model, buildDomainCatalog()).issues];
   expect(issues.filter((one) => one.severity === 'error')).toEqual([]);
 });
 \`\`\`

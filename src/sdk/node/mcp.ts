@@ -912,8 +912,12 @@ const TOOLS: ToolDefinition[] = [
         ...(rule === undefined ? {} : { rule }),
         ledger: read.ruleLedger,
       });
+      // O que a leitura descartou (um relacionamento sem `ownership`, por exemplo) NÃO está no modelo
+      // que o plano viu: sem somar aqui, o plano saía `ok` sem o vínculo e sem dizer por quê (#112).
+      // Mesmo critério de `validate_domain_model`.
+      const ok = plan.ok && parsed.issues.length === 0;
       return pretty({
-        ok: plan.ok,
+        ok,
         target: plan.target,
         // O plano é um DIFF contra o que já existe, então de onde veio "o que já existe" é parte do
         // resultado: uma coleção que só o retrato conhece muda o diff, e um retrato velho o desatualiza.
@@ -1019,8 +1023,8 @@ const TOOLS: ToolDefinition[] = [
           },
         migrationsRequired: plan.migrationsRequired,
         versionBump: plan.versionBump,
-        issues: [...ruleIssues, ...plan.issues.map(describeIssue)],
-        howToWriteIt: plan.ok
+        issues: [...parsed.issues.map(describeIssue), ...ruleIssues, ...plan.issues.map(describeIssue)],
+        howToWriteIt: ok
           ? [
             'Each planned screen with operation "create" or "update" is one entry of `screens` in the package '
             + '(or a `screenPatch` when the collection belongs to another extension).',

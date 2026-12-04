@@ -290,6 +290,23 @@ describe('o retrato da instalação somado ao catálogo do diretório', () => {
       .toContain('customers');
   });
 
+  // #112: é o dono que separa a lista que o modelo USA da que a regra produz.
+  it('a lista do retrato chega com a origem e o dono, e serve de alvo de um vínculo lookup', () => {
+    writeSnapshot({ lookups: [{ collection: 'customerSegments', label: 'Segments', ownerPluginId: 'com.example.crm' }] });
+    const read = readWorkspaceCatalog(workspace, { now: TAKEN_AT });
+    expect(read.catalog.lookups.find((one) => one.collection === 'customerSegments'))
+      .toStrictEqual({ collection: 'customerSegments', label: 'Segments', source: 'installation', ownerPluginId: 'com.example.crm' });
+
+    const model = structuredClone(SALE_MODEL);
+    model.entities[0].fields.push({ key: 'segment', label: 'Segment', semanticType: 'scalar', type: 'select' } as never);
+    model.relationships.push({
+      sourceEntity: 'Sale', targetEntity: 'customerSegments', sourceField: 'segment',
+      type: 'many-to-one', storage: 'lookup', ownership: 'association',
+    } as never);
+    expect(validateDomainModel(model, read.catalog).issues.map((one) => one.code))
+      .not.toContain('domain.relationship.unknown-target');
+  });
+
   it('entidade nas duas fontes resolve para a do WORKSPACE, e a divergência é informação', () => {
     writeSnapshot();
     const read = readWorkspaceCatalog(workspace, { now: TAKEN_AT });

@@ -611,6 +611,55 @@ describe('coerência entre a relação e o campo que a guarda', () => {
   });
 });
 
+/**
+ * Issue #112: a lista de opções de uma DEPENDÊNCIA não resolvia como alvo de `storage: "lookup"` —
+ * `catalog.lookups` não era consultado —, e o único jeito de passar era apagar o vínculo do modelo.
+ */
+describe('vínculo lookup com a lista de uma dependência (#112)', () => {
+  const ordersModel = (relationship: Record<string, unknown> = {}): DomainModel => ({
+    version: 1,
+    intent: 'repro',
+    target: 'extension',
+    extensionId: 'com.example.orders',
+    entities: [{
+      name: 'Order', kind: 'entity', collection: 'orders', description: 'An order.', titleField: 'number',
+      fields: [
+        { key: 'number', label: 'Number', semanticType: 'scalar', type: 'text', required: true },
+        { key: 'status', label: 'Status', semanticType: 'scalar', type: 'select', required: true, lookup: 'sharedStatuses' },
+      ],
+    }],
+    relationships: [{
+      sourceEntity: 'Order', targetEntity: 'sharedStatuses', sourceField: 'status',
+      type: 'many-to-one', storage: 'lookup', ownership: 'association', required: true,
+      ...relationship,
+    }],
+  } as DomainModel);
+  const withList = buildDomainCatalog([], [{ collection: 'sharedStatuses', label: 'Statuses', source: 'workspace', ownerPluginId: 'com.example.statuses' }]);
+
+  it('a lista que o catálogo conhece resolve como alvo, e o vínculo chega ao plano', () => {
+    const result = check(ordersModel(), withList);
+    expect(errors(result.issues)).toEqual([]);
+    expect(result.relationships).toHaveLength(1);
+    expect(result.relationships[0]).toMatchObject({ points: 'sharedStatuses', fieldType: 'select' });
+  });
+
+  it('a mesma lista, fora do catálogo, continua recusada como alvo desconhecido', () => {
+    expect(codes(check(ordersModel()).issues)).toContain('domain.relationship.unknown-target');
+  });
+
+  it('a lista conhecida não serve de alvo de reference nem de association', () => {
+    for (const relationship of [{ storage: 'reference' }, { storage: 'association', type: 'many-to-many' }]) {
+      expect(codes(errors(check(ordersModel(relationship), withList).issues)))
+        .toContain('domain.relationship.reference-target-is-a-list');
+    }
+  });
+
+  it('lookup para a coleção de uma TELA que já existe é recusado como alvo que não é lista', () => {
+    const catalog = buildDomainCatalog([installedScreen('sharedStatuses', [platformField('name', 'text')])]);
+    expect(codes(errors(check(ordersModel(), catalog).issues))).toContain('domain.relationship.lookup-target-not-a-list');
+  });
+});
+
 describe('objeto aninhado: a tradução escolhida', () => {
   const withAddress = (): DomainModel => ({
     version: 1,

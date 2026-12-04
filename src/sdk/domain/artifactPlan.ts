@@ -7,7 +7,7 @@ import type { RecordKeyKind, RecordKeySpec } from '../../domain/schema/recordKey
 import type { BusinessRule } from './businessRule';
 import { checkBusinessRule } from './businessRule';
 import type { CatalogEntity, CatalogException, CatalogScreenInput, DomainCatalog, ParentRelation } from './catalog';
-import { buildDomainCatalog, catalogEntity, collectionOfScreen, declaredScreenSourceIds, exceptionKey } from './catalog';
+import { buildDomainCatalog, catalogEntity, collectionOfScreen, declaredScreenSourceIds, exceptionKey, foreignList } from './catalog';
 import type { AskType } from './behaviorModel';
 import { isFanOut } from './behaviorModel';
 import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
@@ -141,6 +141,13 @@ export interface PlannedLookup {
   label: string;
   /** As telas do plano que a consomem. */
   usedBy: string[];
+  /**
+   * A lista JÁ existe e é de outro — `kernel`, ou o id da extensão que a declara. O modelo a USA e a
+   * regra não a produz: ela vem `unchanged`, com o rótulo do dono, sem mensagem no catálogo de quem
+   * consome e fora do livro de rastreabilidade (#112). Ausente = a lista é desta extensão, ou não se
+   * sabe de quem é.
+   */
+  ownedBy?: string;
   /**
    * As opções SEMENTE, quando esta lista serve um campo de ESTADO.
    *
@@ -436,37 +443,68 @@ export const buildArtifactPlan = (
   for (const entity of working.entities.filter((one) => one.kind === 'lookup')) {
     lookupCollections.set(collectionOfEntity(entity), { label: entity.label ?? humanizeIdentifier(entity.name), usedBy: [] });
   }
+  const usedByList = (collection: string, usedBy: string): void => {
+    const current = lookupCollections.get(collection) ?? { label: humanizeIdentifier(collection), usedBy: [] };
+    if (!current.usedBy.includes(usedBy)) current.usedBy.push(usedBy);
+    lookupCollections.set(collection, current);
+  };
   for (const entity of working.entities) {
     for (const field of entity.fields) {
-      if (!field.lookup) continue;
-      const current = lookupCollections.get(field.lookup) ?? { label: humanizeIdentifier(field.lookup), usedBy: [] };
-      current.usedBy.push(`${entity.name}.${field.key}`);
-      lookupCollections.set(field.lookup, current);
+      if (field.lookup) usedByList(field.lookup, `${entity.name}.${field.key}`);
     }
+  }
+  // O vínculo `lookup` sem `lookup` no campo também serve o campo por uma lista — e a de uma
+  // dependência só aparece aqui, porque ela não é entidade do modelo.
+  for (const one of validation.relationships) {
+    if (one.relationship.storage !== 'lookup') continue;
+    const declared = working.entities.find((entity) => entity.name === one.relationship.sourceEntity)?.fields
+      .find((field) => field.key === one.fieldKey)?.lookup;
+    if (declared === undefined) usedByList(one.points, `${one.relationship.sourceEntity}.${one.fieldKey}`);
   }
   const existingLookups = new Set(catalog.lookups.map((one) => one.collection));
   // As opções de estado, pela lista que as serve. A tradução está em `PlannedLookup.options`.
   const stateOptions = new Map((working.behavior?.states ?? [])
     .filter((state) => state.lookup !== undefined && state.options.length > 0)
     .map((state) => [state.lookup as string, state.options.map((one) => ({ key: one.key, label: one.label }))]));
-  const plannedLookups: PlannedLookup[] = [...lookupCollections.entries()].map(([collection, one]) => ({
-    operation: existingLookups.has(collection) ? 'unchanged' : 'create',
-    collection,
-    label: one.label,
-    usedBy: one.usedBy,
-    ...(stateOptions.has(collection) ? { options: stateOptions.get(collection) } : {}),
-  }));
+  const plannedLookups: PlannedLookup[] = [...lookupCollections.entries()].map(([collection, one]) => {
+    const foreign = foreignList(catalog, collection, working.extensionId);
+    // A lista de outro chega como ele a declarou: o rótulo é DELE, e as opções que ela tem são as que
+    // ele semeou — quem consome não reescreve nenhum dos dois.
+    if (foreign !== undefined) {
+      return {
+        operation: 'unchanged',
+        collection,
+        label: foreign.label,
+        usedBy: one.usedBy,
+        ownedBy: foreign.source === 'kernel' ? 'kernel' : foreign.ownerPluginId as string,
+      };
+    }
+    return {
+      operation: existingLookups.has(collection) ? 'unchanged' : 'create',
+      collection,
+      label: one.label,
+      usedBy: one.usedBy,
+      ...(stateOptions.has(collection) ? { options: stateOptions.get(collection) } : {}),
+    };
+  });
 
   // O TEXTO vira catálogo antes de qualquer outra leitura das telas: o diff, o plano de telas e o que
-  // `applyPlanToCatalog` aplica leem a MESMA tela, com a referência no lugar do texto.
+  // `applyPlanToCatalog` aplica leem a MESMA tela, com a referência no lugar do texto. A lista de outro
+  // fica de fora: o rótulo dela já é uma referência ao catálogo do dono.
   const texts = planMessages({
     model: working,
     screenInputs: modelScreenInputs(working, resolve),
     embeds: validation.expanded.embeds,
-    lookups: plannedLookups,
+    lookups: plannedLookups.filter((one) => one.ownedBy === undefined),
     catalog,
   });
-  const { screenInputs, lookups } = texts;
+  const { screenInputs } = texts;
+  const lookups = plannedLookups.map((one) => (one.ownedBy === undefined
+    ? texts.lookups.find((own) => own.collection === one.collection) as PlannedLookup
+    : one));
+  // O que esta regra PRODUZ: a lista de outro ela só usa, e reclamá-la no livro faria o livro acusar
+  // a falta dela na leva seguinte — e propor desativá-la quando o modelo parasse de usá-la.
+  const producedLookups = lookups.filter((one) => one.ownedBy === undefined);
 
   const screens: PlannedScreen[] = [];
   for (const entity of working.entities) {
@@ -684,7 +722,7 @@ export const buildArtifactPlan = (
       options.rule,
       {
         screens: screens.map((one) => one.collection),
-        lists: lookups.map((one) => one.collection),
+        lists: producedLookups.map((one) => one.collection),
         actions: screenPlan.screens.flatMap((one) => one.actions.map((action) => action.key)),
         transitions: validation.transitions.filter((one) => one.supported).map((one) => one.transition.name),
         permissions: validation.transitions.flatMap((one) => (one.permission === undefined ? [] : [one.permission])),
@@ -697,7 +735,7 @@ export const buildArtifactPlan = (
     const findings = ledgerFindings(previousEntry, {
       producedScreensAlreadyThere: screens.filter((one) => one.operation !== 'create').map((one) => one.collection),
       knownScreens: [...new Set([...catalog.screens.map(collectionOfScreen), ...screens.map((one) => one.collection)])],
-      producedListsAlreadyThere: lookups.filter((one) => one.operation !== 'create').map((one) => one.collection),
+      producedListsAlreadyThere: producedLookups.filter((one) => one.operation !== 'create').map((one) => one.collection),
       knownLists: [...new Set([...catalog.lookups.map((one) => one.collection), ...lookups.map((one) => one.collection)])],
     });
     if (previousEntry !== undefined) ledgerIntegrity = { file: RULE_LEDGER_FILE, findings };
@@ -836,7 +874,11 @@ export const applyPlanToCatalog = (catalog: DomainCatalog, plan: ArtifactPlan): 
     [...merged, ...planned.values()],
     [
       ...catalog.lookups,
-      ...plan.lookups.filter((one) => one.operation === 'create').map((one) => ({ collection: one.collection, label: one.label })),
+      ...plan.lookups.filter((one) => one.operation === 'create').map((one) => ({
+        collection: one.collection,
+        label: one.label,
+        ...(plan.extensionId === undefined ? {} : { source: 'workspace' as const, ownerPluginId: plan.extensionId }),
+      })),
     ],
     catalog.tagLists,
     [...byKey.values()],

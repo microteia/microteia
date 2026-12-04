@@ -1008,6 +1008,7 @@ export const validateDomainModel = (model: DomainModel, catalog: DomainCatalog):
   const existingCollections = new Set(catalog.entities.map((one) => one.collection));
   const resolve = collectionResolver(working, existingCollections);
   const entityByName = new Map(working.entities.map((one) => [one.name, one]));
+  const knownLists = new Set(catalog.lookups.map((one) => one.collection));
 
   const issues: DomainIssue[] = [
     ...modelIssues(working),
@@ -1038,7 +1039,7 @@ export const validateDomainModel = (model: DomainModel, catalog: DomainCatalog):
 
   const relationships: MappedRelationship[] = [];
   for (const relationship of working.relationships) {
-    const result = mapRelationship(relationship, entityByName, resolve);
+    const result = mapRelationship(relationship, entityByName, resolve, knownLists);
     issues.push(...result.issues);
     if (result.ok) relationships.push(result.mapped);
   }

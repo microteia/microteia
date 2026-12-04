@@ -13,7 +13,7 @@ import type { OfferedFieldPreset } from '../../domain/usecases/plugins/fieldPres
 import { declaredFieldPresets } from '../../domain/usecases/plugins/fieldPresetRefs';
 import type { NavTargetOwner } from '../../domain/usecases/plugins/navTargets';
 import { navTargetOwnerOf } from '../../domain/usecases/plugins/navTargets';
-import type { CatalogException, CatalogScreenInput, DomainCatalog } from '../domain/catalog';
+import type { CatalogException, CatalogListInput, CatalogScreenInput, DomainCatalog } from '../domain/catalog';
 import { buildDomainCatalog, collectionOfScreen } from '../domain/catalog';
 import { DOMAIN_MODEL_FILE, parseDomainModel } from '../domain/domainModel';
 import { packageScreenInputs, sourceIdPatchesFrom } from '../domain/packageScreens';
@@ -214,7 +214,7 @@ export const readWorkspaceCatalog = (
   options: ReadWorkspaceCatalogOptions = {},
 ): WorkspaceCatalog => {
   const screens: CatalogScreenInput[] = [];
-  const lookups: SchemaLookup[] = [];
+  const lookups: CatalogListInput[] = [];
   const tagLists: SchemaLookup[] = [];
   const sources: WorkspaceCatalog['sources'] = [];
   const authored: WorkspaceCatalog['authored'] = [];
@@ -248,7 +248,12 @@ export const readWorkspaceCatalog = (
       const describe = packageText(pkg);
       const own = packageScreenInputs(pkg, [], { sourceIdPatches: false });
       screens.push(...own);
-      lookups.push(...(pkg.lookups ?? []).map((one) => ({ collection: one.collection, label: one.label })));
+      lookups.push(...(pkg.lookups ?? []).map((one): CatalogListInput => ({
+        collection: one.collection,
+        label: one.label,
+        source: 'workspace',
+        ownerPluginId: pkg.manifest.id,
+      })));
       tagLists.push(...(pkg.tagLists ?? []).map((one) => ({ collection: one.collection, label: one.label })));
       sources.push({
         path: relative(root, entry),
@@ -309,7 +314,14 @@ export const readWorkspaceCatalog = (
         .filter((one) => !taken.has(one.collection))
         .map((one) => ({ collection: one.collection, label: one.label }));
 
-    const addedLookups = fromInstallation(snapshot.lookups);
+    const addedLookups = snapshot.lookups
+      .filter((one) => !taken.has(one.collection))
+      .map((one): CatalogListInput => ({
+        collection: one.collection,
+        label: one.label,
+        source: 'installation',
+        ...(one.ownerPluginId ? { ownerPluginId: one.ownerPluginId } : {}),
+      }));
     const addedTagLists = fromInstallation(snapshot.tagLists);
     lookups.push(...addedLookups);
     tagLists.push(...addedTagLists);
