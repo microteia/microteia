@@ -233,6 +233,11 @@ const modelBusinessRule = (args: Record<string, string>, context: PromptContext)
       'Copy each screen\'s `sourceId` from the plan verbatim, and never recompute one. It is how an update'
       + ' recognises the screen: a value that changed between two versions installs a SECOND screen beside the'
       + ' first, in every office, and leaves the records in a collection with no screen over them.',
+      'Changing an extension that already exists? Raise `manifest.version` and add its entry on top of'
+      + ' `<folder>/VERSIONS.md` in the same change, without being asked.',
+      `Finish with ${cite(context, 'build_plugin')}: it writes \`dist/<id>.json\`, the file that gets imported. Until`
+      + ' it runs, `dist/` holds the previous build, and it refuses a changed package that kept the version of that'
+      + ' build.',
     ]),
     '',
     '## What this vocabulary does not reach',

@@ -25,6 +25,8 @@ import { queryCeilingReport } from './queryCeilings';
 import { navGroupReport } from './navGroups';
 import { dependencyRangeReport } from './dependencyRanges';
 import { actionReturnReport } from './actionReturns';
+import type { VersionFinding } from './versionGuard';
+import { versionReport } from './versionGuard';
 import { syncWorkspace } from './workspace/sync';
 import { functionDependencies } from './workspace/functionDependencies';
 import {
@@ -374,6 +376,20 @@ const saySizeAdvisory = (pkg: MarketplacePlugin): void => {
   warn(describeMessage(advisory.message, advisory.messageParams));
 };
 
+/**
+ * A versão contra o build anterior, o `VERSIONS.md` e o retrato (#115). Devolve quantas RECUSAM o
+ * `build` — o `check` só as mostra, porque é no momento de gravar que a versão velha faz estrago.
+ */
+const sayVersion = (findings: VersionFinding[], refusing: boolean): number => {
+  if (findings.length === 0) return 0;
+  say();
+  for (const one of findings) {
+    if (one.refuses && refusing) problem(`${one.status}: ${one.detail}`);
+    else warn(`${one.status}: ${one.detail}`);
+  }
+  return findings.filter((one) => one.refuses).length;
+};
+
 /** Aviso, nunca recusa: as extensões anteriores ao prefixo continuam válidas. */
 const sayPrefix = (pkg: Parameters<typeof lacksPackagePrefix>[0]): void => {
   if (!lacksPackagePrefix(pkg)) return;
@@ -437,6 +453,12 @@ const buildOne = (args: Args, entry: string, write: boolean, taken?: Map<string,
   sayPrefix(result.package);
   sayContributionWhen(result.package);
   saySizeAdvisory(result.package);
+  const outDir = args.values.get('out') ?? defaultBuildOutDir(entry);
+  // O exemplo é nosso e o `sync` o reescreve: a versão dele não é decisão de quem compila aqui.
+  const sameVersion = args.flags.has('same-version');
+  const versionRefusals = isExamplePlugin(root, entry)
+    ? 0
+    : sayVersion(versionReport(result.package, entry, outDir, root), write && !sameVersion);
   const problems = result.issues.length + refusedRefs + outsideNamespace;
 
   if (problems > 0) {
@@ -448,13 +470,20 @@ const buildOne = (args: Args, entry: string, write: boolean, taken?: Map<string,
     }
   }
 
+  if (write && versionRefusals > 0 && !sameVersion) {
+    say();
+    say(`${DIM}Nothing written. Raise manifest.version, or pass --same-version if this version was raised in${RESET}`);
+    say(`${DIM}this same change and never imported anywhere.${RESET}`);
+    return 1;
+  }
+
   if (!write) {
     say();
     done('no problems found.');
+    if (versionRefusals > 0) say(`${DIM}"build" refuses this version until it is raised, or given --same-version.${RESET}`);
     return 0;
   }
 
-  const outDir = args.values.get('out') ?? defaultBuildOutDir(entry);
   const file = join(outDir, `${manifest.id}.json`);
   mkdirSync(outDir, { recursive: true });
   writeFileSync(file, result.json);
@@ -463,6 +492,7 @@ const buildOne = (args: Args, entry: string, write: boolean, taken?: Map<string,
   say();
   done(`${file} ${DIM}(${kb} KB)${RESET}`);
   if (problems > 0) warn('written with problems, because --force was given.');
+  if (versionRefusals > 0) warn(`kept v${manifest.version} over a different build, because --same-version was given.`);
   if ((result.package.views?.length ?? 0) > 0 || result.package.startup !== undefined) {
     say();
     say(`${DIM}This package carries code. After importing it, an administrator has to open the${RESET}`);
@@ -935,9 +965,11 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'build',
-    usage: 'microteia-plugin build [plugin.ts | --all [--examples]] [--out <dir>] [--export <name>] [--force] [--root <path>]\n'
-      + '  --all       every extension in this directory, except examples/\n'
-      + '  --examples  with --all, the first-party extensions in examples/ too',
+    usage: 'microteia-plugin build [plugin.ts | --all [--examples]] [--out <dir>] [--export <name>] [--force] [--same-version] [--root <path>]\n'
+      + '  --all           every extension in this directory, except examples/\n'
+      + '  --examples      with --all, the first-party extensions in examples/ too\n'
+      + '  --same-version  overwrite a different build of the same manifest.version - only for a version raised\n'
+      + '                  in this same change and never imported anywhere',
     summary: 'Compile to the .json the platform installs - into dist/, beside package.json, unless --out says otherwise.',
     run: (args) => build(args, true),
   },

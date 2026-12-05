@@ -333,6 +333,24 @@ told not to: if the person you are working for says to leave the version alone, 
 The version is how an installed extension recognises an update. An extension changed without a new
 version is an extension that never reaches the organizations that already have it.
 
+### When a change is finished
+
+In this order, every time:
+
+1. \`manifest.version\` raised and the \`VERSIONS.md\` entry on top — the two steps above;
+2. \`validate_plugin\` (or \`npx microteia-plugin check <folder>/plugin.ts\`) reports no problem;
+3. \`build_plugin\` (or \`npx microteia-plugin build <folder>/plugin.ts\`) has written \`dist/<id>.json\`.
+
+The last step is not optional: \`dist/<id>.json\` is the file that gets imported, and until the build
+runs it still holds the previous one. \`build_plugin\` writes it, exactly as the terminal does.
+
+The build checks the version for you. It compares the package with the \`dist/<id>.json\` it is about to
+overwrite and **refuses** one that changed while \`manifest.version\` stayed the same, or went down.
+\`check\` and \`validate_plugin\` say so in advance, and both warn when the top of \`VERSIONS.md\` is not
+\`manifest.version\`. The override — \`sameVersion: true\`, \`--same-version\` — is for one case only:
+more fixes to a version you already raised in this same change and that was never imported anywhere.
+Reaching for it because the build refused is exactly the mistake the refusal exists to stop.
+
 ## Tests
 
 Write them whenever the thing can be tested — which is nearly always, because the source is TypeScript
@@ -430,7 +448,8 @@ including the one that opened the editor only to validate a package.
 - \`validate_plugin\` — after every edit; this is the short feedback loop. It also confers every
   reference to ANOTHER extension against what its owner exports, which is the half that used to be
   checked only in the organization that installs the package
-- \`build_plugin\` — the \`.json\`, without writing it
+- \`build_plugin\` — writes \`dist/<id>.json\`, refusing what \`build\` refuses — a changed package that
+  kept its version included. The last call of every change
 - \`describe_workflow_step\` — one step's exact inputs, which mapping kinds each accepts, and the
   outputs a later step can read. It also names the type a composite input needs, which is NOT the
   \`…Spec\` its name suggests: \`upsert\` takes \`UpsertStepConfig\`, not \`UpsertSpec\`
@@ -591,7 +610,8 @@ extension here. It is GENERATED: do not hand-edit it, do not commit it.
 Raise \`manifest.version\` in \`plugin.ts\` and add an entry at the top of that extension's
 \`VERSIONS.md\`, in the same change — semver, and the entry written for whoever *uses* the extension.
 The version is how an installed extension recognises an update: changed without one, it never reaches
-the people who already have it.
+the people who already have it. \`build\` refuses to overwrite \`dist/<id>.json\` with a changed package
+that kept its version.
 
 Run the tests before calling anything finished:
 

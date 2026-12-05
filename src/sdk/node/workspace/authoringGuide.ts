@@ -756,6 +756,15 @@ written for whoever *uses* the extension: what they will notice, in one plain se
 or the field you touched. An extension changed without a new version is an extension that never reaches
 the organizations that already have it: the version is the whole of how an update is recognised.
 
+A change is finished when, in this order, the version is raised with its \`VERSIONS.md\` entry, \`check\`
+(\`validate_plugin\`) reports no problem, and \`build\` (\`build_plugin\`) has written \`dist/<id>.json\` —
+until it runs, that file is still the previous build, and it is the one that gets imported. \`build\`
+compares the package with the \`dist/<id>.json\` it would overwrite and refuses one that changed while
+\`manifest.version\` stayed the same or went down; \`check\` says so in advance, and warns when the top of
+\`VERSIONS.md\` is not \`manifest.version\`. \`--same-version\` (\`sameVersion\` in the tool) overwrites
+anyway, and is meant for one case: further fixes to a version raised in this same change and never
+imported anywhere.
+
 On an update, what the package manages — scripts, automations, actions, reports — is rewritten with the
 new version — and going back works the same way: restoring an older version from the extension's
 history, or importing an older package on purpose, brings its artifacts back down. \`sourceRev\` on any
@@ -5933,7 +5942,7 @@ is why it is worth asking before writing:
 | \`validate_domain_model\` | the domain model, checked deterministically. An ERROR stops the work |
 | \`generate_artifact_plan\` | what must exist, reconciled against what is already here |
 | \`validate_plugin\` | the platform's verdict, after every edit — including every reference to another extension, against what its owner exports |
-| \`build_plugin\` | the \`.json\`, without writing it |
+| \`build_plugin\` | writes \`dist/<id>.json\`, refusing what \`build\` refuses — a changed package that kept its version included. The last call of every change |
 | \`describe_sdk_type\` | the exact declaration of any authoring type — \`TemplateField\`, \`WidgetSpec\`, \`WorkflowStep\`, \`PluginManifest\`, \`AuthoredPlugin\` |
 | \`describe_host_module\` | what a curated module really exports, for a view or a \`startup\` |
 | \`describe_workflow_step\` | one step in full: required inputs, accepted mapping kinds, composite shape, outputs |

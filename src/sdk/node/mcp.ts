@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { KERNEL_EXTENSION_POINTS } from '../../domain/schema/extensionPoints';
 import { join, relative, resolve } from 'node:path';
 import { KERNEL_VERSION } from '../../domain/schema/plugin/kernelVersion';
@@ -96,7 +96,10 @@ import { WORKFLOW_WAIT_FOR_SINCE_KERNEL } from '../../domain/schema/workflowWait
 import { readWorkspaceCatalog } from './workspaceCatalog';
 import type { WorkspaceCatalog } from './workspaceCatalog';
 import { INSTALLED_CATALOG_FILE, INSTALLED_CATALOG_OMITS, refreshInstalledCatalog } from './installedCatalog';
-import { EXAMPLES_DIR, findPluginFiles } from './workspacePlugins';
+import { EXAMPLES_DIR, findPluginFiles, isExamplePlugin } from './workspacePlugins';
+import { defaultBuildOutDir } from './buildOutput';
+import type { VersionFinding } from './versionGuard';
+import { versionReport } from './versionGuard';
 import { belongsToNamespace, outsideNamespaceMessage, storedKeepIds, workspaceNamespace } from './workspace/namespace';
 import { describeExtension, exampleCoverageReport, listExamples } from './describeExtension';
 
@@ -115,6 +118,24 @@ import { describeExtension, exampleCoverageReport, listExamples } from './descri
  */
 
 const PROTOCOL_VERSION = '2024-11-05';
+
+/**
+ * O texto que o cliente põe no contexto do agente sem ele abrir arquivo nenhum (#115). A regra da
+ * versão vivia só no AGENTS.md e no AUTHORING.md, e o agente que não os lia entregava a mudança sob o
+ * número antigo e sem o `dist/` atualizado. Curto de propósito: é lido em toda sessão.
+ */
+export const MCP_INSTRUCTIONS = [
+  'Microteia extension authoring. A change to an extension is finished only when, in this order:',
+  '1. manifest.version in its plugin.ts is raised (patch for a fix, minor for something new, major for a breaking '
+  + 'change) — unless the person you work for said to keep it;',
+  '2. an entry for that version is on top of the extension\'s VERSIONS.md, saying what a person using it will notice;',
+  '3. validate_plugin on the plugin.ts reports no problem;',
+  '4. build_plugin on the plugin.ts has written dist/<id>.json — the file that gets imported. Until then dist/ holds '
+  + 'the previous build.',
+  'build_plugin refuses a changed package whose manifest.version equals the build already in dist/. Do not pass '
+  + 'sameVersion to get past it unless that version was raised in this same change and never imported anywhere.',
+  'AGENTS.md, beside package.json, has the rest.',
+].join('\n');
 
 interface ToolDefinition {
   name: string;
@@ -495,6 +516,36 @@ const catalogProvenance = (read: WorkspaceCatalog): Record<string, unknown> => {
   };
 };
 
+/**
+ * A versão contra o build anterior, o `VERSIONS.md` e o retrato (#115), no texto das duas tools. O
+ * exemplo fica de fora: é nosso, e o `sync` o reescreve com a versão dele.
+ */
+const versionFindingsFor = (pkg: MarketplacePlugin, entry: string, root: string): VersionFinding[] =>
+  isExamplePlugin(root, entry) ? [] : versionReport(pkg, entry, defaultBuildOutDir(entry), root);
+
+const describeVersion = (findings: VersionFinding[]): string => {
+  if (findings.length === 0) return '';
+  return `\n\nVersion:\n${findings
+    .map((one) => `- [${one.status}${one.refuses ? ', build_plugin refuses' : ', warning'}] ${one.detail}`)
+    .join('\n')}`;
+};
+
+/**
+ * O que o `build` da CLI recusa além de `validatePluginPackage`: as referências que este diretório leu
+ * e não fecham, e o id fora do namespace. É a mesma conta de `buildOne` em `cli.ts` — se uma checagem
+ * nova passar a recusar lá, ela entra aqui, senão o `build_plugin` gravaria o que o terminal recusa.
+ */
+const refusedBeyondIssues = (pkg: MarketplacePlugin, entry: string, root: string): number => {
+  const refused = (findings: { status: string }[]): number => findings.filter((one) => one.status === 'refused').length;
+  const namespace = workspaceNamespace(root);
+  const outsideNamespace = !isExamplePlugin(root, entry)
+    && namespace !== null
+    && !belongsToNamespace(pkg.manifest.id, namespace)
+    && !storedKeepIds(root).includes(pkg.manifest.id);
+  return refused(crossRefReport(pkg, root)) + refused(eventRefReport(pkg, root)) + refused(navTargetReport(pkg, root))
+    + refused(documentStepReport(pkg, root)) + refused(fieldPresetReport(pkg, root)) + (outsideNamespace ? 1 : 0);
+};
+
 const TOOLS: ToolDefinition[] = [
   {
     name: 'validate_plugin',
@@ -526,6 +577,7 @@ const TOOLS: ToolDefinition[] = [
       }
       const result = buildPlugin({ entry: path });
       return `${result.package.manifest.id} v${result.package.manifest.version}\n${describeIssues(result.issues)}`
+        + describeVersion(versionFindingsFor(result.package, path, root))
         + describeCrossRefs(result.package, root)
         + describeEventRefs(result.package, root)
         + describeDocumentSteps(result.package, root)
@@ -543,22 +595,59 @@ const TOOLS: ToolDefinition[] = [
   {
     name: 'build_plugin',
     description:
-      'Compile a plugin.ts to the .json the platform installs and return it, together with any '
-      + 'problems. Views declared with "sourceFile" are inlined. Does not write to disk.',
+      'Compile a plugin.ts and WRITE dist/<id>.json — the file that is imported into an organization — exactly '
+      + 'as "microteia-plugin build" does, refusing what it refuses. Views declared with "sourceFile" are '
+      + 'inlined. Call it at the end of every change: until it runs, dist/ still holds the previous build. It '
+      + 'refuses a package that changed while manifest.version stayed the same as the build already in dist/: '
+      + 'raise the version (and add the VERSIONS.md entry) first. Pass write: false to only see the JSON.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'Path to the plugin.ts.' },
         exportName: { type: 'string', description: 'Which export to read, when the file has several.' },
+        write: {
+          type: 'boolean',
+          description: 'Default true: write dist/<id>.json. false returns the JSON and writes nothing.',
+        },
+        sameVersion: {
+          type: 'boolean',
+          description: 'Overwrite a different build of the same manifest.version. ONLY when that version was '
+            + 'raised in this same change and was never imported anywhere; otherwise raise the version.',
+        },
       },
       required: ['path'],
     },
     run: (input, root) => {
+      const entry = resolve(root, asString(input.path, 'path'));
       const result = buildPlugin({
-        entry: resolve(root, asString(input.path, 'path')),
+        entry,
         exportName: typeof input.exportName === 'string' ? input.exportName : undefined,
       });
-      return `${describeIssues(result.issues)}\n\n${result.json}`;
+      const { id, version } = result.package.manifest;
+      const findings = versionFindingsFor(result.package, entry, root);
+
+      if (input.write === false) {
+        return `${describeIssues(result.issues)}${describeVersion(findings)}\n\n${result.json}`;
+      }
+
+      const refused = result.issues.length + refusedBeyondIssues(result.package, entry, root);
+      if (refused > 0) {
+        return `${id} v${version}\n${describeIssues(result.issues)}\n\nNothing written: ${refused} problem(s) would `
+          + 'refuse this package. Call validate_plugin on the same path for every one of them, with what to do.';
+      }
+      const versionRefusals = findings.filter((one) => one.refuses);
+      if (versionRefusals.length > 0 && input.sameVersion !== true) {
+        return `${id} v${version}\n\nNothing written.${describeVersion(findings)}`;
+      }
+
+      const outDir = defaultBuildOutDir(entry);
+      const file = join(outDir, `${id}.json`);
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(file, result.json);
+      const kb = Math.round(Buffer.byteLength(result.json) / 1024);
+      return `${id} v${version}\nWritten: ${relative(root, file) || file} (${kb} KB). This is the file to import.`
+        + (versionRefusals.length > 0 ? `\nKept v${version} over a different build, because sameVersion was given.` : '')
+        + describeVersion(findings.filter((one) => !one.refuses));
     },
   },
   {
@@ -1020,8 +1109,8 @@ const TOOLS: ToolDefinition[] = [
             unchanged: plan.trace.delta.unchanged,
             added: plan.trace.delta.added,
             dropped: plan.trace.delta.dropped,
-            // O arquivo pronto para gravar. Este servidor NÃO escreve em disco — quem grava é quem
-            // tem as ferramentas de arquivo, e é a mesma postura de `build_plugin`.
+            // O arquivo pronto para gravar. O plano não escreve em disco — quem grava é quem tem as
+            // ferramentas de arquivo. A exceção é o `build_plugin`, cujo produto É o arquivo (#115).
             writeThisTo: plan.trace.file,
             contents: withRuleEntry(read.ruleLedger, plan.trace.entry),
           },
@@ -1967,6 +2056,7 @@ export const serveMcp = (root: string): Promise<number> => new Promise((resolveS
         // Ver `prompts.ts`.
         capabilities: { tools: {}, resources: {}, prompts: {} },
         serverInfo: { name: 'microteia-plugin', version: KERNEL_VERSION },
+        instructions: MCP_INSTRUCTIONS,
       });
       return;
     }
