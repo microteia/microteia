@@ -261,6 +261,19 @@ export const visibilityRootOf = (spec: MemberVisibilitySpec | null | undefined):
     ? { field: spec.rootField, collection: spec.rootCollection, ...(spec.viaCollection ? { via: spec.viaCollection } : {}) }
     : null;
 
+/**
+ * O campo pelo qual a tela aponta DIRETO a tela de container (#74) — o que o registro novo recebe
+ * preenchido e a importação da lista grava em cada linha (#119). Na cadeia (o lançamento do lote) não há:
+ * a referência é a fonte, e o container é só o carimbo que vem dela.
+ */
+export const directContainerField = (
+  spec: MemberVisibilitySpec | null | undefined,
+  containerCollection: string | null,
+): string | null => {
+  const root = visibilityRootOf(spec);
+  return root && containerCollection && root.collection === containerCollection && !root.via ? root.field : null;
+};
+
 /** O que a resolução precisa saber de uma tela: os campos e o pai. */
 export interface VisibilityScreenShape {
   fields: readonly { key: string; type?: unknown; refEntity?: unknown }[];

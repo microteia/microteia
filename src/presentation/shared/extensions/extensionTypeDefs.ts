@@ -1286,12 +1286,16 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
     confirmDelete: () => Promise<void>;
     isDeleting: boolean;
     /**
-     * Bulk import INTO THIS TAB, or null. Present only when the screen declares allowImport, options.parent
-     * locks the list by ONE field that references a single record, and the person holds record-import.run,
-     * <collection>.import and create or update on the collection. RecordListSurface shows the Import button and EntityListModals the dialog by themselves;
-     * a list drawn by hand calls open() and mounts EntityListModals. The server writes the parent link on
-     * every row - it is never a column of the file - and refuses a row that would change a record linked to
-     * another parent.
+     * Bulk import locked to ONE record, or null. Present only when the screen declares allowImport, the
+     * person holds record-import.run, <collection>.import and create or update on the collection, and the
+     * list is locked to a record in one of two ways:
+     * - options.parent locks it by ONE field that references a single record (the tab of a parent);
+     * - without options.parent, a working container is selected at the top and the screen's visibility
+     *   inherits straight from the container screen (no screen in between): parent is that field and the
+     *   selected container, and containerTitle its title. With "All of mine" selected, recordImport is null.
+     * RecordListSurface shows the Import button and EntityListModals the dialog by themselves; a list drawn
+     * by hand calls open() and mounts EntityListModals. The server writes the link on every row - it is
+     * never a column of the file - and refuses a row that would change a record linked to another one.
      */
     recordImport: {
       isOpen: boolean;
@@ -1299,6 +1303,8 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
       close: () => void;
       parent: { fieldKey: string; recordId: string };
       screenTitle: string;
+      /** The selected working container's title when the lock comes from it; null for a parent tab. */
+      containerTitle: string | null;
     } | null;
   }
 

@@ -54,6 +54,7 @@ import { editWindowAllowsDelete, isEditWindowOpen, readEditWindow } from '../../
 import { useEditWindowClock } from './useEditWindow';
 import { useParentRecordImport } from './useParentRecordImport';
 import type { RecordListImport } from './useParentRecordImport';
+import { useContainerImportParent } from './useContainerImportParent';
 
 const STATUS_TONE: Record<ActionStatusCode, 'success' | 'warning' | 'error'> = {
   SUCCESS: 'success',
@@ -757,9 +758,11 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
 
   const canCreate = can(collectionPermissionId(collection, 'create'));
   const canUpdate = can(collectionPermissionId(collection, 'update'));
+  const containerImport = useContainerImportParent(collection);
   const recordImport = useParentRecordImport({
     collection,
     parent,
+    container: containerImport,
     screenTitle: definition ? label(definition.titlePlural) : '',
     isAvailable,
     allowImport: definition?.allowImport === true,

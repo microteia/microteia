@@ -652,6 +652,8 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'import.key.unmapped': 'Map {fields} — the primary key of this screen. Without it no row can be matched or created.',
   'import.parent.notice':
     'Every row is linked to the record open in this tab. The link is not a column of the file: it is filled in as each row is written, and a row that matches a record linked to another one is refused.',
+  'import.container.notice':
+    'Every row is linked to {container}, selected at the top. The link is not a column of the file: it is filled in as each row is written, and a row that matches a record linked to another one is refused. To import into several at once, choose “{all}” at the top first.',
   'import.option.decimal': 'Decimal separator',
   'import.option.decimal-point': 'Point (1,234.56)',
   'import.option.decimal-comma': 'Comma (1.234,56)',

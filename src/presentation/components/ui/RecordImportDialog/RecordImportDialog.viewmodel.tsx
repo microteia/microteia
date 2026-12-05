@@ -40,6 +40,8 @@ export interface RecordImportDialogProps {
    * com o registro aberto em cada linha.
    */
   parent?: RecordImportParent;
+  /** O pai é o container de trabalho (#119), e não o registro de uma aba: o título dele, para o aviso. */
+  containerTitle?: string | null;
   onClose: () => void;
 }
 
@@ -134,6 +136,7 @@ export const useRecordImportDialogViewModel = ({
   collection,
   screenTitle,
   parent,
+  containerTitle,
   onClose,
 }: RecordImportDialogProps): RecordImportDialogViewModel => {
   const t = useT('core.records');
@@ -372,7 +375,7 @@ export const useRecordImportDialogViewModel = ({
     setColumnField,
     keyNotice,
     requiredNotice,
-    parentNotice: parent ? t('import.parent.notice') : null,
+    parentNotice: !parent ? null : containerTitle ? t('import.container.notice', { container: containerTitle, all: t('working-container.all') }) : t('import.parent.notice'),
     showsTextOptions: table?.kind === 'csv',
     decimalOptions: [
       { value: '.', label: t('import.option.decimal-point') },

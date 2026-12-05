@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { setNavigationIntent } from '../../../infrastructure/navigation/navigationIntent';
 import type { EntityRecord, ScreenDefinition } from '../../../domain/entities';
+import { WorkingContainerContext } from '../../../stores/useWorkingContainer';
 
 const state: { definition: ScreenDefinition | null; records: EntityRecord[] } = {
   definition: null,
@@ -683,6 +685,67 @@ describe('useRecordListViewModel — importar na aba do pai', () => {
     comOrigem();
     auth.granted = ['deadlines.read', 'deadlines.update', 'record-import.run', 'outra.import'];
     expect(naAba(['originId']).current.recordImport).toBeNull();
+  });
+});
+
+/**
+ * A importação presa ao container de trabalho (#119): a lista aberta pelo menu, de uma tela que herda
+ * DIRETO da tela de container, importa como a aba do registro escolhido no topo. Aqui a tela de container é
+ * a própria coleção (um prazo que aponta o prazo de origem) — o que a conta lê é a raiz resolvida.
+ */
+describe('useRecordListViewModel — importar no container de trabalho (#119)', () => {
+  afterEach(() => { state.records = []; });
+  const herdaDaOrigem = (via?: string) => {
+    const base = definition();
+    state.definition = {
+      ...base,
+      id: 'deadlines',
+      dataCollection: undefined,
+      allowImport: true,
+      memberVisibility: { userFields: [], rootField: 'originId', rootCollection: 'deadlines', ...(via ? { viaCollection: via } : {}) },
+      fields: [
+        ...base.fields,
+        { key: 'originId', label: 'Origem', type: 'reference', refEntity: 'deadlines', required: false, order: 2, origin: 'plugin' },
+      ],
+    } as ScreenDefinition;
+    state.records = [record('d1', 'Audiência', 'Pendente', 3)];
+  };
+  const noContainer = (selectedId: string | null, extra: Partial<Parameters<typeof useRecordListViewModel>[0]> = {}) =>
+    renderHook(() => useRecordListViewModel({ screenKey: 'deadlines', savedFiltersKey: 'dyn:deadlines', ...extra }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <WorkingContainerContext.Provider value={{ collection: 'deadlines', selectedId, select: () => undefined }}>
+          {children}
+        </WorkingContainerContext.Provider>
+      ),
+    }).result;
+
+  it('com um container escolhido, a lista do menu importa presa a ele, pelo campo da herança', () => {
+    herdaDaOrigem();
+    expect(noContainer('d1').current.recordImport).toMatchObject({
+      parent: { fieldKey: 'originId', recordId: 'd1' },
+      containerTitle: 'Audiência',
+    });
+  });
+
+  it('com "Todos os meus", a importação é a da lista própria — o vínculo volta a ser coluna', () => {
+    herdaDaOrigem();
+    expect(noContainer(null).current.recordImport).toBeNull();
+  });
+
+  it('a escolha que a pessoa já não vê não prende a importação, como não estreita a lista', () => {
+    herdaDaOrigem();
+    expect(noContainer('outro').current.recordImport).toBeNull();
+  });
+
+  it('na cadeia (a raiz vem por outra tela), o vínculo é a fonte e continua coluna', () => {
+    herdaDaOrigem('lotes');
+    expect(noContainer('d1').current.recordImport).toBeNull();
+  });
+
+  it('na aba de um registro, quem prende é o pai da aba, não o container', () => {
+    herdaDaOrigem();
+    expect(noContainer('d1', { parent: { entityKey: 'deadlines', fieldKeys: ['originId'], recordId: 'd9' } }).current.recordImport)
+      .toMatchObject({ parent: { fieldKey: 'originId', recordId: 'd9' }, containerTitle: null });
   });
 });
 

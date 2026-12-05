@@ -22,7 +22,8 @@ export interface DynamicRecordListViewModel extends RecordListViewModel {
   /**
    * A importação por arquivo: na tela que a declara (`allowImport`), para quem tem `record-import.run`,
    * `<coleção>.import` e pode criar OU alterar nela. Cada linha ainda cobra a permissão do que ela fizer —
-   * aqui é só não oferecer o que viria todo recusado.
+   * aqui é só não oferecer o que viria todo recusado. Presa ao container de trabalho (#119), quem a oferece
+   * é o `recordImport` da lista, que o `RecordListSurface` já põe — este botão daria a importação sem o vínculo.
    */
   canImport: boolean;
   importOpen: boolean;
@@ -66,7 +67,8 @@ export const useDynamicRecordListViewModel = (tabKey: string): DynamicRecordList
   return {
     ...vm,
     notices,
-    canImport: definition?.allowImport === true
+    canImport: !vm.recordImport
+      && definition?.allowImport === true
       && can(PERMISSION_RECORD_IMPORT_RUN)
       && can(importPermissionId(vm.collection))
       && (vm.canCreate || vm.canUpdate),

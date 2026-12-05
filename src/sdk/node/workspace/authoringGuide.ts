@@ -3255,6 +3255,16 @@ the native child-screen tab, and a contributed tab drawn with \`useEntityList(so
 - **A custom tab drawn by hand** gets the same thing from \`vm.recordImport\`: call \`open()\` from your own
   button and mount \`EntityListModals\`. It is \`null\` wherever the import is not offered.
 
+**Importing under the working container.** A screen whose visibility inherits straight from the working
+container screen (\`memberVisibility: { inheritFrom: 'parent' }\` or \`{ field }\` pointing at it, with no
+screen in between) can live in the menu: its list shows only the container picked at the top, and **New**
+creates in it. **Import** follows: with a container picked, that list imports exactly like the container
+record's tab — the link field is left out of the mapping, and the server writes the picked container on every
+row. With "All of mine" picked, the link is a column again, so one file can spread rows across containers.
+A list drawn with \`useEntityList(sourceId)\` (no \`parent\`) gets it through \`vm.recordImport\` too, with
+\`containerTitle\` set. Through a chain (the screen inherits through another one), the link is that other
+screen, and it stays a column.
+
 **A reference column can carry the target's KEY instead of its id.** A spreadsheet from outside has the tax
 number or the registration code, not a document id. For a \`reference\` field whose target declares a key of
 ONE field (\`keys\`, \`primary\` or \`unique\`), the mapping offers "<field> — find by <key field>" next to

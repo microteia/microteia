@@ -20,6 +20,7 @@ import {
   deriveVisibilityRoot,
   crossRootReference,
   containerCollectionOf,
+  directContainerField,
   narrowReaderToContainer,
   narrowFilterToRoot,
   recordRootScope,
@@ -436,5 +437,23 @@ describe('o container de trabalho e o teto de containers', () => {
   it('o container que herda é recusado', () => {
     expect(memberVisibilityIssues({ inheritFrom: { field: 'cliente' }, container: true }, [{ key: 'cliente', type: 'reference', refEntity: 'clientes' }]).map((issue) => issue.code))
       .toContain('container-inherits');
+  });
+});
+
+describe('directContainerField — o campo que aponta DIRETO o container (#74, #119)', () => {
+  const herda = (via?: string) => readMemberVisibility({
+    rootField: 'empresa', rootCollection: 'empresas', ...(via ? { viaCollection: via } : {}),
+  });
+
+  it('a tela que herda direto da tela de container responde pelo campo da herança', () => {
+    expect(directContainerField(herda(), 'empresas')).toBe('empresa');
+  });
+
+  it('na cadeia, sem escritório com container, ou com outra raiz, não há campo', () => {
+    expect(directContainerField(herda('lotes'), 'empresas')).toBeNull();
+    expect(directContainerField(herda(), null)).toBeNull();
+    expect(directContainerField(herda(), 'clientes')).toBeNull();
+    expect(directContainerField(readMemberVisibility({ userFields: ['emissor'] }), 'empresas')).toBeNull();
+    expect(directContainerField(null, 'empresas')).toBeNull();
   });
 });

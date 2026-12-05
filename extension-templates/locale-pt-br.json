@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.272.0",
+    "version": "1.273.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -2788,6 +2788,7 @@
             "import.key.matched": "As linhas são localizadas por {fields}: a linha cujo valor já existe altera aquele registro, e importar o mesmo arquivo de novo não duplica nada.",
             "import.key.unmapped": "Ligue {fields} — a chave primária desta tela. Sem ela nenhuma linha é localizada nem criada.",
             "import.parent.notice": "Cada linha fica vinculada ao registro aberto nesta aba. O vínculo não é coluna do arquivo: ele é preenchido na gravação de cada linha, e a linha que localizar um registro vinculado a outro é recusada.",
+            "import.container.notice": "Cada linha fica vinculada a {container}, escolhido no topo. O vínculo não é coluna do arquivo: ele é preenchido na gravação de cada linha, e a linha que localizar um registro vinculado a outro é recusada. Para importar em vários de uma vez, escolha antes “{all}” no topo.",
             "import.option.decimal": "Separador decimal",
             "import.option.decimal-point": "Ponto (1,234.56)",
             "import.option.decimal-comma": "Vírgula (1.234,56)",

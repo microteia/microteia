@@ -50,6 +50,7 @@ export const EntityListModals: React.FC<{ vm: RecordListViewModel }> = ({ vm }) 
         collection={vm.collection}
         screenTitle={vm.recordImport.screenTitle}
         parent={vm.recordImport.parent}
+        containerTitle={vm.recordImport.containerTitle}
         onClose={vm.recordImport.close}
       />
     )}

@@ -18633,7 +18633,8 @@ e a que herda). Sem a declaração, nada muda: não há seletor nem filtro.
 | Escolha | `WorkingContainerStore` (acima do `RecordStore`), `useWorkingContainer` | a coleção de container e o registro escolhido, por pessoa e por escritório (`localStorage`, `microteia:workingContainer:<escritório>`) |
 | Seletor | `WorkingContainerSelector`, no `TopBar` | os registros do container que a pessoa VÊ, mais "Todos os meus". Trocar fecha as abas presas ao container (listas e registros das telas que herdam dele) e pergunta antes — o app não tem registro de edição não salva, então a pergunta vem sempre que houver aba a fechar |
 | Listas | `RecordStore` (`visibilityKey`) | as telas que herdam do container passam a `visibilityRoot in [escolhido]` — mesmo para quem supervisiona; a escolha que a pessoa já não vê é ignorada assim que a lista do container chega. A busca do servidor é estreitada pelo carimbo, que o registro passou a trazer na LEITURA (`withoutServerFields` o descarta só na gravação) |
-| Registro novo | `ViewDynamicRecord` | a referência DIRETA ao container vem preenchida e oculta; na cadeia, o seletor da fonte já vem estreitado |
+| Registro novo | `ViewDynamicRecord` | a referência DIRETA ao container (`directContainerField`) vem preenchida e oculta; na cadeia, o seletor da fonte já vem estreitado |
+| Importação da lista | `useContainerImportParent` → `vm.recordImport` | a mesma referência DIRETA sai do mapeamento e o servidor a grava com o container em cada linha, como na aba do pai (#119; ver "No container de trabalho" na importação) |
 | Registro de outro container | `ViewDynamicRecord` (`otherContainer`), `useRecordRootPickers`, `useRecordRoot` | aviso e "trocar para", como informação. Os seletores seguem a raiz DO REGISTRO (#75): a que a gravação vai carimbar, tirada dos valores em edição (`formRootScope`) — só nos campos que a integridade de mesma raiz confere (`sameRootReferences`); a referência à fonte continua livre, porque apontar outra raiz ali é mover o registro. A aba de filhos lista os filhos da raiz do pai (`recordRootScope`) |
 
 **Não é permissão.** O container só estreita o que a pessoa já vê; as regras não mudam.
@@ -18915,11 +18916,36 @@ arquivo na mesma aba altera; a mesma referência em outro pai é outro registro.
 O limite: a chave PENDENTE de adoção não acha o registro antigo sem reserva (a linha é recusada como sem
 dono), e a chave composta do alvo não é oferecida — uma célula é um valor.
 
+### No container de trabalho (#119)
+
+A tela que herda do container (#74) pode ser aberta pelo próprio item de menu: a lista mostra só os registros
+do container escolhido e o "novo" nasce nele. A importação não acompanhava — o arquivo tinha de trazer a
+referência à raiz em toda linha, um valor que a pessoa já tinha escolhido no topo, e o erro de digitação
+mandava a linha a outra raiz que ela também vê. O autor escolhia entre o menu (e a importação mais difícil) e
+a aba do registro raiz (e a barra de abas mais longa, #82).
+
+Nada é declarado e o servidor não mudou: o container é o PAI da importação. Na lista SEM pai, com um container
+escolhido e uma tela cuja raiz resolvida é a de container SEM tela no meio (`directContainerField`, a mesma
+conta do registro novo), `useContainerImportParent` entrega `{ fieldKey: <campo da herança>, recordId:
+<escolhido> }` ao `useParentRecordImport`. Daí em diante é o caminho da aba do pai: o campo sai do mapeamento,
+`start` confere `<container>.read` e o registro, `rows` grava o vínculo e `lockedTo` recusa a linha cuja chave
+acha um registro de outro container.
+
+| Ponto | Decisão |
+|---|---|
+| Onde chega | `RecordListViewModel.recordImport` — a lista do menu (`DynamicRecordList`, que então não põe o próprio botão, que importaria sem o vínculo) e as listas desenhadas por extensão com `useEntityList()` |
+| "Todos os meus" | nada muda: o vínculo é coluna, e uma planilha pode espalhar linhas por vários containers. O aviso do diálogo diz isso (`import.container.notice`) |
+| A escolha que a pessoa já não vê | descartada como no `RecordStore`: assim que a lista do container chega sem ela. Antes disso vale, e o servidor recusa o que ela não lê (`import.error.parent-not-found`) |
+| Na aba de um registro | prende o pai da aba; o container não entra |
+| Na cadeia | o vínculo é a FONTE (o lote), não o container: continua coluna, como o registro novo deixa o seletor da fonte para a pessoa |
+| O agente | não tem importação em massa; o `create_record` já preenche a referência direta ao container (#74) |
+
 | Arquivo | Papel |
 |---|---|
 | `domain/schema/recordImport.ts` | contrato, limites, conferência do lote (compartilhado) |
 | `domain/schema/recordImportReference.ts` | o campo do pai, as chaves do alvo e o id da reserva de uma célula (compartilhado; fora de `recordImport.ts` porque `screenEntity.ts` lê de lá) |
-| `presentation/shared/entityScreen/useParentRecordImport.ts` | quando a aba do pai oferece a importação |
+| `presentation/shared/entityScreen/useParentRecordImport.ts` | quando a aba do pai — ou o container de trabalho — oferece a importação |
+| `presentation/shared/entityScreen/useContainerImportParent.ts` | o container escolhido como pai da importação da lista (#119) |
 | `domain/services/recordImportFile.ts` | ler CSV/JSON, campos importáveis, sugestão, conversão, linhas |
 | `domain/usecases/records/RunRecordImportUseCase.ts` | o laço de lotes da simulação e da execução, com progresso e parada |
 | `presentation/components/ui/RecordImportDialog/` | o diálogo; o botão mora em `DynamicRecordList` |

@@ -3,7 +3,7 @@ import { useScreenDefinitions } from '../../../stores/useScreenDefinitions';
 import { useRecords } from '../../../stores/useRecords';
 import { useRecordDemand } from '../../../stores/useRecordDemand';
 import { useWorkingContainer } from '../../../stores/useWorkingContainer';
-import { readMemberVisibility, VISIBILITY_ROOT_FIELD, visibilityRootOf } from '../../../domain/schema/memberVisibility';
+import { directContainerField, readMemberVisibility, VISIBILITY_ROOT_FIELD, visibilityRootOf } from '../../../domain/schema/memberVisibility';
 import { hideFieldInForm } from '../../../domain/schema/fieldVisibility';
 import { useTenant } from '../../../stores/useTenant';
 import { useAuthorization } from '../../../stores/useAuthorization';
@@ -207,10 +207,9 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   // a referência preenchida e oculta. Na cadeia (o lançamento do lote), a referência é o lote — o
   // seletor dele já vem estreitado pelo container.
   const { collection: containerCollection, selectedId: workingContainer, select: selectContainer } = useWorkingContainer();
-  const visibilityRoot = visibilityRootOf(readMemberVisibility(getDefinition(collection)?.memberVisibility));
-  const containerField = visibilityRoot && containerCollection && visibilityRoot.collection === containerCollection && !visibilityRoot.via
-    ? visibilityRoot.field
-    : null;
+  const visibility = readMemberVisibility(getDefinition(collection)?.memberVisibility);
+  const visibilityRoot = visibilityRootOf(visibility);
+  const containerField = directContainerField(visibility, containerCollection);
   // A chave da aba diz se o registro é novo antes de o detalhe existir — e o detalhe depende destes valores.
   const isNewTab = parseDynamicTabKey(tabKey)?.kind === 'new';
   const prefilledContainerField: string | null = isNewTab && workingContainer && containerField ? containerField : null;

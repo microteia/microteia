@@ -643,6 +643,8 @@ export const CORE_RECORDS: Record<string, string> = {
   'import.key.unmapped': 'Ligue {fields} — a chave primária desta tela. Sem ela nenhuma linha é localizada nem criada.',
   'import.parent.notice':
     'Cada linha fica vinculada ao registro aberto nesta aba. O vínculo não é coluna do arquivo: ele é preenchido na gravação de cada linha, e a linha que localizar um registro vinculado a outro é recusada.',
+  'import.container.notice':
+    'Cada linha fica vinculada a {container}, escolhido no topo. O vínculo não é coluna do arquivo: ele é preenchido na gravação de cada linha, e a linha que localizar um registro vinculado a outro é recusada. Para importar em vários de uma vez, escolha antes “{all}” no topo.',
   'import.option.decimal': 'Separador decimal',
   'import.option.decimal-point': 'Ponto (1,234.56)',
   'import.option.decimal-comma': 'Vírgula (1.234,56)',
