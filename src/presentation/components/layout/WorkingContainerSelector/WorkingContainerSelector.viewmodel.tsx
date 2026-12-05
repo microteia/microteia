@@ -15,7 +15,10 @@ const ALL = '';
 export interface WorkingContainerSelectorViewModel {
   /** O escritório declarou uma tela de container — sem ela, o seletor não aparece. */
   visible: boolean;
+  /** O título da tela de container: vai no tooltip do ícone, que é o que a barra mostra no lugar dele (#116). */
   label: string;
+  /** O ícone que a tela de container declara — o mesmo da barra lateral. */
+  icon: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
@@ -88,6 +91,7 @@ export const useWorkingContainerSelectorViewModel = (): WorkingContainerSelector
   return {
     visible: collection !== null,
     label: containerScreen ? label(containerScreen.titleSingular) : '',
+    icon: containerScreen?.icon ?? '',
     options,
     value: selectedId ?? ALL,
     onChange,

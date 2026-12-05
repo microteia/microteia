@@ -6,9 +6,9 @@ export const S = {
     align-items: center;
     gap: ${({ theme }) => theme.spacing.xs};
   `,
-  Label: styled.span`
-    color: ${({ theme }) => theme.colors.textSecondary};
-    font-size: ${({ theme }) => theme.fontSizes.sm};
-    white-space: nowrap;
+  Icon: styled.span`
+    display: inline-flex;
+    align-items: center;
+    color: ${({ theme }) => theme.colors.primary};
   `,
 };
