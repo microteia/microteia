@@ -20,6 +20,10 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.311.0] — 2026-12-05
+
+- feat(records): import from a list under the working container links every row to the selected container — a screen that inherits straight from the container screen, opened from the menu with a container picked, offers Import locked to that record as the parent tab does: the link field leaves the mapping and the server writes the container on each row, refusing a row whose key finds a record of another container; with "All of mine" the link stays a column; RecordListViewModel.recordImport reaches extension lists too, with containerTitle (#119)
+
 #### [9.310.0] — 2026-12-05
 
 - feat(workflow): the upsert step can be told to only update — a record it cannot find fails the step instead of being created, so an id read from an empty or stale reference no longer creates an orphan or resurrects a deleted record (#102)
