@@ -20,6 +20,17 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.310.0] — 2026-12-05
+
+- feat(workflow): the upsert step can be told to only update — a record it cannot find fails the step instead of being created, so an id read from an empty or stale reference no longer creates an orphan or resurrects a deleted record (#102)
+- feat(authoring): an effect updates the record the transition's record points at — update-record gains through, a path of declared single references, and becomes steps of the transition's own flow, before the state is written, skipped when the reference is empty and with an upsert that only updates (#102)
+- feat(authoring): build_plugin writes dist/ and a changed extension cannot keep its version — the MCP tool writes dist/<id>.json like the build command, build refuses to overwrite it with a changed package of the same version or with a lower version unless --same-version / sameVersion is given, check and validate_plugin warn in advance and about a VERSIONS.md that lags behind or a version below the installed one, and the MCP server sends the definition of done as instructions (#115)
+- feat(workspace): the working-container selector shows the container screen's icon instead of its title — the top bar no longer prints the screen's singular title as loose text before the select; the icon the screen already declares, the one the sidebar shows, takes its place, with the title as its tooltip and accessible name (#116)
+- fix(reports): a record cell says what its group says — an option stored by key shows its label and a reference the scan did not hydrate shows the referenced record's title, in the drill-down detail, the plain list and the screen CSV, instead of the raw key or id (#114)
+- fix(reports): the records behind a figure are listed by name — every line of the drill-down detail starts with the record's title, the title field of the source screen, with or without declared columns, so a one-level summary that only counts no longer repeats the clicked group instead of the records; it reads nothing the report did not already read (#114)
+- fix(ui): a confirmation dialog's default buttons follow the interface language — ConfirmModal read 'Cancelar' and 'Confirmar' from literals, so every caller that omitted the labels showed Portuguese in any language; they now come from the core.ui catalog, with the new action.confirm key in English and pt-BR (#117)
+- fix(ui): a currency field follows the organization's language and currency — CurrencyInput no longer shows the fixed placeholder 'R$ 0,00': its value and default placeholder come from the locale in effect, as in lists and reports, and typed digits are read in the currency's smallest unit, so a currency without cents (CLP, PYG) no longer turns 1234 into 12.34; parseCurrencyDigits takes an optional currency (#118)
+
 #### [9.309.0] — 2026-12-04
 
 - feat(records): in a record of another container, the reference pickers offer that record's root and its child tabs list its children — the store narrows a query or a search to the open record's root only when the working container leaves it out, so lists and Cmd+K keep following the working container (#75)
