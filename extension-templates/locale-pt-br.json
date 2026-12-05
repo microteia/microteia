@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.271.0",
+    "version": "1.272.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -470,6 +470,7 @@
             "action.cancel": "Cancelar",
             "action.delete": "Excluir",
             "action.close": "Fechar",
+            "action.confirm": "Confirmar",
             "select.placeholder": "Selecione...",
             "theme.microteia": "Tema Microteia",
             "theme.dark": "Tema Escuro",

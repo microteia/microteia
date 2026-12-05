@@ -3,6 +3,7 @@ export const CORE_UI: Record<string, string> = {
   'action.cancel': 'Cancelar',
   'action.delete': 'Excluir',
   'action.close': 'Fechar',
+  'action.confirm': 'Confirmar',
   'select.placeholder': 'Selecione...',
 
   'theme.microteia': 'Tema Microteia',

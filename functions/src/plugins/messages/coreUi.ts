@@ -10,6 +10,7 @@ export const CORE_UI_MESSAGES: Record<string, string> = {
   'action.cancel': 'Cancel',
   'action.delete': 'Delete',
   'action.close': 'Close',
+  'action.confirm': 'Confirm',
   'select.placeholder': 'Select…',
 
   'theme.microteia': 'Microteia Theme',

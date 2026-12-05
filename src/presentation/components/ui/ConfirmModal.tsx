@@ -2,6 +2,7 @@ import React from 'react';
 import styled from 'styled-components';
 import { RiAlertLine, RiInformationLine } from 'react-icons/ri';
 import { Button } from './Button';
+import { useT } from '../../shared/i18n/useT';
 
 type ConfirmVariant = 'danger' | 'default';
 
@@ -99,8 +100,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   isOpen,
   title,
   message,
-  confirmLabel = 'Confirmar',
-  cancelLabel = 'Cancelar',
+  confirmLabel,
+  cancelLabel,
   variant = 'default',
   loading = false,
   inputValue,
@@ -109,6 +110,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const t = useT('core.ui');
   if (!isOpen) return null;
 
   return (
@@ -131,7 +133,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         )}
         <Actions>
           <Button variant="secondary" onClick={onCancel} disabled={loading}>
-            {cancelLabel}
+            {cancelLabel ?? t('action.cancel')}
           </Button>
           <Button
             variant={variant === 'danger' ? 'danger' : 'primary'}
@@ -139,7 +141,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             $isLoading={loading}
             disabled={loading}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('action.confirm')}
           </Button>
         </Actions>
       </Box>
