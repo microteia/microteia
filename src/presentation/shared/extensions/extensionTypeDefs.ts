@@ -1524,8 +1524,12 @@ const FORMAT_MODULE_DEFS = `declare module '@microteia/format' {
    */
   export function formatCurrency(value: number, currency?: string): string;
 
-  /** Converts a currency string to a number (cents). */
-  export function parseCurrencyDigits(value: string): number;
+  /**
+   * Converts the digits typed into a currency input into the amount they stand for, read from the
+   * right in the currency's smallest unit (cents for USD or BRL, whole units for CLP). Without
+   * 'currency', uses the locale's default, the same one 'formatCurrency' shows.
+   */
+  export function parseCurrencyDigits(value: string, currency?: string): number;
 
   /** Converts a Date to the ISO string an input[type=date] expects (YYYY-MM-DD). */
   export function toDateInputValue(date: Date): string;

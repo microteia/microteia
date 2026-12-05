@@ -35,6 +35,7 @@ export {
 export {
   compareTextFor,
   currencyForLocale,
+  currencyFractionDigits,
   formatDateFor,
   formatDateTimeFor,
   formatLongDateFor,

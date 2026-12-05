@@ -33,7 +33,8 @@ vi.mock('../../../shared/useRecordRootPickers', () => ({ useRecordRootPickers: (
 const opener = () => null;
 vi.mock('../../../shared/useReferenceOpener', () => ({ useReferenceOpener: () => opener }));
 const resolveLabel = (value: string | null | undefined) => value ?? '';
-vi.mock('../../../shared/i18n/useT', () => ({ useLabel: () => resolveLabel, useT: () => resolveLabel }));
+const localeFormat = { formatMoney: (value: number | null | undefined) => (value == null ? '' : String(value)), currency: 'USD' };
+vi.mock('../../../shared/i18n/useT', () => ({ useLabel: () => resolveLabel, useT: () => resolveLabel, useLocaleFormat: () => localeFormat }));
 const effects = { runFieldChangeEffects: vi.fn(), isFieldLoading: () => false };
 vi.mock('./useFieldChangeEffects', () => ({ useFieldChangeEffects: () => effects }));
 const notification = { notify: vi.fn() };

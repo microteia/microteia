@@ -1,6 +1,6 @@
 import { onlyDigits } from '../domain/schema/fieldRules';
 import { ambientLocale } from '../domain/schema/i18n/localeGate';
-import { currencyForLocale, formatDateFor, formatMoneyFor } from '../domain/schema/i18n/localeFormat';
+import { currencyForLocale, currencyFractionDigits, formatDateFor, formatMoneyFor } from '../domain/schema/i18n/localeFormat';
 import { dayInTimeZone } from '../domain/schema/i18n/timeZone';
 import { ambientInstant, ambientTimeZone } from '../domain/schema/clockGate';
 
@@ -31,13 +31,16 @@ export const formatCurrency = (value: number | null | undefined, currency?: stri
 };
 
 /**
- * Converte os dígitos digitados por último em um input de moeda (interpretados
- * como centavos, da direita para a esquerda) no valor numérico correspondente.
+ * Converte os dígitos digitados num input de moeda no valor que eles representam, lidos da direita
+ * para a esquerda na menor unidade da moeda — centavos no real e no dólar, a unidade inteira no peso
+ * chileno. A moeda é a mesma que `formatCurrency` exibe: sem ela, a do idioma corrente. O parâmetro é
+ * opcional para não quebrar extensão que já chama com um argumento só.
  */
-export const parseCurrencyDigits = (raw: string): number | null => {
+export const parseCurrencyDigits = (raw: string, currency?: string): number | null => {
   const digits = onlyDigits(raw);
   if (digits.length === 0) return null;
-  return Number(digits) / 100;
+  const locale = ambientLocale();
+  return Number(digits) / 10 ** currencyFractionDigits(locale, currency ?? currencyForLocale(locale));
 };
 
 /**

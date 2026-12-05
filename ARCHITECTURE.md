@@ -261,13 +261,14 @@ a saída certa não era mudar a lista — era a TELA declarar `auditActions`, qu
 Quando algo do kernel parecer precisar do nome de uma dessas coleções, a pergunta é qual capacidade
 declarativa está faltando.
 
-### Componente CurrencyInput — máscara monetária PT-BR
+### Componente CurrencyInput — máscara monetária no idioma do escritório
 
-`presentation/components/ui/CurrencyInput.tsx` é um componente reutilizável para campos de valor monetário (usado nos campos "Valor inicial", "Valor mensal" e "Valor total" de `Contract`; disponível para reuso em `Financial` e futuras entidades).
+`presentation/components/ui/CurrencyInput.tsx` é o controle de todo campo `currency` — do formulário padrão (`FieldControl`), do portal e das extensões (`@microteia/ui`).
 
 - Props: `value: number | null`, `onChange: (value: number | null) => void`, `placeholder?`, `disabled?`, `id?`.
-- Totalmente controlado, sem estado interno: a cada tecla extrai os dígitos do input e os interpreta como centavos (mesmo padrão de apps bancários — digita-se da direita para a esquerda). O texto exibido é sempre `formatCurrencyBRL(value)`.
-- Helpers em `utils/formatters.ts`: `formatCurrencyBRL(value)` (`Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })`) e `parseCurrencyDigits(raw)`.
+- Totalmente controlado, sem estado interno: a cada tecla extrai os dígitos do input e os lê na **menor unidade da moeda** (digita-se da direita para a esquerda, como em app bancário) — centavos no real e no dólar, a unidade inteira numa moeda sem casas decimais (CLP, PYG), segundo `currencyFractionDigits`.
+- Moeda e formato vêm do idioma corrente (`useLocaleFormat()` → `currencyForLocale`), os mesmos das listas e dos relatórios. O placeholder padrão é o zero formatado — nunca um `R$ 0,00` fixo, que fazia o mesmo escritório ver `R$` no formulário e `$` no relatório (#118).
+- Helpers em `utils/formatters.ts`: `formatCurrency(value, currency?)` (`formatCurrencyBRL` é o nome antigo, mantido para as extensões, e já segue o idioma) e `parseCurrencyDigits(raw, currency?)`.
 - Reutiliza o styled-component `Input` de `ui/Input.tsx` — nenhum CSS duplicado.
 
 ### Componente DateInput — campo de data padrão

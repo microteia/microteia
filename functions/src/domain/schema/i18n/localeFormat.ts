@@ -104,6 +104,25 @@ export const formatMoneyFor = (
 };
 
 /**
+ * Quantas casas decimais a moeda tem — 2 no real e no dólar, 0 no peso chileno e no guarani. Quem
+ * digita um valor dígito a dígito precisa disso para saber de onde a vírgula entra: dividir sempre
+ * por 100 fazia "1234" virar 12,34 numa moeda sem centavos, exibido como "$12". Moeda que o `Intl`
+ * não conhece cai em 2, a escala de quase todas.
+ */
+export const currencyFractionDigits = (locale: LocaleCode, currency: string): number => {
+  const resolved = safeLocale(locale);
+  try {
+    const formatter = memo(
+      `number:${resolved}:${JSON.stringify({ style: 'currency', currency })}`,
+      () => new Intl.NumberFormat(resolved, { style: 'currency', currency }),
+    );
+    return formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+};
+
+/**
  * Ordenação de texto pelo idioma. `localeCompare` sem idioma usa o do AMBIENTE DE EXECUÇÃO — no
  * servidor, quase sempre `en-US`, o que já hoje ordena "Ávila" depois de "Zuza" numa listagem
  * brasileira. Passar o idioma explicitamente é a correção.
