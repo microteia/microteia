@@ -118,6 +118,25 @@ describe('a consulta da listagem', () => {
     expect(plan({ hasDeclaredOrder: true })).toBeNull();
   });
 
+  it('a tela com ordem própria leva ao servidor a igualdade do filtro, sem ordenar: a ordem é refeita em memória (#122)', () => {
+    expect(plan({ hasDeclaredOrder: true, tokenMap: { status: ['open'] } })).toEqual({
+      collection: 'cases',
+      limit: RECORD_LIST_FILTER_WINDOW,
+      anyOf: [],
+      allOf: [{ field: 'status', op: '==', value: 'open' }],
+      range: null,
+      orderBy: null,
+    });
+    expect(plan({ hasDeclaredOrder: true, tokenMap: { tag: ['t1'] } })?.allOf).toEqual([{ field: 'tagIds', op: 'array-contains-any', value: ['t1'] }]);
+    expect(plan({ hasDeclaredOrder: true, tokenMap: { urgent: ['true'] }, pageLimit: 600 })?.limit).toBe(600);
+  });
+
+  it('a tela com ordem própria fica na janela com o filtro que o servidor não sabe fazer — a data pagina pela data, não pela ordem dela', () => {
+    expect(plan({ hasDeclaredOrder: true, tokenMap: { filedAt: ['2026-01-01'] } })).toBeNull();
+    expect(plan({ hasDeclaredOrder: true, tokenMap: { urgent: ['false'] } })).toBeNull();
+    expect(plan({ hasDeclaredOrder: true, paginate: false, tokenMap: { status: ['open'] } })).toBeNull();
+  });
+
   it('na aba do pai, o filtro escolhido vai junto com o vínculo, e a janela cresce com a rolagem', () => {
     const spec = plan({ parent: { fieldKeys: ['lawyer'], recordId: 'p1' }, tokenMap: { status: ['open'] }, pageLimit: 600 });
     expect(spec?.anyOf).toEqual([{ field: 'lawyer', op: '==', value: 'p1' }]);

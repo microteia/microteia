@@ -330,7 +330,8 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
   /**
    * A consulta da listagem (`planRecordListQuery`): sem filtro, os mais recentes, de página em página;
    * com filtro, uma igualdade no servidor e o resto em memória; na aba do pai, só os filhos dele. A tela
-   * que declara a própria ordem continua na janela da coleção, que é o que a ordem dela precisa.
+   * que declara a própria ordem continua na janela da coleção, que é o que a ordem dela precisa — salvo
+   * quando há uma igualdade para o servidor, que não ordena e por isso serve a ordem refeita aqui (#122).
    *
    * A página volta a uma quando o recorte muda: a chave dele vai junto com o tamanho, e um tamanho de
    * outro recorte não vale para este.
@@ -366,9 +367,13 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
   // A lista em ordem própria fica na janela da coleção, que não rola para trás: cheia, a ordem é a dos
   // mais recentes cadastrados, e só a busca — que vai ao servidor — alcança os anteriores.
   const orderedWindowFull = !querySpec && !!recordOrder && sourceRecords.length >= RECORD_WINDOW_DEFAULT;
+  // O filtro que fica na janela (o que o servidor não sabe fazer) diz que olhou só ela: sem isso, o
+  // vazio entre os 500 mais recentes se lia como vazio na coleção (#122).
   const windowNotice = (filtersActive || !!parent) && hasMore
     ? t(filtersActive ? 'list.filter.window' : 'list.window', { count: listQuery.records.length })
-    : orderedWindowFull ? t('list.order.window', { count: sourceRecords.length }) : null;
+    : orderedWindowFull
+      ? t(filtersActive ? 'list.order.filter.window' : 'list.order.window', { count: sourceRecords.length })
+      : null;
 
   const loadMore = useCallback(() => {
     setPage({ signature: filterSignature, limit: pageLimit + RECORD_LIST_PAGE_SIZE });

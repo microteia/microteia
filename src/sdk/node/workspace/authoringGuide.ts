@@ -964,8 +964,10 @@ Six doors reach the rest (kernel \`^${SERVER_RECORDS_API_SINCE_KERNEL}\`):
 - \`useEntityList(sourceId, { paginate: true })\` — the list fetches ${RECORD_LIST_PAGE_SIZE} at a time and the next ${RECORD_LIST_PAGE_SIZE} when
   \`loadMoreRef\` scrolls into view (\`RecordListSurface\` places it), and the person's filter goes to the
   server. \`records\` is then only what was fetched — do not count or look up by id in it. Show
-  \`windowNotice\` under the list. Ignored with \`sortRecords\` or a screen \`listOrder\`: the list stays on the
-  window, and \`windowNotice\` then says when the window is full.
+  \`windowNotice\` under the list. With \`sortRecords\` or a screen \`listOrder\` the list does not page: a
+  filter the server can answer (an option, a reference, a tag, a ticked checkbox) still goes to the server
+  and its results are ordered in memory; any other filter, and no filter at all, stay on the window, and
+  \`windowNotice\` then says when the window is full — also when nothing in it matches.
 - \`useRecordsByIds(collection, ids)\` — the records a card points at, by id, fetched when missing.
 - \`useRecordCounts(collection, groups)\` — a dashboard number counted on the server, one group of
   conditions per number.
@@ -2629,7 +2631,9 @@ so the list never reshuffles between reads.
 The order is applied in memory, never by the database: a query on the parent link ordered by another
 field would need a composite index per screen. The child tab already reads up to the parent's records in a
 window; the screen's own list, with an order declared, stops loading more as the person scrolls and orders
-the most recently created records in that window — the search still reaches older ones. In the portal, a
+the most recently created records in that window — the search still reaches older ones, and so does a
+filter on an option, a reference, a tag or a ticked checkbox, which is asked of the whole collection and
+ordered in memory. Any other filter looks only at the window, and the list says so. In the portal, a
 key on a field the screen does not expose (or \`createdAt\`) is dropped before it reaches the guest.
 
 An order written in code — \`useEntityList({ sortRecords })\` — wins over the declared one. \`check\`

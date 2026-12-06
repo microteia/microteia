@@ -66,7 +66,10 @@ export interface EntityListViewProps {
    * página seguinte quando ela entra na tela. Ausente, a lista acaba onde acaba.
    */
   loadMoreRef?: React.RefObject<HTMLDivElement | null>;
-  /** O aviso sob a lista — o de que o filtro mostra só os primeiros que atendem. */
+  /**
+   * O aviso sob a lista — o de que o filtro mostra só os primeiros que atendem. Vale também com a lista
+   * VAZIA, e a marca do fim junto: "nada entre os trazidos" não é "nada" (#122).
+   */
   footerNotice?: string | null;
 }
 
@@ -131,20 +134,22 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
       <S.Content $embedded={embedded}>
         {isLoading ? (
           <S.SpinnerWrap><Spinner /></S.SpinnerWrap>
-        ) : isEmpty ? (
-          <S.EmptyState>
-            <S.EmptyIcon>{emptyIcon}</S.EmptyIcon>
-            <S.EmptyTitle>{emptyTitle}</S.EmptyTitle>
-            {canCreate && (
-              <Button onClick={onNew} variant="secondary">
-                {addIcon}
-                {emptyActionLabel}
-              </Button>
-            )}
-          </S.EmptyState>
         ) : (
           <>
-            <S.Grid $layout={layout} $minWidth={cardMinWidth}>{children}</S.Grid>
+            {isEmpty ? (
+              <S.EmptyState>
+                <S.EmptyIcon>{emptyIcon}</S.EmptyIcon>
+                <S.EmptyTitle>{emptyTitle}</S.EmptyTitle>
+                {canCreate && (
+                  <Button onClick={onNew} variant="secondary">
+                    {addIcon}
+                    {emptyActionLabel}
+                  </Button>
+                )}
+              </S.EmptyState>
+            ) : (
+              <S.Grid $layout={layout} $minWidth={cardMinWidth}>{children}</S.Grid>
+            )}
             {footerNotice && (
               <S.Footer>
                 <InfoBanner message={footerNotice} variant="info" />

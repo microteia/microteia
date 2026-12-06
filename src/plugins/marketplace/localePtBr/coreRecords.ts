@@ -225,6 +225,7 @@ export const CORE_RECORDS: Record<string, string> = {
   'list.filter.window': 'Mostrando os primeiros {count} registros que atendem ao filtro. Role para carregar mais.',
   'list.window': 'Mostrando os primeiros {count} registros. Role para carregar mais.',
   'list.order.window': 'Mostrando os {count} registros cadastrados mais recentemente, na ordem desta tela. Use a busca para encontrar os anteriores.',
+  'list.order.filter.window': 'O filtro foi aplicado só aos {count} registros cadastrados mais recentemente. Registros mais antigos que o atendem podem não aparecer.',
   'field.file.extensions': 'Extensões permitidas',
   'field.file.extensions.placeholder': 'png, jpg, pdf',
   'field.file.extensions.hint': 'Separe por vírgulas. Vazio aceita qualquer extensão.',

@@ -300,6 +300,32 @@ describe('useRecordListViewModel — ordem declarada pela tela', () => {
     expect(dias[0]).toBe(28);
     expect(dias.at(-1)).toBe(1);
   });
+
+  it('na listagem própria com ordem declarada, o filtro por opção vai ao servidor e volta na ordem da tela (#122)', () => {
+    state.definition = comVencimento([{ path: 'dueDate', dir: 'asc' }]);
+    doPai();
+    const { result } = listar(source({ paginate: true }));
+    act(() => result.current.setFilterTokens([{ key: 'status', values: ['Pendente'] }]));
+
+    expect(watchQueryStub).toHaveBeenLastCalledWith(expect.objectContaining({
+      allOf: [{ field: 'status', op: '==', value: 'Pendente' }],
+      orderBy: null,
+    }));
+    const dias = result.current.records.map((r) => (r.dueDate as Date).getDate());
+    expect(dias).toEqual([...dias].sort((x, y) => x - y));
+  });
+
+  it('o filtro que fica na janela cheia da ordem declarada diz que olhou só ela — também sem nenhum resultado (#122)', () => {
+    const base = comVencimento([{ path: 'dueDate', dir: 'desc' }]);
+    state.definition = { ...base, fields: base.fields.map((f) => (f.key === 'dueDate' ? { ...f, filterable: true } : f)) } as ScreenDefinition;
+    state.records = Array.from({ length: 500 }, (_, index) => record(`r${index}`, 'Recurso', 'Pendente', 1 + (index % 28)));
+    const { result } = listar(source({ paginate: true }));
+    act(() => result.current.setFilterTokens([{ key: 'dueDate', values: ['2030-01-01'] }]));
+
+    expect(watchQueryStub).not.toHaveBeenCalled();
+    expect(result.current.filteredRecords).toEqual([]);
+    expect(result.current.windowNotice).toBe('core.records/list.order.filter.window');
+  });
 });
 
 /**

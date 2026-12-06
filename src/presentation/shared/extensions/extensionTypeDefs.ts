@@ -1224,8 +1224,9 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
     loadMoreRef: { current: HTMLDivElement | null };
     /**
      * options.paginate with a filter: the sentence saying the list shows only the first records that
-     * match, ordered among themselves, and that scrolling loads more. null otherwise. Show it under the
-     * list; RecordListSurface does.
+     * match, ordered among themselves, and that scrolling loads more; in a list with its own order, the
+     * one saying the list (or the filter) looked only at the newest records. null otherwise. Show it
+     * under the list, also when the list is empty; RecordListSurface does.
      */
     windowNotice: string | null;
     filterTokens: FilterToken[];
@@ -1327,8 +1328,9 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
      * view, and a filter the person picks goes to the server (one equality there, the rest checked on
      * what comes back; a date-only range pages by that date). records then holds only what has been
      * fetched - do not count or look up by id in it. Without it, the list keeps the newest 500 and
-     * filters in memory, as always. Ignored together with sortRecords or a screen listOrder: a list in
-     * its own order needs the whole window to be in that order.
+     * filters in memory, as always. With sortRecords or a screen listOrder the list does not page, but
+     * a filter on an option, a reference, a tag or a ticked checkbox still goes to the server and its
+     * results are ordered in memory; any other filter stays on the newest 500.
      */
     paginate?: boolean;
     /**

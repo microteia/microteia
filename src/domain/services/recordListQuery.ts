@@ -134,8 +134,8 @@ const firstServerClause = (fields: readonly FieldDefinition[], tokenMap: Record<
 
 /**
  * Qual consulta a listagem faz. `null` quando ela deve ficar na janela da coleção, como sempre foi:
- * a lista que não pagina e a tela que declara a própria ordem (paginar por cadastro mostraria a página
- * errada de uma agenda). A aba de filhos consulta só os filhos do pai em qualquer caso: continua sendo
+ * a lista que não pagina e a tela que declara a própria ordem sem um filtro que o servidor saiba fazer
+ * (paginar por cadastro, ou pela data filtrada, mostraria a página errada de uma agenda). A aba de filhos consulta só os filhos do pai em qualquer caso: continua sendo
  * a lista inteira daquele pai, agora sem o teto da janela da coleção inteira.
  *
  * Com filtro, UMA igualdade vai ao servidor e o resto é conferido em memória sobre o que volta — a
@@ -177,13 +177,18 @@ export const planRecordListQuery = (input: RecordListFilterInput): RecordQuerySp
     return windowed(anyOf, combinable && userClause ? [userClause] : []);
   }
 
-  if (hasDeclaredOrder || !paginate) return null;
+  if (!paginate) return null;
+
+  // A igualdade vai ao servidor também na tela de ordem própria: a consulta filtrada não ordena, e a
+  // ordem já é refeita em memória — como na aba do pai. Na janela da coleção, um filtro por um valor
+  // fora dos 500 mais recentes respondia "nenhum registro" com centenas deles gravados (#122).
+  if (userClause) return windowed([], [userClause]);
+
+  if (hasDeclaredOrder) return null;
 
   if (active.length === 0) {
     return { collection, limit: pageLimit, anyOf: [], allOf: [], range: null, orderBy: { field: 'createdAt', dir: 'desc' } };
   }
-
-  if (userClause) return windowed([], [userClause]);
 
   const dateFilters = fields.filter((field) => field.filterable && field.type === 'date'
     && (valuesOf(tokenMap, field.key).length > 0 || valuesOf(tokenMap, `${field.key}${FILTER_RANGE_TO_SUFFIX}`).length > 0));
