@@ -6,6 +6,7 @@ import { makeUpdateTenantMemberLimitUseCase } from '../../../../domain/usecases/
 import { makeUpdateTenantUseCase } from '../../../../domain/usecases/tenants/UpdateTenantUseCase';
 import { makeCreateOrganizationUseCase } from '../../../../domain/usecases/tenants/CreateOrganizationUseCase';
 import {
+  makeDeleteOrganizationUseCase,
   makeGetTenantMembersUseCase,
   makeSetOrganizationSuspendedUseCase,
   makeTransferTenantOwnershipUseCase,
@@ -71,6 +72,15 @@ export interface OfficesTabViewModel {
   requestStatusChange: (tenantId: string) => void;
   cancelStatusChange: () => void;
   confirmStatusChange: () => void;
+  /** Marcado para exclusão (#121): sem ação nenhuma até sumir da lista. */
+  isDeleting: (tenant: Tenant) => boolean;
+  /** O escritório que está para ser excluído; `null` = confirmação fechada. */
+  deleteTarget: Tenant | null;
+  deleteConfirmName: string;
+  setDeleteConfirmName: (name: string) => void;
+  requestDelete: (tenantId: string) => void;
+  cancelDelete: () => void;
+  confirmDelete: () => void;
 }
 
 /** O valor do seletor para "sem plano" — `SearchSelect` não distingue `null` de "nada escolhido". */
@@ -100,6 +110,11 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
   const getMembersUseCase = useMemo(() => makeGetTenantMembersUseCase(tenantRepository), [tenantRepository]);
   const transferOwnershipUseCase = useMemo(() => makeTransferTenantOwnershipUseCase(tenantRepository), [tenantRepository]);
   const setSuspendedUseCase = useMemo(() => makeSetOrganizationSuspendedUseCase(tenantRepository), [tenantRepository]);
+  const deleteOrganizationUseCase = useMemo(() => makeDeleteOrganizationUseCase(tenantRepository), [tenantRepository]);
+
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [deleteRunning, setDeleteRunning] = useState(false);
 
   const [statusTargetId, setStatusTargetId] = useState<string | null>(null);
   const [statusChanging, setStatusChanging] = useState(false);
@@ -356,6 +371,36 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
 
   const searchTerm = tokenMap['search']?.[0] ?? '';
 
+  const deleteTarget = useMemo(
+    () => tenants.find((tenant) => tenant.id === deleteTargetId) ?? null,
+    [tenants, deleteTargetId],
+  );
+
+  const requestDelete = useCallback((tenantId: string) => {
+    setDeleteConfirmName('');
+    setDeleteTargetId(tenantId);
+  }, []);
+
+  const cancelDelete = useCallback(() => setDeleteTargetId(null), []);
+
+  // O servidor confere o nome; aqui ele só segura o clique até alguém ter digitado alguma coisa.
+  const confirmDelete = useCallback(() => {
+    if (!deleteTarget || deleteRunning || deleteConfirmName.trim() === '') return;
+    const tenantId = deleteTarget.id;
+    setDeleteRunning(true);
+    deleteOrganizationUseCase.execute(tenantId, deleteConfirmName)
+      .then(() => {
+        setTenants((prev) => prev.map((tenant) => (tenant.id === tenantId ? { ...tenant, deleting: true } : tenant)));
+        notify(tt('organization.delete.started'), 'success');
+        setDeleteTargetId(null);
+      })
+      .catch((cause: unknown) => notify(label(
+        cause instanceof Error && cause.message.startsWith('@') ? cause.message : '@core.tenant/organization.delete.failed',
+        errorParamsOf(cause),
+      ), 'error'))
+      .finally(() => setDeleteRunning(false));
+  }, [deleteTarget, deleteRunning, deleteConfirmName, deleteOrganizationUseCase, notify, tt, label]);
+
   return {
     loading,
     error,
@@ -407,5 +452,12 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
     requestStatusChange: setStatusTargetId,
     cancelStatusChange: () => setStatusTargetId(null),
     confirmStatusChange,
+    isDeleting: (tenant) => tenant.deleting === true,
+    deleteTarget,
+    deleteConfirmName,
+    setDeleteConfirmName,
+    requestDelete,
+    cancelDelete,
+    confirmDelete,
   };
 };

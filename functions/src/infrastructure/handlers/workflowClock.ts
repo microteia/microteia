@@ -17,6 +17,7 @@ import { getDb } from '../firebase/initFirebase';
 import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
 import { sweepStaleAggregateClaims } from '../../domain/services/recomputeAggregates';
 import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry, runRetriedEvent } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -70,6 +71,8 @@ export const syncWorkflowClock = onDocumentWritten(
     if (!isClockedDefinition(before) && !isClockedDefinition(written)) return;
 
     const { tenantId, definitionId } = event.params;
+
+    if (await isOrganizationGone(tenantId)) return;
     try {
       // A entrega atrasada acerta o relógio pela definição de AGORA, não pela foto do evento (#109).
       const after = isLateDelivery(event.time)
@@ -92,6 +95,7 @@ export const versionWorkflowDefinition = onDocumentWritten(
   { document: 'tenants/{tenantId}/workflow_definitions/{definitionId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, definitionId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runRetriedEvent('workflow-version', `${tenantId}/${definitionId}`, event.time, () => versionWorkflowOnWrite(
       tenantId,
       definitionId,
@@ -112,6 +116,7 @@ export const versionScript = onDocumentWritten(
   { document: 'tenants/{tenantId}/scripts/{scriptId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, scriptId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runRetriedEvent('script-version', `${tenantId}/${scriptId}`, event.time, () => versionArtifactOnWrite(
       tenantId,
       scriptId,

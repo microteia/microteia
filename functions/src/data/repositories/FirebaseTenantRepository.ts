@@ -5,7 +5,7 @@ import type { Tenant } from '../../domain/entities/Tenant';
 import { alreadyExists, failedPrecondition, notFound } from '../../domain/errors/DomainError';
 import { ARTIFACT_PREFIX_SETTING } from '../../domain/schema/plugin/artifactPrefix';
 import { ACCESS_UPGRADES } from '../../domain/schema/access';
-import { organizationStatusOf } from '../../domain/schema/organizationStatus';
+import { ORGANIZATION_DELETING_FIELD, organizationDeletingOf, organizationStatusOf } from '../../domain/schema/organizationStatus';
 import { MEMBER_ACCOUNT_DISABLED_FIELD } from '../../domain/schema/accountStatus';
 
 /** O teto de escritas de um lote do Firestore. */
@@ -72,6 +72,7 @@ export class FirebaseTenantRepository implements ITenantRepository {
         memberCount: data.memberCount ?? 0,
         accessUpgrades: Array.isArray(data.accessUpgrades) ? (data.accessUpgrades as string[]) : [],
         status: organizationStatusOf(data),
+        ...(organizationDeletingOf(data) ? { deleting: true } : {}),
         createdAt: data.createdAt?.toDate() ?? new Date(),
         updatedAt: data.updatedAt?.toDate() ?? new Date(),
       };
@@ -171,6 +172,7 @@ export class FirebaseTenantRepository implements ITenantRepository {
     const changed = await this.db.runTransaction(async (tx) => {
       const snap = await tx.get(tenantRef);
       if (!snap.exists) throw notFound('@core.workspace/tenant.not-found');
+      if (!suspended && organizationDeletingOf(snap.data())) throw failedPrecondition('@core.tenant/organization.delete.in-progress');
       if ((organizationStatusOf(snap.data()) === 'suspended') === suspended) return false;
       tx.update(tenantRef, suspended
         ? { status: 'suspended', suspendedAt: FieldValue.serverTimestamp(), suspendedBy: actorId, updatedAt: FieldValue.serverTimestamp() }
@@ -188,6 +190,30 @@ export class FirebaseTenantRepository implements ITenantRepository {
       await batch.commit();
     }
     return true;
+  }
+
+  async markDeleting(tenantId: string, actorId: string): Promise<boolean> {
+    const tenantRef = this.db.collection('tenants').doc(tenantId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(tenantRef);
+      if (!snap.exists) throw notFound('@core.workspace/tenant.not-found');
+      if (organizationDeletingOf(snap.data())) return false;
+      if (organizationStatusOf(snap.data()) !== 'suspended') throw failedPrecondition('@core.tenant/organization.delete.not-suspended');
+      tx.update(tenantRef, {
+        [ORGANIZATION_DELETING_FIELD]: true,
+        deletingAt: FieldValue.serverTimestamp(),
+        deletingBy: actorId,
+      });
+      return true;
+    });
+  }
+
+  async listDeleting(): Promise<Array<{ tenantId: string; deletingAt: number | null }>> {
+    const snap = await this.db.collection('tenants').where(ORGANIZATION_DELETING_FIELD, '==', true).get();
+    return snap.docs.map((doc) => {
+      const at = doc.get('deletingAt') as { toMillis?: () => number } | undefined;
+      return { tenantId: doc.id, deletingAt: typeof at?.toMillis === 'function' ? at.toMillis() : null };
+    });
   }
 
   async removeMember(tenantId: string, userId: string, removedBy: string): Promise<void> {

@@ -16,7 +16,8 @@ export const auditTenantDeleted = onDocumentDeleted(
     await runRetriedEvent('audit', tenantId, event.time, async () => {
       const data = (event.data?.data() as Record<string, unknown>) ?? {};
       const tenantName = (data.name as string | undefined) || tenantId;
-      const actorUid = (data.ownerId as string | undefined) || '';
+      // Quem pediu a exclusão (#121) é o autor; o dono só sobra para o escritório apagado por fora dela.
+      const actorUid = (data.deletingBy as string | undefined) || (data.ownerId as string | undefined) || '';
       const actor = await getDI().getUserProfileLookupService().resolveActor(actorUid);
 
       const auditText = buildTenantDeletedText(actor.name, tenantName);

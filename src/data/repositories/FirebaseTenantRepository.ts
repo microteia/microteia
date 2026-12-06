@@ -11,7 +11,7 @@ import {
   Timestamp,
   serverTimestamp,
 } from 'firebase/firestore';
-import { MEMBER_SUSPENDED_FIELD, organizationStatusOf } from '../../domain/schema/organizationStatus';
+import { MEMBER_SUSPENDED_FIELD, organizationDeletingOf, organizationStatusOf } from '../../domain/schema/organizationStatus';
 import { httpsCallable, FunctionsError } from 'firebase/functions';
 import { db, functions, storage } from '../../infrastructure/firebase/config';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
@@ -38,6 +38,7 @@ const mapTenant = (id: string, d: Record<string, unknown>): Tenant => ({
   memberCount: (d.memberCount as number | undefined) ?? 0,
   accessUpgrades: Array.isArray(d.accessUpgrades) ? (d.accessUpgrades as string[]) : [],
   status: organizationStatusOf(d),
+  ...(organizationDeletingOf(d) ? { deleting: true } : {}),
   createdAt: toDate(d.createdAt),
   updatedAt: toDate(d.updatedAt),
 });
@@ -189,6 +190,11 @@ export class FirebaseTenantRepository implements ITenantRepository {
       (snap) => onChange(snap.exists() && snap.data()[MEMBER_SUSPENDED_FIELD] === true),
       onError,
     );
+  }
+
+  async deleteOrganization(tenantId: string, confirmName: string): Promise<void> {
+    const call = httpsCallable<{ tenantId: string; confirmName: string }, { started: boolean }>(functions, 'deleteOrganization');
+    await call({ tenantId, confirmName });
   }
 
   async transferOwnership(tenantId: string, newOwnerId: string): Promise<void> {

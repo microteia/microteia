@@ -3,6 +3,7 @@ import { RETRIED_EVENT_OPTIONS } from '../shared/retriedEvent';
 import { getDI } from '../../di/container';
 import { RECORD_DOCUMENT_HASH_FIELD, recordDocumentFileToHash } from '../../../domain/services/recordDocumentHash';
 import { publishChildRecordEvent } from './publishChildRecordEvent';
+import { isOrganizationGone } from '../../organization/organizationSuspension';
 
 /**
  * Carimba o SHA-256 do arquivo anexado pelo navegador e publica `<prefixo do pai>_document.saved` e
@@ -19,6 +20,7 @@ export const onDocumentChange = onDocumentWritten(
   },
   async (event) => {
     const { tenantId, parent, parentId, childId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     const after = event.data?.after;
     const storagePath = recordDocumentFileToHash(
       { tenantId, parent, parentId },

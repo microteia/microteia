@@ -111,6 +111,8 @@ export interface Tenant {
   accessUpgrades?: string[];
   /** Ausente = ativo. Só o servidor grava (#121); ver `organizationStatusOf`. */
   status?: OrganizationStatus;
+  /** Marcado para exclusão (#121): some da lista quando a varredura terminar. */
+  deleting?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

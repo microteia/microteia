@@ -47,6 +47,14 @@ export const makeSetOrganizationSuspendedUseCase = (repo: ITenantRepository): Se
   execute: (tenantId, suspended) => repo.setSuspended(tenantId, suspended),
 });
 
+export type DeleteOrganizationUseCase = {
+  execute: (tenantId: string, confirmName: string) => Promise<void>;
+};
+
+export const makeDeleteOrganizationUseCase = (repo: ITenantRepository): DeleteOrganizationUseCase => ({
+  execute: (tenantId, confirmName) => repo.deleteOrganization(tenantId, confirmName),
+});
+
 export const makeGetTenantMembersUseCase = (repo: ITenantRepository): GetTenantMembersUseCase => ({
   execute: (tenantId) => repo.getMembers(tenantId),
 });

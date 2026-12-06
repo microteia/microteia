@@ -7,6 +7,7 @@ import { reconcileAggregateBackfills, runAggregateBackfillRound } from '../../do
 import { reconcileRollupBackfills } from '../../domain/services/rollupBackfill';
 import { isOfficeMember } from './shared/requirePermission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -26,6 +27,7 @@ export const reconcileAggregatesOnScreenChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runSchemaChangeReconciler('aggregate-backfill', tenantId, event.time, () => reconcileAggregateBackfills(tenantId, getDI().getAggregateBackfillDeps()));
   },
 );
@@ -46,6 +48,7 @@ export const runAggregateBackfill = onDocumentWritten(
     if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
 
     const { tenantId, table } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runAggregateBackfillRound(tenantId, table, getDI().getAggregateBackfillDeps());
   },
 );

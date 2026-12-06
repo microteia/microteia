@@ -8,6 +8,7 @@ import type { AuditAction } from '../../domain/entities/AuditLog';
 import { isAggregateBackfillWriteFresh } from '../../domain/services/aggregateBackfill';
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
 import { isRecordSeedWrite } from '../../domain/schema/screenSeed';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -26,6 +27,7 @@ export const auditFlatEntityChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
 
     await runRetriedEvent('audit', `${tenantId}/${collection}/${docId}`, event.time, async () => {
       const config = await resolveFlatEntityConfig(getDI().getScreenDefinitionCache(), tenantId, collection);

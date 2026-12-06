@@ -285,6 +285,38 @@ O navegador: `TenantStore` prefere um escritório ativo e não carrega membros d
 `organizationSuspended` (do escritório, ou ao vivo pelo documento de membro) põe a entrada
 (`TenantEntryGate`) no modo `organization-suspended`, que explica e oferece os outros escritórios.
 
+### Escritório excluído — `deleteOrganization` e `sweepDeletedOrganizations` (#121)
+
+Só o `SYSTEM` exclui, só um escritório já SUSPENSO, e com o nome dele digitado na confirmação. A callable
+não apaga nada: ela grava `deleting: true`, `deletingAt` e `deletingBy`. As regras vetam os três a todo
+cliente, e reativar um escritório marcado é recusado. Quem apaga é a varredura agendada
+(`sweepDeletedOrganizations`, a cada 5 min), e só depois de `ORGANIZATION_DELETION_GRACE_MS` (3 min) desde a
+marca. A espera passa do cache de 60 s de `organizationSuspension.ts`, e assim toda instância do servidor já
+leu a marca quando o primeiro documento some.
+
+**O que a varredura apaga** (`FirebaseOrganizationEraser`), numa ordem que pode parar no meio e recomeçar:
+
+1. o escritório sai de `users/{uid}.tenantIds` de cada membro;
+2. os documentos-raiz com o id dele: `auditRetention`, `memberMfaPolicies` e `portalInviteRates`, e o
+   escritório sai dos `portalInvites`;
+3. o prefixo `tenants/{id}/` no Storage;
+4. cada subcoleção (`recursiveDelete`) e, por último, o próprio escritório. As caixas de e-mail, a agenda
+   do relógio, os acessos de agente e os convidados do portal moram nessa árvore.
+
+Ficam a auditoria raiz (`auditLogs`) e o arquivo dela no bucket. É ali que mora o registro do que aconteceu.
+
+**Nenhum gatilho por documento age durante a exclusão.** Todo gatilho de `tenants/{tenantId}/…` pergunta
+antes `isOrganizationGone(tenantId)`: o escritório marcado, ou que já não existe. Sem isso, cada documento
+apagado dispararia auditoria, rollup, busca, projeção do portal e automação, e alguns recriariam documentos
+dentro do escritório apagado. Quem cobra a pergunta de um gatilho novo é `deletionGuards.test.ts`. A
+exceção declarada é `extensionStats`, que desconta a instalação fora do escritório. A auditoria raiz que
+chega depois também não publica evento (`publishWorkflowEventOnAuditLog`). O escritório que não existe
+conta como excluído, e isso é seguro porque ele nasce numa escrita só, junto com `settings/tenant`: nenhum
+documento dele chega antes dele.
+
+A única auditoria é a CRITICAL de `auditTenantDeleted`, com quem marcou (`deletingBy`) como autor, e não
+mais o dono.
+
 ### Conta desativada — `setUserDisabled` (#121)
 
 O `SYSTEM` desativa e reativa uma conta em Gestão de Acessos › Usuários. Desativar não apaga nada, e

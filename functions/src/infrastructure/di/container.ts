@@ -1,5 +1,5 @@
 import { isOrganizationSuspended } from '../organization/organizationSuspension';
-import { getDb } from '../firebase/initFirebase';
+import { getBucket, getDb } from '../firebase/initFirebase';
 import { getAuth } from 'firebase-admin/auth';
 import { FirebasePortalAccountService, FirebasePortalInviteQuota, FirebasePortalRepository } from '../../data/repositories/FirebasePortalRepository';
 import { makePortalAccessAudit, makePortalSignInAudit } from '../portal/portalAccessAudit';
@@ -306,6 +306,11 @@ import type { SetOrganizationSuspendedUseCase } from '../../domain/usecases/SetO
 import { makeSetUserDisabledUseCase } from '../../domain/usecases/SetUserDisabledUseCase';
 import type { SetUserDisabledUseCase } from '../../domain/usecases/SetUserDisabledUseCase';
 import { FirebaseAccountSignInSwitch } from '../../data/services/FirebaseAccountSignInSwitch';
+import { makeDeleteOrganizationUseCase } from '../../domain/usecases/DeleteOrganizationUseCase';
+import type { DeleteOrganizationUseCase } from '../../domain/usecases/DeleteOrganizationUseCase';
+import { makeSweepDeletedOrganizationsUseCase } from '../../domain/usecases/SweepDeletedOrganizationsUseCase';
+import type { SweepDeletedOrganizationsUseCase } from '../../domain/usecases/SweepDeletedOrganizationsUseCase';
+import { FirebaseOrganizationEraser } from '../../data/services/FirebaseOrganizationEraser';
 import { SafeHttpClient } from '../http/SafeHttpClient';
 import { FirestoreHttpCredentialRepository } from '../../data/repositories/FirestoreHttpCredentialRepository';
 import { FirestoreHttpDispatchRepository } from '../../data/repositories/FirestoreHttpDispatchRepository';
@@ -1015,6 +1020,18 @@ class DIContainer {
       tenants: this.getTenantRepository(),
       users: this.getUserRepository(),
       audit: this.getCreateAuditLogUseCase(),
+    });
+  }
+
+  getDeleteOrganizationUseCase(): DeleteOrganizationUseCase {
+    return makeDeleteOrganizationUseCase({ tenants: this.getTenantRepository(), users: this.getUserRepository() });
+  }
+
+  getSweepDeletedOrganizationsUseCase(): SweepDeletedOrganizationsUseCase {
+    return makeSweepDeletedOrganizationsUseCase({
+      tenants: this.getTenantRepository(),
+      eraser: new FirebaseOrganizationEraser(getDb(), getBucket()),
+      log: (message) => console.error(message),
     });
   }
 

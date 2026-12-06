@@ -5,6 +5,7 @@ import { ledgerIgnoresWrite, updateRollupsForRecordChange } from '../../domain/s
 import { reconcileRollupBackfills, runRollupBackfillRound } from '../../domain/services/rollupBackfill';
 import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -29,6 +30,7 @@ export const updateRollupsOnRecordChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION, retry: true },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (!getWorkflowEventPrefix(collection)) return;
     if (isTooOld(event.time, MAX_LEDGER_EVENT_AGE_MS)) {
       console.error(`[rollup] Entrega de ${tenantId}/${collection}/${docId} abandonada depois de ${MAX_LEDGER_EVENT_AGE_MS / 60_000} min de falhas.`);
@@ -51,6 +53,7 @@ export const reconcileRollupsOnScreenChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runSchemaChangeReconciler('rollup-backfill', tenantId, event.time, () => reconcileRollupBackfills(tenantId, getDI().getRollupBackfillDeps()));
   },
 );
@@ -68,6 +71,7 @@ export const runRollupBackfill = onDocumentWritten(
     if (isTooOld(event.time, MAX_BACKFILL_EVENT_AGE_MS)) return;
 
     const { tenantId, collection } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runRollupBackfillRound(tenantId, collection, getDI().getRollupBackfillDeps());
   },
 );

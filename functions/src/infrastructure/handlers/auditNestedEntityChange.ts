@@ -7,6 +7,7 @@ import { RETRIED_EVENT_OPTIONS, RETRY_WINDOW_EXPIRED, eventOutputId, runRetriedE
 import { nestedAuditActor } from '../../domain/services/nestedAuditActor';
 import { RECORD_DOCUMENT_LINK_STAMPS } from '../../domain/services/recordDocumentLinks';
 import type { AuditAction } from '../../domain/entities/AuditLog';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 /**
  * Escuta escritas em `tenants/{tenantId}/{parent}/{parentId}/{sub}/{docId}` — cobre as notas e os
@@ -17,6 +18,7 @@ export const auditNestedEntityChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{parent}/{parentId}/{sub}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, parent, parentId, sub, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     const collectionLabel = `${parent}/${parentId}/${sub}`;
     await runRetriedEvent('audit', `${tenantId}/${collectionLabel}/${docId}`, event.time, async () => {
       const config = await resolveNestedEntityConfig(getDI().getScreenDefinitionCache(), tenantId, parent, sub);

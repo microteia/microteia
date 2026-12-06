@@ -35,6 +35,7 @@ export { removeTenantMember } from './infrastructure/handlers/removeTenantMember
 export { transferOrganizationOwnership } from './infrastructure/handlers/transferOrganizationOwnership';
 export { setOrganizationSuspended } from './infrastructure/handlers/setOrganizationSuspended';
 export { setUserDisabled } from './infrastructure/handlers/setUserDisabled';
+export { deleteOrganization, sweepDeletedOrganizations } from './infrastructure/handlers/deleteOrganization';
 export { onUserCreated } from './infrastructure/handlers/onUserCreated';
 export {
   invitePortalUser,

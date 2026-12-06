@@ -28,6 +28,7 @@ const NOT_RETRIED: Record<string, string> = {
   runWorkflowClock: 'scheduled: the next tick finds the entries still due',
   pollMailboxes: 'scheduled: the next tick fetches what was not read',
   exportAuditArchive: 'scheduled: the next tick exports the days still pending',
+  sweepDeletedOrganizations: 'scheduled: the next tick erases what is still there',
 };
 
 const eventFunctions = Object.entries(kernelFunctions as Record<string, unknown>)

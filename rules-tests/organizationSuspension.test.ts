@@ -59,6 +59,7 @@ describe('escritório suspenso — Firestore', () => {
   it('o SYSTEM continua entrando, e ninguém no navegador muda a situação — nem ele', async () => {
     await assertSucceeds(getDocs(collection(asUser(env, 'sys'), `tenants/${TENANT}/members`)));
     await assertFails(updateDoc(doc(asUser(env, 'sys'), `tenants/${TENANT}`), { status: 'active' }));
+    await assertFails(updateDoc(doc(asUser(env, 'sys'), `tenants/${TENANT}`), { deleting: true }));
     await assertFails(updateDoc(doc(asUser(env, 'sys'), `tenants/${TENANT}/members/ana`), { suspended: false }));
   });
 

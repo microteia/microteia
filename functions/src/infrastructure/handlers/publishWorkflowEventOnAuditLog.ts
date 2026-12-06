@@ -8,6 +8,7 @@ import {
   isAuditEventEligible,
 } from '../../domain/schema/workflowAuditTrigger';
 import { RETRIED_EVENT_OPTIONS, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 /**
  * Publica `audit.recorded` para cada log da Auditoria que uma pessoa causou. Fica FORA do
@@ -32,6 +33,9 @@ export const publishWorkflowEventOnAuditLog = onDocumentCreated(
     const data = event.data?.data() as Record<string, unknown> | undefined;
     if (!data || !isAuditEventEligible(data)) return;
     const tenantId = data.tenantId as string;
+    // A auditoria do escritório excluído (#121) — a CRITICAL da exclusão inclusive — não publica evento:
+    // ele recriaria `workflow_events` dentro de um escritório que não existe mais.
+    if (await isOrganizationGone(tenantId)) return;
 
     await runRetriedEvent('workflow', `${tenantId}/auditLogs/${logId}`, event.time, async () => {
       const listening = await getDI()

@@ -7,6 +7,7 @@ import { ensurePortalProjectionRevision } from '../portal/portalProjectionRevisi
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
 import { getDb } from '../firebase/initFirebase';
 import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -24,6 +25,7 @@ export const projectPortalRecord = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (RESERVED_COLLECTIONS.has(collection)) return;
     const after = event.data?.after;
     const written = after?.exists ? (after.data() as Record<string, unknown>) : null;
@@ -60,6 +62,7 @@ export const projectPortalDocument = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{recordId}/documents/{documentId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, recordId, documentId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (RESERVED_COLLECTIONS.has(collection)) return;
     try {
       const after = event.data?.after;
@@ -83,6 +86,7 @@ export const refreshPortalAudience = onDocumentWritten(
   { document: 'tenants/{tenantId}/portalUsers/{userId}', ...RETRIED_EVENT_OPTIONS, timeoutSeconds: 540 },
   async (event) => {
     const { tenantId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     const before = new Set(asStrings(event.data?.before?.get('subjectKeys')));
     const after = new Set(asStrings(event.data?.after?.get('subjectKeys')));
     const changed = [...before, ...after].filter((key) => before.has(key) !== after.has(key));
@@ -169,6 +173,7 @@ export const reprojectPortalOnScreenChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, screenId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     // Refazer abre a passada de novo, sobre as telas lidas na hora: a reentrega não projeta nada velho.
     if (isTooOldToRetry(event.time)) return;
     const before = event.data?.before?.exists ? (event.data.before.data() as Record<string, unknown>) : undefined;
@@ -206,6 +211,7 @@ export const runPortalReprojection = onDocumentWritten(
     if (!event.data?.after.exists) return;
     if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
     const { tenantId, collection } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await getDI().getRunPortalReprojectionRoundUseCase().execute(tenantId, collection);
   },
 );

@@ -18,3 +18,20 @@ export const organizationStatusOf = (data: unknown): OrganizationStatus =>
 
 /** O campo do documento de membro que carrega a suspensão materializada. */
 export const MEMBER_SUSPENDED_FIELD = 'suspended';
+
+/**
+ * O escritório está sendo EXCLUÍDO (#121): a callable `deleteOrganization` marca, com `deletingAt` e
+ * `deletingBy`, e a varredura `sweepDeletedOrganizations` apaga. Só um escritório suspenso recebe a marca,
+ * e ela não se desfaz — reativar é recusado.
+ */
+export const ORGANIZATION_DELETING_FIELD = 'deleting';
+
+export const organizationDeletingOf = (data: unknown): boolean =>
+  data !== null && typeof data === 'object' && (data as Record<string, unknown>)[ORGANIZATION_DELETING_FIELD] === true;
+
+/**
+ * Quanto a varredura espera depois da marca antes de apagar o primeiro documento. Precisa passar do cache
+ * de 60 s com que o servidor lê a situação do escritório: antes disso, uma instância que ainda não viu a
+ * marca deixaria passar o gatilho de um documento apagado.
+ */
+export const ORGANIZATION_DELETION_GRACE_MS = 3 * 60_000;

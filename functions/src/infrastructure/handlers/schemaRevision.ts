@@ -2,6 +2,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDb } from '../firebase/initFirebase';
 import { SCHEMA_CACHE_TTL_MS, SCHEMA_REVISION_FIELD, schemaRevisionPath } from '../../data/services/schemaRevision';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 /**
  * Passado o TTL do cache, toda instância já relê a tela por conta própria: refazer o carimbo depois
@@ -17,6 +18,7 @@ const MAX_EVENT_AGE_MS = SCHEMA_CACHE_TTL_MS;
  */
 const stamp = async (event: { time: string; params: { tenantId: string } }): Promise<void> => {
   if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
+  if (await isOrganizationGone(event.params.tenantId)) return;
   await getDb().doc(schemaRevisionPath(event.params.tenantId)).set(
     { [SCHEMA_REVISION_FIELD]: FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() },
     { merge: true },

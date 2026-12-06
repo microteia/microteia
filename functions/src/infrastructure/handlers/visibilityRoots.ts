@@ -3,6 +3,7 @@ import { getDI } from '../di/container';
 import { VISIBILITY_ROOT_JOBS_COLLECTION } from '../../domain/schema/memberVisibility';
 import { reconcileVisibilityRoots, runVisibilityRootRound } from '../../domain/services/visibilityRootBackfill';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -18,6 +19,7 @@ export const reconcileVisibilityRootsOnScreenChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runSchemaChangeReconciler('visibility-root', tenantId, event.time, () => reconcileVisibilityRoots(tenantId, getDI().getVisibilityRootDeps()));
   },
 );
@@ -41,6 +43,7 @@ export const runVisibilityRootJob = onDocumentWritten(
     if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
     const round = (after.data() as { round?: unknown }).round;
     const { tenantId, jobId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runVisibilityRootRound(tenantId, jobId, typeof round === 'number' ? round : 0, getDI().getVisibilityRootDeps());
   },
 );

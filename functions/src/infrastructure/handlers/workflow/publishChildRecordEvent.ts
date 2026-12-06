@@ -8,6 +8,7 @@ import { childRecordEvent } from '../../../domain/services/childRecordEvent';
 import type { ChildRecordKind } from '../../../domain/schema/eventCatalog';
 import { resolveEntity } from '../../../domain/schema/screenEntity';
 import { eventOutputId, runRetriedEvent } from '../shared/retriedEvent';
+import { isOrganizationGone } from '../../organization/organizationSuspension';
 
 type ChildWriteEvent = FirestoreEvent<
   Change<DocumentSnapshot> | undefined,
@@ -31,6 +32,7 @@ export const publishChildRecordEvent = async (
   stamped?: Record<string, unknown>,
 ): Promise<void> => {
   const { tenantId, parent, parentId, childId } = event.params;
+  if (await isOrganizationGone(tenantId)) return;
   const convention = getWorkflowEventPrefix(parent);
   if (!convention || convention === 'lookup') return;
 

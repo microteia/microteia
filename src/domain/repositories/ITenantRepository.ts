@@ -38,6 +38,8 @@ export interface ITenantRepository {
   transferOwnership(tenantId: string, newOwnerId: string): Promise<void>;
   /** Só o administrador global: suspende ou reativa o escritório (#121). */
   setSuspended(tenantId: string, suspended: boolean): Promise<void>;
+  /** Só o administrador global, só o escritório suspenso, com o nome digitado: marca para exclusão (#121). */
+  deleteOrganization(tenantId: string, confirmName: string): Promise<void>;
   /**
    * A suspensão do escritório como ela chega a ESTA pessoa, ao vivo — materializada no próprio documento
    * de membro, que as regras liberam mesmo suspenso. É o que troca a tela aberta pelo aviso no instante.

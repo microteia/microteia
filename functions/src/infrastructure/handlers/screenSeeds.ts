@@ -2,6 +2,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { getDI } from '../di/container';
 import { declaredScreenSeeds } from '../../domain/schema/screenSeed';
 import { runScreenSeedPass } from '../../domain/services/screenSeeds';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -32,6 +33,7 @@ export const seedExtensionRecords = onDocumentWritten(
     if (declaredScreenSeeds(after.data()?.package).length === 0) return;
 
     const { tenantId, pluginId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runScreenSeedPass(tenantId, pluginId, getDI().getScreenSeedDeps());
   },
 );

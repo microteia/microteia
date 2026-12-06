@@ -12,6 +12,7 @@ import { getWorkflowEventPrefix } from '../../domain/services/workflowEventEntit
 import { isOfficeMember } from './shared/requirePermission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -26,6 +27,7 @@ export const reconcileRecordKeysOnScreenChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runSchemaChangeReconciler('record-key-adoption', tenantId, event.time, () => reconcileRecordKeyAdoptions(tenantId, getDI().getRecordKeyAdoptionDeps()));
   },
 );
@@ -43,6 +45,7 @@ export const runRecordKeyAdoption = onDocumentWritten(
     if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
 
     const { tenantId, collection } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runRecordKeyAdoptionRound(tenantId, collection, getDI().getRecordKeyAdoptionDeps());
   },
 );
@@ -56,6 +59,7 @@ export const recheckRecordKeysOnEntityChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (!getWorkflowEventPrefix(collection)) return;
 
     try {

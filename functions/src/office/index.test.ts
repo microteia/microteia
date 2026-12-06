@@ -40,7 +40,8 @@ vi.mock('../infrastructure/di/container', () => ({
       getUserRole: async (userId: string) => roleByUser[userId] ?? 'USER',
     }),
     getTenantRepository: () => ({
-      getById: async (tenantId: string) => (ownerByTenant[tenantId] ? { ownerId: ownerByTenant[tenantId] } : null),
+      // Todo escritório do teste existe: o que não existe conta como excluído (#121) e fecha a porta.
+      getById: async (tenantId: string) => ({ ownerId: ownerByTenant[tenantId] ?? '' }),
     }),
   }),
 }));

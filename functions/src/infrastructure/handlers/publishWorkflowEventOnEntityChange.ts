@@ -8,6 +8,7 @@ import { isAggregateBackfillWriteFresh } from '../../domain/services/aggregateBa
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
 import { isRecordSeedWrite } from '../../domain/schema/screenSeed';
 import { RETRIED_EVENT_OPTIONS, eventOutputId, runRetriedEvent } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 /**
  * Publica eventos de entidades com o payload cru do documento:
@@ -26,6 +27,7 @@ export const publishWorkflowEventOnEntityChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (collection === 'screenDefinitions') {
       getDI().getScreenDefinitionCache().invalidate(tenantId);
     }

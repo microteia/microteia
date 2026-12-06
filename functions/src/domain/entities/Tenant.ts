@@ -18,6 +18,8 @@ export interface Tenant {
   accessUpgrades?: string[];
   /** Ausente = ativo (#121). Ver `organizationStatusOf`. */
   status?: OrganizationStatus;
+  /** Marcado para exclusão (#121) — a varredura apaga depois de `ORGANIZATION_DELETION_GRACE_MS`. */
+  deleting?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

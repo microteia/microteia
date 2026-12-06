@@ -316,11 +316,13 @@ service cloud.firestore {
       // mesma transação que o novo dono é membro, e escrito à mão o curinga iria para quem não é.
       // status/suspendedAt/suspendedBy também só pelo servidor (callable setOrganizationSuspended, #121):
       // suspender é materializar a suspensão em cada membro e registrar na Auditoria, e uma escrita à mão
-      // mudaria o escritório sem nenhuma das duas.
+      // mudaria o escritório sem nenhuma das duas. deleting/deletingAt/deletingBy idem (deleteOrganization):
+      // a marca cala os gatilhos e chama a varredura que apaga tudo, e desmarcá-la à mão deixaria a
+      // exclusão pela metade.
       allow update: if (isSystemAdmin()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accessUpgrades', 'ownerId', 'status', 'suspendedAt', 'suspendedBy']))
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accessUpgrades', 'ownerId', 'status', 'suspendedAt', 'suspendedBy', 'deleting', 'deletingAt', 'deletingBy']))
         || (can(tenantId, 'tenant.update')
-            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberCount', 'memberLimit', 'ownerId', 'plan', 'accessUpgrades', 'status', 'suspendedAt', 'suspendedBy']));
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberCount', 'memberLimit', 'ownerId', 'plan', 'accessUpgrades', 'status', 'suspendedAt', 'suspendedBy', 'deleting', 'deletingAt', 'deletingBy']));
       // Tenant é criado pela Cloud Function onUserCreated (Admin SDK, trigger de Auth)
       // junto com o bootstrap do usuário — nunca pelo client.
       allow create: if false;

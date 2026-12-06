@@ -114,6 +114,19 @@ export const OfficesTabView: React.FC = () => {
         variant={vm.reactivating ? 'default' : 'danger'}
       />
 
+      <ConfirmModal
+        isOpen={!!vm.deleteTarget}
+        onConfirm={vm.confirmDelete}
+        onCancel={vm.cancelDelete}
+        title={tt('organization.delete.title')}
+        message={tt('organization.delete.message', { name: vm.deleteTarget?.name ?? '' })}
+        confirmLabel={tt('organization.delete')}
+        variant="danger"
+        inputValue={vm.deleteConfirmName}
+        inputPlaceholder={tt('organization.delete.placeholder')}
+        onInputChange={vm.setDeleteConfirmName}
+      />
+
       {vm.loading ? (
         <S.EmptyState>
           <Spinner size={32} />
@@ -193,19 +206,30 @@ export const OfficesTabView: React.FC = () => {
                     </S.LimitCell>
                   </S.Td>
                   <S.Td>
-                    <S.StatusCell>
-                      <Badge color={vm.isSuspended(tenant) ? theme.colors.danger : theme.colors.success}>
-                        {tt(vm.isSuspended(tenant) ? 'organization.status.suspended' : 'organization.status.active')}
-                      </Badge>
-                      <Button type="button" size="sm" variant="ghost" onClick={() => vm.requestStatusChange(tenant.id)}>
-                        {tt(vm.isSuspended(tenant) ? 'organization.reactivate' : 'organization.suspend')}
-                      </Button>
-                    </S.StatusCell>
+                    {vm.isDeleting(tenant) ? (
+                      <Badge color={theme.colors.danger}>{tt('organization.status.deleting')}</Badge>
+                    ) : (
+                      <S.StatusCell>
+                        <Badge color={vm.isSuspended(tenant) ? theme.colors.danger : theme.colors.success}>
+                          {tt(vm.isSuspended(tenant) ? 'organization.status.suspended' : 'organization.status.active')}
+                        </Badge>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => vm.requestStatusChange(tenant.id)}>
+                          {tt(vm.isSuspended(tenant) ? 'organization.reactivate' : 'organization.suspend')}
+                        </Button>
+                        {vm.isSuspended(tenant) && (
+                          <Button type="button" size="sm" variant="ghost" onClick={() => vm.requestDelete(tenant.id)}>
+                            {tt('organization.delete')}
+                          </Button>
+                        )}
+                      </S.StatusCell>
+                    )}
                   </S.Td>
                   <S.Td>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => vm.openTransfer(tenant.id)}>
-                      {tt('member.transfer.title')}
-                    </Button>
+                    {!vm.isDeleting(tenant) && (
+                      <Button type="button" size="sm" variant="ghost" onClick={() => vm.openTransfer(tenant.id)}>
+                        {tt('member.transfer.title')}
+                      </Button>
+                    )}
                   </S.Td>
                 </S.Tr>
               ))}

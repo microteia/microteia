@@ -6,6 +6,7 @@ import {
   recomputeAggregatesForChildChange,
 } from '../../domain/services/recomputeAggregates';
 import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 /**
  * Mantém os campos agregados do PAI em dia quando um registro FILHO muda.
@@ -34,6 +35,7 @@ export const recomputeAggregatesOnEntityChange = onDocumentWritten(
   },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (!getWorkflowEventPrefix(collection)) return;
     if (Date.now() - new Date(event.time).getTime() > AGGREGATE_EVENT_MAX_AGE_MS) {
       console.error(

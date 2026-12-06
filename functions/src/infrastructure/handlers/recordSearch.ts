@@ -17,6 +17,7 @@ import { searchVisibleRecordIds } from '../../domain/services/recordSearchQuery'
 import { collectionPermissionId } from '../../domain/schema/access/permission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -35,6 +36,7 @@ export const deriveRecordSearchOnEntityChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/{collection}/{docId}', ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     if (RESERVED_COLLECTIONS.has(collection)) return;
     const before = event.data?.before;
     const after = event.data?.after;
@@ -120,6 +122,7 @@ export const runRecordSearchJob = onDocumentWritten(
     if (Date.now() - new Date(event.time).getTime() > MAX_EVENT_AGE_MS) return;
     const round = (after.data() as { round?: unknown }).round;
     const { tenantId, jobId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runRecordSearchRound(tenantId, jobId, typeof round === 'number' ? round : 0, getDI().getRecordSearchDeps());
   },
 );
@@ -133,6 +136,7 @@ export const reconcileRecordSearchOnScreenChange = onDocumentWritten(
   { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', ...SCHEMA_CHANGE_TRIGGER_OPTIONS },
   async (event) => {
     const { tenantId } = event.params;
+    if (await isOrganizationGone(tenantId)) return;
     await runSchemaChangeReconciler('record-search', tenantId, event.time, () => reconcileRecordSearchForTenant(tenantId, getDI().getRecordSearchDeps()));
   },
 );

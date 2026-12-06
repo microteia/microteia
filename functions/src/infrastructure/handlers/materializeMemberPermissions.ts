@@ -7,6 +7,7 @@ import { organizationStatusOf } from '../../domain/schema/organizationStatus';
 import { defaultExtensionsOnboardingOf } from '../../domain/schema/plugin/defaultExtensions';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { RETRIED_EVENT_OPTIONS, runRetriedEvent } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const REGION = 'southamerica-east1';
 
@@ -22,6 +23,8 @@ const sameList = (a: string[] | null, b: string[] | null): boolean =>
   a !== null && b !== null && a.length === b.length && a.every((value, index) => value === b[index]);
 
 const rebuild = async (tenantId: string, userIds?: string[]): Promise<void> => {
+  // O escritório em exclusão (#121) não recompõe nada: os membros estão sendo apagados com ele.
+  if (await isOrganizationGone(tenantId)) return;
   const di = getDI();
   di.getPermissionCatalogCache().invalidate(tenantId);
   await di.getMaterializeMemberPermissionsUseCase().execute({ tenantId, ...(userIds ? { userIds } : {}) });

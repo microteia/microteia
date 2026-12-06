@@ -38,4 +38,11 @@ export interface ITenantRepository {
    * `false` quando ele já estava assim — nada é gravado, e nada é auditado.
    */
   setSuspended(tenantId: string, suspended: boolean, actorId: string): Promise<boolean>;
+  /**
+   * Marca o escritório para exclusão (#121): `deleting`, `deletingAt`, `deletingBy`. Só o suspenso; o já
+   * marcado devolve `false`. Quem apaga é a varredura.
+   */
+  markDeleting(tenantId: string, actorId: string): Promise<boolean>;
+  /** Os escritórios marcados para exclusão, com a hora da marca (`null` enquanto o servidor não a carimbou). */
+  listDeleting(): Promise<Array<{ tenantId: string; deletingAt: number | null }>>;
 }
