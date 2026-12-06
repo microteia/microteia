@@ -38,4 +38,10 @@ describe('o documento do escritório', () => {
     await assertFails(updateDoc(tenant('sys'), { accessUpgrades: ['import-per-screen'] }));
     await assertSucceeds(updateDoc(tenant('sys'), { plan: 'starter' }));
   });
+
+  it('ninguém troca o dono pelo navegador, nem o SYSTEM — só a callable de transferência (#121)', async () => {
+    await assertFails(updateDoc(tenant('sys'), { ownerId: 'ana' }));
+    await assertFails(updateDoc(tenant('dono'), { ownerId: 'ana' }));
+    await assertFails(updateDoc(tenant('ana'), { ownerId: 'ana' }));
+  });
 });

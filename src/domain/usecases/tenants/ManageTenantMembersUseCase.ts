@@ -31,6 +31,14 @@ export const makeRemoveTenantMemberUseCase = (repo: ITenantRepository): RemoveTe
   execute: (tenantId, userId) => repo.removeMember(tenantId, userId),
 });
 
+export type TransferTenantOwnershipUseCase = {
+  execute: (tenantId: string, newOwnerId: string) => Promise<void>;
+};
+
+export const makeTransferTenantOwnershipUseCase = (repo: ITenantRepository): TransferTenantOwnershipUseCase => ({
+  execute: (tenantId, newOwnerId) => repo.transferOwnership(tenantId, newOwnerId),
+});
+
 export const makeGetTenantMembersUseCase = (repo: ITenantRepository): GetTenantMembersUseCase => ({
   execute: (tenantId) => repo.getMembers(tenantId),
 });

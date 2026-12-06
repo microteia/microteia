@@ -13,6 +13,7 @@ import { useT, useLocaleFormat } from '../../../shared/i18n/useT';
 
 export const OfficesTabView: React.FC = () => {
   const t = useT('core.admin');
+  const tt = useT('core.tenant');
   const { formatDate } = useLocaleFormat();
   const vm = useOfficesTabViewModel();
 
@@ -60,6 +61,42 @@ export const OfficesTabView: React.FC = () => {
         </Modal>
       )}
 
+      {vm.transferTenant && (
+        <Modal title={tt('member.transfer.title')} onClose={vm.closeTransfer}>
+          <S.CreateForm>
+            <S.CreateHint>{vm.transferTenant.name}</S.CreateHint>
+            {vm.transferLoading ? (
+              <Spinner size={24} />
+            ) : (
+              <>
+                <S.CreateHint>{tt('member.transfer.current-owner', { name: vm.transferOwnerName })}</S.CreateHint>
+                {vm.transferOptions.length === 0 ? (
+                  <S.CreateHint>{tt('member.transfer.no-candidates')}</S.CreateHint>
+                ) : (
+                  <InputGroup>
+                    <Label>{tt('member.transfer.new-owner')}</Label>
+                    <SearchSelect
+                      options={vm.transferOptions}
+                      value={vm.transferNewOwnerId}
+                      onChange={vm.setTransferNewOwnerId}
+                      placeholder={tt('member.transfer.new-owner.placeholder')}
+                    />
+                  </InputGroup>
+                )}
+                {vm.transferNewOwnerName !== '' && (
+                  <S.CreateHint>{tt('member.transfer.message', { name: vm.transferNewOwnerName })}</S.CreateHint>
+                )}
+              </>
+            )}
+            {vm.transferError && <ErrorMessage role="alert">{vm.transferError}</ErrorMessage>}
+            <S.CreateActions>
+              <Button type="button" variant="ghost" onClick={vm.closeTransfer}>{t('access.offices.create.cancel')}</Button>
+              <Button type="button" onClick={vm.submitTransfer} disabled={!vm.canTransfer}>{tt('member.transfer.confirm')}</Button>
+            </S.CreateActions>
+          </S.CreateForm>
+        </Modal>
+      )}
+
       {vm.loading ? (
         <S.EmptyState>
           <Spinner size={32} />
@@ -85,6 +122,7 @@ export const OfficesTabView: React.FC = () => {
                 <S.Th>{t('access.column.plan')}</S.Th>
                 <S.Th>{t('access.column.members')}</S.Th>
                 <S.Th>{t('access.column.member-limit')}</S.Th>
+                <S.Th>{tt('member.owner')}</S.Th>
               </tr>
             </S.Thead>
             <S.Tbody>
@@ -135,6 +173,11 @@ export const OfficesTabView: React.FC = () => {
                         </S.LimitHint>
                       )}
                     </S.LimitCell>
+                  </S.Td>
+                  <S.Td>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => vm.openTransfer(tenant.id)}>
+                      {tt('member.transfer.title')}
+                    </Button>
                   </S.Td>
                 </S.Tr>
               ))}

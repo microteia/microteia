@@ -2,7 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ITenantRepository, AddTenantMemberInput, CreateTenantInput } from '../../domain/repositories/ITenantRepository';
 import type { Tenant } from '../../domain/entities/Tenant';
-import { alreadyExists, notFound } from '../../domain/errors/DomainError';
+import { alreadyExists, failedPrecondition, notFound } from '../../domain/errors/DomainError';
 import { ARTIFACT_PREFIX_SETTING } from '../../domain/schema/plugin/artifactPrefix';
 import { ACCESS_UPGRADES } from '../../domain/schema/access';
 
@@ -131,6 +131,24 @@ export class FirebaseTenantRepository implements ITenantRepository {
     } catch {
       // Non-critical: mesmo comportamento do client atual (getTenantsForUser tem fallback via collectionGroup).
     }
+  }
+
+  /**
+   * Na mesma transação que confere o membro: sem ela, o novo dono poderia ser removido entre a
+   * conferência e a troca, e o escritório ficaria com um dono que não é membro.
+   */
+  async transferOwnership(tenantId: string, newOwnerId: string): Promise<{ previousOwnerId: string }> {
+    const tenantRef = this.db.collection('tenants').doc(tenantId);
+    const memberRef = tenantRef.collection('members').doc(newOwnerId);
+    return this.db.runTransaction(async (tx) => {
+      const [tenantSnap, memberSnap] = await Promise.all([tx.get(tenantRef), tx.get(memberRef)]);
+      if (!tenantSnap.exists) throw notFound('@core.workspace/tenant.not-found');
+      const previousOwnerId = (tenantSnap.data()?.ownerId as string | undefined) ?? '';
+      if (previousOwnerId === newOwnerId) throw failedPrecondition('@core.tenant/member.transfer.already-owner');
+      if (!memberSnap.exists) throw failedPrecondition('@core.tenant/member.transfer.not-member');
+      tx.update(tenantRef, { ownerId: newOwnerId, updatedAt: FieldValue.serverTimestamp() });
+      return { previousOwnerId };
+    });
   }
 
   async removeMember(tenantId: string, userId: string, removedBy: string): Promise<void> {

@@ -10,6 +10,7 @@ import {
   makeUpdateTenantMemberRolesUseCase,
   makeRemoveTenantMemberUseCase,
   makeGetTenantMembersUseCase,
+  makeTransferTenantOwnershipUseCase,
 } from '../domain/usecases/tenants/ManageTenantMembersUseCase';
 import { makeUpdateTenantUseCase } from '../domain/usecases/tenants/UpdateTenantUseCase';
 import { makeListPortalMembershipsUseCase } from '../domain/usecases/portal/PortalUseCases';
@@ -43,6 +44,7 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     updateRoles: makeUpdateTenantMemberRolesUseCase(tenantRepository),
     removeMember: makeRemoveTenantMemberUseCase(tenantRepository),
     getMembers: makeGetTenantMembersUseCase(tenantRepository),
+    transferOwnership: makeTransferTenantOwnershipUseCase(tenantRepository),
     portalMemberships: makeListPortalMembershipsUseCase(portalRepository),
   }), [tenantRepository, portalRepository]);
 
@@ -127,6 +129,15 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const refreshMembers = useCallback(async () => {
     if (currentTenant) await loadMembers(currentTenant.id);
   }, [currentTenant, loadMembers]);
+
+  const transferOwnership = useCallback(async (newOwnerId: string) => {
+    if (!currentTenant) return;
+    const tenantId = currentTenant.id;
+    await uc.transferOwnership.execute(tenantId, newOwnerId);
+    const owned = (tenant: Tenant): Tenant => (tenant.id === tenantId ? { ...tenant, ownerId: newOwnerId } : tenant);
+    setCurrentTenant((prev) => (prev ? owned(prev) : prev));
+    setAvailableTenants((prev) => prev.map(owned));
+  }, [currentTenant, uc.transferOwnership]);
 
   const completeSecondFactor = useCallback(async (token: string) => {
     await signInWithToken(token);
@@ -236,6 +247,7 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       updateMemberRoles,
       removeMember,
       refreshMembers,
+      transferOwnership,
     }}>
       {children}
     </TenantContext.Provider>

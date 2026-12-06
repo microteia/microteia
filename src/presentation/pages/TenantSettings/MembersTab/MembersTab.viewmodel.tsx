@@ -6,6 +6,7 @@ import { useDI } from '../../../../infrastructure/di/useDI';
 import { TenantMemberLimitReachedError } from '../../../../domain/errors';
 import type { TenantMember } from '../../../../domain/entities';
 import type { Role } from '../../../../domain/entities/Role';
+import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { useRoles } from '../../../../stores/useRoles';
 
 import { useT, useLabel } from '../../../shared/i18n/useT';
@@ -32,14 +33,21 @@ export interface MembersTabViewModel {
   handleRemoveMember: (member: TenantMember) => void;
   confirmRemoveMember: () => Promise<void>;
   cancelRemoveMember: () => void;
+  /** O dono e o administrador global passam o escritório a outro membro (#121). */
+  canTransferOwnership: boolean;
+  memberToMakeOwner: TenantMember | null;
+  isTransferringOwnership: boolean;
+  handleMakeOwner: (member: TenantMember) => void;
+  confirmMakeOwner: () => Promise<void>;
+  cancelMakeOwner: () => void;
 }
 
 export const useMembersTabViewModel = (): MembersTabViewModel => {
   const t = useT('core.tenant');
   const label = useLabel();
-  const { currentTenant, members, isLoading, addMember, updateMemberRoles, removeMember } = useTenant();
+  const { currentTenant, members, isLoading, addMember, updateMemberRoles, removeMember, transferOwnership } = useTenant();
   const { roles } = useRoles();
-  const { user } = useAuth();
+  const { user, userRole } = useAuth();
   const { notify } = useNotification();
   const { userRepository } = useDI();
 
@@ -47,6 +55,8 @@ export const useMembersTabViewModel = (): MembersTabViewModel => {
   const [addRoleIds, setAddRoleIds] = useState<string[]>([]);
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [memberToRemove, setMemberToRemove] = useState<TenantMember | null>(null);
+  const [memberToMakeOwner, setMemberToMakeOwner] = useState<TenantMember | null>(null);
+  const [isTransferringOwnership, setIsTransferringOwnership] = useState(false);
 
   const memberLimit = currentTenant?.memberLimit ?? null;
   const memberCount = members.length;
@@ -138,11 +148,34 @@ export const useMembersTabViewModel = (): MembersTabViewModel => {
 
   const cancelRemoveMember = useCallback(() => setMemberToRemove(null), []);
 
+  const handleMakeOwner = useCallback((member: TenantMember) => setMemberToMakeOwner(member), []);
+  const cancelMakeOwner = useCallback(() => setMemberToMakeOwner(null), []);
+
+  const confirmMakeOwner = useCallback(async () => {
+    if (!memberToMakeOwner || isTransferringOwnership) return;
+    setIsTransferringOwnership(true);
+    try {
+      await transferOwnership(memberToMakeOwner.userId);
+      notify(t('member.transferred'), 'success');
+    } catch (err) {
+      notify(
+        label(err instanceof Error && err.message.startsWith('@') ? err.message : '@core.tenant/member.transfer.failed', errorParamsOf(err)),
+        'error',
+      );
+    } finally {
+      setIsTransferringOwnership(false);
+      setMemberToMakeOwner(null);
+    }
+  }, [memberToMakeOwner, isTransferringOwnership, transferOwnership, notify, t, label]);
+
+  const tenantOwnerId = currentTenant?.ownerId ?? '';
+  const currentUserId = user?.id ?? '';
+
   return {
     members,
     isLoading,
-    tenantOwnerId: currentTenant?.ownerId ?? '',
-    currentUserId: user?.id ?? '',
+    tenantOwnerId,
+    currentUserId,
     addEmail,
     roles,
     addRoleIds,
@@ -159,5 +192,11 @@ export const useMembersTabViewModel = (): MembersTabViewModel => {
     handleRemoveMember,
     confirmRemoveMember,
     cancelRemoveMember,
+    canTransferOwnership: (currentUserId !== '' && currentUserId === tenantOwnerId) || userRole === 'SYSTEM',
+    memberToMakeOwner,
+    isTransferringOwnership,
+    handleMakeOwner,
+    confirmMakeOwner,
+    cancelMakeOwner,
   };
 };

@@ -108,6 +108,15 @@ export const MembersTabView: React.FC = () => {
                         onChange={(roleIds) => void vm.handleRolesChange(member, roleIds)}
                         placeholder={t('member.roles.placeholder')}
                       />
+                      {vm.canTransferOwnership && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => vm.handleMakeOwner(member)}
+                        >
+                          {t('member.transfer.action')}
+                        </Button>
+                      )}
                       <Button
                         variant="danger"
                         size="sm"
@@ -132,6 +141,15 @@ export const MembersTabView: React.FC = () => {
         message={t('member.remove.message', { name: vm.memberToRemove?.displayName ?? '' })}
         confirmLabel={t('core.ui/action.remove')}
         variant="danger"
+      />
+
+      <ConfirmModal
+        isOpen={!!vm.memberToMakeOwner}
+        onConfirm={() => void vm.confirmMakeOwner()}
+        onCancel={vm.cancelMakeOwner}
+        title={t('member.transfer.title')}
+        message={t('member.transfer.message', { name: vm.memberToMakeOwner?.displayName ?? '' })}
+        confirmLabel={t('member.transfer.confirm')}
       />
     </S.Container>
   );

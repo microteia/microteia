@@ -34,6 +34,8 @@ export interface TenantContextValue {
   updateMemberRoles: (userId: string, roleIds: string[]) => Promise<void>;
   removeMember: (userId: string) => Promise<void>;
   refreshMembers: () => Promise<void>;
+  /** Passa o escritório corrente a outro membro (#121); o dono anterior fica com os perfis que tinha. */
+  transferOwnership: (newOwnerId: string) => Promise<void>;
 }
 
 export const TenantContext = createContext<TenantContextValue | null>(null);

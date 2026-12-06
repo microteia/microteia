@@ -28,4 +28,9 @@ export interface ITenantRepository {
   findOwnedTenantId(ownerId: string): Promise<string | null>;
   hasMember(tenantId: string, userId: string): Promise<boolean>;
   removeMember(tenantId: string, userId: string, removedBy: string): Promise<void>;
+  /**
+   * Passa o escritório a um membro dele e devolve quem era o dono. A posse só anda por aqui: o
+   * escritório nunca fica sem dono, e quem remove alguém nunca vira dono por tabela (#121).
+   */
+  transferOwnership(tenantId: string, newOwnerId: string): Promise<{ previousOwnerId: string }>;
 }

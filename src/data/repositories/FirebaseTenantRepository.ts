@@ -170,4 +170,9 @@ export class FirebaseTenantRepository implements ITenantRepository {
     const call = httpsCallable<{ name: string; ownerEmail: string }, { tenantId: string }>(functions, 'createOrganization');
     return (await call({ name, ownerEmail })).data.tenantId;
   }
+
+  async transferOwnership(tenantId: string, newOwnerId: string): Promise<void> {
+    const call = httpsCallable<{ tenantId: string; newOwnerId: string }, { previousOwnerId: string }>(functions, 'transferOrganizationOwnership');
+    await call({ tenantId, newOwnerId });
+  }
 }

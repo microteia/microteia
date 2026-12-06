@@ -1,7 +1,7 @@
 import type { ITenantRepository } from '../repositories/ITenantRepository';
 import type { ITenantMemberRepository } from '../repositories/ITenantMemberRepository';
 import type { IUserRepository } from '../repositories/IUserRepository';
-import { permissionDenied } from '../errors/DomainError';
+import { failedPrecondition, permissionDenied } from '../errors/DomainError';
 import { PERMISSION_MEMBERS_MANAGE, grants } from '../schema/access';
 
 export type RemoveTenantMemberUseCase = {
@@ -21,6 +21,11 @@ export const makeRemoveTenantMemberUseCase = (
         throw permissionDenied('@core.tenant/member.remove.admin-only');
       }
     }
+
+    // A tela já escondia o botão; o servidor não recusava, e o escritório ficava com um dono que não é
+    // membro. Tirar o dono é transferir a posse antes (#121).
+    const tenant = await tenantRepo.getById(tenantId);
+    if (tenant?.ownerId === userId) throw failedPrecondition('@core.tenant/member.remove.owner');
 
     await tenantRepo.removeMember(tenantId, userId, requesterId);
   },

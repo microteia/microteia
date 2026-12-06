@@ -80,19 +80,32 @@ export const materializePermissionsOnExtensionChange = onDocumentWritten(
 );
 
 /**
- * O escritório trocou de PLANO (#24): o teto mudou para todos os membros dele.
+ * O escritório trocou de PLANO (#24), e o teto mudou para todos os membros dele; ou trocou de DONO
+ * (#121), e o curinga passou de um membro para outro. O nome da function ficou o do plano: renomeá-la
+ * seria publicar outra e apagar esta.
  *
- * Só a troca acorda a recomposição. O documento do escritório muda por muitos motivos — nome, logo,
- * contador de membros a cada entrada —, e recompor o escritório inteiro a cada um seria pagar a
- * leitura de todos os membros por nada.
+ * Na troca de dono, só os dois membros são recompostos: o dono anterior volta aos perfis que tinha, e
+ * o novo recebe `*`. Até lá o anterior ainda tem o curinga no documento — os mesmos segundos de
+ * qualquer troca de perfil.
+ *
+ * Só essas trocas acordam a recomposição. O documento do escritório muda por muitos motivos — nome,
+ * logo, contador de membros a cada entrada —, e recompor a cada um seria pagar a leitura de todos os
+ * membros por nada.
  */
 export const materializePermissionsOnTenantPlanChange = onDocumentWritten(
   { document: 'tenants/{tenantId}', ...RETRIED_EVENT_OPTIONS },
   async (event: WriteEvent) => {
     const after = event.data?.after;
     if (!after?.exists) return;
-    if (event.data?.before?.data()?.plan === after.data()?.plan) return;
-    await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId));
+    const before = event.data?.before?.data();
+    const planChanged = before?.plan !== after.data()?.plan;
+    const previousOwner = before?.ownerId as string | undefined;
+    const nextOwner = after.data()?.ownerId as string | undefined;
+    const ownerChanged = !!before && previousOwner !== nextOwner;
+    if (!planChanged && !ownerChanged) return;
+    const owners = [previousOwner, nextOwner].filter((id): id is string => typeof id === 'string' && id !== '');
+    await runRetriedEvent('permissions', event.params.tenantId, event.time, () =>
+      rebuild(event.params.tenantId, planChanged ? undefined : owners));
   },
 );
 

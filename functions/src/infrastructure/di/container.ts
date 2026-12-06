@@ -298,6 +298,8 @@ import { AdminDefaultExtensionsOnboardingRepository } from '../../data/repositor
 import type { IPlanRepository } from '../../domain/repositories/IPlanRepository';
 import { makeCreateOrganizationUseCase } from '../../domain/usecases/CreateOrganizationUseCase';
 import type { CreateOrganizationUseCase } from '../../domain/usecases/CreateOrganizationUseCase';
+import { makeTransferOrganizationOwnershipUseCase } from '../../domain/usecases/TransferOrganizationOwnershipUseCase';
+import type { TransferOrganizationOwnershipUseCase } from '../../domain/usecases/TransferOrganizationOwnershipUseCase';
 import { SafeHttpClient } from '../http/SafeHttpClient';
 import { FirestoreHttpCredentialRepository } from '../../data/repositories/FirestoreHttpCredentialRepository';
 import { FirestoreHttpDispatchRepository } from '../../data/repositories/FirestoreHttpDispatchRepository';
@@ -990,6 +992,15 @@ class DIContainer {
       random: Math.random,
       officeDefaults: this.getStageOfficeDefaultsUseCase(),
       plans: this.getPlanRepository(),
+    });
+  }
+
+  getTransferOrganizationOwnershipUseCase(): TransferOrganizationOwnershipUseCase {
+    return makeTransferOrganizationOwnershipUseCase({
+      tenants: this.getTenantRepository(),
+      members: this.getTenantMemberRepository(),
+      users: this.getUserRepository(),
+      audit: this.getCreateAuditLogUseCase(),
     });
   }
 

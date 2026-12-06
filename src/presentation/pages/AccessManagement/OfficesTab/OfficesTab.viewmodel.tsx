@@ -5,9 +5,13 @@ import { makeGetAllTenantsUseCase } from '../../../../domain/usecases/tenants/Ge
 import { makeUpdateTenantMemberLimitUseCase } from '../../../../domain/usecases/tenants/UpdateTenantMemberLimitUseCase';
 import { makeUpdateTenantUseCase } from '../../../../domain/usecases/tenants/UpdateTenantUseCase';
 import { makeCreateOrganizationUseCase } from '../../../../domain/usecases/tenants/CreateOrganizationUseCase';
+import {
+  makeGetTenantMembersUseCase,
+  makeTransferTenantOwnershipUseCase,
+} from '../../../../domain/usecases/tenants/ManageTenantMembersUseCase';
 import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { makeListPlansUseCase } from '../../../../domain/usecases/plans/PlanUseCases';
-import type { Plan, Tenant } from '../../../../domain/entities';
+import type { Plan, Tenant, TenantMember } from '../../../../domain/entities';
 import type { FilterDef, FilterToken } from '../../../components/ui/CompositeFilter';
 import type { SearchSelectOption } from '../../../components/ui/SearchSelect';
 
@@ -41,6 +45,21 @@ export interface OfficesTabViewModel {
   setCreateName: (value: string) => void;
   setCreateOwnerEmail: (value: string) => void;
   submitCreate: () => void;
+  /** O escritório cuja posse está sendo passada (#121); `null` = modal fechado. */
+  transferTenant: Tenant | null;
+  transferOwnerName: string;
+  transferOptions: SearchSelectOption[];
+  transferNewOwnerId: string;
+  /** O nome do membro escolhido, para o aviso do que a troca faz; `''` enquanto ninguém foi escolhido. */
+  transferNewOwnerName: string;
+  transferLoading: boolean;
+  transferring: boolean;
+  transferError: string | null;
+  canTransfer: boolean;
+  openTransfer: (tenantId: string) => void;
+  closeTransfer: () => void;
+  setTransferNewOwnerId: (userId: string) => void;
+  submitTransfer: () => void;
 }
 
 /** O valor do seletor para "sem plano" — `SearchSelect` não distingue `null` de "nada escolhido". */
@@ -48,6 +67,7 @@ const NO_PLAN = '__no-plan__';
 
 export const useOfficesTabViewModel = (): OfficesTabViewModel => {
   const t = useT('core.admin');
+  const tt = useT('core.tenant');
   const label = useLabel();
   const { tenantRepository, planRepository } = useDI();
   const { notify } = useNotification();
@@ -66,6 +86,16 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
   const updateMemberLimitUseCase = useMemo(() => makeUpdateTenantMemberLimitUseCase(tenantRepository), [tenantRepository]);
   const updateTenantUseCase = useMemo(() => makeUpdateTenantUseCase(tenantRepository), [tenantRepository]);
   const createOrganizationUseCase = useMemo(() => makeCreateOrganizationUseCase(tenantRepository), [tenantRepository]);
+  const getMembersUseCase = useMemo(() => makeGetTenantMembersUseCase(tenantRepository), [tenantRepository]);
+  const transferOwnershipUseCase = useMemo(() => makeTransferTenantOwnershipUseCase(tenantRepository), [tenantRepository]);
+
+  // A posse só passa a quem já é membro: o modal oferece os membros do escritório, menos o dono.
+  const [transferTenantId, setTransferTenantId] = useState<string | null>(null);
+  const [transferMembers, setTransferMembers] = useState<TenantMember[]>([]);
+  const [transferNewOwnerId, setTransferNewOwnerId] = useState('');
+  const [transferLoading, setTransferLoading] = useState(false);
+  const [transferring, setTransferring] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
 
   // O escritório aberto em nome de alguém — o único caminho quando a instalação desligou o autocadastro.
   const [createOpen, setCreateOpen] = useState(false);
@@ -221,6 +251,58 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
       .finally(() => setCreating(false));
   }, [createName, createOwnerEmail, creating, createOrganizationUseCase, getAllTenantsUseCase, applyList, notify, t, label]);
 
+  const transferTenant = useMemo(
+    () => tenants.find((tenant) => tenant.id === transferTenantId) ?? null,
+    [tenants, transferTenantId],
+  );
+
+  const transferOwnerName = useMemo(() => {
+    if (!transferTenant) return '';
+    const owner = transferMembers.find((member) => member.userId === transferTenant.ownerId);
+    return owner ? `${owner.displayName} (${owner.email})` : transferTenant.ownerId;
+  }, [transferTenant, transferMembers]);
+
+  const transferOptions = useMemo<SearchSelectOption[]>(
+    () => transferMembers
+      .filter((member) => member.userId !== transferTenant?.ownerId)
+      .map((member) => ({ value: member.userId, label: `${member.displayName} (${member.email})` }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+    [transferMembers, transferTenant],
+  );
+
+  const openTransfer = useCallback((tenantId: string) => {
+    setTransferTenantId(tenantId);
+    setTransferMembers([]);
+    setTransferNewOwnerId('');
+    setTransferError(null);
+    setTransferLoading(true);
+    getMembersUseCase.execute(tenantId)
+      .then(setTransferMembers)
+      .catch(() => setTransferError(tt('member.transfer.load-failed')))
+      .finally(() => setTransferLoading(false));
+  }, [getMembersUseCase, tt]);
+
+  const closeTransfer = useCallback(() => setTransferTenantId(null), []);
+
+  const submitTransfer = useCallback(() => {
+    if (!transferTenantId || transferNewOwnerId === '' || transferring) return;
+    const tenantId = transferTenantId;
+    const newOwnerId = transferNewOwnerId;
+    setTransferring(true);
+    setTransferError(null);
+    transferOwnershipUseCase.execute(tenantId, newOwnerId)
+      .then(() => {
+        setTenants((prev) => prev.map((tenant) => (tenant.id === tenantId ? { ...tenant, ownerId: newOwnerId } : tenant)));
+        setTransferTenantId(null);
+        notify(tt('member.transferred'), 'success');
+      })
+      .catch((cause: unknown) => setTransferError(label(
+        cause instanceof Error && cause.message.startsWith('@') ? cause.message : '@core.tenant/member.transfer.failed',
+        errorParamsOf(cause),
+      )))
+      .finally(() => setTransferring(false));
+  }, [transferTenantId, transferNewOwnerId, transferring, transferOwnershipUseCase, notify, tt, label]);
+
   const searchTerm = tokenMap['search']?.[0] ?? '';
 
   return {
@@ -254,5 +336,18 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
     setCreateName,
     setCreateOwnerEmail,
     submitCreate,
+    transferTenant,
+    transferOwnerName,
+    transferOptions,
+    transferNewOwnerId,
+    transferNewOwnerName: transferOptions.find((option) => option.value === transferNewOwnerId)?.label ?? '',
+    transferLoading,
+    transferring,
+    transferError,
+    canTransfer: transferNewOwnerId !== '' && !transferring && !transferLoading,
+    openTransfer,
+    closeTransfer,
+    setTransferNewOwnerId,
+    submitTransfer,
   };
 };

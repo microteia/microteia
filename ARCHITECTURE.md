@@ -230,7 +230,31 @@ Uma referência cujo alvo não existe mais (o membro que saiu, o registro apagad
 `TenantMember` é criado/removido por duas Cloud Functions callable, **não** por escrita direta do client no Firestore (`match /tenants/{tenantId}/members/{memberId}` nega `create`/`delete` para qualquer client nas Security Rules):
 
 - `addTenantMember` (`functions/src/infrastructure/handlers/addTenantMember.ts`): recebe `{ tenantId, userId, roleIds, displayName, email, photoURL }`, exige do chamador a permissão `members.manage` no escritório, ou o papel global `SYSTEM` (`AddTenantMemberUseCase`) e delega a `FirebaseTenantRepository.addMemberIfWithinLimit` (Admin SDK), que roda uma `db.runTransaction` lendo `tenant.memberCount`/`memberLimit`, valida o limite e escreve o membro + incrementa o contador **na mesma transação**. Se o tenant foi criado antes desta feature (sem `memberCount`), a primeira chamada faz um `count()` na subcoleção `members` como baseline (self-heal). Lança `MEMBER_LIMIT_REACHED` → `HttpsError('resource-exhausted', ...)` quando o limite já foi atingido. O primeiro membro (dono) de um tenant novo **não** passa por aqui — é adicionado pelo bootstrap (`onUserCreated`, ver acima), que chama `addMemberIfWithinLimit` diretamente.
-- `removeTenantMember`: simétrica, decrementa `memberCount` (floor em 0) na mesma transação da exclusão.
+- `removeTenantMember`: simétrica, decrementa `memberCount` (floor em 0) na mesma transação da exclusão. **Recusa remover o dono** (`@core.tenant/member.remove.owner`), até para o `SYSTEM`: a tela já escondia o botão, mas o servidor aceitava, e o escritório ficava com um `ownerId` que não era membro. Tirar o dono é transferir a posse antes (#121).
+
+### Transferência de posse — `transferOrganizationOwnership` (#121)
+
+**Todo escritório tem dono, e a posse só muda por transferência explícita.** O escritório não fica sem
+dono, porque o dono é quem forma o primeiro perfil: sem ele, um escritório cujos membros não têm
+`members.manage` só seria destravado pelo `SYSTEM`. E quem remove alguém nunca vira dono por tabela,
+porque o `SYSTEM` administra todos os escritórios sem ser membro de nenhum, e virar dono o poria na
+lista de membros, no limite do plano e nos destinatários de notificação de escritórios que não são
+dele.
+
+- A callable recebe `{ tenantId, newOwnerId }` e é aceita do dono atual ou do `SYSTEM`
+  (`TransferOrganizationOwnershipUseCase`). **Não é `members.manage`:** um administrador do escritório
+  que pudesse se tornar dono daria o curinga a si mesmo.
+- `FirebaseTenantRepository.transferOwnership` confere, **na mesma transação** que troca o `ownerId`,
+  que o novo dono é membro e que ainda não é o dono. Sem a transação, ele poderia ser removido entre a
+  conferência e a troca.
+- O dono anterior continua membro, só com os perfis que já tinha (podem ser nenhum). Quem recompõe os
+  dois conjuntos é `materializePermissionsOnTenantPlanChange`, que acorda também com a troca de
+  `ownerId` e recompõe só os dois. O nome ficou o do plano porque renomear seria publicar outra function.
+- A troca entra na Auditoria do escritório (`UPDATE`, severidade `HIGH`, entidade `Tenant`).
+- **As regras vetam `ownerId` a qualquer cliente, inclusive ao `SYSTEM`**, que antes podia gravá-lo à mão
+  apontando para quem nem era membro.
+- Telas: o botão "Tornar dono" na aba Membros (dono e `SYSTEM`) e a ação por linha em Gestão de
+  Acessos › Escritórios, que oferece os membros do escritório menos o dono.
 
 Rodar a lógica no Admin SDK (em vez de `runTransaction` do client + Security Rules) é o que garante que **duas adições concorrentes** (ex: dois admins em computadores diferentes clicando "Adicionar" para a última vaga) nunca ultrapassem o limite: o protocolo de transação do Firestore serializa as duas chamadas no servidor, e não existe nenhuma escrita direta que um client possa fazer para bypassar a checagem. `updateMemberRoles` continua sendo escrita direta do client (não mexe no contador, sem risco de corrida).
 
@@ -880,7 +904,8 @@ tem teto de DUAS por avaliação. `!` não é caractere válido num id de permis
 `AuthorizationStore`, antes de qualquer negação.
 
 **Duas recomposições, e a reserva.** Trocar o plano de um escritório acorda
-`materializePermissionsOnTenantPlanChange`; mudar o teto de um plano acorda
+`materializePermissionsOnTenantPlanChange`, que também acorda com a troca de dono (ver "Transferência
+de posse"); mudar o teto de um plano acorda
 `materializePermissionsOnPlanChange`, que recompõe os escritórios dele um a um (nome, limite e arquivo não
 mudam o teto e não acordam nada). Uma falha no meio não fica para sempre: o `AuthorizationStore` compara
 `permissionsPlan` com o plano ao vivo e chama `syncTenantPermissions`, como já fazia com a digital do

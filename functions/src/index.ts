@@ -32,6 +32,7 @@ export { checkNicknameAvailability } from './infrastructure/handlers/checkNickna
 export { claimNickname } from './infrastructure/handlers/claimNickname';
 export { addTenantMember } from './infrastructure/handlers/addTenantMember';
 export { removeTenantMember } from './infrastructure/handlers/removeTenantMember';
+export { transferOrganizationOwnership } from './infrastructure/handlers/transferOrganizationOwnership';
 export { onUserCreated } from './infrastructure/handlers/onUserCreated';
 export {
   invitePortalUser,

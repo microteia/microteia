@@ -34,4 +34,6 @@ export interface ITenantRepository {
   ): () => void;
   /** Só o administrador global: abre um escritório em nome de quem já tem conta. Devolve o id. */
   createOrganization(name: string, ownerEmail: string): Promise<string>;
+  /** Passa o escritório a um membro dele — o dono atual ou o administrador global (#121). */
+  transferOwnership(tenantId: string, newOwnerId: string): Promise<void>;
 }
