@@ -4,12 +4,13 @@ import { DomainError } from '../errors/DomainError';
 
 type Owned = { tenantId: string; name: string; deleting: boolean; suspended: boolean };
 
-const setup = ({ role = 'SYSTEM', owned = [] as Owned[], tenantIds = ['t1'] } = {}) => {
+const setup = ({ role = 'SYSTEM', owned = [] as Owned[], tenantIds = ['t1'], disabled = false } = {}) => {
   const calls: string[] = [];
   const users = {
     getUserRole: vi.fn(async () => role),
     exists: vi.fn(async (id: string) => id !== 'fantasma'),
     getTenantIds: vi.fn(async () => tenantIds),
+    isDisabled: vi.fn(async () => disabled),
   };
   const tenants = {
     listOwnedBy: vi.fn(async () => owned),
@@ -18,7 +19,7 @@ const setup = ({ role = 'SYSTEM', owned = [] as Owned[], tenantIds = ['t1'] } = 
   };
   const transfer = { execute: vi.fn(async ({ tenantId }: { tenantId: unknown }) => { calls.push(`transfer:${String(tenantId)}`); return { previousOwnerId: 'ana' }; }) };
   const suspend = { execute: vi.fn(async ({ tenantId }: { tenantId: unknown }) => { calls.push(`suspend:${String(tenantId)}`); return { changed: true }; }) };
-  const accounts = { setDisabled: vi.fn(async () => { calls.push('disable'); }) };
+  const accounts = { setDisabled: vi.fn(async (_userId: string, value: boolean) => { calls.push(value ? 'disable' : 'enable'); }) };
   const eraser = {
     erasePersonalItems: vi.fn(async (tenantId: string) => { calls.push(`items:${tenantId}`); }),
     eraseAccount: vi.fn(async () => { calls.push('account'); }),
@@ -79,11 +80,18 @@ describe('DeleteUserAccountUseCase (#121)', () => {
     await expect(useCase.execute({ userId: 'ana', organizations: {}, actor })).resolves.toEqual({ transferred: 0, deleted: 0 });
   });
 
-  it('a transferência recusada para tudo com a conta ainda inteira', async () => {
+  it('a transferência recusada para tudo com a conta ainda inteira, e religa a entrada', async () => {
     const { useCase, calls, transfer } = setup({ owned: [{ tenantId: 't1', name: 'Real', deleting: false, suspended: false }] });
     transfer.execute.mockRejectedValueOnce(new DomainError('failed-precondition', '@core.tenant/member.transfer.not-member'));
     const error = await refusal(useCase.execute({ userId: 'ana', organizations: { t1: { transferTo: 'zé' } }, actor }));
     expect(error.message).toBe('@core.tenant/member.transfer.not-member');
+    expect(calls).toEqual(['disable', 'enable']);
+  });
+
+  it('a recusa não religa a entrada de uma conta que já estava desativada', async () => {
+    const { useCase, calls, transfer } = setup({ owned: [{ tenantId: 't1', name: 'Real', deleting: false, suspended: false }], disabled: true });
+    transfer.execute.mockRejectedValueOnce(new DomainError('failed-precondition', '@core.tenant/member.transfer.not-member'));
+    await refusal(useCase.execute({ userId: 'ana', organizations: { t1: { transferTo: 'zé' } }, actor }));
     expect(calls).toEqual(['disable']);
   });
 

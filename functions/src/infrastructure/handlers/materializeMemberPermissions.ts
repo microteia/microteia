@@ -8,19 +8,35 @@ import { defaultExtensionsOnboardingOf } from '../../domain/schema/plugin/defaul
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { RETRIED_EVENT_OPTIONS, runRetriedEvent } from './shared/retriedEvent';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { MEMBER_ACCOUNT_DISABLED_FIELD } from '../../domain/schema/accountStatus';
 
 const REGION = 'southamerica-east1';
 
 type WriteEvent = FirestoreEvent<Change<DocumentSnapshot> | undefined, { tenantId: string }>;
 
-const list = (snapshot: DocumentSnapshot | undefined, field: string): string[] | null => {
-  if (!snapshot?.exists) return null;
-  const value = snapshot.data()?.[field];
+const sameList = (a: string[] | null, b: string[] | null): boolean =>
+  a !== null && b !== null && a.length === b.length && a.every((value, index) => value === b[index]);
+
+type MemberData = Record<string, unknown> | null | undefined;
+
+const listOf = (data: MemberData, field: string): string[] | null => {
+  const value = data?.[field];
   return Array.isArray(value) ? (value as string[]) : null;
 };
 
-const sameList = (a: string[] | null, b: string[] | null): boolean =>
-  a !== null && b !== null && a.length === b.length && a.every((value, index) => value === b[index]);
+/**
+ * Recalcula quando os perfis mudam, quando o documento nasce sem `permissions`, ou quando a marca de
+ * conta desativada (#121) entra ou sai. A reativação só APAGA a marca — `suspended` e `permissions: []`
+ * gravados na desativação ficam até alguém recompor; sem este gatilho, a conta reativada entrava e não
+ * via nada, nem no escritório de que é dona.
+ */
+export const memberWriteNeedsRebuild = (before: MemberData, after: MemberData): boolean => {
+  if (!after) return false;
+  const rolesUnchanged = sameList(listOf(before, 'roleIds'), listOf(after, 'roleIds'));
+  const alreadyMaterialized = listOf(after, 'permissions') !== null;
+  const disabledUnchanged = (before?.[MEMBER_ACCOUNT_DISABLED_FIELD] === true) === (after[MEMBER_ACCOUNT_DISABLED_FIELD] === true);
+  return !(rolesUnchanged && alreadyMaterialized && disabledUnchanged);
+};
 
 const rebuild = async (tenantId: string, userIds?: string[]): Promise<void> => {
   // O escritório em exclusão (#121) não recompõe nada: os membros estão sendo apagados com ele.
@@ -31,7 +47,8 @@ const rebuild = async (tenantId: string, userIds?: string[]): Promise<void> => {
 };
 
 /**
- * O gatilho do MEMBRO só recalcula quando os perfis dele mudam (ou quando o documento nasce).
+ * O gatilho do MEMBRO só recalcula quando os perfis dele mudam, quando o documento nasce, ou quando a conta é
+ * desativada ou reativada (`memberWriteNeedsRebuild`).
  *
  * A guarda não é economia: a rotina grava `permissions` NESTE documento, o que dispara este mesmo
  * gatilho. Sem ela haveria uma segunda invocação a cada escrita — que não gravaria nada, mas custaria
@@ -43,10 +60,7 @@ export const materializePermissionsOnMemberChange = onDocumentWritten(
     const before = event.data?.before;
     const after = event.data?.after;
     if (!after?.exists) return;
-
-    const rolesUnchanged = sameList(list(before, 'roleIds'), list(after, 'roleIds'));
-    const alreadyMaterialized = list(after, 'permissions') !== null;
-    if (rolesUnchanged && alreadyMaterialized) return;
+    if (!memberWriteNeedsRebuild(before?.exists ? before.data() : null, after.data())) return;
 
     const userId = (after.data()?.userId as string | undefined) ?? after.id;
     await runRetriedEvent('permissions', event.params.tenantId, event.time, () => rebuild(event.params.tenantId, [userId]));

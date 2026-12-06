@@ -328,7 +328,9 @@ desativa é um, e não pode ser o alvo. A callable faz três coisas, e repeti-la
    entra na Auditoria de nenhum: quem e quando ficam ali e no log da function.
 2. Cada documento de membro da conta recebe `accountDisabled: true`, `suspended: true` e `permissions: []`
    na mesma escrita. A materialização trata `accountDisabled` como a suspensão do escritório, e reativar
-   só tira a marca: o gatilho de membro recompõe o resto.
+   só tira a marca: o gatilho de membro recompõe o resto. Ele acorda pela marca entrando ou saindo
+   (`memberWriteNeedsRebuild`), e não só pelos perfis — sem isso a conta reativada entrava e não via
+   nada, nem no escritório de que é dona (achado no E2E em dev).
 3. No Firebase Auth, a conta é desligada e a renovação é revogada. Nenhuma sessão nova começa, e o token
    aberto vale no máximo uma hora.
 
@@ -361,7 +363,8 @@ A ordem (`DeleteUserAccountUseCase`) deixa o resto coerente se algo falhar no me
 
 1. a entrada no Auth é desligada, e nenhuma sessão nova começa enquanto a conta é desmontada;
 2. as transferências, pelo mesmo caso de uso da fase 1 (auditadas). Uma recusa para tudo, com a conta
-   ainda inteira;
+   ainda inteira e a entrada religada — salvo se a conta já estava desativada. Sem isso, só o Auth
+   ficava desligado: a pessoa não entrava e a lista de usuários continuava dizendo "Ativa";
 3. os escritórios a excluir são suspensos (se ainda não estavam) e marcados. A varredura os apaga;
 4. em cada escritório que continua, os itens pessoais (`FirebaseAccountEraser.erasePersonalItems`):
    relatórios pessoais, conversas do assistente, downloads (o gatilho leva o arquivo), avisos e

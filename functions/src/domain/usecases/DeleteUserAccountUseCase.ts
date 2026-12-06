@@ -46,8 +46,9 @@ const resolutionOf = (value: unknown, userId: string): OwnedOrganizationResoluti
  *
  * A ordem é a que deixa o resto coerente se algo falhar no meio:
  * 1. a entrada é desligada antes de tudo — nenhuma sessão nova começa enquanto a conta é desmontada;
- * 2. as transferências, que podem ser recusadas (o alvo não é membro) e então param tudo, com a conta
- *    ainda inteira;
+ * 2. as transferências, que podem ser recusadas (o alvo deixou de ser membro) e então param tudo, com a conta
+ *    ainda inteira — e com a entrada religada, se ela estava ligada: a recusa deixava a pessoa sem
+ *    conseguir entrar e a lista ainda dizendo "Ativa", porque só o Auth tinha sido desligado;
  * 3. os escritórios a excluir;
  * 4. em cada escritório que continua, os itens pessoais e a participação (`removeMember`, que mantém o
  *    `memberCount` certo e audita a saída);
@@ -56,7 +57,7 @@ const resolutionOf = (value: unknown, userId: string): OwnedOrganizationResoluti
  * Os registros que apontam para a pessoa ficam, e mostram o valor órfão sinalizado que já mostram hoje.
  */
 export const makeDeleteUserAccountUseCase = (deps: {
-  users: Pick<IUserRepository, 'getUserRole' | 'exists' | 'getTenantIds'>;
+  users: Pick<IUserRepository, 'getUserRole' | 'exists' | 'getTenantIds' | 'isDisabled'>;
   tenants: Pick<ITenantRepository, 'listOwnedBy' | 'markDeleting' | 'removeMember'>;
   transfer: TransferOrganizationOwnershipUseCase;
   suspend: SetOrganizationSuspendedUseCase;
@@ -83,14 +84,20 @@ export const makeDeleteUserAccountUseCase = (deps: {
       });
     }
 
+    const wasDisabled = await deps.users.isDisabled(userId);
     await deps.accounts.setDisabled(userId, true);
 
     let transferred = 0;
-    for (const entry of plan) {
-      if (entry.resolution && 'transferTo' in entry.resolution) {
-        await deps.transfer.execute({ tenantId: entry.tenantId, newOwnerId: entry.resolution.transferTo, actor });
-        transferred += 1;
+    try {
+      for (const entry of plan) {
+        if (entry.resolution && 'transferTo' in entry.resolution) {
+          await deps.transfer.execute({ tenantId: entry.tenantId, newOwnerId: entry.resolution.transferTo, actor });
+          transferred += 1;
+        }
       }
+    } catch (error) {
+      if (!wasDisabled) await deps.accounts.setDisabled(userId, false);
+      throw error;
     }
 
     const deleting = new Set<string>();
