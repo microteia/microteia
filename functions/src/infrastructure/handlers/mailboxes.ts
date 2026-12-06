@@ -1,7 +1,7 @@
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { isOrganizationSuspended } from '../organization/organizationSuspension';
+import { isOrganizationGone, isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDI } from '../di/container';
 import { getBucket } from '../firebase/initFirebase';
 import { grantedPermissions, requireAnyPermission } from './shared/requirePermission';
@@ -355,6 +355,8 @@ export const onMailMessageDeleted = onDocumentDeleted(
   { document: `tenants/{tenantId}/${MAIL_MESSAGES_COLLECTION}/{key}`, ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, key } = event.params;
+    // O escritório em exclusão (#121) apaga o prefixo inteiro no Storage: arquivo por arquivo seria trabalho dobrado.
+    if (await isOrganizationGone(tenantId)) return;
     const path = event.data?.data()?.rawStoragePath;
     if (path !== mailRawStoragePath(tenantId, key)) return;
     try {

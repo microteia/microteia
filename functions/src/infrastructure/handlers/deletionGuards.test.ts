@@ -24,6 +24,9 @@ const EXEMPT: Record<string, string> = {
 
 const GUARD = /isOrganization(Gone|Suspended)\(/;
 
+/** O caminho do gatilho entre aspas OU num template — `tenants/{tenantId}/${COLECAO}/{id}` também é de escritório. */
+const TENANT_TRIGGER = /document: ['`]tenants\/\{tenantId\}\//;
+
 const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
   const path = join(dir, name);
   if (statSync(path).isDirectory()) return sources(path);
@@ -33,7 +36,7 @@ const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
 describe('gatilhos de escritório e a exclusão (#121)', () => {
   const tenantTriggers = sources(HANDLERS)
     .map((path) => relative(HANDLERS, path))
-    .filter((file) => readFileSync(join(HANDLERS, file), 'utf8').includes("document: 'tenants/{tenantId}/"));
+    .filter((file) => TENANT_TRIGGER.test(readFileSync(join(HANDLERS, file), 'utf8')));
 
   it('acha os gatilhos — a lista não pode sair vazia por um caminho errado', () => {
     expect(tenantTriggers.length).toBeGreaterThan(15);

@@ -19,6 +19,7 @@ import {
 } from '../../data/repositories/extensionInstall/AdminDefaultExtensionsOnboardingRepository';
 import { extensionInstallDeps } from '../extensions/extensionInstallDeps';
 import { builtinExtensionPackage } from '../extensions/builtinExtensions';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 const defaultsDeps = (tenantId: string, ownerId: string): DefaultExtensionsInstallDeps => {
   const db = getDb();
@@ -67,7 +68,8 @@ export const installDefaultExtensions = onDocumentWritten(
 
     const { tenantId } = event.params;
     const tenant = await getDI().getTenantRepository().getById(tenantId);
-    if (!tenant) return;
+    // Nem instala num escritório em exclusão (#121): a extensão recriaria documentos dentro dele.
+    if (!tenant || await isOrganizationGone(tenantId)) return;
     const outcome = await installNextDefaultExtension(defaultsDeps(tenantId, tenant.ownerId), tenantId, event.id);
     if (outcome !== 'idle') logger.info(`[defaultExtensions] ${tenantId}: ${outcome}`);
   },

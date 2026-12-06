@@ -2,6 +2,7 @@ import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { getBucket } from '../firebase/initFirebase';
 import { DOWNLOADS_COLLECTION, isDownloadStoragePath } from '../../domain/schema/document/documentDownloads';
 import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
+import { isOrganizationGone } from '../organization/organizationSuspension';
 
 /**
  * O arquivo de um item de Downloads sai do bucket quando o documento sai do Firestore.
@@ -17,6 +18,8 @@ export const onDownloadDeleted = onDocumentDeleted(
   { document: `tenants/{tenantId}/${DOWNLOADS_COLLECTION}/{downloadId}`, ...RETRIED_EVENT_OPTIONS },
   async (event) => {
     const { tenantId, downloadId } = event.params;
+    // O escritório em exclusão (#121) apaga o prefixo inteiro no Storage: arquivo por arquivo seria trabalho dobrado.
+    if (await isOrganizationGone(tenantId)) return;
     const storagePath = event.data?.data()?.storagePath;
     if (!isDownloadStoragePath(tenantId, downloadId, storagePath)) return;
     try {
