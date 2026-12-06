@@ -3,17 +3,20 @@ import { useAuth } from '../../../../stores/useAuth';
 import { useDI } from '../../../../infrastructure/di/useDI';
 import { makeGetUsersUseCase } from '../../../../domain/usecases/users/GetUsersUseCase';
 import { makeUpdateUserRoleUseCase } from '../../../../domain/usecases/users/UpdateUserRoleUseCase';
+import { makeSetUserDisabledUseCase } from '../../../../domain/usecases/users/SetUserDisabledUseCase';
+import { makeGetAllTenantsUseCase } from '../../../../domain/usecases/tenants/GetAllTenantsUseCase';
+import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { makeGetRegistrationPolicyUseCase } from '../../../../domain/usecases/registration/GetRegistrationPolicyUseCase';
 import { makeUpdateRegistrationPolicyUseCase } from '../../../../domain/usecases/registration/UpdateRegistrationPolicyUseCase';
 import { useNotification } from '../../../../stores/useNotification';
-import type { AppUser, UserRole } from '../../../../domain/entities';
+import type { AppUser, Tenant, UserRole } from '../../../../domain/entities';
 import type { RegistrationPolicy } from '../../../../domain/schema/registration';
 import type { FilterDef, FilterToken } from '../../../components/ui/CompositeFilter';
 import type { SearchSelectOption } from '../../../components/ui/SearchSelect';
 import { useLocale } from '../../../../stores/useLocale';
 import { localeDisplayName } from '../../../../domain/schema/i18n/localeFormat';
 
-import { useT } from '../../../shared/i18n/useT';
+import { useT, useLabel } from '../../../shared/i18n/useT';
 export interface UsersTabViewModel {
   loading: boolean;
   error: string | null;
@@ -37,15 +40,33 @@ export interface UsersTabViewModel {
   newOrganizationsLocale: string | null;
   newOrganizationsLocaleOptions: SearchSelectOption[];
   setNewOrganizationsLocale: (locale: string) => Promise<void>;
+  /** A conta cuja situação vai mudar (#121), enquanto a confirmação está aberta. */
+  statusTarget: AppUser | null;
+  statusChanging: boolean;
+  /** A confirmação reativa — e não desativa — a conta. */
+  enabling: boolean;
+  /** O texto da confirmação, com os escritórios de que a conta é dona quando ela vai ser desativada. */
+  statusMessage: string;
+  /** Ninguém desativa a própria conta — o servidor recusa, e a tela nem oferece. */
+  canChangeStatus: (user: AppUser) => boolean;
+  requestStatusChange: (userId: string) => void;
+  cancelStatusChange: () => void;
+  confirmStatusChange: () => void;
 }
+
+const STATUS_DISABLED = 'disabled';
+const STATUS_ACTIVE = 'active';
+const statusOf = (user: AppUser): string => (user.disabled ? STATUS_DISABLED : STATUS_ACTIVE);
 
 /** O valor do seletor para "nenhum idioma escolhido" — o escritório novo nasce como antes. */
 const NO_LOCALE = '';
 
 export const useUsersTabViewModel = (): UsersTabViewModel => {
   const t = useT('core.admin');
+  const tt = useT('core.tenant');
+  const label = useLabel();
   const { user } = useAuth();
-  const { userRepository, registrationPolicyRepository } = useDI();
+  const { userRepository, registrationPolicyRepository, tenantRepository } = useDI();
   const { notify } = useNotification();
   const { available: availableLocales } = useLocale();
 
@@ -56,9 +77,14 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
   const [policy, setPolicy] = useState<RegistrationPolicy | null>(null);
   const [savingRegistration, setSavingRegistration] = useState(false);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [statusTargetId, setStatusTargetId] = useState<string | null>(null);
+  const [statusChanging, setStatusChanging] = useState(false);
 
   const getUsersUseCase = useMemo(() => makeGetUsersUseCase(userRepository), [userRepository]);
   const updateRoleUseCase = useMemo(() => makeUpdateUserRoleUseCase(userRepository), [userRepository]);
+  const setUserDisabledUseCase = useMemo(() => makeSetUserDisabledUseCase(userRepository), [userRepository]);
+  const getAllTenantsUseCase = useMemo(() => makeGetAllTenantsUseCase(tenantRepository), [tenantRepository]);
   const getRegistrationPolicyUseCase = useMemo(
     () => makeGetRegistrationPolicyUseCase(registrationPolicyRepository),
     [registrationPolicyRepository],
@@ -134,6 +160,11 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
       .finally(() => setLoading(false));
   }, [getUsersUseCase, t]);
 
+  // Só para dizer, ao desativar, de quais escritórios a conta é dona; sem a lista, a confirmação não os cita.
+  useEffect(() => {
+    getAllTenantsUseCase.execute().then(setTenants).catch(() => undefined);
+  }, [getAllTenantsUseCase]);
+
   const filterDefs = useMemo<FilterDef[]>(() => [
     {
       key: 'search',
@@ -141,7 +172,16 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
       type: 'text',
       placeholder: t('access.users.filter.search.placeholder'),
     },
-  ], [t]);
+    {
+      key: 'status',
+      label: tt('account.status'),
+      type: 'select',
+      options: [
+        { value: STATUS_ACTIVE, label: tt('account.status.active') },
+        { value: STATUS_DISABLED, label: tt('account.status.disabled') },
+      ],
+    },
+  ], [t, tt]);
 
   const tokenMap = useMemo(() => {
     const map: Record<string, string[]> = {};
@@ -151,11 +191,11 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
 
   const filteredUsers = useMemo(() => {
     const searchQ = (tokenMap['search']?.[0] ?? '').toLowerCase();
-    if (!searchQ) return users;
+    const statuses = tokenMap['status'] ?? [];
     return users.filter(
       (u) =>
-        u.displayName.toLowerCase().includes(searchQ) ||
-        u.email.toLowerCase().includes(searchQ),
+        (!searchQ || u.displayName.toLowerCase().includes(searchQ) || u.email.toLowerCase().includes(searchQ))
+        && (statuses.length === 0 || statuses.includes(statusOf(u))),
     );
   }, [users, tokenMap]);
 
@@ -178,6 +218,42 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
 
   const searchTerm = tokenMap['search']?.[0] ?? '';
 
+  const statusTarget = useMemo(() => users.find((u) => u.id === statusTargetId) ?? null, [users, statusTargetId]);
+  const enabling = !!statusTarget?.disabled;
+
+  const statusMessage = useMemo(() => {
+    if (!statusTarget) return '';
+    if (enabling) return tt('account.enable.message', { name: statusTarget.displayName });
+    const message = tt('account.disable.message', { name: statusTarget.displayName });
+    const owned = tenants.filter((tenant) => tenant.ownerId === statusTarget.id).map((tenant) => tenant.name);
+    return owned.length === 0
+      ? message
+      : `${message} ${tt('account.disable.owner-warning', { organizations: owned.join(', ') })}`;
+  }, [statusTarget, enabling, tenants, tt]);
+
+  const confirmStatusChange = useCallback(() => {
+    if (!statusTarget || statusChanging) return;
+    const userId = statusTarget.id;
+    const disable = !statusTarget.disabled;
+    setStatusChanging(true);
+    setUserDisabledUseCase.execute(userId, disable)
+      .then(() => {
+        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, disabled: disable } : u)));
+        notify(tt(disable ? 'account.disabled.done' : 'account.enabled.done'), 'success');
+      })
+      .catch((cause: unknown) => notify(label(
+        cause instanceof Error && cause.message.startsWith('@') ? cause.message : '@core.tenant/account.disable.failed',
+        errorParamsOf(cause),
+      ), 'error'))
+      .finally(() => {
+        setStatusChanging(false);
+        setStatusTargetId(null);
+      });
+  }, [statusTarget, statusChanging, setUserDisabledUseCase, notify, tt, label]);
+
+  const currentUserId = user?.id ?? null;
+  const canChangeStatus = useCallback((target: AppUser) => target.id !== currentUserId, [currentUserId]);
+
   return {
     loading,
     error,
@@ -188,7 +264,7 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
     filteredUsers,
     totalCount: users.length,
     savingUserId,
-    currentUserId: user?.id ?? null,
+    currentUserId,
     setFilterTokens,
     handleRoleChange,
     blockNewAccounts: policy ? !policy.acceptNewAccounts : null,
@@ -199,5 +275,13 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
     newOrganizationsLocale: policy ? policy.defaultLocale ?? NO_LOCALE : null,
     newOrganizationsLocaleOptions,
     setNewOrganizationsLocale,
+    statusTarget,
+    statusChanging,
+    enabling,
+    statusMessage,
+    canChangeStatus,
+    requestStatusChange: setStatusTargetId,
+    cancelStatusChange: () => setStatusTargetId(null),
+    confirmStatusChange,
   };
 };

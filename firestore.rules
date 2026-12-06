@@ -9,9 +9,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    // Verifica se o usuário autenticado é administrador global do sistema
+    // Verifica se o usuário autenticado é administrador global do sistema. A conta desativada (#121)
+    // deixa de ser, pelo token de até uma hora que ainda carrega — o mesmo documento, sem leitura a mais.
     function isSystemAdmin() {
-      return request.auth != null && userData().role == 'SYSTEM';
+      return request.auth != null && userData().role == 'SYSTEM' && userData().get('disabled', false) != true;
     }
 
     // Retorna os dados do membro do tenant
@@ -193,7 +194,10 @@ service cloud.firestore {
       // qualquer outro campo são mantidos pelas Cloud Functions addTenantMember/removeTenantMember
       // (Admin SDK, ignoram estas regras) — o client não tem mais nenhum caminho de escrita
       // cross-user em users/{userId}.
-      allow update: if isSystemAdmin();
+      // A desativação da conta (#121) também é só do servidor (`setUserDisabled`): ela desliga a conta no
+      // Auth e marca os escritórios dela junto, e a regra não teria como fazer as três coisas.
+      allow update: if isSystemAdmin()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['disabled', 'disabledAt', 'disabledBy']);
     }
 
     // ─── Push no navegador ────────────────────────────────────────────────────
@@ -425,7 +429,7 @@ service cloud.firestore {
         // pelo mesmo motivo de `permissionsCatalog`.
         allow update: if can(tenantId, 'members.manage')
           && !request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(['permissions', 'permissionsCatalog', 'permissionsPlan', 'planDeferredUntil', 'mfa', 'suspended']);
+               .hasAny(['permissions', 'permissionsCatalog', 'permissionsPlan', 'planDeferredUntil', 'mfa', 'suspended', 'accountDisabled']);
       }
 
       // ─── Portal ──────────────────────────────────────────────────────────────

@@ -18,6 +18,8 @@ export interface CallerAuth {
 
 /** A recusa do escritório suspenso (#121): não é falta de permissão, e a tela diz o que fazer. */
 const ORGANIZATION_SUSPENDED = '@core.tenant/organization.suspended';
+/** A recusa da conta desativada (#121), pelo token de até uma hora que a sessão ainda carrega. */
+const ACCOUNT_DISABLED = '@core.tenant/account.disabled';
 
 /**
  * A mesma pergunta que as Security Rules fazem, do lado das callables.
@@ -80,6 +82,7 @@ const accessOf = async (tenantId: string, userId: string): Promise<MemberAccess 
   const access = await getDI().getTenantMemberRepository().getMemberAccess(tenantId, userId);
   // O escritório suspenso (#121) recusa o membro aqui, na leitura que toda guarda já faz. O SYSTEM que é
   // membro dele segue como quem não é, e passa pelo papel global — é quem suspende e reativa.
+  if (access?.accountDisabled) throw new HttpsError('failed-precondition', ACCOUNT_DISABLED);
   if (access?.suspended) {
     if (await isSystemAdmin(userId)) return null;
     throw new HttpsError('failed-precondition', ORGANIZATION_SUSPENDED);

@@ -46,9 +46,11 @@ service firebase.storage {
     }
 
     // SYSTEM ou SUPPORT — ambos agem como admin em qualquer tenant nas regras de Storage abaixo (mesmo
-    // racional de isSystemOrSupport() nas regras do Firestore). Lido por ÚLTIMO em toda pergunta.
+    // racional de isSystemOrSupport() nas regras do Firestore). Lido por ÚLTIMO em toda pergunta. A conta
+    // desativada (#121) não é, e a pergunta continua sendo UMA leitura do mesmo documento.
     function isSystemOrSupportUser() {
-      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['SYSTEM', 'SUPPORT'];
+      let user = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return user.role in ['SYSTEM', 'SUPPORT'] && user.get('disabled', false) != true;
     }
     // O segundo fator que o escritório exige do membro — a MESMA conta de `sessionSatisfiesMfa` no
     // `firestore.rules`. O Storage não tem `request.method`, então quem chama diz se está agindo: ler

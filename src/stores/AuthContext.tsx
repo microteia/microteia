@@ -120,6 +120,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => document.removeEventListener('visibilitychange', handle);
   }, [user, authRepository]);
 
+  /**
+   * A conta desativada pelo administrador (#121) sai na hora. O token de identidade aberto ainda valeria
+   * até uma hora, e as regras já recusam tudo — sem isto a pessoa ficaria num app que só dá erro, sem
+   * saber por quê. A frase é a mesma da tentativa de entrar com a conta desativada.
+   */
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    if (!userId) return undefined;
+    return userRepository.subscribeDisabled(
+      userId,
+      (disabled) => {
+        if (!disabled) return;
+        void signOutUseCase.execute().catch(() => undefined);
+        setEntryErrorKey(authErrorKey({ code: 'auth/user-disabled' }));
+      },
+      () => undefined,
+    );
+  }, [userId, userRepository, signOutUseCase]);
+
   const reloadUserProfile = useCallback(async () => {
     if (!user) return;
     await loadUserProfile(user.id);

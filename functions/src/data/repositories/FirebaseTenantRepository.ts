@@ -6,6 +6,7 @@ import { alreadyExists, failedPrecondition, notFound } from '../../domain/errors
 import { ARTIFACT_PREFIX_SETTING } from '../../domain/schema/plugin/artifactPrefix';
 import { ACCESS_UPGRADES } from '../../domain/schema/access';
 import { organizationStatusOf } from '../../domain/schema/organizationStatus';
+import { MEMBER_ACCOUNT_DISABLED_FIELD } from '../../domain/schema/accountStatus';
 
 /** O teto de escritas de um lote do Firestore. */
 const BATCH_LIMIT = 500;
@@ -151,6 +152,7 @@ export class FirebaseTenantRepository implements ITenantRepository {
       const previousOwnerId = (tenantSnap.data()?.ownerId as string | undefined) ?? '';
       if (previousOwnerId === newOwnerId) throw failedPrecondition('@core.tenant/member.transfer.already-owner');
       if (!memberSnap.exists) throw failedPrecondition('@core.tenant/member.transfer.not-member');
+      if (memberSnap.get(MEMBER_ACCOUNT_DISABLED_FIELD) === true) throw failedPrecondition('@core.tenant/member.transfer.account-disabled');
       tx.update(tenantRef, { ownerId: newOwnerId, updatedAt: FieldValue.serverTimestamp() });
       return { previousOwnerId };
     });

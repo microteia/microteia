@@ -303,6 +303,9 @@ import { makeTransferOrganizationOwnershipUseCase } from '../../domain/usecases/
 import type { TransferOrganizationOwnershipUseCase } from '../../domain/usecases/TransferOrganizationOwnershipUseCase';
 import { makeSetOrganizationSuspendedUseCase } from '../../domain/usecases/SetOrganizationSuspendedUseCase';
 import type { SetOrganizationSuspendedUseCase } from '../../domain/usecases/SetOrganizationSuspendedUseCase';
+import { makeSetUserDisabledUseCase } from '../../domain/usecases/SetUserDisabledUseCase';
+import type { SetUserDisabledUseCase } from '../../domain/usecases/SetUserDisabledUseCase';
+import { FirebaseAccountSignInSwitch } from '../../data/services/FirebaseAccountSignInSwitch';
 import { SafeHttpClient } from '../http/SafeHttpClient';
 import { FirestoreHttpCredentialRepository } from '../../data/repositories/FirestoreHttpCredentialRepository';
 import { FirestoreHttpDispatchRepository } from '../../data/repositories/FirestoreHttpDispatchRepository';
@@ -1012,6 +1015,14 @@ class DIContainer {
       tenants: this.getTenantRepository(),
       users: this.getUserRepository(),
       audit: this.getCreateAuditLogUseCase(),
+    });
+  }
+
+  getSetUserDisabledUseCase(): SetUserDisabledUseCase {
+    return makeSetUserDisabledUseCase({
+      users: this.getUserRepository(),
+      members: this.getTenantMemberRepository(),
+      accounts: new FirebaseAccountSignInSwitch(getAuth()),
     });
   }
 

@@ -32,6 +32,8 @@ export interface MemberAccess {
   planDeferredUntil?: number;
   /** O escritório está suspenso (#121) — materializado no documento de membro, como as permissões. */
   suspended?: boolean;
+  /** A suspensão vem da CONTA, desativada pelo administrador da instalação (#121) — não do escritório. */
+  accountDisabled?: boolean;
 }
 
 export interface ITenantMemberRepository {
@@ -53,4 +55,11 @@ export interface ITenantMemberRepository {
   /** `null` quando não é membro. */
   getMemberAccess(tenantId: string, userId: string): Promise<MemberAccess | null>;
   listMemberAccess(tenantId: string): Promise<MemberAccess[]>;
+  /**
+   * Marca (ou desmarca) a conta desativada nestes escritórios (#121). Desativar grava junto a suspensão
+   * e o conjunto vazio — as regras param de conceder na mesma escrita, sem esperar a materialização.
+   * Reativar só tira a marca: o gatilho de membro recompõe o resto. Escritório de que a pessoa não é
+   * mais membro é ignorado.
+   */
+  setAccountDisabled(tenantIds: string[], userId: string, disabled: boolean): Promise<void>;
 }

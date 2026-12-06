@@ -1,5 +1,6 @@
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { MEMBER_SUSPENDED_FIELD, organizationStatusOf } from '../schema/organizationStatus';
+import { MEMBER_ACCOUNT_DISABLED_FIELD } from '../schema/accountStatus';
 import type { AssignedRole } from '../schema/access';
 import {
   KERNEL_CATALOG_FINGERPRINT,
@@ -113,7 +114,9 @@ export const makeMaterializeMemberPermissionsUseCase = (
         // Ausente é o mesmo que vazio: o membro de antes do plano configurável não tem o campo, e não
         // pode ser regravado por isso — seria reescrever todos os escritórios no deploy.
         const stampedPlan = typeof doc.data().permissionsPlan === 'string' ? doc.data().permissionsPlan as string : '';
-        const next = suspended ? [] : applyPlanCeiling(
+        // A conta desativada (#121) suspende o membro em todo escritório dela, como a suspensão do escritório.
+        const memberSuspended = suspended || doc.data()[MEMBER_ACCOUNT_DISABLED_FIELD] === true;
+        const next = memberSuspended ? [] : applyPlanCeiling(
           userId === ownerId
             ? [UNRESTRICTED_PERMISSION]
             : memberPermissions(catalog, roles, roleIds).effective,
@@ -138,7 +141,7 @@ export const makeMaterializeMemberPermissionsUseCase = (
           && stampedPlan === stampedPlanWanted
           && deferredCurrent === deferredWanted
           && mfaUnchanged
-          && suspendedCurrent === suspended
+          && suspendedCurrent === memberSuspended
         ) return;
         await doc.ref.update({
           permissions: next,
@@ -148,7 +151,7 @@ export const makeMaterializeMemberPermissionsUseCase = (
             ? {}
             : { planDeferredUntil: deferredWanted === null ? null : Timestamp.fromMillis(deferredWanted) }),
           ...(mfaUnchanged ? {} : { mfa }),
-          ...(suspendedCurrent === suspended ? {} : { [MEMBER_SUSPENDED_FIELD]: suspended }),
+          ...(suspendedCurrent === memberSuspended ? {} : { [MEMBER_SUSPENDED_FIELD]: memberSuspended }),
         });
         written += 1;
       }),

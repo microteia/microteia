@@ -94,6 +94,7 @@ const SHARED_FILES = [
   'domain/schema/auditRetention.ts',
   'domain/schema/memberMfa.ts',
   'domain/schema/organizationStatus.ts',
+  'domain/schema/accountStatus.ts',
   'domain/schema/registration.ts',
   'domain/schema/plans.ts',
   'domain/schema/workflowReturn.ts',

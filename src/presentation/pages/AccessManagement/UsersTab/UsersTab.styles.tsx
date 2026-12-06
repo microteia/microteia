@@ -192,4 +192,9 @@ export const S = {
       50% { opacity: 0.4; }
     }
   `,
+  StatusCell: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.sm};
+  `,
 };

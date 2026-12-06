@@ -10,7 +10,9 @@ import {
   limit,
   onSnapshot,
 } from 'firebase/firestore';
-import { db } from '../../infrastructure/firebase/config';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../../infrastructure/firebase/config';
+import { accountDisabledOf } from '../../domain/schema/accountStatus';
 import type { AppUser, UserRole } from '../../domain/entities';
 import type { IUserRepository } from '../../domain/repositories/IUserRepository';
 
@@ -24,6 +26,7 @@ const fromDoc = (id: string, data: Record<string, unknown>): AppUser => ({
   photoURL: (data.photoURL as string | null) ?? null,
   role: (data.role as UserRole) ?? 'USER',
   createdAt: (data.createdAt as { toDate(): Date } | null)?.toDate() ?? new Date(),
+  ...(accountDisabledOf(data) ? { disabled: true } : {}),
 });
 
 export class FirebaseUserRepository implements IUserRepository {
@@ -96,5 +99,14 @@ export class FirebaseUserRepository implements IUserRepository {
 
   async updateUserRole(userId: string, role: UserRole): Promise<void> {
     await updateDoc(doc(db, 'users', userId), { role });
+  }
+
+  async setDisabled(userId: string, disabled: boolean): Promise<void> {
+    const call = httpsCallable<{ userId: string; disabled: boolean }, { changed: boolean }>(functions, 'setUserDisabled');
+    await call({ userId, disabled });
+  }
+
+  subscribeDisabled(userId: string, onChange: (disabled: boolean) => void, onError: (error: Error) => void): () => void {
+    return onSnapshot(doc(db, 'users', userId), (snap) => onChange(accountDisabledOf(snap.data())), onError);
   }
 }

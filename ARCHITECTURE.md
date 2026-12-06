@@ -285,6 +285,37 @@ O navegador: `TenantStore` prefere um escritório ativo e não carrega membros d
 `organizationSuspended` (do escritório, ou ao vivo pelo documento de membro) põe a entrada
 (`TenantEntryGate`) no modo `organization-suspended`, que explica e oferece os outros escritórios.
 
+### Conta desativada — `setUserDisabled` (#121)
+
+O `SYSTEM` desativa e reativa uma conta em Gestão de Acessos › Usuários. Desativar não apaga nada, e
+ninguém desativa a PRÓPRIA conta. É essa recusa que garante que sempre resta um `SYSTEM` ativo: quem
+desativa é um, e não pode ser o alvo. A callable faz três coisas, e repeti-la completa a que caiu no meio:
+
+1. `users/{uid}`: `disabled: true`, com `disabledAt` e `disabledBy` (ausente = ativa). As regras vetam os
+   três a qualquer cliente, inclusive ao `SYSTEM`. A conta não pertence a escritório, então a troca não
+   entra na Auditoria de nenhum: quem e quando ficam ali e no log da function.
+2. Cada documento de membro da conta recebe `accountDisabled: true`, `suspended: true` e `permissions: []`
+   na mesma escrita. A materialização trata `accountDisabled` como a suspensão do escritório, e reativar
+   só tira a marca: o gatilho de membro recompõe o resto.
+3. No Firebase Auth, a conta é desligada e a renovação é revogada. Nenhuma sessão nova começa, e o token
+   aberto vale no máximo uma hora.
+
+**Até o token vencer, cada porta recusa pelo que já lê:**
+
+| Porta | Como recusa |
+|---|---|
+| Regras do Firestore e do Storage | `isSystemAdmin` / `isSystemOrSupportUser` exigem `disabled != true` no mesmo `users/{uid}`; o membro cai em `memberActive` |
+| Callables | `getUserRole` devolve `null` para a conta desativada, e `getSystemAccounts` a deixa de fora. É o ponto único de toda pergunta "é `SYSTEM`?" no servidor. `accessOf` recusa o membro com `@core.tenant/account.disabled` |
+| Navegador | `AuthProvider` acompanha o próprio `users/{uid}` e encerra a sessão na hora, com a frase de `auth/user-disabled` na tela de entrada |
+
+A conta desativada não entra em escritório nenhum (`addTenantMember` recusa) nem recebe a posse de um
+(`transferOwnership` recusa). Os escritórios de que ela é DONA continuam ativos para os outros membros, e
+a posse não muda sozinha. Por isso a confirmação lista esses escritórios e manda transferir a posse em
+Escritórios.
+
+**Fica de fora:** o convidado do portal com conta desativada perde a entrada pelo Auth, mas o token
+aberto alcança o portal por até uma hora, porque o convite não carrega a marca da conta.
+
 Rodar a lógica no Admin SDK (em vez de `runTransaction` do client + Security Rules) é o que garante que **duas adições concorrentes** (ex: dois admins em computadores diferentes clicando "Adicionar" para a última vaga) nunca ultrapassem o limite: o protocolo de transação do Firestore serializa as duas chamadas no servidor, e não existe nenhuma escrita direta que um client possa fazer para bypassar a checagem. `updateMemberRoles` continua sendo escrita direta do client (não mexe no contador, sem risco de corrida).
 
 Client: `src/data/repositories/FirebaseTenantRepository.ts` chama as duas functions via `httpsCallable` (mesmo padrão de `claimNickname`); `resource-exhausted` é convertido em `TenantMemberLimitReachedError` (`src/domain/errors/index.ts`) para o ViewModel de `TenantSettings/MembersTab` mostrar uma mensagem específica e desabilitar o formulário quando `memberCount >= memberLimit`.

@@ -19,13 +19,14 @@ marcadas abaixo. Ver "Artefatos de backend por extensão" no `ARCHITECTURE.md`.
 ## Grupos de Functions
 
 ### 🔐 AUTH — Autenticação e Usuários
-Autenticação, criação de usuário e validação de apelidos.
+Autenticação, criação, desativação e reativação de usuário, e validação de apelidos.
 
 **Functions:**
 - `getUserInfo`
 - `checkNicknameAvailability`
 - `claimNickname`
 - `onUserCreated`
+- `setUserDisabled` (onCall) — só o `SYSTEM`; desliga a conta no Auth, revoga a renovação e a suspende em todo escritório dela (#121)
 
 **Deploy:**
 ```bash

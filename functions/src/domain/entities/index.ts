@@ -38,6 +38,8 @@ export interface AppUser {
   photoURL: string | null;
   role: UserRole;
   createdAt: Date;
+  /** Desativada pelo administrador da instalação (#121). */
+  disabled?: boolean;
 }
 
 // ─── UserProfile ──────────────────────────────────────────────────────────────

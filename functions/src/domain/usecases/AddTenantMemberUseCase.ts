@@ -1,7 +1,7 @@
 import type { ITenantRepository, AddTenantMemberInput } from '../repositories/ITenantRepository';
 import type { ITenantMemberRepository } from '../repositories/ITenantMemberRepository';
 import type { IUserRepository } from '../repositories/IUserRepository';
-import { permissionDenied } from '../errors/DomainError';
+import { failedPrecondition, permissionDenied } from '../errors/DomainError';
 import { PERMISSION_MEMBERS_MANAGE, grants } from '../schema/access';
 
 export type AddTenantMemberUseCase = {
@@ -25,6 +25,9 @@ export const makeAddTenantMemberUseCase = (
         throw permissionDenied('@core.tenant/member.add.admin-only');
       }
     }
+
+    // A conta desativada (#121) não entra em escritório nenhum: a marca só é gravada nos que ela já tinha.
+    if (await userRepo.isDisabled(member.userId)) throw failedPrecondition('@core.tenant/member.add.account-disabled');
 
     await tenantRepo.addMemberIfWithinLimit(tenantId, { ...member, addedBy: requesterId });
   },

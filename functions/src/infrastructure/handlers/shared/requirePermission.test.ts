@@ -8,7 +8,7 @@ const mfaByUser: Record<string, MemberMfaRequirement> = {};
 const roleByUser: Record<string, string | null> = {};
 const tenantOwner: { id: string | null } = { id: null };
 const deferredUntilByUser: Record<string, number> = {};
-const suspension = { member: new Set<string>(), tenant: false };
+const suspension = { member: new Set<string>(), tenant: false, account: new Set<string>() };
 
 vi.mock('../../di/container', () => ({
   getDI: () => ({
@@ -24,6 +24,7 @@ vi.mock('../../di/container', () => ({
           mfa: mfaByUser[userId] ?? null,
           ...(deferredUntilByUser[userId] === undefined ? {} : { planDeferredUntil: deferredUntilByUser[userId] }),
           ...(suspension.member.has(userId) ? { suspended: true } : {}),
+          ...(suspension.account.has(userId) ? { suspended: true, accountDisabled: true } : {}),
         }
         : null),
     }),
@@ -60,6 +61,7 @@ describe('requirePermission', () => {
     tenantOwner.id = null;
     suspension.member.clear();
     suspension.tenant = false;
+    suspension.account.clear();
   });
 
   describe('escritório suspenso (#121)', () => {
@@ -77,6 +79,14 @@ describe('requirePermission', () => {
       suspension.tenant = true;
       const error = await denied(requirePermission('t1', caller('dono'), 'clientes.read'));
       expect(error.message).toBe('@core.tenant/organization.suspended');
+    });
+
+    it('a conta desativada é recusada pela conta, e não pelo escritório', async () => {
+      permissionsByUser.ana = ['*'];
+      suspension.account.add('ana');
+      const error = await denied(requirePermission('t1', caller('ana'), 'clientes.read'));
+      expect(error.code).toBe('failed-precondition');
+      expect(error.message).toBe('@core.tenant/account.disabled');
     });
 
     it('o SYSTEM que é membro segue passando — é quem reativa', async () => {

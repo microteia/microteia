@@ -5,6 +5,9 @@ import { SearchSelect } from '../../../components/ui/SearchSelect';
 import type { SearchSelectOption } from '../../../components/ui/SearchSelect';
 import { Spinner } from '../../../components/ui/Spinner';
 import { Checkbox } from '../../../components/ui/Checkbox';
+import { Badge } from '../../../components/ui/Badge';
+import { Button } from '../../../components/ui/Button';
+import { ConfirmModal } from '../../../components/ui/ConfirmModal';
 import { useUsersTabViewModel } from './UsersTab.viewmodel';
 import { CompositeFilter } from '../../../components/ui/CompositeFilter';
 import { S } from './UsersTab.styles';
@@ -24,10 +27,22 @@ const formatDate = (date: Date) =>
 
 export const UsersTabView: React.FC = () => {
   const t = useT('core.admin');
+  const tt = useT('core.tenant');
+  const theme = useTheme();
   const vm = useUsersTabViewModel();
 
   return (
     <S.Body>
+      <ConfirmModal
+        isOpen={!!vm.statusTarget}
+        onConfirm={vm.confirmStatusChange}
+        onCancel={vm.cancelStatusChange}
+        title={tt(vm.enabling ? 'account.enable.title' : 'account.disable.title')}
+        message={vm.statusMessage}
+        confirmLabel={tt(vm.enabling ? 'account.enable' : 'account.disable')}
+        variant={vm.enabling ? 'default' : 'danger'}
+      />
+
       <S.PolicyCard>
         <Checkbox
           checked={vm.blockNewAccounts === true}
@@ -95,6 +110,7 @@ export const UsersTabView: React.FC = () => {
                 <S.Th>{t('core.ui/field.email')}</S.Th>
                 <S.Th>{t('access.column.registered-at')}</S.Th>
                 <S.Th>{t('access.column.role')}</S.Th>
+                <S.Th>{tt('account.status')}</S.Th>
               </tr>
             </S.Thead>
             <S.Tbody>
@@ -129,6 +145,24 @@ export const UsersTabView: React.FC = () => {
                       saving={vm.savingUserId === u.id}
                       onRoleChange={vm.handleRoleChange}
                     />
+                  </S.Td>
+                  <S.Td>
+                    <S.StatusCell>
+                      <Badge color={u.disabled ? theme.colors.danger : theme.colors.success}>
+                        {tt(u.disabled ? 'account.status.disabled' : 'account.status.active')}
+                      </Badge>
+                      {vm.canChangeStatus(u) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={vm.statusChanging}
+                          onClick={() => vm.requestStatusChange(u.id)}
+                        >
+                          {tt(u.disabled ? 'account.enable' : 'account.disable')}
+                        </Button>
+                      )}
+                    </S.StatusCell>
                   </S.Td>
                 </S.Tr>
               ))}

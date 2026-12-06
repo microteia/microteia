@@ -3,6 +3,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { IUserRepository, CreateUserInput, CreatedUser, StoredUser } from '../../domain/repositories/IUserRepository';
 import type { UserInfo } from '../../domain/entities/UserInfo';
 import { REGISTRATION_POLICY_PATH } from '../../domain/schema/registration';
+import { USER_DISABLED_FIELD, accountDisabledOf } from '../../domain/schema/accountStatus';
 
 /**
  * A marca de que o bootstrap da conta ainda não terminou. Sem ela, a reentrega do `onUserCreated` depois
@@ -32,8 +33,27 @@ export class FirebaseUserRepository implements IUserRepository {
 
   async getUserRole(userId: string): Promise<string | null> {
     const snap = await this.db.collection('users').doc(userId).get();
-    if (!snap.exists) return null;
+    if (!snap.exists || accountDisabledOf(snap.data())) return null;
     return (snap.data()?.role as string | undefined) ?? null;
+  }
+
+  async isDisabled(userId: string): Promise<boolean> {
+    return accountDisabledOf((await this.db.collection('users').doc(userId).get()).data());
+  }
+
+  async setDisabled(userId: string, disabled: boolean, actorId: string): Promise<{ changed: boolean; tenantIds: string[] } | null> {
+    const ref = this.db.collection('users').doc(userId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const ids = snap.get('tenantIds');
+      const tenantIds = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+      if (accountDisabledOf(snap.data()) === disabled) return { changed: false, tenantIds };
+      tx.update(ref, disabled
+        ? { [USER_DISABLED_FIELD]: true, disabledAt: FieldValue.serverTimestamp(), disabledBy: actorId }
+        : { [USER_DISABLED_FIELD]: FieldValue.delete(), disabledAt: FieldValue.delete(), disabledBy: FieldValue.delete() });
+      return { changed: true, tenantIds };
+    });
   }
 
   async exists(userId: string): Promise<boolean> {
@@ -43,7 +63,7 @@ export class FirebaseUserRepository implements IUserRepository {
   async getSystemAccounts(userIds: string[]): Promise<Set<string>> {
     if (userIds.length === 0) return new Set();
     const snaps = await this.db.getAll(...userIds.map((userId) => this.db.collection('users').doc(userId)));
-    return new Set(snaps.filter((snap) => snap.get('role') === 'SYSTEM').map((snap) => snap.id));
+    return new Set(snaps.filter((snap) => snap.get('role') === 'SYSTEM' && !accountDisabledOf(snap.data())).map((snap) => snap.id));
   }
 
   /**

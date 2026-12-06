@@ -127,6 +127,20 @@ describe('MaterializeMemberPermissionsUseCase', () => {
     expect(state.members.t1.ana).toMatchObject({ permissions: ['finance.read', 'finance.write', 'person.read'], suspended: false });
   });
 
+  it('a conta DESATIVADA fica suspensa só nela, e tirar a marca recompõe (#121)', async () => {
+    const state = baseState();
+    await run(state);
+    state.members.t1.ana.accountDisabled = true;
+    expect(await run(state)).toBe(1);
+    expect(state.members.t1.ana).toMatchObject({ permissions: [], suspended: true });
+    expect(state.members.t1.owner.permissions).toEqual(['*']);
+    expect(await run(state)).toBe(0);
+
+    delete state.members.t1.ana.accountDisabled;
+    await run(state);
+    expect(state.members.t1.ana).toMatchObject({ permissions: ['finance.read', 'finance.write', 'person.read'], suspended: false });
+  });
+
   it('o escritório ativo não ganha o campo de suspensão', async () => {
     const state = baseState();
     await run(state);

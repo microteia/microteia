@@ -1,5 +1,6 @@
-import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type DocumentSnapshot, type Firestore } from 'firebase-admin/firestore';
 import { MEMBER_SUSPENDED_FIELD } from '../../domain/schema/organizationStatus';
+import { MEMBER_ACCOUNT_DISABLED_FIELD } from '../../domain/schema/accountStatus';
 import type {
   ITenantMemberRepository,
   MemberAccess,
@@ -22,6 +23,7 @@ const accessOf = (snap: DocumentSnapshot): MemberAccess => {
     mfa: memberMfaRequirementFrom(data.mfa),
     ...(typeof data.planDeferredUntil?.toMillis === 'function' ? { planDeferredUntil: data.planDeferredUntil.toMillis() as number } : {}),
     ...(data[MEMBER_SUSPENDED_FIELD] === true ? { suspended: true } : {}),
+    ...(data[MEMBER_ACCOUNT_DISABLED_FIELD] === true ? { accountDisabled: true } : {}),
   };
 };
 
@@ -107,5 +109,16 @@ export class FirebaseTenantMemberRepository implements ITenantMemberRepository {
   async listMemberAccess(tenantId: string): Promise<MemberAccess[]> {
     const snap = await this.db.collection(`tenants/${tenantId}/members`).get();
     return snap.docs.map(accessOf);
+  }
+
+  async setAccountDisabled(tenantIds: string[], userId: string, disabled: boolean): Promise<void> {
+    await Promise.all(tenantIds.map(async (tenantId) => {
+      const ref = this.db.doc(`tenants/${tenantId}/members/${userId}`);
+      const snap = await ref.get();
+      if (!snap.exists || (snap.get(MEMBER_ACCOUNT_DISABLED_FIELD) === true) === disabled) return;
+      await ref.update(disabled
+        ? { [MEMBER_ACCOUNT_DISABLED_FIELD]: true, [MEMBER_SUSPENDED_FIELD]: true, permissions: [] }
+        : { [MEMBER_ACCOUNT_DISABLED_FIELD]: FieldValue.delete() });
+    }));
   }
 }

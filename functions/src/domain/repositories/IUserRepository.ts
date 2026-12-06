@@ -32,10 +32,22 @@ export interface StoredUser {
 
 export interface IUserRepository {
   getUserInfo(userId: string): Promise<UserInfo>;
+  /**
+   * O papel GLOBAL que vale agora: a conta desativada (#121) não tem nenhum — é aqui que o `SYSTEM`
+   * desativado deixa de ser administrador em toda callable, pelo token de uma hora que ainda carrega.
+   */
   getUserRole(userId: string): Promise<string | null>;
+  /** A conta foi desativada pelo administrador da instalação (#121). Inexistente não é desativada. */
+  isDisabled(userId: string): Promise<boolean>;
+  /**
+   * Grava a desativação em `users/{uid}` — `disabled`, `disabledAt`, `disabledBy`; reativar apaga os
+   * três. Devolve se mudou algo e os escritórios da conta, lidos na mesma transação. Conta inexistente é
+   * `null`.
+   */
+  setDisabled(userId: string, disabled: boolean, actorId: string): Promise<{ changed: boolean; tenantIds: string[] } | null>;
   /** `users/{uid}` existe — a conta já foi admitida pelo bootstrap. */
   exists(userId: string): Promise<boolean>;
-  /** Quem, entre estas contas, é o administrador global (`role: 'SYSTEM'`) — numa leitura só. */
+  /** Quem, entre estas contas, é o administrador global (`role: 'SYSTEM'`, e ativa) — numa leitura só. */
   getSystemAccounts(userIds: string[]): Promise<Set<string>>;
   /**
    * Idempotente — não sobrescreve. A conta nasce com o provisionamento PENDENTE; devolve `null` se ela já
