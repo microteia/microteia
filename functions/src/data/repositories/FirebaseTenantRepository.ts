@@ -5,6 +5,10 @@ import type { Tenant } from '../../domain/entities/Tenant';
 import { alreadyExists, failedPrecondition, notFound } from '../../domain/errors/DomainError';
 import { ARTIFACT_PREFIX_SETTING } from '../../domain/schema/plugin/artifactPrefix';
 import { ACCESS_UPGRADES } from '../../domain/schema/access';
+import { organizationStatusOf } from '../../domain/schema/organizationStatus';
+
+/** O teto de escritas de um lote do Firestore. */
+const BATCH_LIMIT = 500;
 
 export class FirebaseTenantRepository implements ITenantRepository {
   constructor(private readonly db: Firestore) {}
@@ -66,6 +70,7 @@ export class FirebaseTenantRepository implements ITenantRepository {
         memberLimit: data.memberLimit ?? null,
         memberCount: data.memberCount ?? 0,
         accessUpgrades: Array.isArray(data.accessUpgrades) ? (data.accessUpgrades as string[]) : [],
+        status: organizationStatusOf(data),
         createdAt: data.createdAt?.toDate() ?? new Date(),
         updatedAt: data.updatedAt?.toDate() ?? new Date(),
       };
@@ -149,6 +154,38 @@ export class FirebaseTenantRepository implements ITenantRepository {
       tx.update(tenantRef, { ownerId: newOwnerId, updatedAt: FieldValue.serverTimestamp() });
       return { previousOwnerId };
     });
+  }
+
+  /**
+   * O escritório primeiro, numa transação que lê o estado atual; os convites depois, em lotes. O convite
+   * recebe a suspensão num campo À PARTE (`organizationSuspended`): o `suspended` dele é do escritório,
+   * e reativar não pode reabrir o convite que o escritório tinha suspendido.
+   *
+   * Os membros não são tocados aqui: quem carimba a suspensão neles é a materialização, acordada pela
+   * troca de `status`.
+   */
+  async setSuspended(tenantId: string, suspended: boolean, actorId: string): Promise<boolean> {
+    const tenantRef = this.db.collection('tenants').doc(tenantId);
+    const changed = await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(tenantRef);
+      if (!snap.exists) throw notFound('@core.workspace/tenant.not-found');
+      if ((organizationStatusOf(snap.data()) === 'suspended') === suspended) return false;
+      tx.update(tenantRef, suspended
+        ? { status: 'suspended', suspendedAt: FieldValue.serverTimestamp(), suspendedBy: actorId, updatedAt: FieldValue.serverTimestamp() }
+        : { status: 'active', suspendedAt: FieldValue.delete(), suspendedBy: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    if (!changed) return false;
+
+    const guests = await tenantRef.collection('portalUsers').get();
+    for (let start = 0; start < guests.docs.length; start += BATCH_LIMIT) {
+      const batch = this.db.batch();
+      guests.docs.slice(start, start + BATCH_LIMIT).forEach((guest) => {
+        batch.update(guest.ref, { organizationSuspended: suspended ? true : FieldValue.delete() });
+      });
+      await batch.commit();
+    }
+    return true;
   }
 
   async removeMember(tenantId: string, userId: string, removedBy: string): Promise<void> {

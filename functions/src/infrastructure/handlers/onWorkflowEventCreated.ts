@@ -1,4 +1,5 @@
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDI } from '../di/container';
 import type { WorkflowEvent } from '../../domain/entities/Workflow';
 import { normalizeFirestoreValue } from '../../domain/services/normalizeFirestoreValue';
@@ -40,6 +41,12 @@ export const onWorkflowEventCreated = onDocumentCreated(
     if (!snapshot) return;
     if (isTooOldToRetry(rawEvent.time)) {
       console.warn(`[workflow] Evento ${tenantId}/${eventId} descartado depois da janela de reentrega.`);
+      return;
+    }
+    // O escritório suspenso (#121) não roda automação nem retoma espera: o evento é descartado, e não
+    // guardado para depois — reativar não pode disparar de uma vez tudo o que aconteceu enquanto isso.
+    if (await isOrganizationSuspended(tenantId)) {
+      console.warn(`[workflow] Evento ${tenantId}/${eventId} descartado: escritório suspenso.`);
       return;
     }
     const failures: unknown[] = [];

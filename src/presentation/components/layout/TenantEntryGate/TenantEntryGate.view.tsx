@@ -158,6 +158,26 @@ export const TenantEntryGate: React.FC<{ children: React.ReactNode }> = ({ child
     );
   }
 
+  if (vm.presentation === 'page' && vm.mode === 'organization-suspended') {
+    return (
+      <S.Page>
+        <S.Card>
+          <S.Header><RiBuildingLine size={22} /><S.Title>{t('core.tenant/organization.suspended.title')}</S.Title></S.Header>
+          <S.Organization>{vm.tenantName}</S.Organization>
+          <S.Lead>{t('core.tenant/organization.suspended')}</S.Lead>
+          <S.Footer>
+            {vm.otherTenants.map((tenant) => (
+              <Button key={tenant.id} type="button" variant="ghost" size="sm" onClick={() => vm.switchTenant(tenant.id)}>
+                <RiBuildingLine /> {tenant.name}
+              </Button>
+            ))}
+            <Button type="button" variant="ghost" size="sm" onClick={vm.signOut}>{t('mfa.gate.sign-out')}</Button>
+          </S.Footer>
+        </S.Card>
+      </S.Page>
+    );
+  }
+
   if (vm.presentation === 'page' && vm.mode === 'loading' && !vm.error) {
     return (
       <FullPageSpinner>

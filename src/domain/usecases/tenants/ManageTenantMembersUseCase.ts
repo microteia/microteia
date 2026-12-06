@@ -39,6 +39,14 @@ export const makeTransferTenantOwnershipUseCase = (repo: ITenantRepository): Tra
   execute: (tenantId, newOwnerId) => repo.transferOwnership(tenantId, newOwnerId),
 });
 
+export type SetOrganizationSuspendedUseCase = {
+  execute: (tenantId: string, suspended: boolean) => Promise<void>;
+};
+
+export const makeSetOrganizationSuspendedUseCase = (repo: ITenantRepository): SetOrganizationSuspendedUseCase => ({
+  execute: (tenantId, suspended) => repo.setSuspended(tenantId, suspended),
+});
+
 export const makeGetTenantMembersUseCase = (repo: ITenantRepository): GetTenantMembersUseCase => ({
   execute: (tenantId) => repo.getMembers(tenantId),
 });

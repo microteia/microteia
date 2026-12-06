@@ -35,12 +35,13 @@ npm run deploy:auth
 ---
 
 ### 👥 TENANT — Gestão de Membros
-Adicionar e remover membros de um escritório, de forma atômica, e transferir a posse dele.
+Adicionar e remover membros de um escritório, de forma atômica, transferir a posse dele, e suspendê-lo ou reativá-lo.
 
 **Functions:**
 - `addTenantMember`
 - `removeTenantMember`
 - `transferOrganizationOwnership`
+- `setOrganizationSuspended`
 
 **Deploy:**
 ```bash

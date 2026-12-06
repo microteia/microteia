@@ -33,4 +33,9 @@ export interface ITenantRepository {
    * escritório nunca fica sem dono, e quem remove alguém nunca vira dono por tabela (#121).
    */
   transferOwnership(tenantId: string, newOwnerId: string): Promise<{ previousOwnerId: string }>;
+  /**
+   * Suspende ou reativa o escritório (#121) e carimba o mesmo estado em cada convite do portal. Devolve
+   * `false` quando ele já estava assim — nada é gravado, e nada é auditado.
+   */
+  setSuspended(tenantId: string, suspended: boolean, actorId: string): Promise<boolean>;
 }

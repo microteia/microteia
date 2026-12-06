@@ -2,6 +2,7 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { createHash, randomBytes } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getDb as getDB } from '../firebase/initFirebase';
+import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDI } from '../di/container';
 import { requirePermission } from './shared/requirePermission';
 import { PERMISSION_AUTOMATION_MANAGE } from '../../domain/schema/access';
@@ -110,6 +111,7 @@ export const workflowWebhook = onRequest(
       },
       {
         credentialOf,
+        organizationSuspended: isOrganizationSuspended,
         findDefinition: (tenant, workflow) => getDI().getWorkflowDefinitionRepository().findById(tenant, workflow),
         publish: async (tenant, workflow, payload) => {
           const ref = await workflowEventsRef(getDB(), tenant).add(

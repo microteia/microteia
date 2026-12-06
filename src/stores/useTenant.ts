@@ -25,6 +25,11 @@ export interface TenantContextValue {
    * removida de todos. Não é falha: é esperar ser adicionada.
    */
   awaitingOrganization: boolean;
+  /**
+   * O escritório corrente está suspenso para esta pessoa (#121) — pelo próprio escritório ou pelo
+   * documento de membro, ao vivo. O SYSTEM nunca o vê assim: é quem reativa.
+   */
+  organizationSuspended: boolean;
   secondFactor: TenantSecondFactor | null;
   /** Abre a sessão que o servidor emitiu depois do código e libera o escritório. */
   completeSecondFactor: (token: string) => Promise<void>;

@@ -1,3 +1,4 @@
+import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import type { AgentGrant } from '../../domain/schema/agent/agentGrant';
 import {
   agentCeiling,
@@ -24,7 +25,8 @@ export type AgentAuthRefusal =
   | 'unknown'
   | 'revoked'
   | 'expired'
-  | 'no-access';
+  | 'no-access'
+  | 'suspended';
 
 export interface AgentSession {
   tenantId: string;
@@ -59,6 +61,8 @@ export interface AgentAuthDeps {
   /** O catálogo de permissões do escritório — só lido quando o acesso acompanha coleções (#50). */
   catalog: (tenantId: string) => Promise<readonly { id: string; action: string; derived: boolean }[]>;
   now: () => Date;
+  /** O escritório está suspenso (#121). Ausente: nenhum está. */
+  organizationSuspended?: (tenantId: string) => Promise<boolean>;
 }
 
 /**
@@ -97,6 +101,10 @@ export const authenticateAgent = async (
   const refusal = grantRefusal(grant, deps.now());
   if (refusal !== null) return { ok: false, refusal };
 
+  // Depois do segredo, como a revogação: quem não tem o token não fica sabendo do escritório. E antes das
+  // permissões, que no escritório suspenso recusariam o dono com um erro, e não com o motivo (#121).
+  if (await deps.organizationSuspended?.(parsed.tenantId)) return { ok: false, refusal: 'suspended' };
+
   const ceiling = grant.collectionActions.length > 0
     ? agentCeiling(grant, await deps.catalog(parsed.tenantId))
     : [...grant.permissions];
@@ -125,6 +133,7 @@ export const agentAuthDeps = (): AgentAuthDeps => ({
   claimsFunction: (tenantId, functionName) =>
     getDI().getInstalledExtensionCache().claimsFunction(tenantId, functionName),
   granted: grantedPermissions,
+  organizationSuspended: isOrganizationSuspended,
   // O catálogo do CACHE (minutos), e não o recém-lido: esta leitura acontece a cada chamada do agente,
   // e uma coleção nova levar alguns minutos para entrar no teto é o preço de não ler o Firestore a
   // cada ferramenta.

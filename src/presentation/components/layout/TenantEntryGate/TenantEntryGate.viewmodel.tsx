@@ -20,6 +20,7 @@ import { useTenantEntryGate } from './useTenantEntryGate';
 export type TenantEntryGateMode =
   | 'open'
   | 'no-organization'
+  | 'organization-suspended'
   | 'loading'
   | 'verify'
   | 'step-up'
@@ -107,6 +108,7 @@ export const useTenantEntryGateViewModel = (): TenantEntryGateViewModel => {
     currentTenant,
     availableTenants,
     awaitingOrganization,
+    organizationSuspended,
     secondFactor,
     completeSecondFactor,
     selectTenant,
@@ -183,6 +185,7 @@ export const useTenantEntryGateViewModel = (): TenantEntryGateViewModel => {
 
   let mode: TenantEntryGateMode = 'open';
   if (awaitingOrganization) mode = 'no-organization';
+  else if (organizationSuspended) mode = 'organization-suspended';
   else if (flow.kind !== 'idle') mode = flow.kind;
   else if (blocked) {
     if (status?.tenantId !== tenantId) mode = 'loading';
@@ -190,7 +193,7 @@ export const useTenantEntryGateViewModel = (): TenantEntryGateViewModel => {
   } else if (reverifying) mode = 'verify';
 
   let presentation: TenantEntryGatePresentation = 'none';
-  if (awaitingOrganization || blocked) presentation = 'page';
+  if (awaitingOrganization || organizationSuspended || blocked) presentation = 'page';
   else if (mode !== 'open') presentation = 'modal';
 
   const resetInput = useCallback(() => {

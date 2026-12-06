@@ -61,7 +61,14 @@ service cloud.firestore {
     // instante, sem esperar materialização nenhuma (EV-36).
     function isTenantMember(tenantId) {
       return belongsToTenant(tenantId)
-        && (sessionSatisfiesMfa(memberData(tenantId)) || isSystemAdmin());
+        && ((memberActive(memberData(tenantId)) && sessionSatisfiesMfa(memberData(tenantId))) || isSystemAdmin());
+    }
+
+    // O escritório SUSPENSO (#121) chega ao membro materializado no documento dele (`suspended`), e por
+    // isso não custa leitura: é o mesmo documento que a sessão e as permissões já leem. O SYSTEM continua
+    // entrando — é quem suspende e quem reativa.
+    function memberActive(member) {
+      return member.get('suspended', false) != true;
     }
 
     // Verifica se o usuário é membro do tenant (ou SYSTEM, que conta como membro de todos)
@@ -90,10 +97,16 @@ service cloud.firestore {
     //
     // O curinga do dono não pula o segundo fator: a política por permissão o alcança (ele detém todas), e
     // a exigência dele mora no MESMO documento de membro que o bootstrap cria para ele.
+    //
+    // O escritório suspenso (#121) é conferido aqui no próprio documento do escritório, que este termo já
+    // lê: o dono não pode passar pelo `ownerId` nos segundos em que a suspensão ainda não chegou ao
+    // documento de membro dele.
     function isTenantOwner(tenantId) {
+      let tenant = get(/databases/$(database)/documents/tenants/$(tenantId)).data;
       return request.auth != null
-        && get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerId == request.auth.uid
-        && (!belongsToTenant(tenantId) || sessionSatisfiesMfa(memberData(tenantId)));
+        && tenant.ownerId == request.auth.uid
+        && tenant.get('status', 'active') != 'suspended'
+        && (!belongsToTenant(tenantId) || (memberActive(memberData(tenantId)) && sessionSatisfiesMfa(memberData(tenantId))));
     }
     // O prefixo gravado em `settings/tenant` — '' quando o documento ou a chave não existem.
     function tenantPrefixOf(doc) {
@@ -116,10 +129,15 @@ service cloud.firestore {
     // O convite SUSPENSO não abre nada: é o de quem entra pelo link de e-mail num escritório que
     // desligou esse método (Configurações › Portal › Entrada). A suspensão mora no convite, e não numa
     // configuração lida aqui, para que a pergunta continue custando UMA leitura.
+    //
+    // O escritório SUSPENSO (#121) fecha o portal pelo mesmo documento: a suspensão é carimbada em cada
+    // convite (`organizationSuspended`), num campo à parte do `suspended` do convite — reativar o
+    // escritório não pode reabrir o convite que o escritório tinha suspendido.
     function isPortalUser(tenantId) {
       return request.auth != null &&
         exists(/databases/$(database)/documents/tenants/$(tenantId)/portalUsers/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/tenants/$(tenantId)/portalUsers/$(request.auth.uid)).data.get('suspended', false) != true;
+        get(/databases/$(database)/documents/tenants/$(tenantId)/portalUsers/$(request.auth.uid)).data.get('suspended', false) != true &&
+        get(/databases/$(database)/documents/tenants/$(tenantId)/portalUsers/$(request.auth.uid)).data.get('organizationSuspended', false) != true;
     }
     function isInPortalAudience(tenantId) {
       return request.auth != null
@@ -292,10 +310,13 @@ service cloud.firestore {
       // aplicá-la tiraria a permissão de quem a tinha, e desmarcá-la a devolveria a quem o administrador tirou.
       // ownerId também só pelo servidor (callable transferOrganizationOwnership, #121): ela confere na
       // mesma transação que o novo dono é membro, e escrito à mão o curinga iria para quem não é.
+      // status/suspendedAt/suspendedBy também só pelo servidor (callable setOrganizationSuspended, #121):
+      // suspender é materializar a suspensão em cada membro e registrar na Auditoria, e uma escrita à mão
+      // mudaria o escritório sem nenhuma das duas.
       allow update: if (isSystemAdmin()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accessUpgrades', 'ownerId']))
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accessUpgrades', 'ownerId', 'status', 'suspendedAt', 'suspendedBy']))
         || (can(tenantId, 'tenant.update')
-            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberCount', 'memberLimit', 'ownerId', 'plan', 'accessUpgrades']));
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberCount', 'memberLimit', 'ownerId', 'plan', 'accessUpgrades', 'status', 'suspendedAt', 'suspendedBy']));
       // Tenant é criado pela Cloud Function onUserCreated (Admin SDK, trigger de Auth)
       // junto com o bootstrap do usuário — nunca pelo client.
       allow create: if false;
@@ -404,7 +425,7 @@ service cloud.firestore {
         // pelo mesmo motivo de `permissionsCatalog`.
         allow update: if can(tenantId, 'members.manage')
           && !request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(['permissions', 'permissionsCatalog', 'permissionsPlan', 'planDeferredUntil', 'mfa']);
+               .hasAny(['permissions', 'permissionsCatalog', 'permissionsPlan', 'planDeferredUntil', 'mfa', 'suspended']);
       }
 
       // ─── Portal ──────────────────────────────────────────────────────────────

@@ -33,6 +33,7 @@ export { claimNickname } from './infrastructure/handlers/claimNickname';
 export { addTenantMember } from './infrastructure/handlers/addTenantMember';
 export { removeTenantMember } from './infrastructure/handlers/removeTenantMember';
 export { transferOrganizationOwnership } from './infrastructure/handlers/transferOrganizationOwnership';
+export { setOrganizationSuspended } from './infrastructure/handlers/setOrganizationSuspended';
 export { onUserCreated } from './infrastructure/handlers/onUserCreated';
 export {
   invitePortalUser,

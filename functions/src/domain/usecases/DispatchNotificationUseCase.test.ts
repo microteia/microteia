@@ -148,6 +148,19 @@ describe('DispatchNotificationUseCase', () => {
     expect(delivered).toEqual([]);
   });
 
+  it('o escritório suspenso não avisa ninguém, e diz por quê (#121)', async () => {
+    const { uc, audit, delivered, sent } = setup([recipient('u1')], { organizationSuspended: async () => true });
+    const result = await uc.execute(request({
+      channels: { audit: true, inApp: true, email: true, push: false },
+      recipientIds: ['u1'],
+    }));
+    expect(result.recipients).toBe(0);
+    expect(result.issues).toEqual([{ message: '@core.tenant/organization.suspended' }]);
+    expect(audit).not.toHaveBeenCalled();
+    expect(delivered).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
   it('entrega no sino com a referência crua, para a tela resolver no idioma de quem lê', async () => {
     const { uc, delivered } = setup([recipient('u1'), recipient('u2')]);
     const result = await uc.execute(request({

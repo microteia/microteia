@@ -134,4 +134,11 @@ describe('receiveInboundMail', () => {
     const box = forwardBox({ settings: { ...forwardBox().settings, enabled: false } });
     expect(await receiveInboundMail({ addressing: { domain: DOMAIN, suffix: '' }, recipient: RECIPIENT, raw: Buffer.from('x') }, deps(box, mail('a@tjba.jus.br', 'x')))).toBe('disabled');
   });
+
+  it('escritório suspenso recusa como caixa desligada, e nada é entregue (#121)', async () => {
+    const delivered: MailDelivery[] = [];
+    const suspended = { ...deps(forwardBox(), mail('a@tjba.jus.br', 'x'), delivered), organizationSuspended: async () => true };
+    expect(await receiveInboundMail({ addressing: { domain: DOMAIN, suffix: '' }, recipient: RECIPIENT, raw: Buffer.from('x') }, suspended)).toBe('disabled');
+    expect(delivered).toEqual([]);
+  });
 });

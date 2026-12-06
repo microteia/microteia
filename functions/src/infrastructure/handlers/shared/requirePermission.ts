@@ -16,6 +16,9 @@ export interface CallerAuth {
   token: Record<string, unknown>;
 }
 
+/** A recusa do escritório suspenso (#121): não é falta de permissão, e a tela diz o que fazer. */
+const ORGANIZATION_SUSPENDED = '@core.tenant/organization.suspended';
+
 /**
  * A mesma pergunta que as Security Rules fazem, do lado das callables.
  *
@@ -33,8 +36,13 @@ const isSystemAdmin = async (userId: string): Promise<boolean> =>
  * a quem tem acesso. Precisa existir porque o dono não pode depender de a materialização já ter
  * rodado: as regras o deixavam passar e a callable não, o que dava duas respostas à mesma pergunta.
  */
-const isTenantOwner = async (tenantId: string, userId: string): Promise<boolean> =>
-  (await getDI().getTenantRepository().getById(tenantId))?.ownerId === userId;
+const isTenantOwner = async (tenantId: string, userId: string): Promise<boolean> => {
+  const tenant = await getDI().getTenantRepository().getById(tenantId);
+  if (tenant?.ownerId !== userId) return false;
+  // Nos segundos em que a suspensão ainda não chegou ao documento de membro, é aqui que ela vale (#121).
+  if (tenant.status === 'suspended') throw new HttpsError('failed-precondition', ORGANIZATION_SUSPENDED);
+  return true;
+};
 
 /**
  * O conjunto do DONO: o materializado quando já traz o curinga — é ele que carrega as exceções do plano
@@ -70,6 +78,12 @@ const assertMemberSession = async (access: MemberAccess, caller: CallerAuth): Pr
  */
 const accessOf = async (tenantId: string, userId: string): Promise<MemberAccess | null> => {
   const access = await getDI().getTenantMemberRepository().getMemberAccess(tenantId, userId);
+  // O escritório suspenso (#121) recusa o membro aqui, na leitura que toda guarda já faz. O SYSTEM que é
+  // membro dele segue como quem não é, e passa pelo papel global — é quem suspende e reativa.
+  if (access?.suspended) {
+    if (await isSystemAdmin(userId)) return null;
+    throw new HttpsError('failed-precondition', ORGANIZATION_SUSPENDED);
+  }
   if (!access || access.planDeferredUntil === undefined || Date.now() >= access.planDeferredUntil) return access;
   return { ...access, permissions: grantedEntries(access.permissions) };
 };

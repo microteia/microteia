@@ -51,6 +51,8 @@ export interface ReceiveInboundDeps {
   now: () => Date;
   storeRaw?: (tenantId: string, key: string, raw: Buffer) => Promise<string>;
   officeValues?: (tenantId: string) => Promise<Record<string, unknown>>;
+  /** O escritório está suspenso (#121): a mensagem é recusada como a de uma caixa desligada. */
+  organizationSuspended?: (tenantId: string) => Promise<boolean>;
 }
 
 /**
@@ -76,7 +78,7 @@ export const receiveInboundMail = async (
     await deps.recordInbound(ref, { forwardingConfirmation: confirmation });
     return 'confirmation';
   }
-  if (!mailbox.settings.enabled) return 'disabled';
+  if (!mailbox.settings.enabled || await deps.organizationSuspended?.(mailbox.tenantId)) return 'disabled';
 
   const targets = await withResolvedFilters(
     mailbox.tenantId,

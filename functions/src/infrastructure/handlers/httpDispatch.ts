@@ -1,4 +1,5 @@
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDI } from '../di/container';
 import { HTTP_DISPATCHES_COLLECTION, HTTP_TIMEOUT_MAX_SECONDS } from '../../domain/schema/httpRequestSpec';
 
@@ -20,6 +21,12 @@ export const onHttpDispatchWritten = onDocumentWritten(
   async (event) => {
     if (event.data?.after.get('status') !== 'queued') return;
     const { tenantId, dispatchId } = event.params;
+    // O escritório suspenso (#121) não chama ninguém: o pedido fica na fila sem ser enviado, como o
+    // evento que o barramento descarta — reativar não dispara o que se acumulou.
+    if (await isOrganizationSuspended(tenantId)) {
+      console.warn(`[http-dispatch] ${tenantId}/${dispatchId}: não enviado, escritório suspenso.`);
+      return;
+    }
     try {
       const result = await getDI().getDeliverHttpDispatchUseCase().execute(tenantId, dispatchId);
       if (result !== 'skipped') console.log(`[http-dispatch] ${tenantId}/${dispatchId}: ${result}`);

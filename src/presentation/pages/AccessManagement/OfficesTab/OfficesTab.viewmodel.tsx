@@ -7,6 +7,7 @@ import { makeUpdateTenantUseCase } from '../../../../domain/usecases/tenants/Upd
 import { makeCreateOrganizationUseCase } from '../../../../domain/usecases/tenants/CreateOrganizationUseCase';
 import {
   makeGetTenantMembersUseCase,
+  makeSetOrganizationSuspendedUseCase,
   makeTransferTenantOwnershipUseCase,
 } from '../../../../domain/usecases/tenants/ManageTenantMembersUseCase';
 import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
@@ -14,6 +15,7 @@ import { makeListPlansUseCase } from '../../../../domain/usecases/plans/PlanUseC
 import type { Plan, Tenant, TenantMember } from '../../../../domain/entities';
 import type { FilterDef, FilterToken } from '../../../components/ui/CompositeFilter';
 import type { SearchSelectOption } from '../../../components/ui/SearchSelect';
+import { organizationStatusOf } from '../../../../domain/schema/organizationStatus';
 
 import { useT, useLabel } from '../../../shared/i18n/useT';
 export interface OfficesTabViewModel {
@@ -60,6 +62,15 @@ export interface OfficesTabViewModel {
   closeTransfer: () => void;
   setTransferNewOwnerId: (userId: string) => void;
   submitTransfer: () => void;
+  /** O escritório que está para ser suspenso ou reativado (#121); `null` = confirmação fechada. */
+  statusTarget: Tenant | null;
+  statusChanging: boolean;
+  /** A confirmação aberta é de reativar (o escritório está suspenso), e não de suspender. */
+  reactivating: boolean;
+  isSuspended: (tenant: Tenant) => boolean;
+  requestStatusChange: (tenantId: string) => void;
+  cancelStatusChange: () => void;
+  confirmStatusChange: () => void;
 }
 
 /** O valor do seletor para "sem plano" — `SearchSelect` não distingue `null` de "nada escolhido". */
@@ -88,6 +99,10 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
   const createOrganizationUseCase = useMemo(() => makeCreateOrganizationUseCase(tenantRepository), [tenantRepository]);
   const getMembersUseCase = useMemo(() => makeGetTenantMembersUseCase(tenantRepository), [tenantRepository]);
   const transferOwnershipUseCase = useMemo(() => makeTransferTenantOwnershipUseCase(tenantRepository), [tenantRepository]);
+  const setSuspendedUseCase = useMemo(() => makeSetOrganizationSuspendedUseCase(tenantRepository), [tenantRepository]);
+
+  const [statusTargetId, setStatusTargetId] = useState<string | null>(null);
+  const [statusChanging, setStatusChanging] = useState(false);
 
   // A posse só passa a quem já é membro: o modal oferece os membros do escritório, menos o dono.
   const [transferTenantId, setTransferTenantId] = useState<string | null>(null);
@@ -153,7 +168,16 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
       type: 'text',
       placeholder: t('access.offices.filter.search.placeholder'),
     },
-  ], [t]);
+    {
+      key: 'status',
+      label: tt('organization.status'),
+      type: 'select',
+      options: [
+        { value: 'active', label: tt('organization.status.active') },
+        { value: 'suspended', label: tt('organization.status.suspended') },
+      ],
+    },
+  ], [t, tt]);
 
   const tokenMap = useMemo(() => {
     const map: Record<string, string[]> = {};
@@ -163,8 +187,9 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
 
   const filteredTenants = useMemo(() => {
     const searchQ = (tokenMap['search']?.[0] ?? '').toLowerCase();
-    if (!searchQ) return tenants;
-    return tenants.filter((t) => t.name.toLowerCase().includes(searchQ));
+    const statuses = tokenMap['status'] ?? [];
+    return tenants.filter((t) => (!searchQ || t.name.toLowerCase().includes(searchQ))
+      && (statuses.length === 0 || statuses.includes(organizationStatusOf(t))));
   }, [tenants, tokenMap]);
 
   /**
@@ -303,6 +328,32 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
       .finally(() => setTransferring(false));
   }, [transferTenantId, transferNewOwnerId, transferring, transferOwnershipUseCase, notify, tt, label]);
 
+  const statusTarget = useMemo(
+    () => tenants.find((tenant) => tenant.id === statusTargetId) ?? null,
+    [tenants, statusTargetId],
+  );
+
+  const confirmStatusChange = useCallback(() => {
+    if (!statusTarget || statusChanging) return;
+    const tenantId = statusTarget.id;
+    const suspend = organizationStatusOf(statusTarget) !== 'suspended';
+    setStatusChanging(true);
+    setSuspendedUseCase.execute(tenantId, suspend)
+      .then(() => {
+        const status = suspend ? 'suspended' as const : 'active' as const;
+        setTenants((prev) => prev.map((tenant) => (tenant.id === tenantId ? { ...tenant, status } : tenant)));
+        notify(tt(suspend ? 'organization.suspended.done' : 'organization.reactivated.done'), 'success');
+      })
+      .catch((cause: unknown) => notify(label(
+        cause instanceof Error && cause.message.startsWith('@') ? cause.message : '@core.tenant/organization.suspend.failed',
+        errorParamsOf(cause),
+      ), 'error'))
+      .finally(() => {
+        setStatusChanging(false);
+        setStatusTargetId(null);
+      });
+  }, [statusTarget, statusChanging, setSuspendedUseCase, notify, tt, label]);
+
   const searchTerm = tokenMap['search']?.[0] ?? '';
 
   return {
@@ -349,5 +400,12 @@ export const useOfficesTabViewModel = (): OfficesTabViewModel => {
     closeTransfer,
     setTransferNewOwnerId,
     submitTransfer,
+    statusTarget,
+    statusChanging,
+    reactivating: !!statusTarget && organizationStatusOf(statusTarget) === 'suspended',
+    isSuspended: (tenant) => organizationStatusOf(tenant) === 'suspended',
+    requestStatusChange: setStatusTargetId,
+    cancelStatusChange: () => setStatusTargetId(null),
+    confirmStatusChange,
   };
 };

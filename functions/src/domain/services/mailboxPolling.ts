@@ -299,6 +299,8 @@ export interface MailboxRoundDeps extends PollMailboxDeps {
   release: (ref: { tenantId: string; id: string }, outcome: MailboxPollOutcome) => Promise<void>;
   /** A caixa passou a falhar. Só nessa passagem: uma caixa com a senha errada não avisa a cada 15 minutos. */
   onFailing: (mailbox: StoredMailbox, result: PollMailboxResult) => Promise<void>;
+  /** O escritório está suspenso (#121). Ausente: nenhum está. */
+  organizationSuspended?: (tenantId: string) => Promise<boolean>;
 }
 
 export interface MailboxRoundResult {
@@ -331,6 +333,9 @@ export const runMailboxPollRound = async (
     const now = deps.now();
     const mailbox = await deps.claim(ref, now, new Date(now.getTime() + MAILBOX_LEASE_MS));
     if (!mailbox) continue;
+    // O escritório suspenso (#121) não lê a caixa: a mensagem fica no servidor de e-mail, e é lida quando
+    // ele voltar. A caixa continua tomada até o fim do prazo, e é isso que a tira das voltas seguintes.
+    if (await deps.organizationSuspended?.(ref.tenantId)) continue;
     const polled = await pollMailbox(mailbox, deps);
     await deps.release(ref, polled.outcome);
     result.polled += 1;

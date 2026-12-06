@@ -56,6 +56,7 @@ const REFUSAL_MESSAGE: Readonly<Record<AgentAuthRefusal, string>> = {
   'no-access':
     'This access no longer grants anything: the person who issued it no longer holds any of the '
     + 'permissions it declares.',
+  suspended: 'This organization is suspended. Ask the installation administrator to reactivate it.',
 };
 
 const bearer = (header: unknown): string => {

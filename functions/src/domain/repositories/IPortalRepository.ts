@@ -73,6 +73,12 @@ export interface PortalUserRecord {
   identity?: PortalVerifiedIdentity;
   /** O escritório desligou o método por que ele entra — o convite existe, e não abre nada. */
   suspended?: boolean;
+  /**
+   * O ESCRITÓRIO está suspenso (#121), carimbado no convite. Quem lê o convite o recebe também em
+   * `suspended`, e por isso toda guarda que já recusava o convite suspenso recusa este sem mudar; o
+   * campo à parte só serve para a recusa dizer o motivo certo.
+   */
+  organizationSuspended?: boolean;
 }
 
 export interface PortalUserGrant {

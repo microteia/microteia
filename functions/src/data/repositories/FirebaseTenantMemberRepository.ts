@@ -1,4 +1,5 @@
 import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import { MEMBER_SUSPENDED_FIELD } from '../../domain/schema/organizationStatus';
 import type {
   ITenantMemberRepository,
   MemberAccess,
@@ -20,6 +21,7 @@ const accessOf = (snap: DocumentSnapshot): MemberAccess => {
     permissions: stringsOf(data.permissions),
     mfa: memberMfaRequirementFrom(data.mfa),
     ...(typeof data.planDeferredUntil?.toMillis === 'function' ? { planDeferredUntil: data.planDeferredUntil.toMillis() as number } : {}),
+    ...(data[MEMBER_SUSPENDED_FIELD] === true ? { suspended: true } : {}),
   };
 };
 

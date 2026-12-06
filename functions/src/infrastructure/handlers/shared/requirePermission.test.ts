@@ -8,6 +8,7 @@ const mfaByUser: Record<string, MemberMfaRequirement> = {};
 const roleByUser: Record<string, string | null> = {};
 const tenantOwner: { id: string | null } = { id: null };
 const deferredUntilByUser: Record<string, number> = {};
+const suspension = { member: new Set<string>(), tenant: false };
 
 vi.mock('../../di/container', () => ({
   getDI: () => ({
@@ -22,6 +23,7 @@ vi.mock('../../di/container', () => ({
           permissions: permissionsByUser[userId] ?? [],
           mfa: mfaByUser[userId] ?? null,
           ...(deferredUntilByUser[userId] === undefined ? {} : { planDeferredUntil: deferredUntilByUser[userId] }),
+          ...(suspension.member.has(userId) ? { suspended: true } : {}),
         }
         : null),
     }),
@@ -29,7 +31,7 @@ vi.mock('../../di/container', () => ({
       getUserRole: async (userId: string) => roleByUser[userId] ?? null,
     }),
     getTenantRepository: () => ({
-      getById: async () => (tenantOwner.id ? { ownerId: tenantOwner.id } : null),
+      getById: async () => (tenantOwner.id ? { ownerId: tenantOwner.id, ...(suspension.tenant ? { status: 'suspended' } : {}) } : null),
     }),
   }),
 }));
@@ -56,6 +58,34 @@ describe('requirePermission', () => {
     for (const key of Object.keys(roleByUser)) delete roleByUser[key];
     for (const key of Object.keys(mfaByUser)) delete mfaByUser[key];
     tenantOwner.id = null;
+    suspension.member.clear();
+    suspension.tenant = false;
+  });
+
+  describe('escritório suspenso (#121)', () => {
+    it('recusa o membro com o motivo, ainda que o documento traga a permissão', async () => {
+      permissionsByUser.ana = ['*'];
+      suspension.member.add('ana');
+      const error = await denied(requirePermission('t1', caller('ana'), 'clientes.read'));
+      expect(error.code).toBe('failed-precondition');
+      expect(error.message).toBe('@core.tenant/organization.suspended');
+      await expect(denied(requireMemberSession('t1', caller('ana')))).resolves.toMatchObject({ code: 'failed-precondition' });
+    });
+
+    it('recusa o dono pelo escritório, antes de a suspensão chegar ao documento dele', async () => {
+      tenantOwner.id = 'dono';
+      suspension.tenant = true;
+      const error = await denied(requirePermission('t1', caller('dono'), 'clientes.read'));
+      expect(error.message).toBe('@core.tenant/organization.suspended');
+    });
+
+    it('o SYSTEM que é membro segue passando — é quem reativa', async () => {
+      roleByUser.sys = 'SYSTEM';
+      suspension.member.add('sys');
+      permissionsByUser.sys = [];
+      await expect(requirePermission('t1', caller('sys'), 'clientes.read')).resolves.toEqual(['*']);
+      await expect(requireMemberSession('t1', caller('sys'))).resolves.toBeUndefined();
+    });
   });
 
   it('deixa passar quem tem a permissão, devolvendo o conjunto concedido', async () => {

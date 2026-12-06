@@ -435,7 +435,8 @@ export class FirebasePortalRepository implements IPortalRepository {
       ...rolesOf(data.subjectRoles),
       ...(asString(data.locale) ? { locale: asString(data.locale) } : {}),
       ...(identity ? { identity } : {}),
-      ...(data.suspended === true ? { suspended: true } : {}),
+      ...(data.suspended === true || data.organizationSuspended === true ? { suspended: true } : {}),
+      ...(data.organizationSuspended === true ? { organizationSuspended: true } : {}),
     };
   }
 

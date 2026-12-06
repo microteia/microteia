@@ -131,6 +131,19 @@ describe('as recusas — uma a uma, e nenhuma devolve sessão', () => {
     expect(await authenticateAgent(TOKEN, revogado)).toEqual({ ok: false, refusal: 'revoked' });
   });
 
+  it('recusa o escritório suspenso com o motivo, sem perguntar pelas permissões — nem o acesso do dono (#121)', async () => {
+    const granted = vi.fn(async () => [UNRESTRICTED_PERMISSION]);
+    const suspenso = deps({ granted, organizationSuspended: async (tenantId) => tenantId === 'escritorio1' });
+    expect(await authenticateAgent(TOKEN, suspenso)).toEqual({ ok: false, refusal: 'suspended' });
+    expect(granted).not.toHaveBeenCalled();
+  });
+
+  it('o segredo errado continua `unknown` no escritório suspenso: a suspensão não é um oráculo', async () => {
+    const outro = buildAgentToken({ tenantId: 'escritorio1', grantId: 'acesso1', secret: generateAgentSecret() })!;
+    const suspenso = deps({ organizationSuspended: async () => true });
+    expect(await authenticateAgent(outro, suspenso)).toEqual({ ok: false, refusal: 'unknown' });
+  });
+
   it('recusa acesso expirado', async () => {
     const expirado = deps({ readGrant: async () => acesso({ expiresAt: new Date('2026-09-09T00:00:00Z') }) });
     expect(await authenticateAgent(TOKEN, expirado)).toEqual({ ok: false, refusal: 'expired' });

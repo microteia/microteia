@@ -1,6 +1,7 @@
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDI } from '../di/container';
 import { getBucket } from '../firebase/initFirebase';
 import { grantedPermissions, requireAnyPermission } from './shared/requirePermission';
@@ -54,6 +55,7 @@ const roundDeps = (): MailboxRoundDeps => {
     listDue: (now, limit) => repository.listDue(now, limit),
     claim: (ref, now, leaseUntil) => repository.claim(ref, now, leaseUntil),
     release: (ref, outcome) => repository.release(ref, outcome),
+    organizationSuspended: isOrganizationSuspended,
     onFailing: (mailbox, result) => audit.execute({
       tenantId: mailbox.tenantId,
       title: '@core.automation/mailbox.audit.failing',
@@ -333,6 +335,7 @@ export const mailInbound = onRequest(
           now: () => new Date(),
           officeValues: officeSettingValues,
           storeRaw: (tenantId, key, raw) => di.getMailRawStore().save(tenantId, key, raw),
+          organizationSuspended: isOrganizationSuspended,
         },
       );
       response.status(202).json({ outcome });

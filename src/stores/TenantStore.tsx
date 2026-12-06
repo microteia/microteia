@@ -17,6 +17,7 @@ import { makeListPortalMembershipsUseCase } from '../domain/usecases/portal/Port
 import type { Tenant, TenantMember, TenantUpdate } from '../domain/entities';
 import { setDeepLinkTenant } from '../infrastructure/deeplink/deepLinkUtils';
 import { sameMfaRequirement } from '../domain/schema/memberMfa';
+import { organizationStatusOf } from '../domain/schema/organizationStatus';
 
 const TENANT_STORAGE_KEY = 'microteia:lastTenantId';
 
@@ -35,6 +36,7 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [portalOnly, setPortalOnly] = useState(false);
   const [awaitingOrganization, setAwaitingOrganization] = useState(false);
   const [secondFactor, setSecondFactor] = useState<TenantSecondFactor | null>(null);
+  const [memberSuspension, setMemberSuspension] = useState<{ tenantId: string; suspended: boolean } | null>(null);
 
   const uc = useMemo(() => ({
     getForUser: makeGetTenantsForUserUseCase(tenantRepository),
@@ -67,6 +69,13 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setCurrentTenant(tenant);
     localStorage.setItem(TENANT_STORAGE_KEY, tenant.id);
     setDeepLinkTenant(tenant.id);
+    // O escritório suspenso (#121) não abre: as regras recusariam cada leitura, e a entrada mostra o
+    // aviso em vez de uma dúzia de erros. O SYSTEM entra — é quem reativa.
+    if (!isElevated && organizationStatusOf(tenant) === 'suspended') {
+      setSecondFactor(null);
+      setMembers([]);
+      return;
+    }
     // Nenhum papel é lido aqui: quem responde o que esta pessoa pode é o `AuthorizationStore`, a
     // partir dos perfis do escritório e do documento de membro que `loadMembers` traz.
     if (!user) return;
@@ -88,6 +97,22 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (list.status === 'rejected') throw list.reason;
     setMembers(list.value);
   }, [user, isElevated, tenantRepository, authRepository, uc.getMembers]);
+
+  const currentTenantId = currentTenant?.id ?? null;
+  useEffect(() => {
+    if (!user || !currentTenantId || isElevated) return;
+    return tenantRepository.subscribeMemberSuspended(
+      currentTenantId,
+      user.id,
+      (suspended) => setMemberSuspension({ tenantId: currentTenantId, suspended }),
+      (error) => console.error('[TenantStore] organization suspension:', error),
+    );
+  }, [user, currentTenantId, isElevated, tenantRepository]);
+
+  const organizationSuspended = !isElevated && !!currentTenant && (
+    organizationStatusOf(currentTenant) === 'suspended'
+    || (memberSuspension?.tenantId === currentTenant.id && memberSuspension.suspended)
+  );
 
   const selectTenant = useCallback(async (tenantId: string) => {
     const tenant = availableTenants.find((t) => t.id === tenantId) ??
@@ -148,7 +173,6 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // A política pode mudar com a tela aberta. Ligada agora para esta pessoa, as regras passam a recusar
   // a sessão que não provou o fator — e a porta tem de aparecer em vez de cada lista falhar sozinha.
-  const currentTenantId = currentTenant?.id ?? null;
   useEffect(() => {
     if (!user || !currentTenantId || isElevated) return;
     return tenantRepository.subscribeSecondFactorRequirement(
@@ -211,10 +235,13 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         setAvailableTenants(tenants);
 
+        // O escritório suspenso só é o escolhido quando não sobra outro: aí a entrada mostra o aviso.
         const lastId = localStorage.getItem(TENANT_STORAGE_KEY);
+        const open = isElevated ? tenants : tenants.filter((t) => organizationStatusOf(t) !== 'suspended');
         const preferred =
-          tenants.find((t) => t.id === lastId) ??
-          tenants.find((t) => t.ownerId === user.id) ??
+          open.find((t) => t.id === lastId) ??
+          open.find((t) => t.ownerId === user.id) ??
+          open[0] ??
           tenants[0];
         await applyTenant(preferred);
       } catch (err) {
@@ -239,6 +266,7 @@ export const TenantStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       initError,
       portalOnly,
       awaitingOrganization,
+      organizationSuspended,
       secondFactor,
       completeSecondFactor,
       selectTenant,

@@ -1,3 +1,4 @@
+import type { OrganizationStatus } from '../schema/organizationStatus';
 // ─── Core user ───────────────────────────────────────────────────────────────
 
 export interface User {
@@ -100,6 +101,8 @@ export interface Tenant {
   memberCount: number;
   /** As atualizações de acesso que o escritório já recebeu — só o servidor grava. Ver `ACCESS_UPGRADES`. */
   accessUpgrades?: string[];
+  /** Ausente = ativo. Só o servidor grava (#121); ver `organizationStatusOf`. */
+  status?: OrganizationStatus;
   createdAt: Date;
   updatedAt: Date;
 }

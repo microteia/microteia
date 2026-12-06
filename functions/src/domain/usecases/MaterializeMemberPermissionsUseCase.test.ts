@@ -112,6 +112,27 @@ describe('MaterializeMemberPermissionsUseCase', () => {
     expect(state.members.t1.bruno.permissions).toEqual([]);
   });
 
+  it('o escritório SUSPENSO não concede nada a ninguém, nem ao dono; reativar devolve tudo (#121)', async () => {
+    const state = baseState();
+    await run(state);
+    state.tenants.t1.status = 'suspended';
+    expect(await run(state)).toBe(3);
+    expect(state.members.t1.owner).toMatchObject({ permissions: [], suspended: true });
+    expect(state.members.t1.ana).toMatchObject({ permissions: [], suspended: true });
+    expect(await run(state)).toBe(0);
+
+    delete state.tenants.t1.status;
+    await run(state);
+    expect(state.members.t1.owner).toMatchObject({ permissions: ['*'], suspended: false });
+    expect(state.members.t1.ana).toMatchObject({ permissions: ['finance.read', 'finance.write', 'person.read'], suspended: false });
+  });
+
+  it('o escritório ativo não ganha o campo de suspensão', async () => {
+    const state = baseState();
+    await run(state);
+    expect(state.members.t1.ana).not.toHaveProperty('suspended');
+  });
+
   it('é idempotente: a segunda passada não grava nada', async () => {
     const state = baseState();
     expect(await run(state)).toBe(3);

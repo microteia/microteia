@@ -1,4 +1,5 @@
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { MEMBER_SUSPENDED_FIELD, organizationStatusOf } from '../schema/organizationStatus';
 import type { AssignedRole } from '../schema/access';
 import {
   KERNEL_CATALOG_FINGERPRINT,
@@ -78,6 +79,8 @@ export const makeMaterializeMemberPermissionsUseCase = (
 
     if (!tenantSnap.exists) return 0;
     const ownerId = tenantSnap.data()?.ownerId as string | undefined;
+    // O escritório suspenso (#121) não concede nada a ninguém, nem ao dono; reativar recompõe tudo.
+    const suspended = organizationStatusOf(tenantSnap.data()) === 'suspended';
     const planId = tenantSnap.data()?.plan;
     const plan = typeof planId === 'string' && planId !== '' ? await plans.getPlan(planId) : null;
     const planDenied = plan?.deniedPermissions ?? [];
@@ -110,12 +113,13 @@ export const makeMaterializeMemberPermissionsUseCase = (
         // Ausente é o mesmo que vazio: o membro de antes do plano configurável não tem o campo, e não
         // pode ser regravado por isso — seria reescrever todos os escritórios no deploy.
         const stampedPlan = typeof doc.data().permissionsPlan === 'string' ? doc.data().permissionsPlan as string : '';
-        const next = applyPlanCeiling(
+        const next = suspended ? [] : applyPlanCeiling(
           userId === ownerId
             ? [UNRESTRICTED_PERMISSION]
             : memberPermissions(catalog, roles, roleIds).effective,
           deniedClosure,
         );
+        const suspendedCurrent = doc.data()[MEMBER_SUSPENDED_FIELD] === true;
 
         const deferredWanted = userId === ownerId ? windowEnd : null;
         const deferredValue = doc.data().planDeferredUntil as { toMillis?: () => number } | null | undefined;
@@ -134,6 +138,7 @@ export const makeMaterializeMemberPermissionsUseCase = (
           && stampedPlan === stampedPlanWanted
           && deferredCurrent === deferredWanted
           && mfaUnchanged
+          && suspendedCurrent === suspended
         ) return;
         await doc.ref.update({
           permissions: next,
@@ -143,6 +148,7 @@ export const makeMaterializeMemberPermissionsUseCase = (
             ? {}
             : { planDeferredUntil: deferredWanted === null ? null : Timestamp.fromMillis(deferredWanted) }),
           ...(mfaUnchanged ? {} : { mfa }),
+          ...(suspendedCurrent === suspended ? {} : { [MEMBER_SUSPENDED_FIELD]: suspended }),
         });
         written += 1;
       }),

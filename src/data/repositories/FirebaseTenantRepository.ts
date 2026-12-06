@@ -11,6 +11,7 @@ import {
   Timestamp,
   serverTimestamp,
 } from 'firebase/firestore';
+import { MEMBER_SUSPENDED_FIELD, organizationStatusOf } from '../../domain/schema/organizationStatus';
 import { httpsCallable, FunctionsError } from 'firebase/functions';
 import { db, functions, storage } from '../../infrastructure/firebase/config';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
@@ -36,6 +37,7 @@ const mapTenant = (id: string, d: Record<string, unknown>): Tenant => ({
   memberLimit: (d.memberLimit as number | null | undefined) ?? null,
   memberCount: (d.memberCount as number | undefined) ?? 0,
   accessUpgrades: Array.isArray(d.accessUpgrades) ? (d.accessUpgrades as string[]) : [],
+  status: organizationStatusOf(d),
   createdAt: toDate(d.createdAt),
   updatedAt: toDate(d.updatedAt),
 });
@@ -169,6 +171,24 @@ export class FirebaseTenantRepository implements ITenantRepository {
   async createOrganization(name: string, ownerEmail: string): Promise<string> {
     const call = httpsCallable<{ name: string; ownerEmail: string }, { tenantId: string }>(functions, 'createOrganization');
     return (await call({ name, ownerEmail })).data.tenantId;
+  }
+
+  async setSuspended(tenantId: string, suspended: boolean): Promise<void> {
+    const call = httpsCallable<{ tenantId: string; suspended: boolean }, { changed: boolean }>(functions, 'setOrganizationSuspended');
+    await call({ tenantId, suspended });
+  }
+
+  subscribeMemberSuspended(
+    tenantId: string,
+    userId: string,
+    onChange: (suspended: boolean) => void,
+    onError: (error: Error) => void,
+  ): () => void {
+    return onSnapshot(
+      doc(db, 'tenants', tenantId, 'members', userId),
+      (snap) => onChange(snap.exists() && snap.data()[MEMBER_SUSPENDED_FIELD] === true),
+      onError,
+    );
   }
 
   async transferOwnership(tenantId: string, newOwnerId: string): Promise<void> {

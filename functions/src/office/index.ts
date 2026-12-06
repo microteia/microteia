@@ -9,6 +9,7 @@
  * código: agir apenas no escritório que a instalou.
  */
 import { getDb } from '../infrastructure/firebase/initFirebase';
+import { isOrganizationSuspended } from '../infrastructure/organization/organizationSuspension';
 import { isOfficeMember, requirePermission } from '../infrastructure/handlers/shared/requirePermission';
 import { createInstallationGate } from './installationGate';
 
@@ -46,10 +47,16 @@ const gate = createInstallationGate({
    * O documento tem o id do plugin — é assim que a aplicação o grava e o apaga —, então a pergunta é
    * uma leitura pontual, e não uma consulta. Desativar a extensão conta como não instalada: o pacote
    * continua no escritório e nada dele está no ar, que é exatamente a promessa do interruptor.
+   *
+   * O escritório SUSPENSO (#121) também conta como não instalada, para toda extensão de uma vez: os
+   * gatilhos e os agendamentos dela não passam por membro nenhum, e é aqui que todos eles perguntam.
    */
   installed: async (tenantId: string, pluginId: string): Promise<boolean> => {
-    const snapshot = await getDb().doc(`tenants/${tenantId}/installed_extensions/${pluginId}`).get();
-    return snapshot.exists && snapshot.get('active') !== false;
+    const [snapshot, suspended] = await Promise.all([
+      getDb().doc(`tenants/${tenantId}/installed_extensions/${pluginId}`).get(),
+      isOrganizationSuspended(tenantId),
+    ]);
+    return snapshot.exists && snapshot.get('active') !== false && !suspended;
   },
 
   /**

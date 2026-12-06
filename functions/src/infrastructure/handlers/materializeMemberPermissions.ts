@@ -3,6 +3,7 @@ import type { Change, FirestoreEvent } from 'firebase-functions/v2/firestore';
 import type { DocumentSnapshot } from 'firebase-admin/firestore';
 import { getDI } from '../di/container';
 import { planDefinitionOf, planStamp } from '../../domain/schema/plans';
+import { organizationStatusOf } from '../../domain/schema/organizationStatus';
 import { defaultExtensionsOnboardingOf } from '../../domain/schema/plugin/defaultExtensions';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { RETRIED_EVENT_OPTIONS, runRetriedEvent } from './shared/retriedEvent';
@@ -80,8 +81,9 @@ export const materializePermissionsOnExtensionChange = onDocumentWritten(
 );
 
 /**
- * O escritório trocou de PLANO (#24), e o teto mudou para todos os membros dele; ou trocou de DONO
- * (#121), e o curinga passou de um membro para outro. O nome da function ficou o do plano: renomeá-la
+ * O escritório trocou de PLANO (#24), e o teto mudou para todos os membros dele; foi SUSPENSO ou
+ * reativado (#121), e todos perdem ou recuperam o acesso; ou trocou de DONO (#121), e o curinga passou
+ * de um membro para outro. O nome da function ficou o do plano: renomeá-la
  * seria publicar outra e apagar esta.
  *
  * Na troca de dono, só os dois membros são recompostos: o dono anterior volta aos perfis que tinha, e
@@ -98,14 +100,15 @@ export const materializePermissionsOnTenantPlanChange = onDocumentWritten(
     const after = event.data?.after;
     if (!after?.exists) return;
     const before = event.data?.before?.data();
-    const planChanged = before?.plan !== after.data()?.plan;
+    const everyoneChanged = before?.plan !== after.data()?.plan
+      || (!!before && organizationStatusOf(before) !== organizationStatusOf(after.data()));
     const previousOwner = before?.ownerId as string | undefined;
     const nextOwner = after.data()?.ownerId as string | undefined;
     const ownerChanged = !!before && previousOwner !== nextOwner;
-    if (!planChanged && !ownerChanged) return;
+    if (!everyoneChanged && !ownerChanged) return;
     const owners = [previousOwner, nextOwner].filter((id): id is string => typeof id === 'string' && id !== '');
     await runRetriedEvent('permissions', event.params.tenantId, event.time, () =>
-      rebuild(event.params.tenantId, planChanged ? undefined : owners));
+      rebuild(event.params.tenantId, everyoneChanged ? undefined : owners));
   },
 );
 

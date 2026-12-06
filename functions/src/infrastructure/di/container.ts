@@ -1,3 +1,4 @@
+import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDb } from '../firebase/initFirebase';
 import { getAuth } from 'firebase-admin/auth';
 import { FirebasePortalAccountService, FirebasePortalInviteQuota, FirebasePortalRepository } from '../../data/repositories/FirebasePortalRepository';
@@ -300,6 +301,8 @@ import { makeCreateOrganizationUseCase } from '../../domain/usecases/CreateOrgan
 import type { CreateOrganizationUseCase } from '../../domain/usecases/CreateOrganizationUseCase';
 import { makeTransferOrganizationOwnershipUseCase } from '../../domain/usecases/TransferOrganizationOwnershipUseCase';
 import type { TransferOrganizationOwnershipUseCase } from '../../domain/usecases/TransferOrganizationOwnershipUseCase';
+import { makeSetOrganizationSuspendedUseCase } from '../../domain/usecases/SetOrganizationSuspendedUseCase';
+import type { SetOrganizationSuspendedUseCase } from '../../domain/usecases/SetOrganizationSuspendedUseCase';
 import { SafeHttpClient } from '../http/SafeHttpClient';
 import { FirestoreHttpCredentialRepository } from '../../data/repositories/FirestoreHttpCredentialRepository';
 import { FirestoreHttpDispatchRepository } from '../../data/repositories/FirestoreHttpDispatchRepository';
@@ -1004,6 +1007,14 @@ class DIContainer {
     });
   }
 
+  getSetOrganizationSuspendedUseCase(): SetOrganizationSuspendedUseCase {
+    return makeSetOrganizationSuspendedUseCase({
+      tenants: this.getTenantRepository(),
+      users: this.getUserRepository(),
+      audit: this.getCreateAuditLogUseCase(),
+    });
+  }
+
   getManageMemberMfaUseCase(): ManageMemberMfaUseCase {
     return makeManageMemberMfaUseCase({
       policies: this.getMemberMfaPolicyRepository(),
@@ -1080,6 +1091,7 @@ class DIContainer {
         },
         now: () => new Date(),
         logger: console,
+        organizationSuspended: (tenantId) => isOrganizationSuspended(tenantId),
         resume: async (entry) => {
           await this.ensureWorkflowStepsRegistered();
           return resumeWorkflowExecution(entry, {
@@ -1381,6 +1393,7 @@ class DIContainer {
         smsTransport: this.getSmsTransport(),
         tenantName: async (tenantId) => (await this.getTenantRepository().getById(tenantId))?.name ?? '',
         now: () => new Date(),
+        organizationSuspended: (tenantId) => isOrganizationSuspended(tenantId),
       });
     }
     return this.dispatchNotificationUC;

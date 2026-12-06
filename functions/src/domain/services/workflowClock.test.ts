@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DATE_REACHED_PAGE_SIZE, dateReachedOnSave, runWorkflowClockRound, syncWorkflowClockEntry } from './workflowClock';
+import { DATE_REACHED_PAGE_SIZE, SUSPENDED_RESUME_POSTPONE_MS, dateReachedOnSave, runWorkflowClockRound, syncWorkflowClockEntry } from './workflowClock';
 import type { WorkflowClockDeps } from './workflowClock';
 import type {
   ClaimedEvent,
@@ -419,5 +419,42 @@ describe('gatilho de data — a gravação depois da hora', () => {
     await dateReachedOnSave(saved(day('2026-10-13')), [definition()], deps);
     await runWorkflowClockRound(deps);
     expect(published).toHaveLength(1);
+  });
+});
+
+describe('runWorkflowClockRound — escritório suspenso (#121)', () => {
+  const resumeEntry = (nextRunAt: Date): ResumeClockEntry => ({
+    kind: 'resume',
+    tenantId: 't1',
+    definitionId: 'wf',
+    declaredTimeZone: null,
+    timeZone: 'UTC',
+    nextRunAt,
+    ownerPluginIds: [],
+    executionId: 'ex1',
+    afterStepId: 'delay',
+    lastStepId: 'delay',
+    event: { id: 'e1', name: 'x.created', payload: {}, timestamp: nextRunAt },
+    outputs: {},
+    variables: {},
+    actor: null,
+  });
+
+  it('a retomada não roda: é adiada, e continua lá para quando o escritório voltar', async () => {
+    const { deps, entries, clock } = makeDeps('2026-10-13T12:00:00Z');
+    const resumed: ResumeClockEntry[] = [];
+    deps.resume = async (entry) => { resumed.push(entry); return 'fired'; };
+    deps.organizationSuspended = async (tenantId) => tenantId === 't1';
+    await deps.repository.save(resumeEntry(new Date('2026-10-13T11:00:00Z')));
+
+    await runWorkflowClockRound(deps);
+
+    expect(resumed).toHaveLength(0);
+    expect(entries.get('t1/resume_ex1')?.nextRunAt.getTime()).toBe(clock.now.getTime() + SUSPENDED_RESUME_POSTPONE_MS);
+
+    deps.organizationSuspended = async () => false;
+    clock.now = new Date(clock.now.getTime() + SUSPENDED_RESUME_POSTPONE_MS);
+    await runWorkflowClockRound(deps);
+    expect(resumed).toHaveLength(1);
   });
 });

@@ -35,6 +35,8 @@ export interface WebhookReceiveDeps {
     /** A publicação falhou: a marca sai, e o reenvio de quem chama é processado de verdade. */
     release(tenantId: string, workflowId: string, deliveryId: string): Promise<void>;
   };
+  /** O escritório está suspenso (#121). Ausente: nenhum está. */
+  organizationSuspended?(tenantId: string): Promise<boolean>;
   now(): Date;
 }
 
@@ -140,6 +142,8 @@ export const receiveWebhook = async (request: WebhookRequest, deps: WebhookRecei
   if (!credential || !authenticateWebhook(credential, request, deps.now())) {
     return { status: 401, reason: 'unauthorized' };
   }
+  // Depois da credencial: quem não a tem não descobre que o escritório existe, nem que está suspenso.
+  if (await deps.organizationSuspended?.(tenantId)) return { status: 409, reason: 'organization-suspended' };
 
   const definition = await deps.findDefinition(tenantId, workflowId);
   if (!definition || !definition.enabled || definition.eventName !== WORKFLOW_WEBHOOK_EVENT) {

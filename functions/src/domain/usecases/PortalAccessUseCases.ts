@@ -880,6 +880,7 @@ export const makeGetPortalContextUseCase = (repo: IPortalRepository): GetPortalC
   execute: async ({ tenantId, userId, tenant, locale, timeZone, resolve, extensionViews, content, themes = [], documentTypes = [], fieldInputs }) => {
     const guest = await repo.getPortalUser(tenantId, userId);
     if (!guest) throw permissionDenied('@core.tenant/portal.not-invited');
+    if (guest.organizationSuspended) throw failedPrecondition('@core.tenant/organization.suspended');
     if (guest.suspended) throw permissionDenied('@core.tenant/portal.signin.identity-required');
     const [allScreens, settings] = await Promise.all([repo.getScreens(tenantId), repo.getHomeSettings(tenantId)]);
     const screens = allScreens.filter((screen) => !!screen.portal);

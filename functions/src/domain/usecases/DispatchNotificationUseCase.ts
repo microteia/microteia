@@ -146,6 +146,12 @@ export interface DispatchNotificationDeps {
   smsTransport: ISmsTransport;
   tenantName: (tenantId: string) => Promise<string>;
   now: () => Date;
+  /**
+   * O escritório está suspenso (#121): não avisa ninguém. Recusar aqui, e não em cada lembrete, deixa o
+   * lembrete seguir marcado como feito — senão ele voltaria a cada volta do relógio, tomando o lugar
+   * dos lembretes dos outros escritórios.
+   */
+  organizationSuspended?: (tenantId: string) => Promise<boolean>;
 }
 
 export type DispatchNotificationUseCase = {
@@ -724,6 +730,11 @@ export const makeDispatchNotificationUseCase = (deps: DispatchNotificationDeps):
       const delivered = zeroCounts();
       const failed = zeroCounts();
       const issues: DispatchIssue[] = [];
+
+      if (await deps.organizationSuspended?.(request.tenantId)) {
+        issues.push({ message: '@core.tenant/organization.suspended' });
+        return { recipients: 0, delivered, failed, optedOut: 0, issues };
+      }
 
       if (request.dedupKey) {
         const expiresAt = new Date(deps.now().getTime() + NOTIFICATION_INBOX_RETENTION_DAYS * DAY_MS);

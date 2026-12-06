@@ -256,6 +256,35 @@ dele.
 - Telas: o botão "Tornar dono" na aba Membros (dono e `SYSTEM`) e a ação por linha em Gestão de
   Acessos › Escritórios, que oferece os membros do escritório menos o dono.
 
+### Escritório suspenso — `setOrganizationSuspended` (#121)
+
+O `SYSTEM` suspende e reativa um escritório em Gestão de Acessos › Escritórios. Suspender não apaga nada,
+e é o passo obrigatório antes de excluir. Por isso o dono não suspende o próprio escritório: seria o
+primeiro passo de uma exclusão que não é dele. Na documentação do escritório, `status: 'suspended'`
+(ausente = ativo, sem migração), com `suspendedAt` e `suspendedBy`. As regras vetam os três campos a
+qualquer cliente, inclusive ao `SYSTEM`, como vetam `ownerId`. A troca entra na Auditoria (`HIGH`).
+
+**A suspensão chega a cada porta pelo documento que ela já lê:**
+
+| Porta | Como recusa |
+|---|---|
+| Regras do Firestore | `materializePermissionsOnTenantPlanChange` também acorda com a troca de `status` e grava em cada membro `permissions: []` e `suspended: true`. `isTenantMember` exige `memberActive`. `isTenantOwner` confere `status` no próprio escritório, que ele já lê: o dono não passa nos segundos antes de a materialização chegar a ele |
+| Regras do Storage | `memberDataCan` e `isTenantMemberOrElevated` olham `suspended` no MESMO documento de membro. Nenhuma leitura a mais, e o teto de duas continua de pé |
+| Callables | `accessOf` (`requirePermission.ts`) recusa com `failed-precondition` `@core.tenant/organization.suspended`; `isTenantOwner` também. O `SYSTEM` que é membro segue como quem não é, e passa pelo papel global |
+| Portal | `setSuspended` carimba `organizationSuspended` em cada convite, num campo à PARTE do `suspended` do convite: reativar não pode reabrir o convite que o escritório tinha suspendido. `isPortalUser` olha os dois, e `getPortalUser` devolve os dois em `suspended`, de modo que `activeGuest` e toda guarda do portal recusam sem mudar |
+| Trabalho sem membro | `isOrganizationSuspended` (`infrastructure/organization/organizationSuspension.ts`), com cache de 60 s. O barramento (`onWorkflowEventCreated`) descarta o evento. O relógio adia a retomada em uma hora (`SUSPENDED_RESUME_POSTPONE_MS`), e os gatilhos de horário seguem publicando para o barramento descartar. O envio de notificação recusa (`DispatchNotificationUseCase`), e é o que para lembretes e escalonamentos sem prendê-los na fila. O e-mail encaminhado é recusado como de caixa desligada, e a caixa IMAP não é lida: a mensagem fica no servidor. O webhook responde 409 `organization-suspended`, só depois de a credencial conferir. O HTTP assíncrono não envia. O agente é recusado com `suspended`, depois do segredo. Para as extensões do escritório, o portão `installed` responde que nenhuma está instalada |
+
+**Reativar não dispara o que se acumulou.** Eventos, chamadas HTTP e e-mails encaminhados durante a
+suspensão são descartados, não guardados. O que fica esperando é só o que não se perde: a mensagem IMAP
+no servidor de e-mail e a execução parada numa espera.
+
+**Os gatilhos de dado derivado continuam** (rollups, busca, projeção do portal, auditoria): só acordam
+com gravação, e pará-los deixaria dado velho depois da reativação.
+
+O navegador: `TenantStore` prefere um escritório ativo e não carrega membros do suspenso.
+`organizationSuspended` (do escritório, ou ao vivo pelo documento de membro) põe a entrada
+(`TenantEntryGate`) no modo `organization-suspended`, que explica e oferece os outros escritórios.
+
 Rodar a lógica no Admin SDK (em vez de `runTransaction` do client + Security Rules) é o que garante que **duas adições concorrentes** (ex: dois admins em computadores diferentes clicando "Adicionar" para a última vaga) nunca ultrapassem o limite: o protocolo de transação do Firestore serializa as duas chamadas no servidor, e não existe nenhuma escrita direta que um client possa fazer para bypassar a checagem. `updateMemberRoles` continua sendo escrita direta do client (não mexe no contador, sem risco de corrida).
 
 Client: `src/data/repositories/FirebaseTenantRepository.ts` chama as duas functions via `httpsCallable` (mesmo padrão de `claimNickname`); `resource-exhausted` é convertido em `TenantMemberLimitReachedError` (`src/domain/errors/index.ts`) para o ViewModel de `TenantSettings/MembersTab` mostrar uma mensagem específica e desabilitar o formulário quando `memberCount >= memberLimit`.

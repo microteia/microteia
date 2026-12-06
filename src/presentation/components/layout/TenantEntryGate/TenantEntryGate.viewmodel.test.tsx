@@ -7,9 +7,10 @@ import type { SecondFactorStatus } from '../../../../domain/schema/memberMfa';
 const tenant = { id: 't1', name: 'Prefeitura' };
 const state: {
   awaitingOrganization: boolean;
+  organizationSuspended: boolean;
   secondFactor: TenantSecondFactor | null;
   status: SecondFactorStatus;
-} = { awaitingOrganization: false, secondFactor: null, status: {} as SecondFactorStatus };
+} = { awaitingOrganization: false, organizationSuspended: false, secondFactor: null, status: {} as SecondFactorStatus };
 
 const completeSecondFactor = vi.fn<(token: string) => Promise<void>>(async () => undefined);
 const repo = {
@@ -25,6 +26,7 @@ vi.mock('../../../../stores/useTenant', () => ({
     currentTenant: tenant,
     availableTenants: [tenant, { id: 't2', name: 'Outra' }],
     awaitingOrganization: state.awaitingOrganization,
+    organizationSuspended: state.organizationSuspended,
     secondFactor: state.secondFactor,
     completeSecondFactor,
     selectTenant: vi.fn(),
@@ -57,6 +59,7 @@ const status = (extra: Partial<SecondFactorStatus>): SecondFactorStatus => ({
 beforeEach(() => {
   vi.clearAllMocks();
   state.awaitingOrganization = false;
+  state.organizationSuspended = false;
   state.secondFactor = null;
   state.status = status({});
 });
@@ -75,6 +78,15 @@ describe('a entrada no escritório', () => {
     const { result } = renderHook(() => useTenantEntryGateViewModel());
     expect(result.current.mode).toBe('no-organization');
     expect(result.current.presentation).toBe('page');
+  });
+
+  it('o escritório suspenso mostra o aviso, oferece os outros e não pergunta pelo segundo fator (#121)', () => {
+    state.organizationSuspended = true;
+    state.secondFactor = { tenantId: 't1', requirement: { maxAgeSeconds: 3600 }, verifiedAt: null };
+    const { result } = renderHook(() => useTenantEntryGateViewModel());
+    expect(result.current.mode).toBe('organization-suspended');
+    expect(result.current.presentation).toBe('page');
+    expect(result.current.otherTenants).toEqual([{ id: 't2', name: 'Outra' }]);
   });
 
   it('exigido e não provado: a página pede o código, e o código abre a sessão', async () => {

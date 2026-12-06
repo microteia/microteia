@@ -36,4 +36,16 @@ export interface ITenantRepository {
   createOrganization(name: string, ownerEmail: string): Promise<string>;
   /** Passa o escritório a um membro dele — o dono atual ou o administrador global (#121). */
   transferOwnership(tenantId: string, newOwnerId: string): Promise<void>;
+  /** Só o administrador global: suspende ou reativa o escritório (#121). */
+  setSuspended(tenantId: string, suspended: boolean): Promise<void>;
+  /**
+   * A suspensão do escritório como ela chega a ESTA pessoa, ao vivo — materializada no próprio documento
+   * de membro, que as regras liberam mesmo suspenso. É o que troca a tela aberta pelo aviso no instante.
+   */
+  subscribeMemberSuspended(
+    tenantId: string,
+    userId: string,
+    onChange: (suspended: boolean) => void,
+    onError: (error: Error) => void,
+  ): () => void;
 }

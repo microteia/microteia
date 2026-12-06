@@ -1,3 +1,5 @@
+import type { OrganizationStatus } from '../schema/organizationStatus';
+
 export interface Tenant {
   id: string;
   name: string;
@@ -14,6 +16,8 @@ export interface Tenant {
   memberCount: number;
   /** As atualizações de acesso que o escritório já recebeu. Ver `ACCESS_UPGRADES`. */
   accessUpgrades?: string[];
+  /** Ausente = ativo (#121). Ver `organizationStatusOf`. */
+  status?: OrganizationStatus;
   createdAt: Date;
   updatedAt: Date;
 }

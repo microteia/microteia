@@ -170,4 +170,9 @@ export const S = {
     justify-content: flex-end;
     gap: ${({ theme }) => theme.spacing.sm};
   `,
+  StatusCell: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.sm};
+  `,
 };

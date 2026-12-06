@@ -7,6 +7,9 @@ import { Spinner } from '../../../components/ui/Spinner';
 import { useOfficesTabViewModel } from './OfficesTab.viewmodel';
 import { CompositeFilter } from '../../../components/ui/CompositeFilter';
 import { SearchSelect } from '../../../components/ui/SearchSelect';
+import { Badge } from '../../../components/ui/Badge';
+import { ConfirmModal } from '../../../components/ui/ConfirmModal';
+import { useTheme } from 'styled-components';
 import { S } from './OfficesTab.styles';
 
 import { useT, useLocaleFormat } from '../../../shared/i18n/useT';
@@ -14,6 +17,7 @@ import { useT, useLocaleFormat } from '../../../shared/i18n/useT';
 export const OfficesTabView: React.FC = () => {
   const t = useT('core.admin');
   const tt = useT('core.tenant');
+  const theme = useTheme();
   const { formatDate } = useLocaleFormat();
   const vm = useOfficesTabViewModel();
 
@@ -97,6 +101,19 @@ export const OfficesTabView: React.FC = () => {
         </Modal>
       )}
 
+      <ConfirmModal
+        isOpen={!!vm.statusTarget}
+        onConfirm={vm.confirmStatusChange}
+        onCancel={vm.cancelStatusChange}
+        title={tt(vm.reactivating ? 'organization.reactivate.title' : 'organization.suspend.title')}
+        message={tt(
+          vm.reactivating ? 'organization.reactivate.message' : 'organization.suspend.message',
+          { name: vm.statusTarget?.name ?? '' },
+        )}
+        confirmLabel={tt(vm.reactivating ? 'organization.reactivate' : 'organization.suspend')}
+        variant={vm.reactivating ? 'default' : 'danger'}
+      />
+
       {vm.loading ? (
         <S.EmptyState>
           <Spinner size={32} />
@@ -122,6 +139,7 @@ export const OfficesTabView: React.FC = () => {
                 <S.Th>{t('access.column.plan')}</S.Th>
                 <S.Th>{t('access.column.members')}</S.Th>
                 <S.Th>{t('access.column.member-limit')}</S.Th>
+                <S.Th>{tt('organization.status')}</S.Th>
                 <S.Th>{tt('member.owner')}</S.Th>
               </tr>
             </S.Thead>
@@ -173,6 +191,16 @@ export const OfficesTabView: React.FC = () => {
                         </S.LimitHint>
                       )}
                     </S.LimitCell>
+                  </S.Td>
+                  <S.Td>
+                    <S.StatusCell>
+                      <Badge color={vm.isSuspended(tenant) ? theme.colors.danger : theme.colors.success}>
+                        {tt(vm.isSuspended(tenant) ? 'organization.status.suspended' : 'organization.status.active')}
+                      </Badge>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => vm.requestStatusChange(tenant.id)}>
+                        {tt(vm.isSuspended(tenant) ? 'organization.reactivate' : 'organization.suspend')}
+                      </Button>
+                    </S.StatusCell>
                   </S.Td>
                   <S.Td>
                     <Button type="button" size="sm" variant="ghost" onClick={() => vm.openTransfer(tenant.id)}>

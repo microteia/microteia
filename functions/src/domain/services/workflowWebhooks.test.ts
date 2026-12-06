@@ -68,6 +68,14 @@ describe('receiveWebhook', () => {
     expect(published).toEqual([]);
   });
 
+  it('escritório suspenso: 409 com o motivo, só para quem tem a credencial, e nada é publicado (#121)', async () => {
+    const { deps, published } = setup();
+    deps.organizationSuspended = async () => true;
+    expect(await receiveWebhook(call(), deps)).toEqual({ status: 409, reason: 'organization-suspended' });
+    expect((await receiveWebhook(call({ token: 'outro' }), deps)).status).toBe(401);
+    expect(published).toEqual([]);
+  });
+
   it('automação desligada, apagada ou que deixou de ser de webhook: 409', async () => {
     expect((await receiveWebhook(call(), setup(definition({ enabled: false })).deps)).status).toBe(409);
     expect((await receiveWebhook(call(), setup(null).deps)).status).toBe(409);

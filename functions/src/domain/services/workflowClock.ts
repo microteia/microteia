@@ -45,7 +45,16 @@ export interface WorkflowClockDeps {
   logger: { info(message: string): void; warn(message: string): void; error(message: string): void };
   /** Continua uma execução parada num `delay`. Ver `resumeWorkflowExecution`. */
   resume?(entry: ResumeClockEntry): Promise<'fired' | 'stale'>;
+  /** O escritório está suspenso (#121). Ausente: nenhum está. */
+  organizationSuspended?(tenantId: string): Promise<boolean>;
 }
+
+/**
+ * Quanto a retomada de um escritório suspenso é adiada a cada volta (#121). Ela não roda — retomar é
+ * executar passos, e o escritório suspenso não executa nada —, e também não é perdida: reativado, o
+ * escritório continua as execuções que tinha paradas.
+ */
+export const SUSPENDED_RESUME_POSTPONE_MS = 60 * 60 * 1000;
 
 /** O que o relógio precisa saber de uma definição — os campos que decidem se ela tem hora marcada. */
 export interface ClockedDefinition {
@@ -356,10 +365,19 @@ const fireDateReached = async (entry: DateReachedClockEntry, deps: WorkflowClock
   return settle(toDay, firedRun(claimed));
 };
 
-const fireEntry = (entry: WorkflowClockEntry, deps: WorkflowClockDeps): Promise<'fired' | 'stale'> => {
+/**
+ * Os gatilhos de hora marcada do escritório suspenso seguem andando: eles só publicam o evento, e é o
+ * barramento que o descarta (`onWorkflowEventCreated`). A retomada não passa pelo barramento, e por isso
+ * é adiada aqui.
+ */
+const fireEntry = async (entry: WorkflowClockEntry, deps: WorkflowClockDeps): Promise<'fired' | 'stale'> => {
   if (entry.kind === 'schedule') return fireSchedule(entry, deps);
   if (entry.kind === 'dateReached') return fireDateReached(entry, deps);
-  return deps.resume ? deps.resume(entry) : Promise.resolve('stale');
+  if (await deps.organizationSuspended?.(entry.tenantId)) {
+    await deps.repository.save({ ...entry, nextRunAt: new Date(deps.now().getTime() + SUSPENDED_RESUME_POSTPONE_MS) });
+    return 'stale';
+  }
+  return deps.resume ? deps.resume(entry) : 'stale';
 };
 
 /**

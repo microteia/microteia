@@ -30,6 +30,8 @@ export interface MemberAccess {
    * extensões padrão do escritório novo, só do dono (#28). Ausente fora dela.
    */
   planDeferredUntil?: number;
+  /** O escritório está suspenso (#121) — materializado no documento de membro, como as permissões. */
+  suspended?: boolean;
 }
 
 export interface ITenantMemberRepository {
