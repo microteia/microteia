@@ -14,7 +14,7 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../infrastructure/firebase/config';
 import { accountDisabledOf } from '../../domain/schema/accountStatus';
 import type { AppUser, UserRole } from '../../domain/entities';
-import type { IUserRepository } from '../../domain/repositories/IUserRepository';
+import type { IUserRepository, OwnedOrganizationResolution } from '../../domain/repositories/IUserRepository';
 
 import { LocalizedError } from '../../domain/errors/LocalizedError';
 import { REGISTRATION_CLOSED_MESSAGE, REGISTRATION_REFUSALS_COLLECTION } from '../../domain/schema/registration';
@@ -104,6 +104,14 @@ export class FirebaseUserRepository implements IUserRepository {
   async setDisabled(userId: string, disabled: boolean): Promise<void> {
     const call = httpsCallable<{ userId: string; disabled: boolean }, { changed: boolean }>(functions, 'setUserDisabled');
     await call({ userId, disabled });
+  }
+
+  async deleteAccount(userId: string, organizations: Record<string, OwnedOrganizationResolution>): Promise<void> {
+    const call = httpsCallable<
+      { userId: string; organizations: Record<string, OwnedOrganizationResolution> },
+      { transferred: number; deleted: number }
+    >(functions, 'deleteUserAccount');
+    await call({ userId, organizations });
   }
 
   subscribeDisabled(userId: string, onChange: (disabled: boolean) => void, onError: (error: Error) => void): () => void {

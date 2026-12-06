@@ -192,6 +192,16 @@ export class FirebaseTenantRepository implements ITenantRepository {
     return true;
   }
 
+  async listOwnedBy(userId: string): Promise<Array<{ tenantId: string; name: string; deleting: boolean; suspended: boolean }>> {
+    const snap = await this.db.collection('tenants').where('ownerId', '==', userId).get();
+    return snap.docs.map((doc) => ({
+      tenantId: doc.id,
+      name: typeof doc.get('name') === 'string' ? doc.get('name') as string : doc.id,
+      deleting: organizationDeletingOf(doc.data()),
+      suspended: organizationStatusOf(doc.data()) === 'suspended',
+    }));
+  }
+
   async markDeleting(tenantId: string, actorId: string): Promise<boolean> {
     const tenantRef = this.db.collection('tenants').doc(tenantId);
     return this.db.runTransaction(async (tx) => {

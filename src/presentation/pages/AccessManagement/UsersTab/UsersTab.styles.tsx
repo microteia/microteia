@@ -197,4 +197,21 @@ export const S = {
     align-items: center;
     gap: ${({ theme }) => theme.spacing.sm};
   `,
+  DeleteForm: styled.div`
+    display: flex;
+    flex-direction: column;
+    gap: ${({ theme }) => theme.spacing.md};
+    padding: ${({ theme }) => theme.spacing.xl};
+  `,
+  DeleteHint: styled.p`
+    margin: 0;
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    line-height: 1.5;
+    color: ${({ theme }) => theme.colors.textSecondary};
+  `,
+  DeleteActions: styled.div`
+    display: flex;
+    justify-content: flex-end;
+    gap: ${({ theme }) => theme.spacing.sm};
+  `,
 };

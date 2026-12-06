@@ -311,6 +311,9 @@ import type { DeleteOrganizationUseCase } from '../../domain/usecases/DeleteOrga
 import { makeSweepDeletedOrganizationsUseCase } from '../../domain/usecases/SweepDeletedOrganizationsUseCase';
 import type { SweepDeletedOrganizationsUseCase } from '../../domain/usecases/SweepDeletedOrganizationsUseCase';
 import { FirebaseOrganizationEraser } from '../../data/services/FirebaseOrganizationEraser';
+import { makeDeleteUserAccountUseCase } from '../../domain/usecases/DeleteUserAccountUseCase';
+import type { DeleteUserAccountUseCase } from '../../domain/usecases/DeleteUserAccountUseCase';
+import { FirebaseAccountEraser } from '../../data/services/FirebaseAccountEraser';
 import { SafeHttpClient } from '../http/SafeHttpClient';
 import { FirestoreHttpCredentialRepository } from '../../data/repositories/FirestoreHttpCredentialRepository';
 import { FirestoreHttpDispatchRepository } from '../../data/repositories/FirestoreHttpDispatchRepository';
@@ -1032,6 +1035,17 @@ class DIContainer {
       tenants: this.getTenantRepository(),
       eraser: new FirebaseOrganizationEraser(getDb(), getBucket()),
       log: (message) => console.error(message),
+    });
+  }
+
+  getDeleteUserAccountUseCase(): DeleteUserAccountUseCase {
+    return makeDeleteUserAccountUseCase({
+      users: this.getUserRepository(),
+      tenants: this.getTenantRepository(),
+      transfer: this.getTransferOrganizationOwnershipUseCase(),
+      suspend: this.getSetOrganizationSuspendedUseCase(),
+      accounts: new FirebaseAccountSignInSwitch(getAuth()),
+      eraser: new FirebaseAccountEraser(getDb(), getAuth()),
     });
   }
 

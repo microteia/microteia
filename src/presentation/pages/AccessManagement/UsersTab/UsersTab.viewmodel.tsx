@@ -5,6 +5,9 @@ import { makeGetUsersUseCase } from '../../../../domain/usecases/users/GetUsersU
 import { makeUpdateUserRoleUseCase } from '../../../../domain/usecases/users/UpdateUserRoleUseCase';
 import { makeSetUserDisabledUseCase } from '../../../../domain/usecases/users/SetUserDisabledUseCase';
 import { makeGetAllTenantsUseCase } from '../../../../domain/usecases/tenants/GetAllTenantsUseCase';
+import { makeGetTenantMembersUseCase } from '../../../../domain/usecases/tenants/ManageTenantMembersUseCase';
+import { makeDeleteUserAccountUseCase } from '../../../../domain/usecases/users/DeleteUserAccountUseCase';
+import type { OwnedOrganizationResolution } from '../../../../domain/repositories/IUserRepository';
 import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { makeGetRegistrationPolicyUseCase } from '../../../../domain/usecases/registration/GetRegistrationPolicyUseCase';
 import { makeUpdateRegistrationPolicyUseCase } from '../../../../domain/usecases/registration/UpdateRegistrationPolicyUseCase';
@@ -52,8 +55,30 @@ export interface UsersTabViewModel {
   requestStatusChange: (userId: string) => void;
   cancelStatusChange: () => void;
   confirmStatusChange: () => void;
+  /** A conta que está para ser excluída (#121); `null` = diálogo fechado. */
+  deleteTarget: AppUser | null;
+  /** Os escritórios de que ela é dona, cada um com o destino escolhido — `''` enquanto ninguém escolheu. */
+  deleteOwned: OwnedOrganizationChoice[];
+  deleteLoading: boolean;
+  deleteRunning: boolean;
+  deleteError: string | null;
+  canDelete: boolean;
+  requestDelete: (userId: string) => void;
+  closeDelete: () => void;
+  setDeleteChoice: (tenantId: string, choice: string) => void;
+  confirmDelete: () => void;
 }
 
+export interface OwnedOrganizationChoice {
+  tenantId: string;
+  name: string;
+  /** "Excluir junto" e cada membro que pode receber o escritório. */
+  options: SearchSelectOption[];
+  choice: string;
+}
+
+/** A opção de excluir o escritório junto — nenhum uid tem esta forma. */
+const DELETE_WITH_ACCOUNT = '__delete__';
 const STATUS_DISABLED = 'disabled';
 const STATUS_ACTIVE = 'active';
 const statusOf = (user: AppUser): string => (user.disabled ? STATUS_DISABLED : STATUS_ACTIVE);
@@ -85,6 +110,14 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
   const updateRoleUseCase = useMemo(() => makeUpdateUserRoleUseCase(userRepository), [userRepository]);
   const setUserDisabledUseCase = useMemo(() => makeSetUserDisabledUseCase(userRepository), [userRepository]);
   const getAllTenantsUseCase = useMemo(() => makeGetAllTenantsUseCase(tenantRepository), [tenantRepository]);
+  const getMembersUseCase = useMemo(() => makeGetTenantMembersUseCase(tenantRepository), [tenantRepository]);
+  const deleteAccountUseCase = useMemo(() => makeDeleteUserAccountUseCase(userRepository), [userRepository]);
+
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleteOwned, setDeleteOwned] = useState<OwnedOrganizationChoice[]>([]);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteRunning, setDeleteRunning] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const getRegistrationPolicyUseCase = useMemo(
     () => makeGetRegistrationPolicyUseCase(registrationPolicyRepository),
     [registrationPolicyRepository],
@@ -251,6 +284,73 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
       });
   }, [statusTarget, statusChanging, setUserDisabledUseCase, notify, tt, label]);
 
+  const deleteTarget = useMemo(() => users.find((u) => u.id === deleteTargetId) ?? null, [users, deleteTargetId]);
+
+  /**
+   * Abre o diálogo com os escritórios de que a conta é dona e os membros de cada um. O que não tem outro
+   * membro já vem com "excluir junto": é o escritório de teste que a conta ganhou ao se cadastrar.
+   */
+  const requestDelete = useCallback((userId: string) => {
+    const owned = tenants.filter((tenant) => tenant.ownerId === userId && !tenant.deleting);
+    setDeleteTargetId(userId);
+    setDeleteError(null);
+    setDeleteOwned([]);
+    if (owned.length === 0) return;
+    setDeleteLoading(true);
+    Promise.all(owned.map(async (tenant) => {
+      const members = (await getMembersUseCase.execute(tenant.id)).filter((member) => member.userId !== userId);
+      return {
+        tenantId: tenant.id,
+        name: tenant.name,
+        options: [
+          { value: DELETE_WITH_ACCOUNT, label: tt('account.delete.org.delete') },
+          ...members.map((member) => ({ value: member.userId, label: `${member.displayName} (${member.email})` })),
+        ],
+        choice: members.length === 0 ? DELETE_WITH_ACCOUNT : '',
+      };
+    }))
+      .then(setDeleteOwned)
+      .catch(() => setDeleteError(tt('account.delete.failed')))
+      .finally(() => setDeleteLoading(false));
+  }, [tenants, getMembersUseCase, tt]);
+
+  const closeDelete = useCallback(() => {
+    if (!deleteRunning) setDeleteTargetId(null);
+  }, [deleteRunning]);
+
+  const setDeleteChoice = useCallback((tenantId: string, choice: string) => {
+    setDeleteOwned((prev) => prev.map((entry) => (entry.tenantId === tenantId ? { ...entry, choice } : entry)));
+  }, []);
+
+  const canDelete = !!deleteTarget && !deleteLoading && !deleteRunning && deleteOwned.every((entry) => entry.choice !== '');
+
+  const confirmDelete = useCallback(() => {
+    if (!deleteTarget || !canDelete) return;
+    const userId = deleteTarget.id;
+    const organizations: Record<string, OwnedOrganizationResolution> = Object.fromEntries(deleteOwned.map((entry) => [
+      entry.tenantId,
+      entry.choice === DELETE_WITH_ACCOUNT ? { delete: true as const } : { transferTo: entry.choice },
+    ]));
+    setDeleteRunning(true);
+    setDeleteError(null);
+    deleteAccountUseCase.execute(userId, organizations)
+      .then(() => {
+        setUsers((prev) => prev.filter((u) => u.id !== userId));
+        setTenants((prev) => prev.map((tenant) => {
+          const resolution = organizations[tenant.id];
+          if (!resolution) return tenant;
+          return 'delete' in resolution ? { ...tenant, deleting: true } : { ...tenant, ownerId: resolution.transferTo };
+        }));
+        notify(tt('account.delete.done'), 'success');
+        setDeleteTargetId(null);
+      })
+      .catch((cause: unknown) => setDeleteError(label(
+        cause instanceof Error && cause.message.startsWith('@') ? cause.message : '@core.tenant/account.delete.failed',
+        errorParamsOf(cause),
+      )))
+      .finally(() => setDeleteRunning(false));
+  }, [deleteTarget, canDelete, deleteOwned, deleteAccountUseCase, notify, tt, label]);
+
   const currentUserId = user?.id ?? null;
   const canChangeStatus = useCallback((target: AppUser) => target.id !== currentUserId, [currentUserId]);
 
@@ -283,5 +383,15 @@ export const useUsersTabViewModel = (): UsersTabViewModel => {
     requestStatusChange: setStatusTargetId,
     cancelStatusChange: () => setStatusTargetId(null),
     confirmStatusChange,
+    deleteTarget,
+    deleteOwned,
+    deleteLoading,
+    deleteRunning,
+    deleteError,
+    canDelete,
+    requestDelete,
+    closeDelete,
+    setDeleteChoice,
+    confirmDelete,
   };
 };

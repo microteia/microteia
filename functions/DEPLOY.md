@@ -19,7 +19,7 @@ marcadas abaixo. Ver "Artefatos de backend por extensão" no `ARCHITECTURE.md`.
 ## Grupos de Functions
 
 ### 🔐 AUTH — Autenticação e Usuários
-Autenticação, criação, desativação e reativação de usuário, e validação de apelidos.
+Autenticação, criação, desativação, reativação e exclusão de usuário, e validação de apelidos.
 
 **Functions:**
 - `getUserInfo`
@@ -27,6 +27,7 @@ Autenticação, criação, desativação e reativação de usuário, e validaç�
 - `claimNickname`
 - `onUserCreated`
 - `setUserDisabled` (onCall) — só o `SYSTEM`; desliga a conta no Auth, revoga a renovação e a suspende em todo escritório dela (#121)
+- `deleteUserAccount` (onCall) — só o `SYSTEM`; resolve cada escritório de que a conta é dona (transfere ou exclui junto), apaga os itens pessoais e as participações, e a conta no Firestore e no Auth (#121)
 
 **Deploy:**
 ```bash

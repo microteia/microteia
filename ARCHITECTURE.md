@@ -348,6 +348,32 @@ Escritórios.
 **Fica de fora:** o convidado do portal com conta desativada perde a entrada pelo Auth, mas o token
 aberto alcança o portal por até uma hora, porque o convite não carrega a marca da conta.
 
+### Conta excluída — `deleteUserAccount` (#121)
+
+Só o `SYSTEM` exclui uma conta, e nunca a própria. O escritório nunca fica sem dono. Por isso a conta que
+é dona de algum só é excluída quando o MESMO pedido traz, em `organizations`, o destino de cada um:
+`{ transferTo: <uid de um membro> }` ou `{ delete: true }`. Faltando algum, a recusa
+(`account.delete.unresolved`) nomeia os que faltam. O diálogo de Gestão de Acessos › Usuários já vem com
+"excluir junto" no escritório sem outro membro. É o escritório de teste que a conta ganhou ao se
+cadastrar, e "excluir a conta e o escritório dela" fica uma ação só.
+
+A ordem (`DeleteUserAccountUseCase`) deixa o resto coerente se algo falhar no meio:
+
+1. a entrada no Auth é desligada, e nenhuma sessão nova começa enquanto a conta é desmontada;
+2. as transferências, pelo mesmo caso de uso da fase 1 (auditadas). Uma recusa para tudo, com a conta
+   ainda inteira;
+3. os escritórios a excluir são suspensos (se ainda não estavam) e marcados. A varredura os apaga;
+4. em cada escritório que continua, os itens pessoais (`FirebaseAccountEraser.erasePersonalItems`):
+   relatórios pessoais, conversas do assistente, downloads (o gatilho leva o arquivo), avisos e
+   `settings/user_{uid}`. Depois, a participação, por `removeMember`, que mantém `memberCount` e audita
+   a saída;
+5. a conta: `userProfiles`, o apelido, `mfaFactors`, `users/{uid}` com os aparelhos de push e, por último,
+   a entrada no Auth.
+
+Os registros que apontam para a pessoa ficam, e mostram o valor órfão sinalizado de sempre. A conta
+excluída pode se cadastrar de novo e ganhar um escritório novo, e o diálogo diz isso. Para manter alguém
+de fora, desative a conta ou feche o cadastro de contas novas.
+
 Rodar a lógica no Admin SDK (em vez de `runTransaction` do client + Security Rules) é o que garante que **duas adições concorrentes** (ex: dois admins em computadores diferentes clicando "Adicionar" para a última vaga) nunca ultrapassem o limite: o protocolo de transação do Firestore serializa as duas chamadas no servidor, e não existe nenhuma escrita direta que um client possa fazer para bypassar a checagem. `updateMemberRoles` continua sendo escrita direta do client (não mexe no contador, sem risco de corrida).
 
 Client: `src/data/repositories/FirebaseTenantRepository.ts` chama as duas functions via `httpsCallable` (mesmo padrão de `claimNickname`); `resource-exhausted` é convertido em `TenantMemberLimitReachedError` (`src/domain/errors/index.ts`) para o ViewModel de `TenantSettings/MembersTab` mostrar uma mensagem específica e desabilitar o formulário quando `memberCount >= memberLimit`.
