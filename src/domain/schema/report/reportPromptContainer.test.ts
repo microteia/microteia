@@ -60,18 +60,28 @@ describe('withContainerAnswers — o container responde o filtro ligado a ele', 
   ]);
 
   it('preenche só o filtro ligado, e só quando a chave não veio', () => {
-    expect(withContainerAnswers(spec, {}, 'c1')).toEqual({ conta: 'c1' });
-    expect(withContainerAnswers(spec, { conta: ['c2'] }, 'c1')).toEqual({ conta: ['c2'] });
+    expect(withContainerAnswers(spec, {}, 'c1', schema)).toEqual({ conta: 'c1' });
+    expect(withContainerAnswers(spec, { conta: ['c2'] }, 'c1', schema)).toEqual({ conta: ['c2'] });
   });
 
   it('a resposta vazia é "sem restrição", e o container não passa por cima dela', () => {
-    expect(withContainerAnswers(spec, { conta: null }, 'c1')).toEqual({ conta: null });
+    expect(withContainerAnswers(spec, { conta: null }, 'c1', schema)).toEqual({ conta: null });
+  });
+
+  it('o filtro que NÃO aponta a tela de container não recebe o id dele — abre vazio, como o aviso diz', () => {
+    const malApontado = report('lancamentos', [{ key: 'mes', path: 'mes', op: 'eq', fromContainer: true }]);
+    expect(withContainerAnswers(malApontado, {}, 'c1', schema)).toEqual({});
+  });
+
+  it('no escritório sem tela de container, nada é preenchido', () => {
+    const semContainer = createSchemaContext([{ ...contas, memberVisibility: { userFields: ['gestor'] } }, lancamentos], []);
+    expect(withContainerAnswers(spec, {}, 'c1', semContainer)).toEqual({});
   });
 
   it('sem container — "todos os meus" — as respostas ficam como vieram', () => {
     const values = { mes: '2026-07' };
-    expect(withContainerAnswers(spec, values, null)).toBe(values);
-    expect(withContainerAnswers(spec, values, '  ')).toBe(values);
+    expect(withContainerAnswers(spec, values, null, schema)).toBe(values);
+    expect(withContainerAnswers(spec, values, '  ', schema)).toBe(values);
   });
 });
 

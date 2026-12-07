@@ -12,6 +12,7 @@
 import { parsePath, resolvePath } from '../pathResolver';
 import type { SchemaContext } from '../pathResolver';
 import { resolveQueryTable } from '../querySpec';
+import { containerCollectionOf, resolveMemberVisibility } from '../memberVisibility';
 import type { ReportPrompt, ReportSpec } from './reportSpec';
 
 /**
@@ -43,6 +44,27 @@ export const REPORT_PROMPT_CONTAINER_SINCE_KERNEL = '2.162.0';
 
 export const promptFromContainer = (prompt: ReportPrompt): boolean => prompt.fromContainer === true;
 
+/** A tela de container do escritório (#74), lida do esquema; `null` quando ele não declarou nenhuma. */
+export const schemaContainerCollection = (ctx: SchemaContext): string | null => containerCollectionOf(
+  [...ctx.screens.keys()].map((key) => [key, resolveMemberVisibility(ctx, key)] as const),
+);
+
+/**
+ * O filtro que o container de fato RESPONDE: declarado `fromContainer` E apontando a tela de container.
+ *
+ * As duas condições, e não só a declaração: o filtro mal apontado (`mes`) recebia o id do container como
+ * resposta, e o relatório voltava zerado — achado no E2E da #120. A validação avisa que ele abre vazio, e
+ * é isso que ele faz.
+ */
+export const promptAnsweredByContainer = (
+  ctx: SchemaContext,
+  table: string,
+  prompt: ReportPrompt,
+  containerCollection: string | null,
+): boolean => promptFromContainer(prompt)
+  && containerCollection !== null
+  && promptRecordCollection(ctx, table, prompt.path) === containerCollection;
+
 /**
  * As respostas com o container de trabalho no lugar de cada filtro `fromContainer` que NÃO veio (#120).
  *
@@ -54,11 +76,14 @@ export const withContainerAnswers = (
   spec: ReportSpec,
   values: Record<string, unknown>,
   containerId: string | null | undefined,
+  ctx: SchemaContext,
 ): Record<string, unknown> => {
   const id = typeof containerId === 'string' ? containerId.trim() : '';
   if (id === '') return values;
+  const containerCollection = schemaContainerCollection(ctx);
   const filled = (spec.presentation?.prompts ?? [])
-    .filter((prompt) => promptFromContainer(prompt) && !Object.prototype.hasOwnProperty.call(values, prompt.key));
+    .filter((prompt) => promptAnsweredByContainer(ctx, spec.dataset.table, prompt, containerCollection)
+      && !Object.prototype.hasOwnProperty.call(values, prompt.key));
   if (filled.length === 0) return values;
   return { ...values, ...Object.fromEntries(filled.map((prompt) => [prompt.key, id])) };
 };

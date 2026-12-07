@@ -1899,6 +1899,15 @@ describe('runReportQuery — o container de trabalho escolhido na barra do topo 
       expect(await rodar(comPadrao, { container: 'A' }).then((outcome) => outcome.ok && outcome.value.totals?.values.valor)).toBe(150);
     });
 
+    it('o fromContainer num campo que não aponta a tela de container não recebe o id — o relatório não zera', async () => {
+      const malApontado: ReportSpec = {
+        ...total,
+        presentation: { prompts: [{ key: 'mes', path: 'mes', op: 'eq', fromContainer: true }] },
+      };
+      const outcome = await rodar(malApontado, { container: 'B' });
+      expect(outcome.ok && outcome.value.totals?.values.valor).toBe(750);
+    });
+
     it('o filtro sem fromContainer não é tocado pelo container', async () => {
       const semLigacao: ReportSpec = {
         ...total,

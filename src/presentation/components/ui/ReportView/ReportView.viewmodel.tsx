@@ -25,7 +25,7 @@ import { useWidgetFilterValues } from '../../../shared/widgetFilterContext';
 import type { ReportFrame } from '../../../shared/report/reportFrame';
 import { useNarrowedContainerTitle } from '../../../shared/report/useNarrowedContainerTitle';
 import { useWorkingContainer } from '../../../../stores/useWorkingContainer';
-import { promptFromContainer } from '../../../../domain/schema/report/reportPromptContainer';
+import { promptAnsweredByContainer } from '../../../../domain/schema/report/reportPromptContainer';
 
 /** Um filtro que o LEITOR preenche, já com o que a tela precisa para desenhá-lo. */
 export interface ReportPromptField {
@@ -234,10 +234,14 @@ export const useReportViewViewModel = (
    * O container de trabalho como resposta inicial do filtro ligado a ele (#120); `null` sem escolha — "Todos
    * os meus" —, quando vale o padrão do autor. Vem ANTES do padrão pela mesma regra do servidor.
    */
-  const { selectedId: containerId } = useWorkingContainer();
+  const { collection: containerCollection, selectedId: containerId } = useWorkingContainer();
   const containerStart = useCallback(
-    (prompt: ReportPrompt): string | null => (promptFromContainer(prompt) && containerId ? containerId : null),
-    [containerId],
+    (prompt: ReportPrompt): string | null => (
+      containerId && promptAnsweredByContainer(reportSchema.ctx, reportSchema.table, prompt, containerCollection)
+        ? containerId
+        : null
+    ),
+    [containerId, containerCollection, reportSchema],
   );
 
   const effectiveText = useCallback(

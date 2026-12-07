@@ -51,9 +51,17 @@ vi.mock('../../../../stores/useWorkingContainer', () => ({
 vi.mock('../../../../stores/useWorkspace', () => ({ useWorkspace: () => ({ setTabTitle: () => {} }) }));
 vi.mock('../../../../stores/useAuthorization', () => ({ useAuthorization: () => ({ can: () => true }) }));
 vi.mock('../../../shared/useOpenRecord', () => ({ useOpenRecord: () => () => {} }));
-vi.mock('../../../shared/report/useReportSchema', () => ({
-  useReportSchema: () => ({ ctx: { screens: new Map() }, table: 'orders' }),
-}));
+/** `customers` é a tela de container, e `orders.customer` aponta para ela (#120). */
+vi.mock('../../../shared/report/useReportSchema', async () => {
+  const { createSchemaContext } = await import('../../../../domain/schema/pathResolver');
+  const field = (key: string, extra: Record<string, unknown> = {}) =>
+    ({ key, label: key, type: 'text', required: false, order: 0, origin: 'design', ...extra });
+  const ctx = createSchemaContext([
+    { id: 'customers', titleSingular: 'Customer', titleFieldKey: 'name', fields: [field('name')], memberVisibility: { userFields: [], container: true } },
+    { id: 'orders', titleSingular: 'Order', titleFieldKey: 'name', fields: [field('name'), field('month'), field('customer', { type: 'reference', refEntity: 'customers' })] },
+  ] as never, []);
+  return { useReportSchema: () => ({ ctx, table: 'orders' }) };
+});
 vi.mock('../../../shared/report/useReportGroupLabels', () => ({ useReportGroupLabels: () => () => '' }));
 vi.mock('../../../shared/report/useReportCsv', () => ({ useReportExport: () => () => {} }));
 vi.mock('../ReportTable', () => ({ ReportTable: () => <span>standard-table</span> }));
@@ -198,7 +206,7 @@ describe('ReportView — o filtro que começa no container', () => {
     await act(async () => { renderView(); });
 
     expect(runReport).toHaveBeenCalledTimes(1);
-    expect(runReport).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: 'A' } });
+    expect(runReport).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: ['A'] } });
   });
 
   it('com "todos os meus", espera a resposta como antes', async () => {
@@ -220,7 +228,7 @@ describe('ReportView — o filtro que começa no container', () => {
     await act(async () => { view.rerender(tree()); });
 
     expect(outroContainer).toHaveBeenCalledTimes(1);
-    expect(outroContainer).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: 'B' } });
+    expect(outroContainer).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: ['B'] } });
   });
 
   it('trocar para "todos os meus" não manda ao servidor a pergunta sem o obrigatório', async () => {
@@ -235,6 +243,17 @@ describe('ReportView — o filtro que começa no container', () => {
     await act(async () => { view.rerender(tree()); });
 
     expect(outroContainer).not.toHaveBeenCalled();
+  });
+
+  it('o fromContainer num campo que não aponta a tela de container não é preenchido', async () => {
+    store.report = {
+      ...report,
+      spec: { ...report.spec, presentation: { prompts: [{ key: 'month', path: 'month', op: 'eq', required: true, fromContainer: true }] } },
+    } as unknown as ReportDefinition;
+    working.selectedId = 'A';
+    await act(async () => { renderView(); });
+
+    expect(runReport).not.toHaveBeenCalled();
   });
 
   it('o filtro sem fromContainer não é tocado pelo container', async () => {

@@ -382,7 +382,7 @@ export const runReportQuery = async ({
   // O container escolhido responde o filtro que o autor ligou a ele (#120) — o ESCOLHIDO, e não só o que
   // estreitou: o filtro que aponta a tela de container pergunta pelo container mesmo numa coleção que ele
   // não governa. Antes da conferência do obrigatório, que passa a vê-lo respondido.
-  const answers = withContainerAnswers(spec, prompts ?? {}, workingContainer?.id);
+  const answers = withContainerAnswers(spec, prompts ?? {}, workingContainer?.id, schema);
 
   const missing = missingRequiredPrompts(spec, answers, context);
   if (missing.length > 0) {

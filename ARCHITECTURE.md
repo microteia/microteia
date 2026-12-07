@@ -18812,7 +18812,7 @@ relatório por raiz abriria somando todas.
 
 | Ponto | Decisão |
 |---|---|
-| Quem responde | `withContainerAnswers` (`reportPromptContainer.ts`, compartilhado): o container entra só na chave AUSENTE, antes do `default` — a resposta enviada, vazia inclusive, vence. O servidor (`runReportQuery`, com o container ESCOLHIDO, não só o que estreitou) e a conferência do agente usam a mesma função |
+| Quem responde | `withContainerAnswers` (`reportPromptContainer.ts`, compartilhado): o container entra só na chave AUSENTE de um filtro cujo caminho ALCANÇA a tela de container (`promptAnsweredByContainer`), antes do `default` — a resposta enviada, vazia inclusive, vence. O filtro mal apontado não recebe o id: recebia, e o relatório voltava zerado (achado no E2E). O servidor (`runReportQuery`, com o container ESCOLHIDO, não só o que estreitou, e o esquema do rollup e da série) e a tela usam a mesma regra; a conferência prévia do agente deixa esse filtro para o relatório decidir |
 | A tela | o `ReportView` mostra o registro no filtro e abre executado quando todo filtro tem resposta. A troca no topo atualiza o filtro que ainda o segue; escolher de volta o próprio container é deixar de mexer. Ficou sem resposta o obrigatório (troca para "Todos os meus"): a pergunta não vai ao servidor e o número anterior sai da tela |
 | Validação | o caminho tem de alcançar a referência à tela de container (ou o `id`, num relatório sobre ela) — AVISO, não recusa: o número continua certo, só o filtro não vem preenchido. Escritório sem tela de container: inerte |
 | Versão | token `presentation.prompt.container` (aviso num kernel anterior, que abre o filtro vazio); kernel 2.162.0 |
