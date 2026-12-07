@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { ThemeProvider } from 'styled-components';
 import { baseDarkTheme } from '../../../../shared/styles/theme';
 import type { WidgetSpec } from '../../../../domain/schema/ui/widgetSpec';
@@ -26,9 +27,17 @@ vi.mock('../../../shared/widgetChoiceField', () => ({
       const known = (filter.control === 'record' && filter.collection === 'clients' && pluginId === 'com.acme.sales')
         || (filter.control === 'lookup' && filter.collection === 'statuses');
       return known
-        ? { key: filter.key, label, type: filter.control === 'record' ? 'reference' : 'select', multi: filter.multi !== false }
+        ? {
+          key: filter.key, label, type: filter.control === 'record' ? 'reference' : 'select', multi: filter.multi !== false,
+          ...(filter.control === 'record' ? { refEntity: filter.collection } : {}),
+        }
         : null;
     },
+}));
+// O container de trabalho do topo: a tela `clients`, e a escolha que cada teste faz.
+const working = vi.hoisted(() => ({ selectedId: null as string | null }));
+vi.mock('../../../../stores/useWorkingContainer', () => ({
+  useWorkingContainer: () => ({ collection: 'clients', selectedId: working.selectedId, select: () => {} }),
 }));
 // O controle é o do filtro do relatório; aqui ele só mostra o que recebe e devolve uma escolha.
 vi.mock('../FieldFilterInput', () => ({
@@ -51,6 +60,8 @@ const renderSpec = (spec: unknown, pluginId?: string) =>
   );
 
 describe('WidgetRenderer', () => {
+  afterEach(() => { working.selectedId = null; });
+
   it('renderiza heading e text', () => {
     renderSpec({
       type: 'stack',
@@ -184,5 +195,74 @@ describe('WidgetRenderer', () => {
 
     expect(screen.queryByText('Cliente')).toBeNull();
     expect(screen.getByText('metric:acme-revenue:{"client":"client"}:{}')).toBeDefined();
+  });
+
+  describe('filtro de registro que começa no container (#123)', () => {
+    const containerSpec = (filter: Record<string, unknown>): WidgetSpec => ({
+      type: 'filters',
+      filters: [{ key: 'client', control: 'record', collection: 'clients', multi: false, fromContainer: true, ...filter }],
+      children: [{ type: 'metric', label: 'Receita', report: 'acme-revenue', bind: { client: 'client' } }],
+    });
+    const rerenderSpec = (rerender: (ui: ReactElement) => void, spec: WidgetSpec) => rerender(
+      <ThemeProvider theme={baseDarkTheme}><WidgetRenderer spec={spec} pluginId="com.acme.sales" /></ThemeProvider>,
+    );
+
+    it('com um container escolhido, a barra mostra o registro e o entrega aos relatórios ligados', () => {
+      working.selectedId = 'acme';
+      renderSpec(containerSpec({}), 'com.acme.sales');
+      expect(screen.getByText('choice:client:reference:false:"acme"')).toBeDefined();
+      expect(screen.getByText('metric:acme-revenue:{"client":"client"}:{"client":["acme"]}')).toBeDefined();
+    });
+
+    it('com "Todos os meus", abre vazio ou no padrão do autor', () => {
+      renderSpec(containerSpec({}), 'com.acme.sales');
+      expect(screen.getByText('choice:client:reference:false:null')).toBeDefined();
+      expect(screen.getByText('metric:acme-revenue:{"client":"client"}:{}')).toBeDefined();
+    });
+
+    it('com "Todos os meus" e um padrão, vale o padrão', () => {
+      renderSpec(containerSpec({ default: 'c9' }), 'com.acme.sales');
+      expect(screen.getByText('choice:client:reference:false:"c9"')).toBeDefined();
+    });
+
+    it('a troca de container no topo chega ao filtro que ainda o segue', () => {
+      working.selectedId = 'acme';
+      const { rerender } = renderSpec(containerSpec({}), 'com.acme.sales');
+      working.selectedId = 'globex';
+      rerenderSpec(rerender, containerSpec({}));
+      expect(screen.getByText('choice:client:reference:false:"globex"')).toBeDefined();
+    });
+
+    it('a escolha do leitor vence o container, e não é desfeita pela troca no topo', () => {
+      working.selectedId = 'acme';
+      const { rerender } = renderSpec(containerSpec({}), 'com.acme.sales');
+      fireEvent.click(screen.getByText('choice:client:reference:false:"acme"'));
+      expect(screen.getByText('metric:acme-revenue:{"client":"client"}:{"client":["c1"]}')).toBeDefined();
+      working.selectedId = 'globex';
+      rerenderSpec(rerender, containerSpec({}));
+      expect(screen.getByText('choice:client:reference:false:"c1"')).toBeDefined();
+    });
+
+    it('escolher de volta o próprio container é deixar de mexer: o filtro volta a seguir o topo', () => {
+      working.selectedId = 'c1';
+      const { rerender } = renderSpec(containerSpec({}), 'com.acme.sales');
+      fireEvent.click(screen.getByText('choice:client:reference:false:"c1"'));
+      working.selectedId = 'globex';
+      rerenderSpec(rerender, containerSpec({}));
+      expect(screen.getByText('choice:client:reference:false:"globex"')).toBeDefined();
+    });
+
+    it('sem a declaração, o filtro sobre a tela de container continua abrindo vazio', () => {
+      working.selectedId = 'acme';
+      renderSpec(containerSpec({ fromContainer: undefined }), 'com.acme.sales');
+      expect(screen.getByText('choice:client:reference:false:null')).toBeDefined();
+    });
+
+    it('sobre outra tela que não a de container, a declaração não responde nada', () => {
+      working.selectedId = 'acme';
+      renderSpec(containerSpec({ control: 'lookup', collection: 'statuses' }), 'com.acme.sales');
+      expect(screen.getByText('choice:client:select:false:null')).toBeDefined();
+      expect(screen.getByText('metric:acme-revenue:{"client":"client"}:{}')).toBeDefined();
+    });
   });
 });

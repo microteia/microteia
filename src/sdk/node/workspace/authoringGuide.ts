@@ -14,7 +14,8 @@ import type { ExtensionPointDefinition } from '../../../domain/schema/plugin/ext
 import { CUSTOM_FIELD_TYPES } from '../../../domain/schema/fieldRules';
 import type { CustomFieldType } from '../../../domain/schema/fieldRules';
 import {
-  WIDGET_DATA_SINCE_KERNEL, WIDGET_FILTER_CHOICE_SINCE_KERNEL, WIDGET_NODE_TYPES, WIDGET_PERIOD_RELATIVE_SINCE_KERNEL,
+  WIDGET_DATA_SINCE_KERNEL, WIDGET_FILTER_CHOICE_SINCE_KERNEL, WIDGET_FILTER_CONTAINER_SINCE_KERNEL, WIDGET_NODE_TYPES,
+  WIDGET_PERIOD_RELATIVE_SINCE_KERNEL,
 } from '../../../domain/schema/ui/widgetSpec';
 import {
   REPORT_CHART_KINDS,
@@ -1876,6 +1877,15 @@ your package like a field's: it has to be one of your screens or lists, or one a
 A source the organization does not have — the extension is missing, or the reader cannot read that screen —
 leaves the filter out of the bar, and the reports run with their own defaults. A choice filter needs kernel
 ${WIDGET_FILTER_CHOICE_SINCE_KERNEL} or later: an earlier one would draw it as a text box.
+
+In an organization with a WORKING CONTAINER (a root screen declaring \`memberVisibility.container\`), a
+\`record\` filter over that screen can declare \`fromContainer: true\`: it opens at the record chosen in the
+top bar, and the reports it is bound to run with it — the bar and the numbers say the same thing. With "All
+of mine" it opens empty, or at its \`default\`. The reader can change or clear it, and the bar's answer wins;
+switching the container at the top moves a filter the reader has not changed. Any other control, or a
+\`collection\` that is not your package's container screen, is a \`check\` warning — that filter just opens
+as before. It needs kernel ${WIDGET_FILTER_CONTAINER_SINCE_KERNEL} or later: an earlier one opens the filter empty over figures that
+belong to the container.
 
 A \`period\` filter takes the same tokens as a report's period prompt, \`periods\` included —
 \`{ key: 'when', control: 'period', default: 'last-12-months', periods: ['last-15-days', 'last-12-months', 'last-24-months'] }\`

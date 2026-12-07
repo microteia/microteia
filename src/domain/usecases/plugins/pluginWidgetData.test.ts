@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { WIDGET_DATA_SINCE_KERNEL, WIDGET_FILTER_CHOICE_SINCE_KERNEL, WIDGET_PERIOD_RELATIVE_SINCE_KERNEL } from '../../schema/ui/widgetSpec';
+import {
+  WIDGET_DATA_SINCE_KERNEL, WIDGET_FILTER_CHOICE_SINCE_KERNEL, WIDGET_FILTER_CONTAINER_SINCE_KERNEL, WIDGET_PERIOD_RELATIVE_SINCE_KERNEL,
+} from '../../schema/ui/widgetSpec';
 import type { WidgetFilter, WidgetSpec } from '../../schema/ui/widgetSpec';
-import { packageWidgetDataIssues, packageWidgetPeriodIssues, widgetOutRefs, WIDGET_REF_ORIGIN } from './pluginWidgetData';
+import {
+  packageWidgetContainerAdvisories, packageWidgetDataIssues, packageWidgetPeriodIssues, widgetOutRefs, WIDGET_REF_ORIGIN,
+} from './pluginWidgetData';
 import { packageIssues, validatePackage } from './pluginReferences';
 
 const pkg = (spec: WidgetSpec, kernel: string, point = 'ui.page'): MarketplacePlugin => ({
@@ -149,5 +153,55 @@ describe('filtro de escolha na barra, no pacote', () => {
   it('a tela que o pacote não leva nem declara é recusa', () => {
     const issues = validatePackage(pkg(porCliente, '^3.0.0'));
     expect(issues.map((issue) => issue.ref?.id)).toEqual(expect.arrayContaining(['acme_clients', 'acme_statuses']));
+  });
+});
+
+describe('filtro da barra que começa no container, no pacote (#123)', () => {
+  const porConta = (filter: Partial<WidgetFilter>): WidgetSpec => ({
+    type: 'filters',
+    filters: [{ key: 'account', control: 'record', collection: 'acme_accounts', multi: false, fromContainer: true, ...filter }],
+    children: [{ type: 'report', report: 'acme-summary', bind: { account: 'account' } }],
+  });
+  const comContainer = (spec: WidgetSpec, kernel = '^3.0.0'): MarketplacePlugin => ({
+    ...pkg(spec, kernel),
+    screens: [{
+      key: 'acme_accounts', titleSingular: 'Account', titlePlural: 'Accounts', titleFieldKey: 'name', fields: [],
+      memberVisibility: { userFields: ['owner'], container: true },
+    } as unknown as NonNullable<MarketplacePlugin['screens']>[number]],
+  });
+
+  it('o kernel da escolha não basta: ali a barra abriria vazia sobre números do container', () => {
+    expect(packageWidgetDataIssues(pkg(porConta({}), `^${WIDGET_FILTER_CHOICE_SINCE_KERNEL}`))).toEqual([{
+      message: '@core.marketplace/issue.widget.data-kernel',
+      messageParams: { contribution: 'sales', feature: 'filters.record.container', minimum: WIDGET_FILTER_CONTAINER_SINCE_KERNEL },
+    }]);
+    expect(packageWidgetDataIssues(pkg(porConta({}), `^${WIDGET_FILTER_CONTAINER_SINCE_KERNEL}`))).toEqual([]);
+  });
+
+  it('sobre a tela de container do pacote, nada a dizer', () => {
+    expect(packageWidgetContainerAdvisories(comContainer(porConta({})))).toEqual([]);
+  });
+
+  it('fora de `record`, avisa — o container nunca responde um texto', () => {
+    expect(packageWidgetContainerAdvisories(comContainer(porConta({ control: 'text' })))).toEqual([{
+      message: '@core.marketplace/issue.widget.container-control',
+      messageParams: { contribution: 'sales', key: 'account' },
+    }]);
+  });
+
+  it('sobre outra tela que não a de container do pacote, avisa nomeando a de container', () => {
+    expect(packageWidgetContainerAdvisories(comContainer(porConta({ collection: 'acme_entries' })))).toEqual([{
+      message: '@core.marketplace/issue.widget.container-screen',
+      messageParams: { contribution: 'sales', key: 'account', screen: 'acme_accounts' },
+    }]);
+  });
+
+  it('o pacote que não declara tela de container não é conferido: o container é do escritório', () => {
+    expect(packageWidgetContainerAdvisories(pkg(porConta({ collection: 'acme_entries' }), '^3.0.0'))).toEqual([]);
+  });
+
+  it('é aviso, não recusa: não entra nos problemas que impedem a instalação', () => {
+    const issues = packageIssues(comContainer(porConta({ collection: 'acme_entries', control: 'text' })));
+    expect(issues.map((issue) => issue.message)).not.toContain('@core.marketplace/issue.widget.container-control');
   });
 });

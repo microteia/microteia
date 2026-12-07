@@ -11413,6 +11413,17 @@ ligação a dados continua sendo SÓ o relatório declarado, mas por três porta
   - `widgetOutRefs` (`pluginWidgetData.ts`) faz da coleção uma referência do pacote, como a de um campo; e o
     gate de kernel passou a ser POR capacidade (`widgetFeatureSinceKernel`): o pacote que admite o kernel da
     barra, mas não o da escolha, é recusado — ali a escolha seria uma caixa de texto que não filtra nada.
+  - **`fromContainer` (#123, kernel `WIDGET_FILTER_CONTAINER_SINCE_KERNEL`, 2.163.0)** — o `record` sobre a
+    tela de container começa no container de trabalho, como o filtro do relatório (#120): sem ele a barra
+    dizia "Selecione…" sobre números que o servidor já tinha estreitado. A regra é
+    `widgetFilterAnsweredByContainer` (declarado, `record`, e a coleção JÁ RESOLVIDA — `refEntity` do campo
+    sintetizado, que leva o sufixo da instalação — igual à tela de container). O `WidgetFilters` guarda SÓ o que
+    o leitor respondeu; container e `default` são derivados a cada render, e é isso que leva a troca no topo ao
+    filtro que ainda o segue, sem efeito copiando um estado no outro. Escolher de volta o próprio container é
+    deixar de mexer. Com "Todos os meus", vale o `default`. Fora de `record`, ou sobre outra tela que não a de
+    container do PRÓPRIO pacote, é aviso do `check` (`packageWidgetContainerAdvisories`), nunca recusa — o
+    container de outra extensão não se confere daqui. Kernel anterior: recusa pelo token
+    `filters.record.container`, como as outras capacidades da barra.
 - **Pacote:** `packageWidgetDataIssues` (`pluginWidgetData.ts`) recusa a página de widget que usa qualquer
   dessas capacidades (`widgetDataFeatures`) num pacote que admite kernel anterior — ali o nó desconhecido é
   ignorado, e a barra `filters` levaria junto o painel inteiro que está dentro dela. O cartão do portal
@@ -18816,7 +18827,7 @@ relatório por raiz abriria somando todas.
 | A tela | o `ReportView` mostra o registro no filtro e abre executado quando todo filtro tem resposta. A troca no topo atualiza o filtro que ainda o segue; escolher de volta o próprio container é deixar de mexer. Ficou sem resposta o obrigatório (troca para "Todos os meus"): a pergunta não vai ao servidor e o número anterior sai da tela |
 | Validação | o caminho tem de alcançar a referência à tela de container (ou o `id`, num relatório sobre ela) — AVISO, não recusa: o número continua certo, só o filtro não vem preenchido. Escritório sem tela de container: inerte |
 | Versão | token `presentation.prompt.container` (aviso num kernel anterior, que abre o filtro vazio); kernel 2.162.0 |
-| Fora | o passo `run-report` (a execução não carrega container) e a barra `filters` do painel, que tem o próprio `default` — o número do painel já segue o container pelo servidor |
+| Fora | o passo `run-report` (a execução não carrega container). A barra `filters` do painel ganhou o próprio `fromContainer` na #123 — ver "Painel de verdade" |
 
 **A raiz de um registro aberto (#75).** O `RecordStore` aceita, numa consulta (`watchQuery(spec, { root })`)
 e na busca (`searchRecords(..., root)`), a raiz que ela precisa alcançar. `narrowFilterToRoot` troca o

@@ -34,6 +34,10 @@ export type WidgetFilterControl = typeof WIDGET_FILTER_CONTROLS[number];
  *
  * `periods` é de `period`: o que o seletor oferece, nesta ordem — nomeados ou `last-<n>-<unit>` /
  * `previous-<n>-<unit>`. Ausente = os nomeados.
+ *
+ * `fromContainer` é de `record` sobre a tela de container (#123): a barra começa no container escolhido no
+ * topo, como o filtro `fromContainer` do relatório (#120). À parte do `default` pela mesma razão de lá — com
+ * "Todos os meus" não há container, e vale o `default`.
  */
 export type WidgetFilter = {
   key: string;
@@ -43,7 +47,25 @@ export type WidgetFilter = {
   multi?: boolean;
   default?: string | string[];
   periods?: string[];
+  fromContainer?: boolean;
 };
+
+/**
+ * O filtro da barra que o container de trabalho RESPONDE: `record`, declarado `fromContainer`, e sobre a
+ * tela de container. As três, e não só a declaração — a mesma lição de `promptAnsweredByContainer`: o filtro
+ * mal apontado receberia o id do container como resposta, e o relatório ligado voltaria vazio.
+ *
+ * `recordCollection` é a coleção que o filtro escolhe JÁ RESOLVIDA no escritório (a tela do pacote pode ter
+ * ganhado sufixo na instalação); `containerCollection`, a tela de container dele, ou `null`.
+ */
+export const widgetFilterAnsweredByContainer = (
+  filter: Pick<WidgetFilter, 'control' | 'fromContainer'>,
+  recordCollection: string | null | undefined,
+  containerCollection: string | null,
+): boolean => filter.fromContainer === true
+  && filter.control === 'record'
+  && containerCollection !== null
+  && recordCollection === containerCollection;
 
 /** O filtro que escolhe do que o escritório TEM — e cuja resposta é, por isso, uma lista de chaves. */
 export const isWidgetChoiceFilter = (filter: Pick<WidgetFilter, 'control'>): boolean =>
@@ -132,11 +154,18 @@ export const WIDGET_FILTER_CHOICE_SINCE_KERNEL = '2.136.0';
  */
 export const WIDGET_PERIOD_RELATIVE_SINCE_KERNEL = '2.139.0';
 
+/**
+ * O filtro de registro que começa no container de trabalho (#123). Um kernel anterior abre a barra vazia
+ * sobre números que já são do container — o desencontro que a declaração existe para desfazer.
+ */
+export const WIDGET_FILTER_CONTAINER_SINCE_KERNEL = '2.163.0';
+
 /** O kernel mínimo de cada capacidade de dados. A que não está aqui é do primeiro painel com dados. */
 const WIDGET_FEATURE_SINCE_KERNEL: Readonly<Record<string, string>> = {
   'filters.record': WIDGET_FILTER_CHOICE_SINCE_KERNEL,
   'filters.lookup': WIDGET_FILTER_CHOICE_SINCE_KERNEL,
   'filters.period.relative': WIDGET_PERIOD_RELATIVE_SINCE_KERNEL,
+  'filters.record.container': WIDGET_FILTER_CONTAINER_SINCE_KERNEL,
 };
 
 export const widgetFeatureSinceKernel = (feature: string): string =>
@@ -170,7 +199,11 @@ const nodeDataFeatures = (node: WidgetSpec): string[] => {
     const relative = (Array.isArray(node.filters) ? node.filters : []).some(usesRelativePeriod)
       ? ['filters.period.relative']
       : [];
-    return ['filters', ...controls, ...relative];
+    const container = (Array.isArray(node.filters) ? node.filters : [])
+      .some((filter) => filter?.control === 'record' && filter.fromContainer === true)
+      ? ['filters.record.container']
+      : [];
+    return ['filters', ...controls, ...relative, ...container];
   }
   if (node.type === 'metric' && node.report !== undefined) return ['metric.report'];
   if (node.type === 'report') {

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, join, relative, resolve } from 'node:path';
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
 import { packageSizeAdvisory } from '../../domain/usecases/plugins/pluginReferences';
+import { packageWidgetContainerAdvisories } from '../../domain/usecases/plugins/pluginWidgetData';
 import { KERNEL_VERSION } from '../../domain/schema/plugin/kernelVersion';
 import { INSTALL_BATCH_MAX_PACKAGES } from '../../domain/schema/plugin/installBatch';
 import { buildPlugin } from './compile';
@@ -377,6 +378,17 @@ const saySizeAdvisory = (pkg: MarketplacePlugin): void => {
 };
 
 /**
+ * Aviso, nunca recusa: o filtro da barra declarado `fromContainer` que o container não vai responder (#123).
+ * O painel continua certo — só o filtro não vem preenchido.
+ */
+const sayWidgetContainer = (pkg: MarketplacePlugin): void => {
+  const advisories = packageWidgetContainerAdvisories(pkg);
+  if (advisories.length === 0) return;
+  say();
+  for (const advisory of advisories) warn(describeMessage(advisory.message, advisory.messageParams));
+};
+
+/**
  * A versão contra o build anterior, o `VERSIONS.md` e o retrato (#115). Devolve quantas RECUSAM o
  * `build` — o `check` só as mostra, porque é no momento de gravar que a versão velha faz estrago.
  */
@@ -453,6 +465,7 @@ const buildOne = (args: Args, entry: string, write: boolean, taken?: Map<string,
   sayPrefix(result.package);
   sayContributionWhen(result.package);
   saySizeAdvisory(result.package);
+  sayWidgetContainer(result.package);
   const outDir = args.values.get('out') ?? defaultBuildOutDir(entry);
   // O exemplo é nosso e o `sync` o reescreve: a versão dele não é decisão de quem compila aqui.
   const sameVersion = args.flags.has('same-version');

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   isWidgetSpec, resolveWidgetAnswers, widgetChildren, widgetDataFeatures, widgetFeatureSinceKernel, widgetFilterAnswer,
-  WIDGET_DATA_SINCE_KERNEL, WIDGET_FILTER_CHOICE_SINCE_KERNEL, WIDGET_NODE_TYPES,
+  widgetFilterAnsweredByContainer,
+  WIDGET_DATA_SINCE_KERNEL, WIDGET_FILTER_CHOICE_SINCE_KERNEL, WIDGET_FILTER_CONTAINER_SINCE_KERNEL, WIDGET_NODE_TYPES,
 } from './widgetSpec';
 import type { WidgetSpec } from './widgetSpec';
 
@@ -128,5 +129,27 @@ describe('filtro de escolha na barra', () => {
     expect(widgetFeatureSinceKernel('filters')).toBe(WIDGET_DATA_SINCE_KERNEL);
     expect(widgetFeatureSinceKernel('filters.record')).toBe(WIDGET_FILTER_CHOICE_SINCE_KERNEL);
     expect(widgetFeatureSinceKernel('filters.lookup')).toBe(WIDGET_FILTER_CHOICE_SINCE_KERNEL);
+  });
+});
+
+describe('filtro de registro que começa no container (#123)', () => {
+  it('só responde o `record` declarado, sobre a tela de container', () => {
+    const filter = { control: 'record' as const, fromContainer: true };
+    expect(widgetFilterAnsweredByContainer(filter, 'accounts', 'accounts')).toBe(true);
+    expect(widgetFilterAnsweredByContainer(filter, 'entries', 'accounts')).toBe(false);
+    expect(widgetFilterAnsweredByContainer(filter, 'accounts', null)).toBe(false);
+    expect(widgetFilterAnsweredByContainer({ control: 'record' }, 'accounts', 'accounts')).toBe(false);
+    expect(widgetFilterAnsweredByContainer({ control: 'lookup', fromContainer: true }, 'accounts', 'accounts')).toBe(false);
+  });
+
+  it('cobra o kernel dele — só no filtro de registro', () => {
+    const features = (control: 'record' | 'text') => widgetDataFeatures({
+      type: 'filters',
+      filters: [{ key: 'account', control, collection: 'accounts', fromContainer: true }],
+      children: [],
+    });
+    expect(features('record')).toEqual(['filters', 'filters.record', 'filters.record.container']);
+    expect(features('text')).toEqual(['filters']);
+    expect(widgetFeatureSinceKernel('filters.record.container')).toBe(WIDGET_FILTER_CONTAINER_SINCE_KERNEL);
   });
 });

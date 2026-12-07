@@ -9,11 +9,13 @@ import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import { PORTAL_VIEW_POINT } from '../../schema/portalExtensionPoints';
 import { getEntityByCollection } from '../../schema/entityRegistry';
 import { isLookupCollection } from '../../schema/lookupRegistry';
+import { isInheritedVisibility, readMemberVisibility } from '../../schema/memberVisibility';
 import { isDeclarableReportPeriod } from '../../schema/report/reportPeriod';
 import {
   isWidgetSpec, widgetChildren, widgetDataFeatures, widgetFeatureSinceKernel, type WidgetFilter,
 } from '../../schema/ui/widgetSpec';
 import type { LocalizedIssue, PackageRef } from './pluginReferences';
+import { templateCollection } from './screenModule';
 
 /**
  * O `kernel` das telas em Widget DSL que LIGAM DADOS (`metric` com relatório, `report` com respostas
@@ -98,3 +100,38 @@ export const widgetOutRefs = (pkg: MarketplacePlugin): PackageRef[] =>
       return [];
     });
   });
+
+/**
+ * O filtro da barra declarado `fromContainer` que o container nunca vai responder (#123): fora de `record`,
+ * ou sobre uma tela que não é a de container que o PRÓPRIO pacote declara.
+ *
+ * AVISO, e não recusa — a mesma decisão do filtro do relatório (#120): o painel continua certo, só o filtro
+ * não vem preenchido. A tela de container de outra extensão não se confere daqui; e um pacote que não
+ * declara nenhuma não diz nada, porque o container é do escritório, não dele.
+ */
+export const packageWidgetContainerAdvisories = (pkg: MarketplacePlugin): LocalizedIssue[] => {
+  const containerScreen = (pkg.screens ?? []).find((screen) => {
+    const spec = readMemberVisibility(screen.memberVisibility);
+    return spec?.container === true && !isInheritedVisibility(spec);
+  });
+  const containerNames = containerScreen ? new Set([containerScreen.key, templateCollection(containerScreen)]) : null;
+  return (pkg.manifest?.contributes ?? []).flatMap((contribution): LocalizedIssue[] => {
+    if (contribution?.point === PORTAL_VIEW_POINT || contribution?.impl?.kind !== 'widget') return [];
+    return filtersOf(contribution.impl.spec)
+      .filter((filter) => filter?.fromContainer === true)
+      .flatMap((filter): LocalizedIssue[] => {
+        const params = { contribution: contribution.id, key: String(filter.key) };
+        if (filter.control !== 'record') {
+          return [{ message: '@core.marketplace/issue.widget.container-control', messageParams: params }];
+        }
+        const collection = typeof filter.collection === 'string' ? filter.collection.trim() : '';
+        if (containerScreen && containerNames && !containerNames.has(collection)) {
+          return [{
+            message: '@core.marketplace/issue.widget.container-screen',
+            messageParams: { ...params, screen: containerScreen.key },
+          }];
+        }
+        return [];
+      });
+  });
+};
