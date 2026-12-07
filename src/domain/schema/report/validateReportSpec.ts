@@ -19,6 +19,8 @@ import {
 } from './reportCapabilities';
 import { isSingleSeriesChartKind, reportChartSplit } from './reportChartSplit';
 import { isDeclarableReportPeriod, REPORT_PROMPT_PERIOD_CONTROL } from './reportPeriod';
+import { promptFromContainer, promptRecordCollection } from './reportPromptContainer';
+import { containerCollectionOf, resolveMemberVisibility } from '../memberVisibility';
 import {
   DEFAULT_REPORT_DATASET_KIND,
   isAggregateMeasure,
@@ -652,8 +654,26 @@ export const validateReportSpec = (
       check(order.path, `shape.orderBy[${index}].path`));
   }
 
+  // A tela de container do escritório (#74). Sem ela, `fromContainer` não tem o que preencher — como todo o
+  // container de trabalho, a declaração fica inerte, e não é defeito do relatório.
+  const containerCollection = containerCollectionOf(
+    [...ctx.schema.screens.keys()].map((key) => [key, resolveMemberVisibility(ctx.schema, key)] as const),
+  );
+
   (spec.presentation?.prompts ?? []).forEach((prompt, index) => {
     check(prompt.path, `presentation.prompts[${index}].path`);
+
+    // AVISO, e não recusa: o relatório continua certo — o filtro só deixa de vir preenchido. Recusar faria
+    // o relatório parar de abrir no escritório que trocou a tela de container.
+    if (promptFromContainer(prompt) && containerCollection !== null
+      && promptRecordCollection(ctx.schema, spec.dataset.table, prompt.path) !== containerCollection) {
+      issues.push({
+        field: `presentation.prompts[${index}].fromContainer`,
+        error: '@core.reports/prompt.container.not-reference',
+        errorParams: { key: prompt.key },
+        severity: 'warning',
+      });
+    }
 
     // Um período só significa algo sobre DATA. Sobre outro campo o servidor compararia um texto com
     // um dia, e o filtro não acharia nada — o relatório sairia vazio, que se lê como "não houve".

@@ -75,6 +75,7 @@ import {
   ROLLUP_WIDER_LIMIT_SINCE_KERNEL,
 } from '../../../domain/schema/rollupSpec';
 import { REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL, REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
+import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptContainer';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -5067,6 +5068,15 @@ A reference or an option list is answered as a LIST of the chosen ones, so decla
   empty is an answer ("no restriction"), so the reader can clear the default. A \`Literal\` default is
   shown filled in; an \`Expression\` one (\`today()\`) is resolved by the server. A report whose prompts
   all have a default opens already run.
+- **\`fromContainer: true\`** starts the prompt at the WORKING CONTAINER chosen in the top bar, in an
+  organization whose root screen declares \`memberVisibility.container\`. The path must reach a reference
+  to that screen (or its \`id\`, on a report over it); otherwise the report warns and the prompt opens
+  empty. The reader can still change or clear it. With "All of mine" there is no container and the
+  prompt falls back to its \`default\` — so \`required: true\` still asks, which is what a report
+  meaningful for one container only ("the statement of an account") needs. An agent's \`run_report\`
+  answers it with the call's \`container\`; a \`run-report\` step has no container, and asks for it as
+  for any other prompt. Needs kernel ${REPORT_PROMPT_CONTAINER_SINCE_KERNEL}: an older one warns and opens
+  it empty.
 - **\`control: 'period'\`** on a DATE path asks for a relative period instead of a value:
   ${inlineList(REPORT_PERIODS)}. The server turns it into a range of days counted from today in the
   organization's time zone, weeks starting on Monday like the \`week\` bucket; \`op\` is not read.

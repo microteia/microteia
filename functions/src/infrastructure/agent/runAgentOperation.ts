@@ -3,6 +3,7 @@ import type { QueryPredicate, QuerySpec } from '../../domain/schema/querySpec';
 import { QUERY_OPERATORS_WITHOUT_VALUE } from '../../domain/schema/querySpec';
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
 import type { ReportSpec } from '../../domain/schema/report/reportSpec';
+import { withContainerAnswers } from '../../domain/schema/report/reportPromptContainer';
 import { isSnapshotReport, reportSourceMissing } from '../../domain/schema/report/reportSnapshot';
 import { isReportDoor, reportOpenPermissions, reportVouchOf } from '../../domain/schema/report/reportDoor';
 import type { ReportDoorSource } from '../../domain/schema/report/reportDoor';
@@ -737,8 +738,11 @@ const runAgentReport = async (
       { unknownFilters: unknown, acceptedFilters: accepted },
     );
   }
+  // O container da chamada responde o filtro ligado a ele (#120), como na callable: a conferência olha as
+  // respostas que o relatório de fato vai receber.
+  const answered = withContainerAnswers(spec, prompts, container);
   const missing = declared.find((prompt) =>
-    prompt.required === true && prompt.default === undefined && isEmptyRuleValue(prompts[prompt.key]));
+    prompt.required === true && prompt.default === undefined && isEmptyRuleValue(answered[prompt.key]));
   if (missing) {
     return refuse(catalog, '@core.access/agent.prompts.required', {
       key: missing.key,

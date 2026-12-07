@@ -1854,6 +1854,61 @@ describe('runReportQuery — o container de trabalho escolhido na barra do topo 
     expect(result.container).toBeUndefined();
   });
 
+  describe('o filtro que começa no container escolhido (#120)', () => {
+    const porEmpresa: ReportSpec = {
+      ...total,
+      presentation: { prompts: [{ key: 'empresa', path: 'empresa', op: 'in', required: true, fromContainer: true }] },
+    };
+    /*
+     * O leitor da escolha é o da pessoa, SEM estreitar: assim o número só sai recortado se o filtro for
+     * respondido pelo container — o recorte da #107 não mascara o que se prova aqui.
+     */
+    const rodar = (spec: ReportSpec, options: { container?: string; prompts?: Record<string, unknown> } = {}) => {
+      const ctx = comoLeitor('carla', ['empresas.read-all']);
+      return runReportQuery({
+        spec,
+        context: ctx,
+        deps: { queryRepository: new Banco({ empresas: raizes, notas: linhas }), fetcher: new FakeFetcher(), screenProvider: fakeScreenProvider([empresas, notas]) },
+        ...(options.prompts ? { prompts: options.prompts } : {}),
+        ...(options.container ? { workingContainer: { id: options.container, reader: ctx.reader as NonNullable<WorkflowContext['reader']> } } : {}),
+      });
+    };
+
+    it('com container escolhido, o filtro obrigatório que ninguém mandou é respondido por ele', async () => {
+      const outcome = await rodar(porEmpresa, { container: 'B' });
+      expect(outcome.ok && outcome.value.totals?.values.valor).toBe(200);
+    });
+
+    it('a resposta enviada vence o container', async () => {
+      const outcome = await rodar(porEmpresa, { container: 'B', prompts: { empresa: ['A'] } });
+      expect(outcome.ok && outcome.value.totals?.values.valor).toBe(150);
+    });
+
+    it('com "todos os meus", o obrigatório continua recusando — o relatório por raiz não soma todas', async () => {
+      const outcome = await rodar(porEmpresa);
+      expect(outcome.ok).toBe(false);
+      expect(!outcome.ok && outcome.error).toBe('@core.reports/prompt.required.missing');
+    });
+
+    it('sem container, vale o padrão do autor', async () => {
+      const comPadrao: ReportSpec = {
+        ...porEmpresa,
+        presentation: { prompts: [{ ...porEmpresa.presentation!.prompts![0], default: { kind: 'Literal', value: ['C'] } }] },
+      };
+      expect(await rodar(comPadrao).then((outcome) => outcome.ok && outcome.value.totals?.values.valor)).toBe(400);
+      expect(await rodar(comPadrao, { container: 'A' }).then((outcome) => outcome.ok && outcome.value.totals?.values.valor)).toBe(150);
+    });
+
+    it('o filtro sem fromContainer não é tocado pelo container', async () => {
+      const semLigacao: ReportSpec = {
+        ...total,
+        presentation: { prompts: [{ key: 'empresa', path: 'empresa', op: 'in' }] },
+      };
+      const outcome = await rodar(semLigacao, { container: 'B' });
+      expect(outcome.ok && outcome.value.totals?.values.valor).toBe(750);
+    });
+  });
+
   describe('o rollup', () => {
     const grupos = [
       { id: 'gA', keys: { empresa: 'A', mes: '2026-07', visibilityRoot: 'A' }, values: { valor: 150 } },

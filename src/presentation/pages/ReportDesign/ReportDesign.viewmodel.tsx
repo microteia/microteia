@@ -85,6 +85,8 @@ import type { CustomFieldValue, FieldDefinition } from '../../../domain/entities
 import type { ReportDefinition } from '../../../domain/entities/Report';
 import { errorParamsOf } from '../../../domain/errors/LocalizedError';
 import { useNarrowedContainerTitle } from '../../shared/report/useNarrowedContainerTitle';
+import { useWorkingContainer } from '../../../stores/useWorkingContainer';
+import { promptRecordCollection } from '../../../domain/schema/report/reportPromptContainer';
 import type { DesignerMetaItem } from '../../components/layout/DesignerShell';
 
 export type ReportShapeKindChoice = 'tabular' | 'summary' | 'matrix';
@@ -147,6 +149,13 @@ export interface ReportDesignPrompt {
   periodOptions: ReportPeriodOption[];
   /** Sem `periods` declarados o padrão pode ser qualquer janela; com eles, tem de ser uma das listadas. */
   periodCustom: boolean;
+  /** Começa no container de trabalho escolhido no topo (#120). */
+  fromContainer: boolean;
+  /**
+   * A caixa aparece: o filtro aponta a tela de container — ou já está ligado a ela, para poder desligar o
+   * que a validação avisa que não preenche.
+   */
+  offersContainer: boolean;
 }
 
 /**
@@ -547,6 +556,7 @@ export interface ReportDesignViewModel {
   /** Os operadores do filtro do leitor — e "perguntar um período" quando o campo é data. */
   promptOpOptions: { value: ReportPromptChoice; label: string }[];
   setPromptRequired: (key: string, required: boolean) => void;
+  setPromptFromContainer: (key: string, fromContainer: boolean) => void;
   setPromptPeriodDefault: (key: string, period: string) => void;
   addPrompt: () => void;
   canAddPrompt: boolean;
@@ -658,6 +668,7 @@ export interface ReportDesignViewModel {
     highlightHint: string;
     highlightValue: string;
     promptRequired: string;
+    promptFromContainer: string;
     promptDefault: string;
     opHighlightOptions: { value: ReportHighlightOp; label: string }[];
     toneOptions: { value: ReportHighlightTone; label: string }[];
@@ -1441,6 +1452,14 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     return required ? { ...next, required: true } : next;
   }), [patchPrompt]);
 
+  const setPromptFromContainer = useCallback((key: string, fromContainer: boolean) => patchPrompt(key, (one) => {
+    const next = { ...one };
+    delete next.fromContainer;
+    return fromContainer ? { ...next, fromContainer: true } : next;
+  }), [patchPrompt]);
+
+  const { collection: containerCollection } = useWorkingContainer();
+
   const setPromptPeriodDefault = useCallback((key: string, period: string) => patchPrompt(key, (one) => {
     const next = { ...one };
     delete next.default;
@@ -2058,6 +2077,9 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
         periodDefault,
         periodOptions: isPeriod ? periodOptionsOf(prompt.periods, periodDefault) : [],
         periodCustom: isPeriod && !(Array.isArray(prompt.periods) && prompt.periods.length > 0),
+        fromContainer: prompt.fromContainer === true,
+        offersContainer: prompt.fromContainer === true || (containerCollection !== null && !isPeriod
+          && promptRecordCollection(designSchema, draft.table, prompt.path) === containerCollection),
       };
     }),
     promptPathOptions: promptPathChoices,
@@ -2069,6 +2091,7 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     setPromptOp,
     promptOpOptions,
     setPromptRequired,
+    setPromptFromContainer,
     setPromptPeriodDefault,
     addPrompt,
     canAddPrompt: promptPath !== '',
@@ -2176,6 +2199,7 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
       highlightHint: t('design.highlight.hint'),
       highlightValue: t('design.highlight.value'),
       promptRequired: t('design.prompt.required'),
+      promptFromContainer: t('design.prompt.from-container'),
       promptDefault: t('design.prompt.default'),
       opHighlightOptions: REPORT_HIGHLIGHT_OPS.map((op) => ({ value: op, label: t(`operator.${op}`) })),
       toneOptions: REPORT_HIGHLIGHT_TONES.map((tone) => ({ value: tone, label: t(`tone.${tone}`) })),

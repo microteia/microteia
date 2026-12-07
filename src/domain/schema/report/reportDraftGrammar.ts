@@ -79,6 +79,8 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
     `Beyond the named periods, "last-<n>-<unit>" ends with the current period, inclusive ("last-12-months"), and "previous-<n>-<unit>" is the n closed periods before it; unit ${list(REPORT_PERIOD_UNITS)}. Days roll back from today; weeks (Monday), months, quarters and years are whole calendar periods. "periods": ["last-15-days", "last-12-months", "this-year"] restricts and orders what the reader's picker offers.`,
   'presentation.prompt.default':
     'A prompt\'s "default": { "kind": "Literal", "value": <value> } answers it when the reader does not.',
+  'presentation.prompt.container':
+    '"fromContainer": true on a prompt whose path is a reference to the screen marked as the working container starts it at the record chosen in the top bar; with "All of mine" it falls back to its "default". Use it with "required": true for a report that only makes sense for one container ("the statement of an account").',
   'presentation.prompt.required':
     '"required": true on a prompt makes the reader answer before it runs.',
   'presentation.drilldown': null,

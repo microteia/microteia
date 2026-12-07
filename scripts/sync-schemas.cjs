@@ -179,6 +179,7 @@ const SHARED_FILES = [
   'domain/schema/report/reportExtensionPoints.ts',
   'domain/schema/report/reportCsv.ts',
   'domain/schema/report/reportPeriod.ts',
+  'domain/schema/report/reportPromptContainer.ts',
   'domain/schema/report/reportHighlight.ts',
   'domain/schema/report/reportStep.ts',
   'domain/schema/report/reportDraftGrammar.ts',

@@ -41,6 +41,7 @@ export const REPORT_CAPABILITIES: readonly string[] = [
   'presentation.drilldown.columns',
   'presentation.highlight',
   'presentation.prompt',
+  'presentation.prompt.container',
   'presentation.prompt.default',
   'presentation.prompt.period',
   'presentation.prompt.period.relative',
@@ -146,6 +147,9 @@ export const deriveReportRequires = (spec: ReportSpec): string[] => {
     }
     if (prompt.required === true) required.add('presentation.prompt.required');
     if (prompt.default !== undefined) required.add('presentation.prompt.default');
+    // AVISA num kernel que não o conhece: o filtro abre vazio, como antes da #120, e o número não muda —
+    // o container de trabalho já recorta os dados (#107).
+    if (prompt.fromContainer === true) required.add('presentation.prompt.container');
   }
 
   if ((spec.presentation?.highlight ?? []).length > 0) required.add('presentation.highlight');

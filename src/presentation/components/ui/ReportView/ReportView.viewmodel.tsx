@@ -24,6 +24,8 @@ import type { WidgetReportAnswers, WidgetReportView } from '../../../../domain/s
 import { useWidgetFilterValues } from '../../../shared/widgetFilterContext';
 import type { ReportFrame } from '../../../shared/report/reportFrame';
 import { useNarrowedContainerTitle } from '../../../shared/report/useNarrowedContainerTitle';
+import { useWorkingContainer } from '../../../../stores/useWorkingContainer';
+import { promptFromContainer } from '../../../../domain/schema/report/reportPromptContainer';
 
 /** Um filtro que o LEITOR preenche, já com o que a tela precisa para desenhá-lo. */
 export interface ReportPromptField {
@@ -228,10 +230,22 @@ export const useReportViewViewModel = (
       : filterTextOf(value as CustomFieldValue);
   }, []);
 
+  /**
+   * O container de trabalho como resposta inicial do filtro ligado a ele (#120); `null` sem escolha — "Todos
+   * os meus" —, quando vale o padrão do autor. Vem ANTES do padrão pela mesma regra do servidor.
+   */
+  const { selectedId: containerId } = useWorkingContainer();
+  const containerStart = useCallback(
+    (prompt: ReportPrompt): string | null => (promptFromContainer(prompt) && containerId ? containerId : null),
+    [containerId],
+  );
+
   const effectiveText = useCallback(
-    (prompt: ReportPrompt, values: Record<string, string>): string =>
-      (Object.prototype.hasOwnProperty.call(values, prompt.key) ? values[prompt.key] : literalDefault(prompt)),
-    [literalDefault],
+    (prompt: ReportPrompt, values: Record<string, string>): string => {
+      if (Object.prototype.hasOwnProperty.call(values, prompt.key)) return values[prompt.key];
+      return containerStart(prompt) ?? literalDefault(prompt);
+    },
+    [containerStart, literalDefault],
   );
 
   /**
@@ -246,7 +260,7 @@ export const useReportViewViewModel = (
     const filled: Record<string, unknown> = {};
     for (const prompt of declaredPrompts) {
       const touched = Object.prototype.hasOwnProperty.call(values, prompt.key);
-      if (!touched && prompt.default && prompt.default.kind !== 'Literal') continue;
+      if (!touched && containerStart(prompt) === null && prompt.default && prompt.default.kind !== 'Literal') continue;
       const text = effectiveText(prompt, values).trim();
       if (text === '') {
         if (touched) filled[prompt.key] = null;
@@ -257,7 +271,7 @@ export const useReportViewViewModel = (
         : filterLiteralOf(fieldByPath(prompt.path), text);
     }
     return { ...filled, ...fixed };
-  }, [declaredPrompts, effectiveText, fieldByPath, fixed]);
+  }, [declaredPrompts, effectiveText, containerStart, fieldByPath, fixed]);
 
   /**
    * Executa com estas respostas, já na forma do servidor, e as LEMBRA: é com elas que a assinatura
@@ -338,7 +352,7 @@ export const useReportViewViewModel = (
    * O relatório cujos filtros TODOS têm padrão também abre executado: o autor já escolheu o recorte
    * de abertura ("este mês"), e esperar o gesto seria pedir ao leitor que confirmasse o óbvio.
    */
-  const opensAnswered = declaredPrompts.every((prompt) => prompt.default !== undefined);
+  const opensAnswered = declaredPrompts.every((prompt) => prompt.default !== undefined || containerStart(prompt) !== null);
 
   // A aba passa a se chamar como o RELATÓRIO. É por esse nome que a pessoa reconhece a aba aberta —
   // "Relatório" é o nome do tipo, e três abas com o mesmo nome não se distinguem.
@@ -400,10 +414,12 @@ export const useReportViewViewModel = (
    */
   const runPayloadRef = useRef(runPayload);
   const payloadRef = useRef(currentPayload);
+  const unansweredRef = useRef(false);
   useEffect(() => {
     runPayloadRef.current = runPayload;
     payloadRef.current = currentPayload;
-  }, [runPayload, currentPayload]);
+    unansweredRef.current = missingRequired && !customBody;
+  }, [runPayload, currentPayload, missingRequired, customBody]);
   // Por TEXTO: a função que monta a pergunta muda de identidade sem a pergunta mudar.
   const openingKey = useMemo(() => JSON.stringify(promptPayload({})), [promptPayload]);
   const armedRef = useRef(false);
@@ -412,7 +428,19 @@ export const useReportViewViewModel = (
       armedRef.current = true;
       return;
     }
-    if (hasRunRef.current) void runPayloadRef.current({ ...payloadRef.current(), ...fixed });
+    if (!hasRunRef.current) return;
+    /*
+     * O obrigatório que seguia o container ficou sem resposta — a troca foi para "Todos os meus" (#120). A
+     * pergunta não vai ao servidor, que a recusaria, e o número do container anterior sai da tela: ele
+     * ficaria sob uma barra que já não o descreve. O relatório volta a esperar o gesto de executar.
+     */
+    if (unansweredRef.current) {
+      hasRunRef.current = false;
+      setResult(null);
+      setNarrowedId(null);
+      return;
+    }
+    void runPayloadRef.current({ ...payloadRef.current(), ...fixed });
   }, [runReport, report, openingKey, fixed]);
 
   const frame = useMemo<ReportFrame | null>(
@@ -479,8 +507,18 @@ export const useReportViewViewModel = (
     }) : null,
     run,
     prompts,
-    setPromptValue: (key, value) =>
-      setPromptValues((current) => ({ ...current, [key]: filterTextOf(value) })),
+    setPromptValue: (key, value) => setPromptValues((current) => {
+      const text = filterTextOf(value);
+      // Escolher de volta o próprio container é DEIXAR de mexer: o filtro volta a segui-lo, e a troca de
+      // container no topo o atualiza (#120) — uma resposta igual à do topo não é uma escolha à parte.
+      const prompt = declaredPrompts.find((one) => one.key === key);
+      if (prompt && containerStart(prompt) === text) {
+        const released = { ...current };
+        delete released[key];
+        return released;
+      }
+      return { ...current, [key]: text };
+    }),
     setPromptPeriod: (key, period) =>
       setPromptValues((current) => ({ ...current, [key]: period })),
     canRun: !missingRequired,

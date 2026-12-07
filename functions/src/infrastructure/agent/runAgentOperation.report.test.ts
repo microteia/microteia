@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSession } from './authenticateAgent';
 import { createSchemaContext } from '../../domain/schema/screenEntity';
 import { UNRESTRICTED_PERMISSION } from '../../domain/schema/access/memberPermissions';
@@ -42,7 +42,9 @@ vi.mock('../di/container', () => ({
   getDI: () => ({ getScreenDefinitionCache: () => ({ getSchemaContext: async () => ctx }) }),
 }));
 
-const found = { empty: false, docs: [{ id: 'r1', data: () => ({ key: 'vendas', spec }) }] };
+/** O relatório que a busca encontra — trocado por teste. */
+const current: { spec: ReportSpec } = { spec };
+const found = { empty: false, docs: [{ id: 'r1', data: () => ({ key: 'vendas', spec: current.spec }) }] };
 const query = { where: () => query, limit: () => query, get: async () => found };
 const collection = { doc: () => ({ collection: () => collection, get: async () => ({ exists: false }) }), where: () => query };
 vi.mock('../firebase/initFirebase', () => ({ getDb: () => ({ collection: () => collection }) }));
@@ -107,5 +109,33 @@ describe('run_report — o container da chamada é escolha, não teto (#111)', (
     await run({ container: 'A' }, restricted);
     expect(callOf().workingContainer?.reader.containers).toEqual(['A']);
     expect(callOf().context.reader?.containers).toEqual(['A', 'B']);
+  });
+});
+
+describe('run_report — o filtro que começa no container (#120)', () => {
+  const porEmpresa: ReportSpec = {
+    ...spec,
+    presentation: { prompts: [{ key: 'empresa', label: 'Empresa', path: 'empresa', op: 'in', required: true, fromContainer: true }] },
+  };
+  beforeEach(() => {
+    runReportQuery.mockReset();
+    current.spec = porEmpresa;
+  });
+  afterEach(() => { current.spec = spec; });
+
+  it('o container da chamada responde o obrigatório que o agente não mandou', async () => {
+    runReportQuery.mockResolvedValue({ ok: true, value: { rows: [] }, issues: [], container: 'A' });
+
+    const outcome = await run({ container: 'A' });
+
+    expect(outcome.ok).toBe(true);
+    expect(callOf().workingContainer?.id).toBe('A');
+  });
+
+  it('sem container, o obrigatório continua recusado antes de rodar', async () => {
+    const outcome = await run({});
+
+    expect(outcome.ok).toBe(false);
+    expect(runReportQuery).not.toHaveBeenCalled();
   });
 });

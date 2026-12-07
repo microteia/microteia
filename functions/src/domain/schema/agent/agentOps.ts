@@ -606,7 +606,8 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       'Run one of the office reports and get the aggregate back. Reports listed in the '
       + 'microteia://office/reports resource say which filters they ask for, with the type of each. '
       + 'A filter key the report does not declare, or a required filter left out, is refused with '
-      + 'the list of accepted keys. With a container, the answer\'s "container" says which one narrowed it: '
+      + 'the list of accepted keys. A filter marked "fromContainer" that is left out is answered with the '
+      + 'container of the call. With a container, the answer\'s "container" says which one narrowed it: '
       + 'null means the report covers every container — its screen is not governed by the container, '
       + 'or it is a rollup that cannot be separated by container, or a snapshot series.',
     inputSchema: object(

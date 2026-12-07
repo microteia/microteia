@@ -18801,6 +18801,22 @@ teto, e por isso:
 | A resposta | `container` diz o que DE FATO estreitou; a tela só escreve "Somente {container}" (aba, papel, indicador, pré-visualização) quando o servidor o diz |
 | O `run_report` do agente (#111) | o `container` da chamada segue o MESMO caminho (`workingContainerChoice` sobre o leitor do acesso): escolha dentro do teto do acesso, e a resposta traz `container` — `null` quando nada estreitou. Antes ele estreitava a sessão como teto, e o rollup que não se separa por raiz recusava com `rollup.restricted` até quem vê tudo |
 | Fora | assinatura de relatório e passo `run-report`: sem pessoa escolhendo, como antes |
+| O filtro ligado ao container (#120) | `presentation.prompts[].fromContainer` — ver abaixo |
+
+**O filtro que começa no container (#120).** O relatório que só faz sentido para UMA raiz (o razão, o extrato
+de uma conta) declara o filtro dela `required: true`, e a pessoa respondia duas vezes a mesma pergunta: no
+topo e no filtro. `fromContainer: true` faz o container escolhido ser a resposta inicial — e é propriedade À
+PARTE, não um `default`, porque três pontas tratam "tem `default`" como "o obrigatório está respondido" (o passo
+`run-report`, a conferência prévia do agente e a abertura da aba). Com "Todos os meus" não há container, e o
+relatório por raiz abriria somando todas.
+
+| Ponto | Decisão |
+|---|---|
+| Quem responde | `withContainerAnswers` (`reportPromptContainer.ts`, compartilhado): o container entra só na chave AUSENTE, antes do `default` — a resposta enviada, vazia inclusive, vence. O servidor (`runReportQuery`, com o container ESCOLHIDO, não só o que estreitou) e a conferência do agente usam a mesma função |
+| A tela | o `ReportView` mostra o registro no filtro e abre executado quando todo filtro tem resposta. A troca no topo atualiza o filtro que ainda o segue; escolher de volta o próprio container é deixar de mexer. Ficou sem resposta o obrigatório (troca para "Todos os meus"): a pergunta não vai ao servidor e o número anterior sai da tela |
+| Validação | o caminho tem de alcançar a referência à tela de container (ou o `id`, num relatório sobre ela) — AVISO, não recusa: o número continua certo, só o filtro não vem preenchido. Escritório sem tela de container: inerte |
+| Versão | token `presentation.prompt.container` (aviso num kernel anterior, que abre o filtro vazio); kernel 2.162.0 |
+| Fora | o passo `run-report` (a execução não carrega container) e a barra `filters` do painel, que tem o próprio `default` — o número do painel já segue o container pelo servidor |
 
 **A raiz de um registro aberto (#75).** O `RecordStore` aceita, numa consulta (`watchQuery(spec, { root })`)
 e na busca (`searchRecords(..., root)`), a raiz que ela precisa alcançar. `narrowFilterToRoot` troca o

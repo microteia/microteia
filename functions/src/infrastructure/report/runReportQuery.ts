@@ -52,6 +52,7 @@ import {
   reportDrillEnabled,
 } from '../../domain/schema/report/reportSpec';
 import type { ReportPrompt, ReportSpec } from '../../domain/schema/report/reportSpec';
+import { withContainerAnswers } from '../../domain/schema/report/reportPromptContainer';
 import {
   isReportPeriod,
   REPORT_PROMPT_PERIOD_CONTROL,
@@ -378,7 +379,12 @@ export const runReportQuery = async ({
     };
   }
 
-  const missing = missingRequiredPrompts(spec, prompts ?? {}, context);
+  // O container escolhido responde o filtro que o autor ligou a ele (#120) — o ESCOLHIDO, e não só o que
+  // estreitou: o filtro que aponta a tela de container pergunta pelo container mesmo numa coleção que ele
+  // não governa. Antes da conferência do obrigatório, que passa a vê-lo respondido.
+  const answers = withContainerAnswers(spec, prompts ?? {}, workingContainer?.id);
+
+  const missing = missingRequiredPrompts(spec, answers, context);
   if (missing.length > 0) {
     return {
       ok: false,
@@ -388,7 +394,7 @@ export const runReportQuery = async ({
     };
   }
 
-  const invalidPeriod = invalidPeriodPrompt(spec, prompts ?? {}, context);
+  const invalidPeriod = invalidPeriodPrompt(spec, answers, context);
   if (invalidPeriod) {
     return { ok: false, error: '@core.reports/prompt.period.unknown', errorParams: invalidPeriod, issues };
   }
@@ -396,7 +402,7 @@ export const runReportQuery = async ({
   const base = buildReportQuery(spec, REPORT_MAX_SCAN);
   const query: QuerySpec = {
     ...base,
-    where: [...base.where, ...promptPredicates(spec, prompts ?? {}, context)],
+    where: [...base.where, ...promptPredicates(spec, answers, context)],
   };
 
   // Os dois tetos são o MESMO número: quem corta o resultado é a agregação, não a consulta. Cortar

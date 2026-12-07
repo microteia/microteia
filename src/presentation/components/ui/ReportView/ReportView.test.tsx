@@ -34,6 +34,8 @@ const report = {
 
 /** O que o Store entrega agora: a troca de container (#107) troca a identidade de `runReport`. */
 const store = { report, runReport };
+/** A escolha da barra do topo (#74); `null` = "todos os meus". */
+const working = { selectedId: null as string | null };
 
 vi.mock('../../../shared/i18n/useT', () => ({
   useLabel: () => (value: string | null | undefined) => value ?? '',
@@ -42,6 +44,9 @@ vi.mock('../../../shared/i18n/useT', () => ({
 }));
 vi.mock('../../../../stores/useReportDefinitions', () => ({
   useReportDefinitions: () => ({ getReport: () => store.report, runReport: store.runReport }),
+}));
+vi.mock('../../../../stores/useWorkingContainer', () => ({
+  useWorkingContainer: () => ({ collection: 'customers', selectedId: working.selectedId, select: () => {} }),
 }));
 vi.mock('../../../../stores/useWorkspace', () => ({ useWorkspace: () => ({ setTabTitle: () => {} }) }));
 vi.mock('../../../../stores/useAuthorization', () => ({ useAuthorization: () => ({ can: () => true }) }));
@@ -89,6 +94,7 @@ beforeEach(() => {
   runReport.mockClear();
   store.report = report;
   store.runReport = runReport;
+  working.selectedId = null;
 });
 
 /**
@@ -173,5 +179,68 @@ describe('ReportView — o container de trabalho', () => {
 
     expect(runReport).not.toHaveBeenCalled();
     expect(outroContainer).not.toHaveBeenCalled();
+  });
+});
+
+/** O filtro que começa no container escolhido na barra do topo (#120). */
+describe('ReportView — o filtro que começa no container', () => {
+  const porCliente = {
+    ...report,
+    spec: {
+      ...report.spec,
+      presentation: { prompts: [{ key: 'customer', path: 'customer', op: 'in', required: true, fromContainer: true }] },
+    },
+  } as unknown as ReportDefinition;
+
+  it('com container escolhido, o obrigatório vem respondido por ele e o relatório abre executado', async () => {
+    store.report = porCliente;
+    working.selectedId = 'A';
+    await act(async () => { renderView(); });
+
+    expect(runReport).toHaveBeenCalledTimes(1);
+    expect(runReport).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: 'A' } });
+  });
+
+  it('com "todos os meus", espera a resposta como antes', async () => {
+    store.report = porCliente;
+    await act(async () => { renderView(); });
+
+    expect(runReport).not.toHaveBeenCalled();
+  });
+
+  it('trocar o container no topo troca o filtro que o seguia, e refaz a pergunta', async () => {
+    store.report = porCliente;
+    working.selectedId = 'A';
+    const view = renderView();
+    await act(async () => {});
+
+    const outroContainer = vi.fn(async () => ({ result, issues: [] }));
+    store.runReport = outroContainer;
+    working.selectedId = 'B';
+    await act(async () => { view.rerender(tree()); });
+
+    expect(outroContainer).toHaveBeenCalledTimes(1);
+    expect(outroContainer).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: 'B' } });
+  });
+
+  it('trocar para "todos os meus" não manda ao servidor a pergunta sem o obrigatório', async () => {
+    store.report = porCliente;
+    working.selectedId = 'A';
+    const view = renderView();
+    await act(async () => {});
+
+    const outroContainer = vi.fn(async () => ({ result, issues: [] }));
+    store.runReport = outroContainer;
+    working.selectedId = null;
+    await act(async () => { view.rerender(tree()); });
+
+    expect(outroContainer).not.toHaveBeenCalled();
+  });
+
+  it('o filtro sem fromContainer não é tocado pelo container', async () => {
+    working.selectedId = 'A';
+    await act(async () => { renderView(); });
+
+    expect(runReport).not.toHaveBeenCalled();
   });
 });

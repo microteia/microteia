@@ -734,6 +734,13 @@ export const ReportDesignView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
                         onChange={(checked) => vm.setPromptRequired(prompt.key, checked)}
                         label={vm.labels.promptRequired}
                       />
+                      {prompt.offersContainer && (
+                        <Checkbox
+                          checked={prompt.fromContainer}
+                          onChange={(checked) => vm.setPromptFromContainer(prompt.key, checked)}
+                          label={vm.labels.promptFromContainer}
+                        />
+                      )}
                       {prompt.isPeriod && (
                         <PeriodPicker
                           label={vm.labels.promptDefault}

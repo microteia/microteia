@@ -381,6 +381,13 @@ export interface ReportPrompt {
    * resposta — "sem restrição" — e não é substituído: é o que deixa o leitor limpar o padrão.
    */
   default?: InputMapping;
+  /**
+   * A resposta inicial é o container de trabalho escolhido na barra do topo (#120), quando o `path`
+   * aponta a tela de container. É propriedade À PARTE, e não um `default`: o `default` já é tratado como
+   * "o obrigatório está respondido" no passo, no agente e na tela — e com "Todos os meus" não há container
+   * nenhum, então o relatório por raiz rodaria somando todas. Sem container escolhido, vale o `default`.
+   */
+  fromContainer?: boolean;
 }
 
 /** O tom de um realce. Tom, nunca cor: quem desenha é o tema, e o tema escuro tem o seu verde. */

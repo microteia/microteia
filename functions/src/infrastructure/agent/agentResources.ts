@@ -123,6 +123,8 @@ export const officeReports = async (
               field: prompt.path,
               op: prompt.op,
               required: prompt.required === true,
+              // Respondido pelo `container` da chamada quando o agente não o manda (#120).
+              ...(prompt.fromContainer === true ? { fromContainer: true } : {}),
               ...promptValueShape(ctx, spec.dataset?.table ?? '', prompt),
             })),
           }
