@@ -27,7 +27,7 @@ import type { IReportDefinitionReader } from '../../domain/repositories/IReportD
 import { reportOpenPermissions } from '../../domain/schema/report/reportDoor';
 import type { ReportDoorSource } from '../../domain/schema/report/reportDoor';
 import type { IReportSnapshotRepository } from '../../domain/repositories/IReportSnapshotRepository';
-import type { IRollupReader, RollupGroupFilter } from '../../domain/repositories/IRollupRepository';
+import type { IRollupReader, RollupGroupFilter, RollupGroupRow } from '../../domain/repositories/IRollupRepository';
 import {
   isRollupReport,
   rollupOfReport,
@@ -73,6 +73,7 @@ import {
   REPORT_MAX_RECORDS,
   REPORT_MAX_SCAN,
   REPORT_ROLLUP_MAX_GROUPS,
+  REPORT_ROLLUP_PAGE,
 } from './reportLimits';
 
 export type ReportOutcome =
@@ -661,34 +662,72 @@ const rollupScan = async (
     const down = groupKeys.has(filter.path) ? groupKeyFilter(filter, inTaken()) : null;
     if (down) pushdown.push(down);
   }
-  const readWith = (extra: RollupGroupFilter[]) => reader.readGroups(tenantId, {
+  const readPage = (extra: RollupGroupFilter[], afterId: string | null, limit: number) => reader.readGroups(tenantId, {
     collection: read.collection,
     rollup: read.rollup.name,
     signatureHash: rollupSignatureHash(read.rollup),
     filters: [...pushdown, ...extra],
-    limit: REPORT_ROLLUP_MAX_GROUPS + 1,
+    limit,
+    afterId,
   });
-  // Uma consulta por lote de raízes, e nenhuma quando o leitor não vê raiz alguma: o grupo de uma raiz que
-  // ele não vê não chega a ser lido — a resposta a um prompt com ela é vazia, não um erro que a revele.
-  const roots = read.roots;
-  const [batches, job] = await Promise.all([
-    roots === null
-      ? readWith([]).then((groups) => [groups])
-      : Promise.all(rootChunks(roots.ids).map((chunk) => readWith([{ path: ROLLUP_ROOT_KEY, value: chunk, op: 'in' }]))),
-    reader.readJobState(tenantId, read.collection),
-  ]);
-  const groups = batches.flat();
-  const capped = groups.length > REPORT_ROLLUP_MAX_GROUPS || (roots !== null && !roots.complete);
   // As chaves vencem uma medida de mesmo nome: é a chave que a tela sintética descreve.
-  const rows = mergeRollupRootGroups(read.rollup, groups.slice(0, REPORT_ROLLUP_MAX_GROUPS))
-    .map((group) => ({ ...group.values, ...group.keys, id: group.id }));
-  const results = rows.filter((row) => matchesResolvedPredicates(row, filters));
-  const filling = job?.reconciled[read.rollup.name] !== rollupSignature(read.rollup);
+  const toRow = (group: RollupGroupRow): Record<string, unknown> => ({ ...group.values, ...group.keys, id: group.id });
+
+  /*
+   * Página a página (#126), e cada página DOBRADA antes da próxima: o filtro que não desceu ao banco descarta
+   * ali o que não entra, e o rollup separado por raiz junta ali as raízes de cada grupo. Só o que vai para a
+   * conta fica em memória, e o teto conta os documentos LIDOS — é o custo, e é ele que o leitor paga.
+   *
+   * O separado por raiz filtra DEPOIS de juntar: um filtro sobre uma medida pergunta pela soma das raízes,
+   * não pela parcela de uma.
+   */
+  const byRoot = read.rollup.byRoot === true;
+  const results: Record<string, unknown>[] = [];
+  let merged: RollupGroupRow[] = [];
+  let scanned = 0;
+  let capped = false;
+  // Uma leitura por lote de raízes, e nenhuma quando o leitor não vê raiz alguma: o grupo de uma raiz que ele
+  // não vê não chega a ser lido — a resposta a um prompt com ela é vazia, não um erro que a revele.
+  const batches: RollupGroupFilter[][] = read.roots === null
+    ? [[]]
+    : rootChunks(read.roots.ids).map((chunk) => [{ path: ROLLUP_ROOT_KEY, value: chunk, op: 'in' as const }]);
+  for (const extra of batches) {
+    let afterId: string | null = null;
+    while (!capped) {
+      const room = REPORT_ROLLUP_MAX_GROUPS - scanned;
+      // Um a mais que o que cabe: é o que diz se o teto cortou, sem uma leitura só para perguntar.
+      const limit = Math.min(REPORT_ROLLUP_PAGE, room + 1);
+      const page = await readPage(extra, afterId, limit);
+      const taken = page.slice(0, room);
+      capped = page.length > room;
+      scanned += taken.length;
+      if (byRoot) {
+        merged = mergeRollupRootGroups(read.rollup, [...merged, ...taken]);
+      } else {
+        for (const group of taken) {
+          const row = toRow(group);
+          if (matchesResolvedPredicates(row, filters)) results.push(row);
+        }
+      }
+      if (page.length < limit) break;
+      afterId = page[page.length - 1].id;
+    }
+    if (capped) break;
+  }
+  if (byRoot) {
+    for (const group of merged) {
+      const row = toRow(group);
+      if (matchesResolvedPredicates(row, filters)) results.push(row);
+    }
+  }
+  const state = await reader.readJobState(tenantId, read.collection);
+  capped = capped || (read.roots !== null && !read.roots.complete);
+  const filling = state?.reconciled[read.rollup.name] !== rollupSignature(read.rollup);
   const complete = !capped && !filling;
   return {
     ok: true,
     filling,
-    value: { count: results.length, results, first: results[0] ?? null, scanned: rows.length, complete, hasMore: capped, cursor: null },
+    value: { count: results.length, results, first: results[0] ?? null, scanned: byRoot ? merged.length : scanned, complete, hasMore: capped, cursor: null },
   };
 };
 

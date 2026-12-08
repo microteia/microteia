@@ -7111,7 +7111,7 @@ filtros, dimensões calculadas, agregador, gráficos, CSV.
 
 | Ponto | Decisão |
 |---|---|
-| Leitura | `rollupScan` (`runReportQuery.ts`): a igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`) — a resposta em lista também, como `==` (um valor) ou `in` (até 30, um por leitura; #86) —, o resto é aplicado em memória. Lê até `REPORT_ROLLUP_MAX_GROUPS` (5.000) grupos — o documento é pequeno e já é uma soma, e o balancete de um ano com 200 contas são 2.400 |
+| Leitura | `rollupScan` (`runReportQuery.ts`): a igualdade sobre uma chave do grupo desce ao banco (`keys.<campo>`) — a resposta em lista também, como `==` (um valor) ou `in` (até 30, um por leitura; #86) —, o resto é aplicado em memória. Lê até `REPORT_ROLLUP_MAX_GROUPS` (25.000) grupos, em páginas de `REPORT_ROLLUP_PAGE` (1.000) pelo cursor do id — só igualdades e a ordem natural, sem índice composto —, e cada página é DOBRADA antes da próxima: o filtro em memória descarta ali, e o separado por raiz junta ali as raízes de cada grupo (o filtro, nesse caso, depois de juntar). Era 5.000 numa leitura só (#126, fase 2a) |
 | Completo | só quando o job do preenchimento já reconciliou ESTA assinatura; antes disso o resultado sai parcial com o aviso `rollup.filling` |
 | Medidas do relatório | a linha é um GRUPO: `count` contaria grupos (recusa — some a contagem do rollup), `avg` seria média de somas (recusa — medida calculada soma ÷ contagem). `count` distinto vale. `rollupReportIssues`, chamada pela validação de forma: vale na autoria, no servidor e no pacote |
 | Caminho com salto | recusado (`rollup.path-hop`): o grupo guarda o id do apontado, não o registro |
@@ -13068,9 +13068,16 @@ do PEDIDO em toda porta. O jeito declarado continua sendo o `Prompt` — o `Even
 Uma exceção à regra da camada, e por isso escrita aqui: tirar `presentation` de um relatório com o operando
 o deixa INVÁLIDO (o filtro citado some). Ele é recusado, nunca somado errado — a promessa que a regra protege.
 
-Fora desta fase (comentário da #126): "exato com qualquer tamanho de histórico". O rollup continua lido até
-`REPORT_ROLLUP_MAX_GROUPS`; a igualdade sobre uma chave do grupo (um produto) desce ao banco e lê só os
-grupos dele.
+**Fase 2(a) — os grupos em páginas.** O rollup era lido numa consulta só, até 5.000 grupos: o estoque de
+1.500 produtos em 12 meses (18.000 grupos) saía parcial. Agora `rollupScan` lê páginas de
+`REPORT_ROLLUP_PAGE` pelo cursor do id (`startAfter`, na ordem natural — nenhum índice novo) e dobra cada
+página antes da próxima; o teto `REPORT_ROLLUP_MAX_GROUPS` subiu para 25.000 e conta os documentos LIDOS,
+que é o custo. A agregação do relatório continua uma passada só sobre o que sobrou: pré-somar por grupo do
+relatório quebraria a média, a contagem distinta, o filtro de medida e o detalhe, que leem o grupo do rollup.
+
+"Exato com qualquer tamanho de histórico" é a fase 2(b) — chave ordenada no rollup e o acumulado mantido pelo
+razão — e fica para quando uma instalação real passar do teto novo. A igualdade sobre uma chave do grupo (um
+produto) continua descendo ao banco e lendo só os grupos dele.
 
 Kernel `2.167.0` (`REPORT_MEASURE_PROMPT_SINCE_KERNEL`).
 

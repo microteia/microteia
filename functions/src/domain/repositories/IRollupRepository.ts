@@ -74,6 +74,11 @@ export interface IRollupReader {
       /** `in` pergunta por uma entre até 30 chaves (#86); ausente = igualdade. */
       filters: ReadonlyArray<RollupGroupFilter>;
       limit: number;
+      /**
+       * A PÁGINA seguinte: os grupos depois deste id, na ordem do id (#126). A ordem é a natural do banco, e
+       * por isso o cursor não pede índice composto — só igualdades, como a primeira página.
+       */
+      afterId?: string | null;
     },
   ) => Promise<RollupGroupRow[]>;
   /** O job do preenchimento da coleção, ou `null` quando nunca houve. */

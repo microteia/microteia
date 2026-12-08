@@ -19,8 +19,15 @@ export const REPORT_MAX_RECORDS = 500;
 
 /**
  * Teto de GRUPOS de um rollup lidos por execução (#62). Maior que o da varredura porque o documento do grupo
- * é pequeno e já é uma soma: o balancete de um ano de uma empresa com 200 contas são 2.400 grupos, e cortá-lo
- * em 2.000 deixaria o resultado parcial justamente no caso que o rollup existe para resolver. Acima disto,
- * o resultado sai parcial e diz — um filtro sobre uma chave do grupo desce ao banco e estreita a leitura.
+ * é pequeno e já é uma soma: o balancete de um ano de uma empresa com 200 contas são 2.400 grupos. Acima
+ * disto, o resultado sai parcial e diz — um filtro sobre uma chave do grupo desce ao banco e estreita a
+ * leitura.
+ *
+ * Era 5.000 enquanto os grupos chegavam numa leitura só. Lidos em páginas e dobrados a cada uma (#126), o que
+ * fica em memória é só o que entra na conta, e o teto passou a medir o custo: o estoque de 1.500 produtos em
+ * 12 meses são 18.000 grupos.
  */
-export const REPORT_ROLLUP_MAX_GROUPS = 5000;
+export const REPORT_ROLLUP_MAX_GROUPS = 25000;
+
+/** Grupos por página da leitura do rollup — um documento pequeno, e uma ida ao banco a cada mil. */
+export const REPORT_ROLLUP_PAGE = 1000;

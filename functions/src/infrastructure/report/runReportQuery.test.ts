@@ -12,7 +12,7 @@ import type { WorkflowContext, WorkflowLogger } from '../../domain/entities/Work
 import type { ReportSpec } from '../../domain/schema/report/reportSpec';
 import { reportRequiredPermissions } from '../../domain/schema/report/reportSpec';
 import { requireReportAccess, runReportQuery } from './runReportQuery';
-import { REPORT_MAX_SCAN } from './reportLimits';
+import { REPORT_MAX_SCAN, REPORT_ROLLUP_MAX_GROUPS } from './reportLimits';
 import type { ReportSnapshot } from '../../domain/schema/report/reportSnapshot';
 import { readAggregateBackfillState } from '../../domain/schema/aggregateBackfill';
 import { rollupSignature } from '../../domain/schema/rollupSpec';
@@ -2171,5 +2171,125 @@ describe('runReportQuery — a dimensão em árvore (#127)', () => {
       deps: depsArvore(nos, restrita),
     });
     expect(outcome).toMatchObject({ ok: false, error: '@core.reports/tree.restricted', errorParams: { collection: 'contas' } });
+  });
+});
+
+describe('runReportQuery — o rollup lido em páginas (#126, fase 2a)', () => {
+  const porProdutoMes: RollupSpec = {
+    name: 'por-produto-mes',
+    groupBy: ['produto', 'mes'],
+    measures: [{ key: 'entrada', op: 'sum', field: 'entrada' }],
+  };
+  const movimentos: SchemaScreen = {
+    id: 'movimentos',
+    titleSingular: 'Movimento',
+    titleFieldKey: 'produto',
+    fields: [
+      { key: 'produto', label: 'Produto', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'mes', label: 'Mês', type: 'text', required: false, order: 1, origin: 'design' },
+      { key: 'entrada', label: 'Entrada', type: 'number', required: false, order: 2, origin: 'design' },
+    ],
+    rollups: [porProdutoMes],
+  };
+  const total = (where: NonNullable<ReportSpec['dataset']['where']> = [], rollup: RollupSpec = porProdutoMes): ReportSpec => ({
+    v: 1,
+    dataset: {
+      kind: 'rollup', table: 'movimentos', rollup: rollup.name, where,
+      dimensions: [{ key: 'mes', path: 'mes' }],
+      measures: [{ key: 'entrada', op: 'sum', path: 'entrada' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'mes' }], values: ['entrada'], grandTotal: true },
+  });
+  const pad = (n: number): string => String(n).padStart(6, '0');
+
+  /** O banco de verdade: a ordem do id, o cursor depois dele e o limite de cada página. */
+  const paginado = (grupos: { id: string; keys: Record<string, unknown>; values: Record<string, unknown> }[], rollup: RollupSpec = porProdutoMes) => {
+    const ordered = [...grupos].sort((a, b) => a.id.localeCompare(b.id));
+    const pages: { afterId: string | null; limit: number; returned: number }[] = [];
+    const reader: IRollupReader = {
+      readGroups: async (_t, query) => {
+        const start = query.afterId ? ordered.findIndex((group) => group.id === query.afterId) + 1 : 0;
+        const page = ordered.slice(start, start + query.limit);
+        pages.push({ afterId: query.afterId ?? null, limit: query.limit, returned: page.length });
+        return page;
+      },
+      readJobState: async () => readAggregateBackfillState({ status: 'done', reconciled: { [rollup.name]: rollupSignature(rollup) } }),
+    };
+    return { reader, pages };
+  };
+  const deps = () => ({
+    queryRepository: new FakeQueryRepository([]),
+    fetcher: new FakeFetcher(),
+    screenProvider: fakeScreenProvider([movimentos]),
+  });
+
+  it('lê página a página até o fim e soma tudo — acima do teto antigo de 5.000', async () => {
+    const grupos = Array.from({ length: 7500 }, (_, index) => ({
+      id: `g${pad(index)}`, keys: { produto: `p${index}`, mes: index % 2 === 0 ? '2026-03' : '2026-04' }, values: { entrada: 2 },
+    }));
+    const { reader, pages } = paginado(grupos);
+    const outcome = await runReportQuery({ spec: total(), context: context(), deps: deps(), rollups: reader });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.totals?.values.entrada).toBe(15000);
+    expect(outcome.value.complete).toBe(true);
+    expect(pages.map((page) => page.returned)).toEqual([1000, 1000, 1000, 1000, 1000, 1000, 1000, 500]);
+    expect(pages[1].afterId).toBe(`g${pad(999)}`);
+  });
+
+  it('acima do teto, para de ler, soma o que leu e diz que é parcial', async () => {
+    const grupos = Array.from({ length: REPORT_ROLLUP_MAX_GROUPS + 10 }, (_, index) => ({
+      id: `g${pad(index)}`, keys: { produto: `p${index}`, mes: '2026-03' }, values: { entrada: 1 },
+    }));
+    const { reader, pages } = paginado(grupos);
+    const outcome = await runReportQuery({ spec: total(), context: context(), deps: deps(), rollups: reader });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.totals?.values.entrada).toBe(REPORT_ROLLUP_MAX_GROUPS);
+    expect(outcome.value.complete).toBe(false);
+    expect(pages.reduce((sum, page) => sum + page.returned, 0)).toBeLessThanOrEqual(REPORT_ROLLUP_MAX_GROUPS + 1);
+  });
+
+  it('exatamente no teto, uma página a mais confirma que acabou: completo', async () => {
+    const grupos = Array.from({ length: REPORT_ROLLUP_MAX_GROUPS }, (_, index) => ({
+      id: `g${pad(index)}`, keys: { produto: `p${index}`, mes: '2026-03' }, values: { entrada: 1 },
+    }));
+    const { reader } = paginado(grupos);
+    const outcome = await runReportQuery({ spec: total(), context: context(), deps: deps(), rollups: reader });
+    expect(outcome.ok && outcome.value.complete).toBe(true);
+  });
+
+  it('o filtro que não desce ao banco é aplicado em cada página', async () => {
+    const grupos = Array.from({ length: 2500 }, (_, index) => ({
+      id: `g${pad(index)}`, keys: { produto: `p${index}`, mes: index < 1200 ? '2026-03' : '2026-05' }, values: { entrada: 1 },
+    }));
+    const { reader } = paginado(grupos);
+    const spec = total([{ path: 'mes', op: 'lte', value: { kind: 'Literal', value: '2026-04' } }]);
+    const outcome = await runReportQuery({ spec, context: context(), deps: deps(), rollups: reader });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.totals?.values.entrada).toBe(1200);
+  });
+
+  it('separado por raiz, as raízes do mesmo grupo juntam mesmo em páginas diferentes — e o filtro vê a soma', async () => {
+    const porRaiz: RollupSpec = { ...porProdutoMes, byRoot: true };
+    const grupos = [
+      ...Array.from({ length: 1500 }, (_, index) => ({
+        id: `g${pad(index)}`, keys: { produto: `p${index}`, mes: '2026-03', visibilityRoot: 'A' }, values: { entrada: 1 },
+      })),
+      // A mesma chave do primeiro grupo, noutra raiz, numa página adiante.
+      { id: 'z-root-b', keys: { produto: 'p0', mes: '2026-03', visibilityRoot: 'B' }, values: { entrada: 9 } },
+    ];
+    const { reader } = paginado(grupos, porRaiz);
+    const screen = { ...movimentos, rollups: [porRaiz] };
+    const spec = total([{ path: 'entrada', op: 'gte', value: { kind: 'Literal', value: 10 } }], porRaiz);
+    const outcome = await runReportQuery({
+      spec, context: context(), deps: { ...deps(), screenProvider: fakeScreenProvider([screen]) }, rollups: reader,
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    // Só p0 soma 10 (1 + 9): a parcela de cada raiz, sozinha, não passaria no filtro.
+    expect(outcome.value.totals?.values.entrada).toBe(10);
+    expect(outcome.value.totals?.count).toBe(1);
   });
 });

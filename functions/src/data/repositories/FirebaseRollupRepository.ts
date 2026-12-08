@@ -129,6 +129,7 @@ export class FirebaseRollupRepository implements IRollupRepository, IRollupReade
       signatureHash: string;
       filters: ReadonlyArray<RollupGroupFilter>;
       limit: number;
+      afterId?: string | null;
     },
   ): Promise<RollupGroupRow[]> {
     let read: Query<DocumentData> = this.groups(tenantId)
@@ -136,6 +137,9 @@ export class FirebaseRollupRepository implements IRollupRepository, IRollupReade
       .where('rollup', '==', query.rollup)
       .where('signature', '==', query.signatureHash);
     for (const filter of query.filters) read = read.where(new FieldPath('keys', filter.path), filter.op ?? '==', filter.value);
+    // Só igualdades e a ordem do id, que é a de todo índice de campo único: a página seguinte não pede índice.
+    read = read.orderBy(FieldPath.documentId());
+    if (query.afterId) read = read.startAfter(query.afterId);
     const snapshot = await read.limit(query.limit).get();
     return snapshot.docs.map((doc) => {
       const data = doc.data();
