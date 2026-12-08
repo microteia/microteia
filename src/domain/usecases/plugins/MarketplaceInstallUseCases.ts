@@ -437,6 +437,9 @@ const upsertPluginScreens = async (
           // o escritório pôs no Form Design. Retirar uma trava de prova é gesto de pessoa, com
           // `screens.edit-window`, nunca efeito colateral de atualizar uma extensão.
           editWindow: input.editWindow ?? existing.editWindow ?? null,
+          // A trava por estado, pela mesma razão (#124): uma versão que a retira devolveria à edição a
+          // fatura lançada. Retirá-la é gesto de pessoa.
+          lock: input.lock ?? existing.lock ?? null,
           // A restrição de leitura segue a mesma regra, e pelo mesmo motivo: uma versão que a retira
           // entregaria a todo membro com a coleção os registros que ela guardava — e isso é decisão de
           // quem tem `screens.member-visibility`, não de uma atualização.
@@ -502,6 +505,7 @@ const ensureTargetCollectionScreen = async (
     memberWritableFields: input.memberWritableFields ?? null,
     authorCanDelete: input.authorCanDelete ?? null,
     editWindow: input.editWindow ?? null,
+    lock: input.lock ?? null,
     memberVisibility: input.memberVisibility ?? null,
     titleFieldKey: input.titleFieldKey,
     subtitleFieldKey: input.subtitleFieldKey ?? null,
@@ -514,6 +518,7 @@ const ensureTargetCollectionScreen = async (
       memberWritableFields: declared.memberWritableFields,
       authorCanDelete: declared.authorCanDelete,
       editWindow: declared.editWindow ?? existing.editWindow ?? null,
+      lock: declared.lock ?? existing.lock ?? null,
       memberVisibility: declared.memberVisibility ?? existing.memberVisibility ?? null,
       titleFieldKey: existing.titleFieldKey || declared.titleFieldKey,
       subtitleFieldKey: existing.subtitleFieldKey ?? declared.subtitleFieldKey,

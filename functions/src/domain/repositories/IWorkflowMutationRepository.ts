@@ -34,6 +34,25 @@ export class RecordKeyTakenError extends Error {
   }
 }
 
+/**
+ * A condição que a alteração confere DENTRO da transação: o registro não pode ter entrado no estado
+ * travado (`lock`, #124) entre a leitura e a gravação. Sem isto, a alteração que leu o rascunho
+ * gravaria por cima da fatura que outra automação acabou de lançar.
+ */
+export interface RecordStateGuard {
+  field: string;
+  /** O registro gravado com `field` num destes valores recusa a alteração. */
+  lockedValues: readonly unknown[];
+}
+
+/** O registro entrou no estado travado entre a leitura e a gravação. */
+export class RecordStateChangedError extends Error {
+  constructor() {
+    super('The record entered a locked state before the write.');
+    this.name = 'RecordStateChangedError';
+  }
+}
+
 export interface IWorkflowMutationRepository {
   getById: (
     tenantId: string,
@@ -62,12 +81,14 @@ export interface IWorkflowMutationRepository {
     keys?: RecordKeyMutation,
     sequences?: RecordSequenceEntry[],
   ) => Promise<string>;
+  /** Com `guard`, a gravação é uma transação que relê o registro e recusa (`RecordStateChangedError`). */
   update: (
     tenantId: string,
     collection: string,
     id: string,
     data: Record<string, unknown>,
     keys?: RecordKeyMutation,
+    guard?: RecordStateGuard,
   ) => Promise<void>;
   delete: (tenantId: string, collection: string, id: string, releaseKeyIds?: string[]) => Promise<void>;
 }

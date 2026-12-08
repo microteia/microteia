@@ -51,6 +51,7 @@ import { useTags } from '../../../stores/useTags';
 import { useT, useLabel } from '../i18n/useT';
 import { LocalizedError } from '../../../domain/errors/LocalizedError';
 import { editWindowAllowsDelete, isEditWindowOpen, readEditWindow } from '../../../domain/schema/editWindow';
+import { isRecordLocked, readRecordLock, recordLockAllowsDelete } from '../../../domain/schema/recordLock';
 import { useEditWindowClock } from './useEditWindow';
 import { useParentRecordImport } from './useParentRecordImport';
 import type { RecordListImport } from './useParentRecordImport';
@@ -263,6 +264,7 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
   const definition = useMemo(() => screenForDisplay(stored, label), [stored, label]);
   const editWindow = useMemo(() => readEditWindow(stored?.editWindow), [stored]);
   const editWindowNow = useEditWindowClock(editWindow !== null);
+  const recordLock = useMemo(() => readRecordLock(stored?.lock), [stored]);
   const isAvailable = !!definition && definition.origin !== 'builtin' && definition.enabled;
 
   // Onde os registros vivem. Numa tela BOUND é a coleção de outra entidade — daí toda leitura,
@@ -672,11 +674,19 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
         ? !editWindowAllowsDelete(editWindow, record.createdAt, editWindowNow)
         : !isEditWindowOpen(editWindow, record.createdAt, editWindowNow);
     };
+    // A trava por estado (#124), pelo mesmo marcador — e sobre o registro como está GRAVADO, que é o
+    // que o cartão mostra. Etiquetar não entra: é classificar, e a trava o deixa passar.
+    const closedByRecordLock = (permission: string | undefined): boolean => {
+      if (!recordLock || (permission !== 'update' && permission !== 'delete')) return false;
+      const asStored = record as unknown as Record<string, unknown>;
+      return permission === 'delete' ? !recordLockAllowsDelete(recordLock, asStored) : isRecordLocked(recordLock, asStored);
+    };
     const native = inScreenOrder(recordActions, definition?.listActions ?? [])
       .filter((action) => !action.metadata.requiresRecordPermission
         || can(`${collection}.${action.metadata.requiresRecordPermission}`)
         || isAuthorOfRecord)
       .filter((action) => !closedByEditWindow(action.metadata.requiresRecordPermission))
+      .filter((action) => !closedByRecordLock(action.metadata.requiresRecordPermission))
       // Etiquetar grava `tagIds` no registro: pede `update` ou `tag` (#37), e a janela fechada o recusa.
       .filter((action) => !action.metadata.requiresTags
         || (!!definition?.hasTags
@@ -713,7 +723,7 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
       }));
 
     return [...native, ...custom];
-  }, [definition, collection, can, cardExprContext, recordActions, buildActionHost, cardActionDefs, viewer, runningActionId, parameterPrompt.loading, askAndRunCardAction, label, editWindow, editWindowNow]);
+  }, [definition, collection, can, cardExprContext, recordActions, buildActionHost, cardActionDefs, viewer, runningActionId, parameterPrompt.loading, askAndRunCardAction, label, editWindow, editWindowNow, recordLock]);
 
   const getCardFieldItem = useCallback(
     (record: EntityRecord, fieldKey: string, options?: { badges?: boolean }): CustomFieldCardItem | null => {

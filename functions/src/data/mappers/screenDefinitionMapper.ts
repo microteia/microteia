@@ -79,6 +79,10 @@ export const mapScreenDefinition = (
   editWindow: typeof d.editWindow === 'object' && d.editWindow !== null
     ? (d.editWindow as ScreenDefinition['editWindow'])
     : null,
+  // Como está gravado, pela mesma razão: `readRecordLock` interpreta, e a regra lê a chave crua.
+  lock: typeof d.lock === 'object' && d.lock !== null
+    ? (d.lock as ScreenDefinition['lock'])
+    : null,
   // Como está gravado, pela mesma razão: `readMemberVisibility` interpreta, e a regra compara o valor.
   memberVisibility: d.memberVisibility === undefined || d.memberVisibility === null
     ? null

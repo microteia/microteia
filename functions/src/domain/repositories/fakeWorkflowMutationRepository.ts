@@ -1,8 +1,9 @@
 import type {
+  RecordStateGuard,
   IWorkflowMutationRepository,
   RecordKeyMutation,
 } from './IWorkflowMutationRepository';
-import { RecordKeyTakenError } from './IWorkflowMutationRepository';
+import { RecordKeyTakenError, RecordStateChangedError } from './IWorkflowMutationRepository';
 import type { RecordSequenceEntry } from '../schema/recordSequence';
 import { formatRecordSequenceValue, nextRecordSequenceValue } from '../schema/recordSequence';
 
@@ -104,10 +105,12 @@ export class FakeMutationRepository implements IWorkflowMutationRepository {
     id: string,
     data: Record<string, unknown>,
     keys?: RecordKeyMutation,
+    guard?: RecordStateGuard,
   ) {
+    const current = this.store.get(this.key(collection, id)) ?? {};
+    if (guard && guard.lockedValues.some((value) => value === current[guard.field])) throw new RecordStateChangedError();
     this.applyKeys(id, keys);
     this.updateCalls.push({ tenantId, collection, id, data });
-    const current = this.store.get(this.key(collection, id)) ?? {};
     this.store.set(this.key(collection, id), { ...current, ...data });
   }
 

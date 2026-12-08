@@ -9,8 +9,9 @@ import type {
 import type {
   IWorkflowMutationRepository,
   RecordKeyMutation,
+  RecordStateGuard,
 } from '../../domain/repositories/IWorkflowMutationRepository';
-import { RecordKeyTakenError } from '../../domain/repositories/IWorkflowMutationRepository';
+import { RecordKeyTakenError, RecordStateChangedError } from '../../domain/repositories/IWorkflowMutationRepository';
 import { RECORD_KEYS_COLLECTION } from '../../domain/schema/recordKeys';
 import type { RecordSequenceEntry } from '../../domain/schema/recordSequence';
 import {
@@ -179,15 +180,22 @@ export class FirestoreWorkflowMutationRepository implements IWorkflowMutationRep
     id: string,
     data: Record<string, unknown>,
     keys?: RecordKeyMutation,
+    guard?: RecordStateGuard,
   ): Promise<void> {
     const payload = { ...data, updatedAt: Timestamp.now() };
-    if (!keys || (keys.create.length === 0 && keys.release.length === 0)) {
-      await this.collection(tenantId, collection).doc(id).set(payload, { merge: true });
+    const record = this.collection(tenantId, collection).doc(id);
+    if (!guard && (!keys || (keys.create.length === 0 && keys.release.length === 0))) {
+      await record.set(payload, { merge: true });
       return;
     }
     try {
       await this.db.runTransaction(async (tx) => {
-        tx.set(this.collection(tenantId, collection).doc(id), payload, { merge: true });
+        // A leitura vem antes de toda escrita da transação, como o Firestore exige.
+        if (guard) {
+          const stored = (await tx.get(record)).data() ?? {};
+          if (guard.lockedValues.some((value) => value === stored[guard.field])) throw new RecordStateChangedError();
+        }
+        tx.set(record, payload, { merge: true });
         this.applyKeys(tx, tenantId, collection, id, keys);
       });
     } catch (error) {

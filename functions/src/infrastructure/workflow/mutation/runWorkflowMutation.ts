@@ -40,6 +40,15 @@ import {
   resolveEditWindow,
 } from '../../../domain/schema/editWindow';
 import {
+  isRecordLocked,
+  recordLockAllowsDelete,
+  recordLockAllowsUpdate,
+  recordLockMessage,
+  recordLockUnlockedBy,
+  resolveRecordLock,
+} from '../../../domain/schema/recordLock';
+import type { RecordLockWriter } from '../../../domain/schema/recordLock';
+import {
   crossRootReference,
   deriveVisibilityRoot,
   readerSeesRecordThrough,
@@ -50,13 +59,30 @@ import {
   visibilityRootOf,
 } from '../../../domain/schema/memberVisibility';
 import type { VisibilityRootLoader } from '../../../domain/schema/memberVisibility';
-import { RecordKeyTakenError } from '../../../domain/repositories/IWorkflowMutationRepository';
-import type { RecordKeyMutation, RecordKeyReservation } from '../../../domain/repositories/IWorkflowMutationRepository';
+import { RecordKeyTakenError, RecordStateChangedError } from '../../../domain/repositories/IWorkflowMutationRepository';
+import type { RecordKeyMutation, RecordKeyReservation, RecordStateGuard } from '../../../domain/repositories/IWorkflowMutationRepository';
 import { collectionPermissionId } from '../../../domain/schema/access/permission';
 import { grants } from '../../../domain/schema/access/memberPermissions';
 import type { SchemaContext } from '../../../domain/schema/pathResolver';
 
 const WORKFLOW_ACTOR = 'workflow-engine';
+
+/**
+ * A automação que está gravando, como a trava por estado a reconhece (#124). Só a execução de uma
+ * automação tem id de definição: o agente, a importação, o portal e o Script avulso chegam com ele vazio,
+ * e nenhum deles grava por cima da trava.
+ */
+const lockWriterOf = (context: WorkflowContext): RecordLockWriter | null =>
+  context.execution.workflowDefinitionId
+    ? {
+      workflowId: context.execution.workflowDefinitionId,
+      pluginId: context.execution.source?.pluginId ?? null,
+      templateId: context.execution.source?.templateId ?? null,
+    }
+    : null;
+
+const RECORD_LOCK_UPDATE_REFUSED = '@core.automation/mutation.upsert.record-locked';
+const RECORD_LOCK_DELETE_REFUSED = '@core.automation/mutation.remove.record-locked';
 
 interface WriteAuthor {
   by: string;
@@ -472,6 +498,22 @@ export async function runWorkflowUpsert(
     }
   }
 
+  // A trava por estado (#124) é conferida no mesmo ponto, e pelo estado GRAVADO: a gravação que leva o
+  // registro para o estado travado passa, e a que muda o registro já travado só passa pelas automações
+  // que a tela declara (`unlockedBy`). Se ele não estava travado na leitura, a gravação confere de novo
+  // DENTRO da transação (`guard`): outra automação pode tê-lo lançado nesse meio-tempo.
+  const recordLock = existing ? resolveRecordLock(ctx, collection) : null;
+  const unlocks = !!recordLock && recordLockUnlockedBy(recordLock.lock, lockWriterOf(context));
+  if (recordLock && existing && !unlocks && !recordLockAllowsUpdate(recordLock.lock, existing, {
+    changedKeys: changedRecordKeys(existing, fieldPayload),
+    memberWritableFields: recordLock.memberWritableFields,
+  })) {
+    return { ok: false, error: recordLockMessage(recordLock.lock, RECORD_LOCK_UPDATE_REFUSED) };
+  }
+  const stateGuard: RecordStateGuard | undefined = recordLock && existing && !unlocks && !isRecordLocked(recordLock.lock, existing)
+    ? { field: recordLock.lock.spec.field, lockedValues: recordLock.lock.spec.in }
+    : undefined;
+
   // A automação passa pelo MESMO planejamento do formulário, e sobre o registro inteiro: uma chave
   // composta cujo upsert toca um campo só continua sendo a mesma chave. Sem isto, o caminho do
   // backend furaria a chave que o front respeita — e uma unicidade que um dos dois caminhos ignora
@@ -556,6 +598,7 @@ export async function runWorkflowUpsert(
         id,
         { ...withKeys, ...updateStamp(author) },
         keyMutation,
+        stateGuard,
       );
       created = false;
       finalId = id;
@@ -571,6 +614,9 @@ export async function runWorkflowUpsert(
       created = true;
     }
   } catch (error) {
+    if (error instanceof RecordStateChangedError && recordLock) {
+      return { ok: false, error: recordLockMessage(recordLock.lock, RECORD_LOCK_UPDATE_REFUSED) };
+    }
     if (error instanceof RecordKeyTakenError) {
       // A transação recusada não diz QUAL reserva já existia — o repositório nomeia a primeira. Com
       // mais de uma chave, a mensagem declarada seria a da chave errada; a leitura só no caminho de
@@ -656,6 +702,12 @@ export async function runWorkflowRemove(
       error: '@core.automation/mutation.remove.edit-window-closed',
       errorParams: { minutes: String(editWindow.spec.minutes) },
     };
+  }
+  // A trava por estado recusa pelo mesmo motivo, e no mesmo lugar: antes da cascata.
+  const recordLock = resolveRecordLock(ctx, collection);
+  if (recordLock && !recordLockUnlockedBy(recordLock.lock, lockWriterOf(context))
+    && !recordLockAllowsDelete(recordLock.lock, existing)) {
+    return { ok: false, error: recordLockMessage(recordLock.lock, RECORD_LOCK_DELETE_REFUSED) };
   }
   // As reservas saem no mesmo gesto do registro — e são achadas pelo que o REGISTRO cita, nunca
   // recomputadas: uma reserva feita sob a declaração anterior só existe em `keyRefs`.

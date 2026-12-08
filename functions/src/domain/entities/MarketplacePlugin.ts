@@ -16,6 +16,7 @@ import type { Script } from './Script';
 import type { ActionDefinition } from './Action';
 import type { PortalDeclaration } from '../schema/portal';
 import type { EditWindowSpec } from '../schema/editWindow';
+import type { RecordLockSpec } from '../schema/recordLock';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
 import type { RollupSpec } from '../schema/rollupSpec';
@@ -95,6 +96,11 @@ export interface ScreenModuleTemplate {
   authorCanDelete?: boolean | null;
   /** Prazo para alterar (e excluir) o registro depois de criado. Ver `ScreenDefinition.editWindow`. */
   editWindow?: EditWindowSpec | null;
+  /**
+   * Trava por estado: o registro num estado declarado só muda pelas automações de `unlockedBy` do
+   * pacote (`templateId`s). Ver `ScreenDefinition.lock`.
+   */
+  lock?: RecordLockSpec | null;
   /** Quem lê cada registro — nomeando os membros, ou herdando de uma raiz. Ver `ScreenDefinition.memberVisibility`. */
   memberVisibility?: MemberVisibilityDeclaration | null;
   /** O que a tela expõe no portal. Ver `ScreenDefinition.portal`. */

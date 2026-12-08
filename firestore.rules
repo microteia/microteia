@@ -1023,8 +1023,11 @@ service cloud.firestore {
       function screenData(name) {
         return get(/databases/$(database)/documents/tenants/$(tenantId)/screenDefinitions/$(name)).data;
       }
+      // Uma leitura só do documento da tela: a avaliação tem teto de 1000 expressões, e esta função
+      // está no caminho de toda alteração de registro.
       function screenList(name, field) {
-        return screenData(name).get(field, []) is list ? screenData(name).get(field, []) : [];
+        let value = screenData(name).get(field, []);
+        return value is list ? value : [];
       }
       function canOnCollection(name, action) {
         return can(tenantId, name + '.' + action);
@@ -1037,10 +1040,11 @@ service cloud.firestore {
         return screenList(name, 'memberWritableFields');
       }
       function touchesOnlyMemberWritableFields(name) {
-        return isDeclaredScreen(name)
-          && screenMemberWritableFields(name).size() > 0
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(screenMemberWritableFields(name).concat(['updatedAt', 'updatedVia']));
+        return isDeclaredScreen(name) && touchesOnlyListedFields(screenMemberWritableFields(name));
+      }
+      function touchesOnlyListedFields(fields) {
+        return fields.size() > 0
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields.concat(['updatedAt', 'updatedVia']));
       }
       // Aplicar e tirar etiquetas (#37): a etiqueta aplicada mora NO registro (`tagIds`), e por isso
       // `<coleção>.tag` só vale para a gravação que não toca mais nada — é o que separa classificar de
@@ -1145,6 +1149,52 @@ service cloud.firestore {
         return spec == null
           || !exists(record)
           || editWindowOpenSince(spec, get(record).data.get('createdAt', null));
+      }
+      // ─── Trava por estado (`lock`, #124) ─────────────────────────────────────
+      //
+      // O registro num estado declarado (a fatura lançada) só muda pelas automações que a tela nomeia
+      // (`unlockedBy`). Elas gravam pelo Admin SDK, que esta regra não vê — por isso aqui a resposta é
+      // uma só: NENHUM cliente altera o registro travado, fora os campos que a declaração deixa
+      // (`fields`), os de membro, os carimbos e as etiquetas. O formulário e o servidor conferem a mesma
+      // conta (`domain/schema/recordLock.ts`).
+      //
+      // O estado é o GRAVADO (`resource.data`): a gravação que leva o registro PARA o estado travado
+      // passa. Não custa leitura: o documento da tela já é lido pela janela de edição, e o registro é o
+      // próprio `resource`.
+      //
+      // Declaração malformada TRAVA — a alteração E a exclusão: `field` que não é texto, `in`, `fields`
+      // que não são lista e `delete` que não é booleano contam como estado travado, e o que nem é mapa
+      // faz a expressão falhar, e erro nega. `readRecordLock` é o espelho.
+      function recordLockOf(name) {
+        return isDeclaredScreen(name) ? screenData(name).get('lock', null) : null;
+      }
+      function recordLockWellFormed(lock) {
+        return lock.get('field', null) is string
+          && lock.get('in', null) is list
+          && lock.get('fields', []) is list
+          && lock.get('delete', false) is bool;
+      }
+      // Os ramos vão do mais barato ao mais caro — a avaliação tem teto de 1000 expressões, e a gravação
+      // de quem só etiqueta, numa tela com campos de membro, já passa por boa parte dele. A lista de
+      // campos de membro só é lida quando os campos liberados pela trava não bastam.
+      function recordLockAllowsUpdate(name, lock) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let exempt = lock.get('fields', []).concat(['updatedAt', 'updatedVia', 'tagIds']);
+        return !(resource.data.get(lock.field, null) in lock['in'])
+          || changed.hasOnly(exempt)
+          || changed.hasOnly(exempt.concat(screenMemberWritableFields(name)))
+          || (lock.get('delete', false) != true
+              && changed.hasOnly(['deletedBy', 'deletedByName', 'deletedByPhotoURL']));
+      }
+      function respectsRecordLockOnUpdate(name) {
+        let lock = recordLockOf(name);
+        return lock == null || (recordLockWellFormed(lock) && recordLockAllowsUpdate(name, lock));
+      }
+      function respectsRecordLockOnDelete(name) {
+        let lock = recordLockOf(name);
+        return lock == null
+          || (recordLockWellFormed(lock)
+              && (lock.get('delete', false) != true || !(resource.data.get(lock.field, null) in lock['in'])));
       }
       // ─── Visibilidade por registro (`memberVisibility`) ────────────────────
       //
@@ -1425,6 +1475,7 @@ service cloud.firestore {
           && keepsWriteViaOnUpdate()
           && leavesSearchTermsToServerOnUpdate()
           && respectsEditWindowOnUpdate(screenCollection)
+          && respectsRecordLockOnUpdate(screenCollection)
           && respectsVisibilityRootOnUpdate(screenCollection)
           && (canOnCollection(screenCollection, 'update')
               || (isMember(tenantId) && touchesOnlyMemberWritableFields(screenCollection))
@@ -1432,6 +1483,7 @@ service cloud.firestore {
           && seesRecord(screenCollection, resource.data);
         allow delete: if isWritableScreen(screenCollection)
           && respectsEditWindowOnDelete(screenCollection)
+          && respectsRecordLockOnDelete(screenCollection)
           && (canOnCollection(screenCollection, 'delete')
               || (canOnCollection(screenCollection, 'update')
                   && screenAuthorCanDelete(screenCollection)

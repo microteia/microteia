@@ -60,6 +60,7 @@ export const ViewDynamicRecordView: React.FC<{ tabKey: string }> = ({ tabKey }) 
       {vm.editWindow && (
         <InfoBanner variant={vm.isEditLocked ? 'warning' : 'info'} message={vm.editWindow.notice} />
       )}
+      {vm.recordLock?.isLocked && <InfoBanner variant="warning" message={vm.recordLock.notice} />}
       {vm.otherContainer && (
         <S.ContainerNotice>
           <InfoBanner variant="info" message={vm.otherContainer.message} />
@@ -121,6 +122,7 @@ export const ViewDynamicRecordView: React.FC<{ tabKey: string }> = ({ tabKey }) 
       copyLinkDone={vm.copyLinkDone}
       onCopyLink={vm.handleCopyDeepLink}
       onClone={vm.handleClone}
+      showClone={vm.canClone}
       showTagsAction={!vm.isNew && definition.hasTags && vm.canApplyTags}
       onManageTags={vm.openTagManager}
       onSave={() => void vm.handleSave()}

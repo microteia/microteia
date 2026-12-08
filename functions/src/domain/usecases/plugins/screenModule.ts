@@ -10,6 +10,8 @@ import type { ScreenDefinition } from '../../entities';
 import type { ScreenDefinitionInput } from '../../repositories/IScreenDefinitionRepository';
 import { RESERVED_COLLECTIONS, screenIdIssue } from '../../schema/screenEntity';
 import { asPortalDeclaration } from '../../schema/portal';
+import { qualifyRecordLock } from '../../schema/recordLock';
+import type { RecordLockSpec } from '../../schema/recordLock';
 import { ensureUniqueKey, slugifyFieldKey } from '../../services/customFieldValues';
 
 /**
@@ -185,6 +187,9 @@ export const materializeScreen = (
     // Na INSTALAÇÃO, é a do pacote. Na atualização, a ausência não apaga a janela que já valia
     // (`upsertPluginScreens`): retirá-la é gesto de pessoa no Form Design.
     editWindow: template.editWindow ?? null,
+    // A trava por estado segue a mesma regra na atualização. As automações de `unlockedBy` saem
+    // QUALIFICADAS pela extensão: o `templateId` sozinho casaria com a automação homônima de outra.
+    lock: template.lock ? (qualifyRecordLock(template.lock, pluginId) as RecordLockSpec) : null,
     // Pela mesma regra: retirar a restrição de leitura é gesto de pessoa, nunca efeito de atualizar.
     // A herança (#66) é RESOLVIDA aqui, contra os campos e o pai já com as chaves instaladas: a regra lê
     // o campo e a coleção da raiz direto do documento da tela, sem procurar nada.

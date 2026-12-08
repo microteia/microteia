@@ -18524,6 +18524,113 @@ editável para sempre, sem aviso. É recusa de GARANTIA, como a de `portal.visib
 
 ---
 
+## Trava por estado — o registro que vira final por um gesto (#124)
+
+Uma fatura lançada, um pedido confirmado, uma nota clínica assinada: o registro vira FINAL por um gesto,
+e dali em diante só muda pelo estorno, pelo cancelamento ou pela reabertura que o negócio define. Nada
+que existia fechava a conta: `logic.validate` vê o registro fundido e não distingue o estado gravado do
+que está sendo gravado; `disabledWhen` trava só a tela; a `editWindow` congela por TEMPO; um workflow
+em `.saved` reage depois da gravação, não a recusa. A tela agora **declara**:
+
+```ts
+lock: {
+  field: 'status', in: ['posted'],         // o estado GRAVADO que trava
+  fields: ['paymentNote'],                  // o que continua gravável
+  delete: true, clone: false,
+  unlockedBy: ['wf-reverse', 'wf-reopen'],  // as automações do pacote que gravam por cima
+  message: '@com.example.billing/lock.posted',
+}
+```
+
+### A condição é estruturada, e por quê
+
+A issue propunha uma expressão (`when: 'status == "posted"'`). O `firestore.rules` não avalia texto, e
+uma trava que só o servidor entendesse deixaria passar justamente quem grava direto no banco. Por isso
+`field` + `in`: na regra vira `resource.data.get(field, null) in lock['in']` (`in` é palavra reservada da
+linguagem; daí o acesso por colchete).
+
+### Três pontas, uma declaração — as mesmas da janela de edição
+
+| Ponta | Onde | O que faz |
+|---|---|---|
+| Formulário | `useRecordLock` (`shared/entityScreen/`), nos dois VMs de detalhe e na lista | lê o registro GRAVADO; travado, os campos ficam somente leitura, salvar some, o aviso é a `message` (ou `record-lock.locked`), Excluir some com `delete: true`, Clonar some com `clone: false`. No cartão, os gestos que pedem `update`/`delete` somem |
+| Caminhos de gravação | `FirebaseRecordRepository` (front, `RecordLockedError`) e `runWorkflowUpsert`/`runWorkflowRemove` (backend) | recusam antes de escrever, com a `message`. O backend é o ponto único da automação, do Script, do agente, da importação e do portal |
+| `firestore.rules` | curinga das telas (`respectsRecordLockOnUpdate`/`OnDelete`) | recusa a alteração e a exclusão do CLIENTE sobre o registro travado — o dono incluído |
+
+A conta das duas primeiras é a mesma função (`domain/schema/recordLock.ts`, sincronizada) e espelha a
+regra, inclusive na declaração malformada: `readRecordLock` pergunta a mesma forma que
+`recordLockWellFormed` (`field` texto, `in` lista, `fields` lista, `delete` booleano), e o que falha
+nela TRAVA tudo, exclusão incluída. O que a regra não lê (`unlockedBy`, `message`, `clone`) e está
+malformado vale como ausente — o servidor nunca recusa o que a regra aceitaria do cliente, nem o
+contrário. O `check` é mais exigente que as duas (`recordLockIssue`).
+
+### O que passa no registro travado
+
+Os `fields` da declaração, os `memberWritableFields`, os carimbos (`updatedAt`, `updatedVia`), as
+etiquetas (`tagIds` — classificar não é alterar, #37) e, com a exclusão livre, o carimbo `deletedBy*` que
+vem antes da exclusão. O recálculo de agregados e de rollups e a adoção de chave gravam pelo Admin SDK
+sem passar por `runWorkflowUpsert`, e não são barrados — como na janela.
+
+**Entrar no estado não é barrado.** A trava lê o registro gravado: a gravação que o LEVA para `in` passa,
+e criar já nele também. A issue tratava o Clonar como o furo; esconder o botão não fecha o agente nem a
+importação. O `enteredBy` (só as automações listadas levam o registro para o estado) ficou para a fase 2.
+
+### A saída — `unlockedBy`
+
+As automações listadas gravam por cima da trava, inclusive o campo que a libera. Elas gravam pelo Admin
+SDK, que a regra não vê; por isso a regra recusa TODO cliente e só o servidor sabe quem grava:
+
+- `WorkflowExecutor` põe em `context.execution.source` o `ownerPluginId` e o `sourceId` (o `templateId`)
+  da definição em execução. O Script do passo herda o contexto; um fluxo chamado roda com a definição
+  DELE, e não herda a passagem.
+- A instalação qualifica cada `templateId` com a extensão (`qualifyRecordLock`, em `screenModule`):
+  `wf-reopen` vira `com.acme.billing/wf-reopen`. Sozinho, o `templateId` casaria com a automação homônima
+  de outra extensão. Entrada já qualificada (de outra extensão) fica como está; entrada sem barra casa
+  com o ID da automação — é como uma tela do escritório a nomeia.
+- O agente, a importação, o portal e o Script avulso chegam com `workflowDefinitionId` vazio, e nunca
+  passam.
+
+**A corrida.** A alteração que leu o registro fora do estado confere de novo DENTRO da transação
+(`RecordStateGuard` em `IWorkflowMutationRepository.update`): sem isso, gravaria por cima da fatura que
+outra automação acabou de lançar. A exclusão confere antes da cascata, como a janela.
+
+### O limite, dito com todas as letras (fase 1)
+
+- **A saída confia em quem gere automações.** `automation.manage` edita a automação de `unlockedBy`, ou
+  grava `ownerPluginId`/`sourceId` numa automação nova, e com isso grava por cima da trava. Proteger as
+  automações nomeadas, e a própria declaração (hoje `screens.manage` a altera), é a fase 2.
+- **Documentos e anotações** do registro travado ainda não estão sob a trava (na janela, estão).
+- **Filhos não seguem o pai** (`fromParent`): a linha da fatura lançada continua editável, e o agregado
+  do pai é recalculado. Até lá, a automação que lança grava o estado também nas linhas.
+- **O backend lê a declaração pelo `ScreenDefinitionCache`** (confere a revisão a cada 5 s, #58); a
+  regra, na hora.
+- **O teto de 1000 expressões da regra.** A trava custa algumas dezenas de expressões no caminho de toda
+  alteração; para caber, `screenList` passou a ler o documento da tela uma vez só e
+  `touchesOnlyMemberWritableFields` a pedir a lista uma vez só. A gravação de quem SÓ etiqueta, numa tela
+  com `memberVisibility` e `memberWritableFields`, já passava do teto antes da trava — defeito à parte.
+
+### Kernel e pacote
+
+**Kernel `2.164.0`** (`RECORD_LOCK_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e
+os `fields` que a tela não declara (exceto em tela com `dataCollection`, cuja coleção tem campos que o
+pacote não lista), a automação de `unlockedBy` que o pacote não traz, e o `kernel` que admita versão
+anterior — recusa de GARANTIA, como a da janela. Na atualização, o que o pacote declara vence; a ausência
+não apaga (`upsertPluginScreens`, `ensureTargetCollectionScreen`). No modelo de domínio do SDK a trava
+ainda não existe (`coverage.ts` a lista como lacuna).
+
+| Arquivo | Papel |
+|---|---|
+| `domain/schema/recordLock.ts` | declaração, leitura como a regra lê, o que passa, a saída, a qualificação (compartilhado) |
+| `domain/usecases/plugins/pluginRecordLock.ts` | o `check` do pacote |
+| `data/repositories/FirebaseRecordRepository.ts` | recusa no update e em `ensureDeletable` (`RecordLockedError`) |
+| `functions/src/infrastructure/workflow/mutation/runWorkflowMutation.ts` | recusa no backend, a saída e a conferência na transação |
+| `functions/src/data/services/FirestoreWorkflowMutationRepository.ts` | `RecordStateGuard` na transação |
+| `presentation/shared/entityScreen/useRecordLock.ts` | o estado do formulário |
+| `functions/src/infrastructure/agent/describeScreen.ts` | o agente vê a trava antes de tentar |
+| `rules-tests/recordLock.test.ts` | a regra, contra o emulador |
+
+---
+
 ## Visibilidade por registro — o membro que só lê o que o nomeia
 
 O RBAC do produto responde por COLEÇÃO: quem tem `<coleção>.read` lê todos os registros dela. Há caso em

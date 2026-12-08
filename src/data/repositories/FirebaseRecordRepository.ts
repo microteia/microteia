@@ -39,6 +39,8 @@ import {
   applyRecordRules,
   editWindowFor,
   EditWindowClosedError,
+  recordLockFor,
+  RecordLockedError,
   loadRecordBaseline,
   makeRecordDeriver,
   planRecordKeysFor,
@@ -54,6 +56,7 @@ import {
 } from '../utils/recordRulesGate';
 import type { RecordKeyEntry } from '../../domain/schema/recordKeys';
 import { changedRecordKeys, editWindowAllowsDelete, editWindowAllowsUpdate } from '../../domain/schema/editWindow';
+import { recordLockAllowsDelete, recordLockAllowsUpdate, recordLockMessage } from '../../domain/schema/recordLock';
 import {
   isRootVisibilityFilter,
   memberVisibilityClauses,
@@ -589,11 +592,12 @@ export class FirebaseRecordRepository implements IRecordRepository {
   ): Promise<void> {
     const hasKeys = tableHasRecordKeys(collection);
     const editWindow = editWindowFor(collection);
+    const recordLock = recordLockFor(collection);
     // A coleção com chave precisa do registro inteiro de qualquer jeito: uma chave composta cujo
     // update toca um campo só continua sendo a mesma chave, e planejar sobre o payload parcial
     // reservaria metade dos valores vazios. A janela de edição também: ela pergunta o que MUDA, e
-    // quando o registro nasceu.
-    const baseline = hasKeys || editWindow
+    // quando o registro nasceu. E a trava por estado, que pergunta o estado GRAVADO.
+    const baseline = hasKeys || editWindow || recordLock
       ? await this.readRaw(tenantId, collection, recordId)
       : await loadRecordBaseline(collection, doc(recordsRef(tenantId, collection), recordId));
     // O número atribuído na criação não muda depois: o formulário reenvia o registro inteiro, e o
@@ -632,6 +636,15 @@ export class FirebaseRecordRepository implements IRecordRepository {
         memberWritableFields: editWindow.memberWritableFields,
       });
       if (!allowed) throw new EditWindowClosedError(editWindow.spec.minutes, 'update');
+    }
+
+    // Nenhum cliente grava por cima da trava — a saída declarada (`unlockedBy`) é de automação, que grava
+    // pelo servidor. Conferir aqui só antecipa, com a frase da tela, a recusa que a regra daria.
+    if (recordLock && baseline && !recordLockAllowsUpdate(recordLock.lock, baseline, {
+      changedKeys: changedRecordKeys(baseline, ruled as Record<string, unknown>),
+      memberWritableFields: recordLock.memberWritableFields,
+    })) {
+      throw new RecordLockedError(recordLockMessage(recordLock.lock, '@core.records/record-lock.update-refused'));
     }
 
     if (!hasKeys) {
@@ -676,16 +689,23 @@ export class FirebaseRecordRepository implements IRecordRepository {
   }
 
   /**
-   * Recusa a exclusão que a janela de edição trava, ANTES de qualquer escrita. Existe separado de
+   * Recusa a exclusão que a janela de edição ou a trava por estado travam, ANTES de qualquer escrita. Existe separado de
    * `delete` porque a cascata do caso de uso apaga anotações e documentos primeiro: conferir só no
    * fim deixaria a prova sem os anexos dela.
    */
   async ensureDeletable(tenantId: string, collection: string, recordId: string): Promise<void> {
     const editWindow = editWindowFor(collection);
-    if (!editWindow || editWindow.spec.delete !== true) return;
+    const recordLock = recordLockFor(collection);
+    const windowLocksDelete = !!editWindow && editWindow.spec.delete === true;
+    const lockLocksDelete = !!recordLock && recordLock.lock.spec.delete === true;
+    if (!windowLocksDelete && !lockLocksDelete) return;
     const raw = await this.readRaw(tenantId, collection, recordId);
-    if (raw && !editWindowAllowsDelete(editWindow.spec, raw.createdAt, new Date())) {
+    if (!raw) return;
+    if (editWindow && windowLocksDelete && !editWindowAllowsDelete(editWindow.spec, raw.createdAt, new Date())) {
       throw new EditWindowClosedError(editWindow.spec.minutes, 'delete');
+    }
+    if (recordLock && !recordLockAllowsDelete(recordLock.lock, raw)) {
+      throw new RecordLockedError(recordLockMessage(recordLock.lock, '@core.records/record-lock.delete-refused'));
     }
   }
 

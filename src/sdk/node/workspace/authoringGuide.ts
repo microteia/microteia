@@ -29,6 +29,7 @@ import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, UPSERT_UPDATE_ONLY_SINCE_KERNEL 
 import { DEFAULT_MAX_FK_DEPTH } from '../../../domain/schema/pathResolver';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../../domain/schema/querySpec';
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
+import { RECORD_LOCK_SINCE_KERNEL } from '../../../domain/schema/recordLock';
 import {
   MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
   MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL,
@@ -2906,6 +2907,62 @@ the screen and warns about every transition a person, a clock or a date fires th
 its state or a field, or deletes it under \`delete: true\` —, because once the window closes that flow is
 refused too. A model that leaves out a window the package declares is told so: the plan never removes it.
 
+### Record lock — final in a given state
+
+Some records become FINAL through a gesture: an invoice is posted, an order is confirmed, a clinical
+note is signed. From then on they change only through the gestures the business defines — a reversal,
+a cancellation, a "reopen" for whoever may reopen. Declare the state and the way out:
+
+\`\`\`ts
+{
+  key: 'invoices',
+  /* ... */
+  lock: {
+    field: 'status',                         // the stored field that holds the state
+    in: ['posted'],                          // the states in which the record is locked
+    fields: ['paymentNote'],                 // still writable while locked (optional)
+    delete: true,                            // deleting is refused too (optional)
+    clone: false,                            // the header does not offer Clone (optional)
+    unlockedBy: ['wf-reverse', 'wf-reopen'], // YOUR workflows, by templateId, that write through it
+    message: '@com.example.billing/lock.posted',
+  },
+}
+\`\`\`
+
+The lock reads the record as it is STORED, before the write. While it matches \`in\`:
+
+- the form shows the record read-only, with the \`message\` (or the platform's own), and hides Delete
+  (with \`delete: true\`) and Clone (with \`clone: false\`); the list card hides the gestures that change
+  or delete it;
+- every write path refuses a change to any field outside \`fields\`: an automation's \`upsert\`, a
+  script, an import, the AI agent (\`update_record\`, \`delete_record\` — and \`describe_screen\` reports
+  the lock), a portal guest;
+- the security rules refuse whoever writes to the database directly — the owner included.
+
+What still passes: the fields in \`fields\`, the fields any member may write (\`memberWritableFields\`),
+tags (classifying is not changing), and the platform's own bookkeeping (aggregates, keys).
+
+**The way out is a workflow, never a person.** Only the workflows in \`unlockedBy\` write through the
+lock — including the field that releases it, after which the record is no longer locked. Name them by
+\`templateId\`; the install qualifies each one with your extension's id, so a workflow with the same
+\`templateId\` in another extension does not pass. A workflow it calls does not inherit the pass: list
+it too. Who may RUN those workflows is theirs to say: \`access\` on the workflow, the permission of the
+action that starts it.
+
+**Entering the state is not locked.** A write that moves a record INTO \`in\` passes — including
+creating it there. Make the field that holds the state read-only in the form (\`logic.disabledWhen\`)
+and let your workflow write it.
+
+\`check\` refuses a \`field\`, a \`fields\` entry or an \`unlockedBy\` workflow your package does not
+declare, an empty \`in\`, and a malformed shape — which the security rules would treat as locked in
+every state, deleting included. Requires \`kernel: "^${RECORD_LOCK_SINCE_KERNEL}"\`: an older kernel
+ignores the declaration and the records would stay editable. On an update of your extension, what your
+package declares wins; what it does NOT declare removes nothing.
+
+Not yet: child records do not follow their parent's lock (the lines of a posted invoice). Until they
+do, have the workflow that posts the invoice write the same state on its lines, and declare the lock on
+the line screen too.
+
 ### Record visibility — who reads EACH record
 
 A collection's permission answers per COLLECTION: whoever has \`<collection>.read\` reads every record
@@ -3055,6 +3112,7 @@ older kernel would read as the whole organization.
 | \`memberWritableFields\` | fields ANY member may write on a record someone else created — the door for per-person state (read, liked, saved) that the default permission would close |
 | \`authorCanDelete\` | whoever created the record deletes it, without an administrator |
 | \`editWindow\` | how long after creation the record may still be changed — and, with \`delete: true\`, deleted. Its documents freeze with it. Enforced by the security rules, not only the form; see "Edit window" above |
+| \`lock\` | the state in which the record becomes final: while the STORED \`field\` is in \`in\`, only the workflows in \`unlockedBy\` change it (and deleting, with \`delete: true\`). Enforced by the security rules, not only the form; see "Record lock" above |
 | \`memberVisibility\` | which members read EACH record: the ones it names in a member reference (\`userFields\`), plus whoever has \`bypassPermission\` — or the derived \`<collection>.${READ_ALL_ACTION}\`; or, with \`inheritFrom\`, whoever reads the root record it belongs to. Enforced by the security rules and every server path that hands a record to a person; see "Record visibility" above |
 | \`portal\` | what an outside guest sees: \`subject\` (\`'self'\` for the screen whose records receive guests, \`{ field }\` for a reference that leads to it, \`'parent'\` to inherit from the parent, \`'public'\` for records every guest of the organization reads, read-only — section 4; requires \`kernel: "^${PORTAL_PUBLIC_SUBJECT_SINCE_KERNEL}"\`), the \`fields\` that leave the organization — nothing else does — and \`documents\` to expose the documents someone marked as shared. \`visibleWhen\` is a field expression on the WHOLE record that decides which records leave (\`type == "revenue"\`) — false or invalid, the record is not in the portal, and neither is anything that reaches the guest through it; requires \`kernel: "^${PORTAL_VISIBLE_WHEN_SINCE_KERNEL}"\`. \`create: { fields, when? }\` lets the guest create records, filling only those fields — the link to the subject is set by the server from what the guest already sees, never from what they send; it is refused on the \`'self'\` screen. \`when\` is a field expression on the record the new one belongs to plus \`actor\` (\`"partner" in actor.portalRoles\`) — only guests for whom it holds create (section 4); requires \`kernel: "^${PORTAL_ROLES_SINCE_KERNEL}"\`. A \`reference\` there (or in \`edit.fields\`) whose target screen is in the portal is chosen among the records the guest sees, and the server refuses any other id (section 4). A field the guest does not send starts with its \`defaultValue\`, as in the organization's form — which is why a required field with a default may stay out of \`create.fields\`. A derived field (\`logic.derive\`) is computed when read and never stored, so it cannot be in \`fields\` nor in \`create.fields\`: the guest would always see it empty, and the package is refused. \`uploads: { types }\` lets the guest ATTACH documents — choosing one of those types (none listed = any the organization has), never creating one, and never deleting; it requires \`documents\`. \`edit: { fields, when?, onlyOwn? }\` lets the guest CHANGE records: only those fields, and only fields that are also in \`fields\` (a guest never overwrites what they cannot see); never the link to the subject; \`when\` is a field expression on the WHOLE record (\`status == "draft"\`) checked by the server on every change — invalid means closed —, and \`onlyOwn\` limits it to records the guest created in the portal. \`invites: { automation: true }\`, on the \`'self'\` screen only, lets workflows invite guests to its records with \`portal-invite\` (section 10). \`documentLinks: { expiresInMinutes }\` hands guests short-lived signed document links instead of the permanent one (section 4); requires \`kernel: "^${PORTAL_DOCUMENT_LINKS_SINCE_KERNEL}"\`. \`trackViews: true\` has the server record every time a guest opens a record or gets a document link — an Audit trail entry and \`<collection>.portalViewed\` (sections 4 and 10); requires \`kernel: "^${PORTAL_TRACK_VIEWS_SINCE_KERNEL}"\`. \`actions: [key]\` offers the record's own actions (\`viewActionIds\`, by \`key\`) as buttons on the guest's open record — conditions checked by the server on the whole record with \`surface == "portal"\`, the workflow run as the guest, only its \`status\` returned (section 4); requires \`kernel: "^${PORTAL_ACTIONS_SINCE_KERNEL}"\`. \`referenceTitles: [field]\` lets an exposed \`reference\` carry the title of the record it points to even when that record's screen is not in the portal — only the title leaves, and it follows the target (section 4); requires \`kernel: "^${PORTAL_REFERENCE_TITLES_SINCE_KERNEL}"\`. \`template: { card?, detail? }\` draws the portal's list card and open record from nodes — emphasis, sections, fixed text — using only exposed fields; it arranges, never exposes (section 4) |
 | \`auditActions\` | which actions are audited. Absent = all. Declare it when a machine writes the collection, or the audit log drowns in one entry per ingested document |

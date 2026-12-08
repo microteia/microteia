@@ -211,6 +211,10 @@ export const runWorkflow = async ({
     ...(actor ? { actorId: actor.userId } : {}),
   });
 
+  const source = definition.ownerPluginId && definition.sourceId
+    ? { pluginId: definition.ownerPluginId, templateId: definition.sourceId }
+    : null;
+
   const buildContext = (
     payload: Record<string, unknown>,
     outputs: Record<string, Record<string, unknown>>,
@@ -223,7 +227,7 @@ export const runWorkflow = async ({
       variables,
       services,
       logger: loggerFor(scope),
-      execution: { id: executionId, workflowDefinitionId: definition.id, tenantId: definition.tenantId },
+      execution: { id: executionId, workflowDefinitionId: definition.id, tenantId: definition.tenantId, source },
       ...(definition.parameters?.length ? { parameters: definition.parameters } : {}),
       ...(actor ? { actor } : {}),
     };

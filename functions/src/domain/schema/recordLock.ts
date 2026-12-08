@@ -1,0 +1,239 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚠️  ARQUIVO GERADO POR scripts/sync-schemas.cjs — NÃO EDITE.
+// Fonte única: src/domain/schema/recordLock.ts
+// Para alterar, edite a fonte e rode: npm run sync-schemas
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * TRAVA POR ESTADO — o registro que, num estado declarado, só muda pelo gesto que a tela prevê (#124).
+ *
+ * Uma fatura lançada, um pedido confirmado, uma nota assinada: o registro vira FINAL por um gesto, e
+ * dali em diante só muda pelo estorno, pelo cancelamento ou pela reabertura que o negócio define. A
+ * `editWindow` congela por TEMPO; esta trava congela pelo ESTADO GRAVADO do próprio registro.
+ *
+ * A declaração é da TELA (`ScreenDefinition.lock`) e vale nas mesmas três pontas da janela de edição:
+ *
+ * 1. o formulário mostra o registro somente leitura, sem Excluir (com `delete: true`) e sem Clonar (com
+ *    `clone: false`);
+ * 2. os caminhos de gravação — o repositório do front e `runWorkflowUpsert`/`runWorkflowRemove`, por
+ *    onde passam automação, Script, agente (MCP), importação e portal — recusam;
+ * 3. o `firestore.rules` recusa o `update` (e o `delete`) do cliente sobre o registro travado. É a que
+ *    alcança quem grava direto no banco.
+ *
+ * A condição é ESTRUTURADA (`field` + `in`), e não uma expressão, porque a regra do Firestore não avalia
+ * texto: uma trava que só o servidor entendesse deixaria passar justamente a gravação direta.
+ *
+ * A saída é declarada: as automações em `unlockedBy` gravam por cima da trava — inclusive o campo que a
+ * libera. Elas gravam pelo Admin SDK, que a regra não vê; por isso a regra recusa TODO cliente, e só o
+ * servidor sabe quem está gravando.
+ *
+ * As funções daqui são a mesma conta nas duas primeiras pontas, e espelham a terceira — inclusive no que
+ * ela faz com a declaração malformada: TRAVA.
+ */
+
+import type { SchemaContext } from './screenEntity';
+import { DELETION_STAMP_FIELDS, EDIT_WINDOW_STAMP_FIELDS } from './editWindow';
+
+/**
+ * O kernel a partir do qual `lock` é lido. Um kernel anterior DESCARTA a chave ao materializar a tela,
+ * e o registro que a extensão quis travar seguiria editável sem aviso. O pacote que a declara tem de
+ * exigir este kernel.
+ */
+export const RECORD_LOCK_SINCE_KERNEL = '2.164.0';
+
+/** Os valores que um estado pode ter: o que a regra compara com `in`. */
+export type RecordLockValue = string | number | boolean;
+
+export interface RecordLockSpec {
+  /** O campo gravado que diz o estado. */
+  field: string;
+  /** Os valores de `field` em que o registro está travado. */
+  in: RecordLockValue[];
+  /** Os campos que continuam graváveis com o registro travado (uma observação de pagamento). */
+  fields?: string[];
+  /** Também recusa a EXCLUSÃO do registro travado. Ausente = excluir segue só a permissão. */
+  delete?: boolean;
+  /** `false` tira o Clonar do cabeçalho do registro travado. Ausente = o cabeçalho o oferece. */
+  clone?: boolean;
+  /**
+   * As automações que gravam por cima da trava. Num pacote, o `templateId` dele — a instalação o
+   * qualifica como `<pluginId>/<templateId>`; numa tela do escritório, o id da automação.
+   */
+  unlockedBy?: string[];
+  /** O que a pessoa lê quando a gravação é recusada: `@namespace/chave` ou texto do escritório. */
+  message?: string;
+}
+
+/**
+ * O que o servidor grava além dos campos: carimbos de autoria e de origem, e as etiquetas. Etiquetar é
+ * classificar, não alterar (#37) — e é o próprio escritório quem classifica um registro final.
+ */
+export const RECORD_LOCK_EXEMPT_FIELDS: readonly string[] = [...EDIT_WINDOW_STAMP_FIELDS, 'tagIds'];
+
+export type RecordLockIssue = 'shape' | 'field' | 'in' | 'fields' | 'delete' | 'clone' | 'unlocked-by' | 'message';
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isLockValue = (value: unknown): value is RecordLockValue =>
+  typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
+
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
+const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isNonEmptyString);
+
+/**
+ * O defeito de FORMA de uma declaração, ou `null`. Se os campos e as automações existem é o `check` do
+ * pacote quem confere — aqui só o que a regra precisa para não travar por engano.
+ */
+export const recordLockIssue = (value: unknown): RecordLockIssue | null => {
+  if (!isPlainObject(value)) return 'shape';
+  if (!isNonEmptyString(value.field)) return 'field';
+  if (!Array.isArray(value.in) || value.in.length === 0 || !value.in.every(isLockValue)) return 'in';
+  if (value.fields !== undefined && !isStringList(value.fields)) return 'fields';
+  if (value.delete !== undefined && typeof value.delete !== 'boolean') return 'delete';
+  if (value.clone !== undefined && typeof value.clone !== 'boolean') return 'clone';
+  if (value.unlockedBy !== undefined && !isStringList(value.unlockedBy)) return 'unlocked-by';
+  if (value.message !== undefined && !isNonEmptyString(value.message)) return 'message';
+  return null;
+};
+
+/**
+ * A trava como a REGRA a lê. `malformed` é a declaração que a regra não consegue avaliar — e ali o erro
+ * nega: o registro está sempre travado, e a exclusão também.
+ */
+export interface ReadRecordLock {
+  spec: RecordLockSpec;
+  malformed: boolean;
+}
+
+/**
+ * A declaração tem a forma que a REGRA consegue avaliar? É a mesma pergunta de `recordLockWellFormed` no
+ * `firestore.rules`, e não a do `check` (`recordLockIssue`), que é mais exigente: o servidor nunca pode
+ * recusar o que a regra deixaria o cliente gravar, nem o contrário.
+ */
+const ruleWellFormed = (value: unknown): value is Record<string, unknown> =>
+  isPlainObject(value)
+  && typeof value.field === 'string'
+  && Array.isArray(value.in)
+  && (value.fields === undefined || Array.isArray(value.fields))
+  && (value.delete === undefined || typeof value.delete === 'boolean');
+
+export const readRecordLock = (value: unknown): ReadRecordLock | null => {
+  if (value === null || value === undefined) return null;
+  if (!ruleWellFormed(value)) {
+    return { spec: { field: '', in: [], delete: true, clone: false }, malformed: true };
+  }
+  // O que a regra não lê, e está malformado, vale como ausente: nenhuma saída, a frase do kernel, o
+  // Clonar oferecido.
+  const spec: RecordLockSpec = {
+    field: value.field as string,
+    in: value.in as RecordLockValue[],
+    ...(Array.isArray(value.fields) ? { fields: (value.fields as unknown[]).filter((key): key is string => typeof key === 'string') } : {}),
+    ...(value.delete === true ? { delete: true } : {}),
+    ...(value.clone === false ? { clone: false } : {}),
+    ...(isStringList(value.unlockedBy) ? { unlockedBy: value.unlockedBy } : {}),
+    ...(isNonEmptyString(value.message) ? { message: value.message } : {}),
+  };
+  return { spec, malformed: false };
+};
+
+/** O registro GRAVADO está no estado travado? É `resource.data`, nunca o que está sendo gravado. */
+export const isRecordLocked = (lock: ReadRecordLock, stored: Record<string, unknown> | null | undefined): boolean => {
+  if (lock.malformed) return true;
+  if (!stored) return false;
+  // O ausente é `null`, como no `resource.data.get(field, null)` da regra.
+  const value = stored[lock.spec.field] ?? null;
+  return lock.spec.in.some((locked) => locked === value);
+};
+
+export interface RecordLockChange {
+  /** O que a gravação altera — `changedRecordKeys`. */
+  changedKeys: readonly string[];
+  /** Os campos que qualquer membro grava (`ScreenDefinition.memberWritableFields`). */
+  memberWritableFields?: readonly string[] | null;
+}
+
+/**
+ * A alteração passa? Fora do estado travado, sempre — inclusive a que LEVA o registro para ele. Dentro,
+ * só os campos que a declaração deixa (`fields`), os de membro, os carimbos e as etiquetas, e — com a
+ * exclusão livre — o carimbo de quem exclui.
+ */
+export const recordLockAllowsUpdate = (
+  lock: ReadRecordLock,
+  stored: Record<string, unknown> | null | undefined,
+  change: RecordLockChange,
+): boolean => {
+  if (!isRecordLocked(lock, stored)) return true;
+  if (lock.malformed) return false;
+  const writable = new Set([
+    ...(lock.spec.fields ?? []),
+    ...(change.memberWritableFields ?? []),
+    ...RECORD_LOCK_EXEMPT_FIELDS,
+  ]);
+  if (change.changedKeys.every((key) => writable.has(key))) return true;
+  return lock.spec.delete !== true && change.changedKeys.every((key) => DELETION_STAMP_FIELDS.includes(key));
+};
+
+export const recordLockAllowsDelete = (lock: ReadRecordLock, stored: Record<string, unknown> | null | undefined): boolean =>
+  lock.spec.delete !== true || !isRecordLocked(lock, stored);
+
+/** O cabeçalho oferece Clonar? Só some no registro travado de uma tela que declara `clone: false`. */
+export const recordLockAllowsClone = (lock: ReadRecordLock, stored: Record<string, unknown> | null | undefined): boolean =>
+  lock.spec.clone !== false || !isRecordLocked(lock, stored);
+
+/** A automação que está gravando, como a instalação a identifica. */
+export interface RecordLockWriter {
+  /** O id da automação no escritório. */
+  workflowId: string;
+  /** O pacote que a trouxe e o `templateId` dela no pacote — ausentes numa automação do escritório. */
+  pluginId?: string | null;
+  templateId?: string | null;
+}
+
+/**
+ * Esta automação grava por cima da trava? Uma entrada qualificada (`<pluginId>/<templateId>`) casa com a
+ * automação de PACOTE pela origem — o id instalado muda de escritório para escritório. Uma entrada sem
+ * barra casa com o id da automação, que é como a tela do escritório a nomeia.
+ *
+ * Quem não é automação (o agente, a importação, o portal, uma pessoa) nunca passa.
+ */
+export const recordLockUnlockedBy = (lock: ReadRecordLock, writer: RecordLockWriter | null | undefined): boolean => {
+  if (lock.malformed || !writer?.workflowId) return false;
+  const qualified = writer.pluginId && writer.templateId ? `${writer.pluginId}/${writer.templateId}` : null;
+  return (lock.spec.unlockedBy ?? []).some((entry) =>
+    entry.includes('/') ? entry === qualified : entry === writer.workflowId);
+};
+
+/**
+ * A declaração do pacote com as automações QUALIFICADAS pela extensão que a instala. O `templateId` é o
+ * endereço estável do pacote; sozinho, casaria com qualquer automação de mesmo id de outra extensão.
+ * Entrada já qualificada (de outra extensão) fica como está.
+ */
+export const qualifyRecordLock = (value: unknown, pluginId: string): unknown => {
+  if (!isPlainObject(value) || !isStringList(value.unlockedBy)) return value;
+  return {
+    ...value,
+    unlockedBy: value.unlockedBy.map((entry) => (entry.includes('/') ? entry : `${pluginId}/${entry}`)),
+  };
+};
+
+export interface ResolvedRecordLock {
+  lock: ReadRecordLock;
+  memberWritableFields: readonly string[];
+}
+
+/**
+ * A trava que vale para a COLEÇÃO — a do documento `screenDefinitions/<coleção>`, que é o que a regra
+ * lê (`indexScreens` põe ali a declaração desse documento, inclusive com `dataCollection`).
+ */
+export const resolveRecordLock = (ctx: SchemaContext, collection: string): ResolvedRecordLock | null => {
+  const screen = ctx.screens.get(collection);
+  const lock = readRecordLock(screen?.lock);
+  if (!lock) return null;
+  return { lock, memberWritableFields: screen?.memberWritableFields ?? [] };
+};
+
+/** A mensagem da recusa: a que a tela declara, ou a do kernel. */
+export const recordLockMessage = (lock: ReadRecordLock, fallback: string): string =>
+  (!lock.malformed && lock.spec.message) || fallback;

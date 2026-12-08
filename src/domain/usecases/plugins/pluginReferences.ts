@@ -21,6 +21,7 @@ import { packageAggregationIssues } from './pluginAggregations';
 import { packageDocumentTemplateIssues } from './pluginDocumentTemplates';
 import { packagePortalIssues } from './pluginPortal';
 import { packageEditWindowIssues } from './pluginEditWindow';
+import { packageRecordLockIssues } from './pluginRecordLock';
 import { packageWidgetDataIssues, packageWidgetPeriodIssues } from './pluginWidgetData';
 import { packageMemberVisibilityIssues } from './pluginMemberVisibility';
 import { packageRecordSequenceIssues } from './pluginRecordSequence';
@@ -489,6 +490,7 @@ export const packageIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => [
   ...packageDocumentTemplateIssues(pkg),
   ...packagePortalIssues(pkg),
   ...packageEditWindowIssues(pkg),
+  ...packageRecordLockIssues(pkg),
   ...packageWidgetDataIssues(pkg),
   ...packageWidgetPeriodIssues(pkg),
   ...packageMemberVisibilityIssues(pkg),

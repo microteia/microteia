@@ -16,6 +16,7 @@ import { buildFieldRulePresetCatalog } from './fieldRulePresets';
 import { fieldListedOnCard, fieldShownIn } from './fieldVisibility';
 import type { RecordKeySpec, ScopedRecordKeySpec } from './recordKeys';
 import type { EditWindowSpec } from './editWindow';
+import type { RecordLockSpec } from './recordLock';
 import type { MemberVisibilitySpec } from './memberVisibility';
 import type { QueryOrderBy } from './querySpec';
 import type { RollupSpec } from './rollupSpec';
@@ -89,6 +90,11 @@ export interface SchemaScreen {
    * `ScreenDefinition.editWindow`.
    */
   editWindow?: EditWindowSpec | null;
+  /**
+   * A trava por estado dos registros da coleção, COMO ESTÁ gravada: quem a aplica passa por
+   * `readRecordLock`, que a lê como a regra lê (#124). Ver `ScreenDefinition.lock`.
+   */
+  lock?: RecordLockSpec | null;
   /**
    * A visibilidade por registro, já lida como a regra a lê (`readMemberVisibility`). Ver
    * `ScreenDefinition.memberVisibility`.
@@ -259,7 +265,7 @@ const mergeSchemaScreens = (base: SchemaScreen, next: SchemaScreen, collection: 
 };
 
 /**
- * A janela de edição, os campos de membro e a visibilidade por registro de uma coleção são os do
+ * A janela de edição, a trava por estado, os campos de membro e a visibilidade por registro de uma coleção são os do
  * documento `screenDefinitions/<coleção>` — o único que o `firestore.rules` lê. Quando outra tela
  * descreve a coleção (`dataCollection`), a instalação copia as declarações para esse documento
  * (`ensureTargetCollectionScreen`); ler daqui, e não da dona do merge, é o que impede o backend de
@@ -270,6 +276,7 @@ const withRuleDeclarations = (merged: SchemaScreen, ruleDocument: SchemaScreen |
     ? {
       ...merged,
       editWindow: ruleDocument.editWindow ?? null,
+      lock: ruleDocument.lock ?? null,
       memberWritableFields: ruleDocument.memberWritableFields ?? null,
       memberVisibility: ruleDocument.memberVisibility ?? null,
     }

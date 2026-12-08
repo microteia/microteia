@@ -4,6 +4,7 @@ import type { SchemaContext, SchemaScreen } from '../../domain/schema/pathResolv
 import { createSchemaContext } from '../../domain/schema/pathResolver';
 import type { SchemaLookup } from '../../domain/schema/screenEntity';
 import { readEditWindow } from '../../domain/schema/editWindow';
+import type { RecordLockSpec } from '../../domain/schema/recordLock';
 import { readMemberVisibility } from '../../domain/schema/memberVisibility';
 import { readListOrder } from '../../domain/schema/ui/listOrder';
 import { readScreenRollups } from '../../domain/schema/rollupSpec';
@@ -104,6 +105,8 @@ export class ScreenDefinitionCache implements IScreenDefinitionProvider {
         // do mesmo campo que o formulário usa, senão os dois contariam em contadores diferentes.
         parentFieldKey: typeof data.parentFieldKey === 'string' && data.parentFieldKey ? data.parentFieldKey : null,
         editWindow: readEditWindow(data.editWindow),
+        // Cru: `readRecordLock` o interpreta na gravação, e a declaração malformada TRAVA, como na regra.
+        lock: data.lock === undefined || data.lock === null ? null : (data.lock as RecordLockSpec),
         // Sem ela, o relatório, o agente e o documento entregariam a uma pessoa o registro que a regra
         // esconde dela.
         memberVisibility: readMemberVisibility(data.memberVisibility),

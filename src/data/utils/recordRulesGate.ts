@@ -30,6 +30,8 @@ import {
 import { asPortalDeclaration } from '../../domain/schema/portal';
 import { readScreenRollups } from '../../domain/schema/rollupSpec';
 import type { ResolvedEditWindow } from '../../domain/schema/editWindow';
+import { resolveRecordLock } from '../../domain/schema/recordLock';
+import type { RecordLockSpec, ResolvedRecordLock } from '../../domain/schema/recordLock';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
 import { applyDerivedFields, collectFieldLogicTargets, formatAndValidateRecord, resolveFieldSpec } from '../../domain/schema/recordRules';
 
@@ -179,6 +181,17 @@ export class EditWindowClosedError extends LocalizedError {
   }
 }
 
+/**
+ * A gravação que a trava por estado recusa (#124). A mensagem é a que a tela declara — referência do
+ * catálogo ou texto do escritório, que `useLabel` resolve — ou a do kernel.
+ */
+export class RecordLockedError extends LocalizedError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecordLockedError';
+  }
+}
+
 let schemaScreens: SchemaScreen[] = [];
 let schemaLookups: SchemaLookup[] = [];
 let schemaTagLists: SchemaTagList[] = [];
@@ -248,6 +261,7 @@ export const toSchemaScreens = (
     portal?: unknown;
     origin?: FieldOrigin;
     editWindow?: unknown;
+    lock?: unknown;
     memberWritableFields?: string[] | null;
     memberVisibility?: unknown;
     rollups?: unknown;
@@ -269,6 +283,8 @@ export const toSchemaScreens = (
     tracksPortalViews: asPortalDeclaration(definition.portal)?.trackViews === true,
     origin: definition.origin,
     editWindow: readEditWindow(definition.editWindow),
+    // Cru: `readRecordLock` o interpreta na hora, e a declaração malformada TRAVA, como na regra.
+    lock: (definition.lock ?? null) as RecordLockSpec | null,
     memberWritableFields: definition.memberWritableFields ?? null,
     memberVisibility: readMemberVisibility(definition.memberVisibility),
     // A autoria de relatórios oferece os rollups como fonte, e os lê pela mesma leitura do servidor.
@@ -383,3 +399,6 @@ export const applyRecordRules = <T extends object>(
 
 /** A janela de edição da coleção, como a gravação a vê. `null` = sem prazo. */
 export const editWindowFor = (table: string): ResolvedEditWindow | null => resolveEditWindow(schemaContext, table);
+
+/** A trava por estado da coleção, como a gravação a vê. `null` = sem trava. */
+export const recordLockFor = (table: string): ResolvedRecordLock | null => resolveRecordLock(schemaContext, table);

@@ -346,6 +346,7 @@ const SCREEN_REACH: Record<keyof ScreenModuleTemplate, string | null> = {
   memberWritableFields: null,
   authorCanDelete: null,
   editWindow: 'entity.editWindow — with a warning on every transition a person, a clock or a date fires that writes it',
+  lock: null,
   memberVisibility: null,
   portal: null,
   listActions: null,
@@ -379,6 +380,8 @@ const SCREEN_NOTES: Record<string, string> = {
   memberWritableFields: 'which fields any member may write regardless of permission. It is authorization, and the model '
     + 'expresses authorization only on a transition',
   authorCanDelete: 'whether the author deletes what they created. Also authorization',
+  lock: 'the state in which a record becomes final (a posted invoice) and the automations that write through it. The '
+    + 'model has the states and the transitions, but not yet which state is final nor which transition may leave it',
   memberVisibility: 'which members read EACH record — the ones it names in a member reference, plus whoever '
     + 'supervises. Authorization per record, enforced by the security rules, and a confidentiality decision the model '
     + 'cannot make on behalf of the organization',

@@ -115,6 +115,12 @@ export interface WorkflowContext {
     id: string;
     workflowDefinitionId: string;
     tenantId: string;
+    /**
+     * De que pacote a automação em execução veio, e o `templateId` dela lá — o endereço que não muda de
+     * escritório para escritório. É por ele que a trava por estado (`lock.unlockedBy`, #124) reconhece
+     * as automações que gravam por cima dela. Ausente fora de uma automação, e na do escritório.
+     */
+    source?: { pluginId: string; templateId: string } | null;
   };
   /**
    * Os parâmetros que a automação em execução DECLARA. Num fluxo chamado é contra eles, e não contra o

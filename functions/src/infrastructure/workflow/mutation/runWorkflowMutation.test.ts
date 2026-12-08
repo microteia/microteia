@@ -753,6 +753,126 @@ describe('janela de edição na gravação por automação, agente e portal', ()
   });
 });
 
+describe('trava por estado na gravação por automação, agente, importação e portal (#124)', () => {
+  const faturasScreen: SchemaScreen = {
+    id: 'faturas',
+    titleSingular: 'Fatura',
+    titleFieldKey: 'numero',
+    fields: [
+      { key: 'numero', label: 'Número', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'status', label: 'Status', type: 'text', required: false, order: 1, origin: 'plugin' },
+      { key: 'valor', label: 'Valor', type: 'number', required: false, order: 2, origin: 'plugin' },
+      { key: 'nota', label: 'Nota', type: 'text', required: false, order: 3, origin: 'plugin' },
+    ],
+    lock: {
+      field: 'status',
+      in: ['posted'],
+      fields: ['nota'],
+      delete: true,
+      unlockedBy: ['com.acme.billing/wf-reopen', 'wf-escritorio'],
+      message: '@com.acme.billing/lock.posted',
+    },
+  };
+  const pedidosScreen: SchemaScreen = {
+    id: 'pedidos',
+    titleSingular: 'Pedido',
+    titleFieldKey: 'numero',
+    fields: [
+      { key: 'numero', label: 'Número', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'status', label: 'Status', type: 'text', required: false, order: 1, origin: 'plugin' },
+    ],
+    lock: { field: 'status', in: ['confirmed'] },
+  };
+  const lockDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({
+    mutationRepository: repo,
+    screenProvider: fakeScreenProvider([faturasScreen, pedidosScreen]),
+  });
+  const running = (workflowDefinitionId: string, source?: { pluginId: string; templateId: string }): WorkflowContext => ({
+    ...context(),
+    execution: { id: 'x1', workflowDefinitionId, tenantId: 't1', ...(source ? { source } : {}) },
+  });
+  const agentContext = (): WorkflowContext => ({ ...context(), execution: { id: 'x1', workflowDefinitionId: '', tenantId: 't1' } });
+  const write = (repo: FakeMutationRepository, data: Record<string, unknown>, ctx: WorkflowContext = context()) =>
+    runWorkflowUpsert({ table: 'faturas', id: 'f1', data } as UpsertSpec, ctx, lockDeps(repo));
+
+  it('recusa alterar o registro travado com a frase da tela, sem gravar nada — automação ou agente', async () => {
+    for (const ctx of [context(), agentContext()]) {
+      const repo = new FakeMutationRepository();
+      repo.seed('faturas', 'f1', { numero: '123', status: 'posted', valor: 10 });
+      expect(await write(repo, { valor: 20 }, ctx)).toEqual({ ok: false, error: '@com.acme.billing/lock.posted' });
+      expect(repo.updateCalls).toHaveLength(0);
+    }
+  });
+
+  it('sem frase declarada, recusa com a do kernel', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('pedidos', 'p1', { numero: '1', status: 'confirmed' });
+    const outcome = await runWorkflowUpsert(
+      { table: 'pedidos', id: 'p1', data: { numero: '2' } } as UpsertSpec, context(), lockDeps(repo));
+    expect(outcome).toEqual({ ok: false, error: '@core.automation/mutation.upsert.record-locked' });
+  });
+
+  it('no registro travado passam os campos liberados e o valor reenviado igual', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('faturas', 'f1', { numero: '123', status: 'posted', valor: 10, nota: '' });
+    expect((await write(repo, { nota: 'pago' })).ok).toBe(true);
+    expect((await write(repo, { valor: 10, nota: 'pago de novo' })).ok).toBe(true);
+  });
+
+  it('fora do estado, altera — inclusive levando o registro PARA ele', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('faturas', 'f1', { numero: '123', status: 'draft', valor: 10 });
+    expect((await write(repo, { valor: 20 })).ok).toBe(true);
+    expect((await write(repo, { status: 'posted' })).ok).toBe(true);
+    expect((await write(repo, { valor: 30 })).ok).toBe(false);
+  });
+
+  it('a automação do pacote em `unlockedBy` grava por cima — inclusive o campo que libera a trava', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('faturas', 'f1', { numero: '123', status: 'posted', valor: 10 });
+    const reopen = running('instalada-42', { pluginId: 'com.acme.billing', templateId: 'wf-reopen' });
+    expect((await write(repo, { status: 'draft', valor: 15 }, reopen)).ok).toBe(true);
+    expect(repo.updateCalls).toHaveLength(1);
+  });
+
+  it('o mesmo templateId de OUTRA extensão não passa; a automação do escritório passa pelo id', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('faturas', 'f1', { numero: '123', status: 'posted', valor: 10 });
+    const impostor = running('outra-7', { pluginId: 'com.other', templateId: 'wf-reopen' });
+    expect((await write(repo, { valor: 15 }, impostor)).ok).toBe(false);
+    expect((await write(repo, { valor: 15 }, running('wf-escritorio'))).ok).toBe(true);
+  });
+
+  it('a alteração que leu o rascunho é recusada se o registro foi lançado antes de ela gravar', async () => {
+    class StaleRead extends FakeMutationRepository {
+      override async getById(tenantId: string, collection: string, id: string) {
+        const current = await super.getById(tenantId, collection, id);
+        return current ? { ...current, status: 'draft' } : current;
+      }
+    }
+    const repo = new StaleRead();
+    repo.seed('faturas', 'f1', { numero: '123', status: 'posted', valor: 10 });
+    expect(await write(repo, { valor: 20 })).toEqual({ ok: false, error: '@com.acme.billing/lock.posted' });
+    expect(repo.updateCalls).toHaveLength(0);
+  });
+
+  it('com `delete: true`, recusa excluir o registro travado ANTES da cascata; a automação da saída exclui', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('faturas', 'f1', { numero: '123', status: 'posted' });
+    const refused = await runWorkflowRemove({ table: 'faturas', id: 'f1' } as RemoveSpec, context(), lockDeps(repo));
+    expect(refused).toEqual({ ok: false, error: '@com.acme.billing/lock.posted' });
+    expect(repo.deleteCalls).toHaveLength(0);
+    const reopen = running('instalada-42', { pluginId: 'com.acme.billing', templateId: 'wf-reopen' });
+    expect((await runWorkflowRemove({ table: 'faturas', id: 'f1' } as RemoveSpec, reopen, lockDeps(repo))).ok).toBe(true);
+  });
+
+  it('sem `delete`, excluir o registro travado segue a permissão', async () => {
+    const repo = new FakeMutationRepository();
+    repo.seed('pedidos', 'p1', { numero: '1', status: 'confirmed' });
+    expect((await runWorkflowRemove({ table: 'pedidos', id: 'p1' } as RemoveSpec, context(), lockDeps(repo))).ok).toBe(true);
+  });
+});
+
 describe('visibilidade por registro na gravação', () => {
   /**
    * O agente grava POR uma pessoa, e com o `reader` dela no contexto: o registro que a regra lhe

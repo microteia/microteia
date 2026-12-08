@@ -25,6 +25,7 @@ import type { RecordDetailViewModel } from '../../components/layout/RecordDetail
 import type { CustomFieldValue, EntityRecord } from '../../../domain/entities';
 import { useTagAdapter } from '../entityScreen/useTagAdapter';
 import { useEditWindow } from '../entityScreen/useEditWindow';
+import { useRecordLock } from '../entityScreen/useRecordLock';
 import { isBoundScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
 import { screenForDisplay, useEntityFormFields, useResolvedFields } from '../useEntityFormFields';
 
@@ -228,14 +229,19 @@ export const useEntityDetailVM = (
   // A janela de edição soma às permissões, nunca as substitui: depois do prazo, nem quem tem
   // `update` grava — e a regra do Firestore recusaria do mesmo jeito.
   const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
-  const isEditLocked = editWindow !== null && !editWindow.isOpen;
+  // A trava por estado (#124) soma do mesmo jeito: no estado travado, nenhum cliente grava — a saída é
+  // a automação que a tela declara, pelo servidor. Etiquetar continua: é classificar, não alterar.
+  const recordLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
+  const isWindowClosed = editWindow !== null && !editWindow.isOpen;
+  const isEditLocked = isWindowClosed || (recordLock?.isLocked ?? false);
   const canSave = can(`${collection}.${detail.isNew ? 'create' : 'update'}`) && !isEditLocked;
   // Etiquetar é gravar `tagIds` no registro: a janela fechada o recusa como recusa qualquer alteração.
-  const canApplyTags = (canUpdateRecords || can(tagPermissionId(collection))) && !isEditLocked;
+  const canApplyTags = (canUpdateRecords || can(tagPermissionId(collection))) && !isWindowClosed;
 
   const canDelete = (canDeleteRecords
     || (!!definition?.authorCanDelete && !!sourceRecord && sourceRecord.createdBy === user?.id))
-    && (editWindow?.canDelete ?? true);
+    && (editWindow?.canDelete ?? true)
+    && (recordLock?.canDelete ?? true);
 
   return {
     definition,
@@ -252,6 +258,8 @@ export const useEntityDetailVM = (
     canApplyTags,
     canDelete,
     editWindow,
+    recordLock,
+    canClone: recordLock?.canClone ?? true,
     isEditLocked,
     screenKey,
     recordId,

@@ -10,6 +10,7 @@ import type { EntityDetailExtraTab, EntityDetailTab } from '../EntityDetailView'
 import { getScreenIcon } from '../../../shared/screenIcons';
 import type { ScreenActions } from '../../../shared/entityScreen/useScreenActions';
 import type { EditWindowState } from '../../../shared/entityScreen/useEditWindow';
+import type { RecordLockState } from '../../../shared/entityScreen/useRecordLock';
 import type { EntityDocumentsController, EntityNotesController, FieldFileUpload } from '../../../shared/entityScreen/types';
 import type { TagStoreAdapter } from '../../ui/TagManager';
 import type { CustomFieldValue, EntityRecord, FieldDefinition, ScreenDefinition } from '../../../../domain/entities';
@@ -42,7 +43,11 @@ export interface RecordDetailViewModel {
   canDelete: boolean;
   /** A janela de edição do registro. `null` = a tela não declara prazo, ou o registro é novo. */
   editWindow: EditWindowState | null;
-  /** O prazo passou: os campos travam e salvar some, com o motivo à vista. */
+  /** A trava por estado do registro (#124). Ausente no VM montado à mão por uma extensão antiga. */
+  recordLock?: RecordLockState | null;
+  /** O cabeçalho oferece Clonar. Ausente = oferece. */
+  canClone?: boolean;
+  /** O prazo passou, ou o registro está travado: os campos travam e salvar some, com o motivo à vista. */
   isEditLocked: boolean;
   /** A COLEÇÃO do registro — o que `<entity>` vira nas expressões dos campos. */
   collection: string;
@@ -122,6 +127,7 @@ export const RecordDetailSurface: React.FC<RecordDetailSurfaceProps> = ({ vm, re
       {vm.editWindow && (
         <InfoBanner variant={vm.isEditLocked ? 'warning' : 'info'} message={vm.editWindow.notice} />
       )}
+      {vm.recordLock?.isLocked && <InfoBanner variant="warning" message={vm.recordLock.notice} />}
       {renderData ? renderData(vm) : (
         <CustomFieldsSection
           entity={vm.collection}
@@ -178,6 +184,7 @@ export const RecordDetailSurface: React.FC<RecordDetailSurfaceProps> = ({ vm, re
       copyLinkDone={vm.copyLinkDone}
       onCopyLink={vm.handleCopyDeepLink}
       onClone={vm.handleClone}
+      showClone={vm.canClone}
       showTagsAction={!vm.isNew && definition.hasTags && vm.canApplyTags}
       onManageTags={vm.openTagManager}
       onSave={() => void vm.handleSave()}

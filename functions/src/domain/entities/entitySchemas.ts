@@ -26,6 +26,7 @@ import type { OptionsFilterSpec } from '../schema/optionsFilter';
 import type { AutoValueSpec } from '../schema/recordSequence';
 import type { PortalDeclaration } from '../schema/portal';
 import type { EditWindowSpec } from '../schema/editWindow';
+import type { RecordLockSpec } from '../schema/recordLock';
 import type { MemberVisibilitySpec } from '../schema/memberVisibility';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
@@ -345,6 +346,18 @@ export interface ScreenDefinition {
    * interpreta passa por `readEditWindow`. Ver `domain/schema/editWindow.ts`.
    */
   editWindow?: EditWindowSpec | null;
+  /**
+   * Trava por ESTADO (#124): enquanto o valor GRAVADO de `field` estiver em `in`, o registro só muda
+   * pelas automações de `unlockedBy` — fora os `fields` que a declaração deixa. Ausente (o normal) =
+   * sem trava. É para o registro que vira final por um gesto: a fatura lançada, o pedido confirmado.
+   *
+   * Vale nas três pontas da `editWindow`: o formulário mostra somente leitura, os caminhos de gravação
+   * recusam, e o `firestore.rules` recusa quem grava direto no banco.
+   *
+   * Guardado COMO ESTÁ gravado, pelo motivo de `editWindow`; quem a interpreta passa por
+   * `readRecordLock`. Ver `domain/schema/recordLock.ts`.
+   */
+  lock?: RecordLockSpec | null;
   /**
    * Quem, entre os membros que leem a coleção, lê CADA registro. Ausente (o normal) = todos os que
    * têm `<coleção>.read`. Presente, o membro lê só o registro que o nomeia num dos `userFields`

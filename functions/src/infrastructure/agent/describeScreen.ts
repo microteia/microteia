@@ -1,4 +1,5 @@
 import { resolveEditWindow } from '../../domain/schema/editWindow';
+import { resolveRecordLock } from '../../domain/schema/recordLock';
 import { isSequenceField } from '../../domain/schema/recordSequence';
 import { seededDefaultOf } from '../../domain/schema/recordRules';
 import { governingVisibility, readerSeesAll, resolveMemberVisibility, visibilityLookupOf, visibilityRootOf } from '../../domain/schema/memberVisibility';
@@ -71,6 +72,13 @@ export interface AgentScreenDescription {
    * corrigir um registro congelado cria outro que o corrige, como se faz com um lançamento.
    */
   editWindow?: { minutes: number; delete: boolean };
+  /**
+   * A trava por estado (#124): enquanto o valor gravado de `field` está em `in`, `update_record` só
+   * altera os campos de `writableFields` — e, com `delete`, `delete_record` é recusado. Quem tira o
+   * registro do estado são as automações da tela (`unlockedBy`), nunca o agente: para estornar ou
+   * reabrir, rode a automação ou a ação que a tela oferece. Levar o registro PARA o estado é permitido.
+   */
+  lock?: { field: string; in: (string | number | boolean)[]; writableFields: string[]; delete: boolean; unlockedBy: string[] };
   /**
    * A tela restringe cada registro a quem ele nomeia (`memberVisibility`). `seesAll` diz se ESTE acesso
    * lê todos; sem ele, `search_records`, `get_record` e `run_report` só alcançam os registros em que o
@@ -233,6 +241,7 @@ export const describeScreen = (
 
   const screen = ctx.screens.get(collection);
   const editWindow = resolveEditWindow(ctx, collection);
+  const recordLock = resolveRecordLock(ctx, collection);
   const visibility = resolveMemberVisibility(ctx, collection);
   return {
     collection,
@@ -246,6 +255,17 @@ export const describeScreen = (
       primary: key.kind === 'primary',
     })),
     ...(editWindow ? { editWindow: { minutes: editWindow.spec.minutes, delete: editWindow.spec.delete === true } } : {}),
+    ...(recordLock
+      ? {
+        lock: {
+          field: recordLock.lock.spec.field,
+          in: [...recordLock.lock.spec.in],
+          writableFields: [...(recordLock.lock.spec.fields ?? [])],
+          delete: recordLock.lock.spec.delete === true,
+          unlockedBy: [...(recordLock.lock.spec.unlockedBy ?? [])],
+        },
+      }
+      : {}),
     ...(visibility
       ? {
         memberVisibility: {

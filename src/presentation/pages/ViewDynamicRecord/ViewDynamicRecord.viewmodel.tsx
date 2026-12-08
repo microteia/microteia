@@ -41,7 +41,9 @@ import type { TagStoreAdapter } from '../../components/ui/TagManager';
 import type { EntityDetailExtraTab, EntityDetailTab } from '../../components/layout/EntityDetailView';
 import { useTagAdapter } from '../../shared/entityScreen/useTagAdapter';
 import { useEditWindow } from '../../shared/entityScreen/useEditWindow';
+import { useRecordLock } from '../../shared/entityScreen/useRecordLock';
 import type { EditWindowState } from '../../shared/entityScreen/useEditWindow';
+import type { RecordLockState } from '../../shared/entityScreen/useRecordLock';
 import { hiddenParentFieldKey, isBoundScreen, isOwnedByParentScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
 import { parentLinkValue } from '../../../domain/services/parentLock';
 import { autoValueFields, generateAutoValue } from '../../../domain/services/autoValue';
@@ -80,12 +82,16 @@ export interface ViewDynamicRecordViewModel {
   canDelete: boolean;
   /** A janela de edição do registro. `null` = a tela não declara prazo, ou o registro é novo. */
   editWindow: EditWindowState | null;
+  /** A trava por estado do registro (#124). `null` = a tela não declara trava, ou o registro é novo. */
+  recordLock: RecordLockState | null;
+  /** O cabeçalho oferece Clonar — só some no registro travado de uma tela com `lock.clone: false`. */
+  canClone: boolean;
   /**
    * O registro aberto pertence a outro container que não o de trabalho (#74): o aviso e a troca. As
    * referências seguem o container de trabalho, e a integridade de mesma raiz recusa misturar.
    */
   otherContainer: { message: string; switchLabel: string; onSwitch: () => void } | null;
-  /** O prazo passou: os campos travam e salvar some, com o motivo à vista. */
+  /** O prazo passou, ou o registro está travado: os campos travam e salvar some, com o motivo à vista. */
   isEditLocked: boolean;
   screenKey: string;
   recordId: string | null;
@@ -393,7 +399,11 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   // A janela de edição soma às permissões, nunca as substitui: depois do prazo, nem quem tem
   // `update` grava — e a regra do Firestore recusaria do mesmo jeito.
   const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
-  const isEditLocked = editWindow !== null && !editWindow.isOpen;
+  // A trava por estado (#124) soma do mesmo jeito: no estado travado, nenhum cliente grava — a saída é
+  // a automação que a tela declara, pelo servidor. Etiquetar continua: é classificar, não alterar.
+  const recordLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
+  const isWindowClosed = editWindow !== null && !editWindow.isOpen;
+  const isEditLocked = isWindowClosed || (recordLock?.isLocked ?? false);
 
   const recordRoot = (sourceRecord as Record<string, unknown> | null | undefined)?.[VISIBILITY_ROOT_FIELD];
   const otherContainer = useMemo(() => {
@@ -410,11 +420,12 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   }, [detail.isNew, workingContainer, containerCollection, visibilityRoot, recordRoot, getDefinition, recordsByCollection, t, selectContainer]);
   const canSave = can(`${collection}.${detail.isNew ? 'create' : 'update'}`) && !isEditLocked;
   // Etiquetar é gravar `tagIds` no registro: a janela fechada o recusa como recusa qualquer alteração.
-  const canApplyTags = (canUpdateRecords || can(tagPermissionId(collection))) && !isEditLocked;
+  const canApplyTags = (canUpdateRecords || can(tagPermissionId(collection))) && !isWindowClosed;
 
   const canDelete = (canDeleteRecords
     || (!!definition?.authorCanDelete && !!sourceRecord && sourceRecord.createdBy === user?.id))
-    && (editWindow?.canDelete ?? true);
+    && (editWindow?.canDelete ?? true)
+    && (recordLock?.canDelete ?? true);
 
   return {
     definition,
@@ -432,6 +443,8 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     canApplyTags,
     canDelete,
     editWindow,
+    recordLock,
+    canClone: recordLock?.canClone ?? true,
     otherContainer,
     isEditLocked,
     screenKey,
