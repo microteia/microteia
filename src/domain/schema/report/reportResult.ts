@@ -14,8 +14,13 @@
 export interface ReportGroupKey {
   dimension: string;
   key: string;
-  /** Rótulo bruto quando o backend o conhece (o balde de data). Ausente = o front resolve. */
+  /** Rótulo bruto quando o backend o conhece (o balde de data, o título do nó da árvore). Ausente = o front resolve. */
   label?: string;
+  /**
+   * Na árvore (#127): só os registros que apontam para ESTE nó, e não para um abaixo dele. É a linha "direto"
+   * de um nó que também tem filhos — sem ela, os filhos não fechariam com o nó, e nada diria por quê.
+   */
+  direct?: boolean;
 }
 
 export interface ReportRow {

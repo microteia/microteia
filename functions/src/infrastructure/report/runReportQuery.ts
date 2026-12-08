@@ -37,12 +37,14 @@ import {
 import { mergeRollupRootGroups, ROLLUP_ROOT_KEY, rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
 import { governingVisibility, readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
-import type { RecordReader } from '../../domain/schema/memberVisibility';
+import type { MemberVisibilityLookup, RecordReader } from '../../domain/schema/memberVisibility';
 import { rootChunks, visibleRootIds } from '../workflow/query/readerScope';
 import type { VisibleRoots } from '../workflow/query/readerScope';
 import { rollupSignatureHash } from '../../domain/services/rollupLedger';
 import { aggregateReportRows, drillReportRows } from '../../domain/schema/report/aggregateRows';
 import type { ReportDrillResult, ReportDrillTarget } from '../../domain/schema/report/aggregateRows';
+import { buildReportTree, REPORT_TREE_MAX_NODES, reportTreeDimension, reportTreeSource } from '../../domain/schema/report/reportTree';
+import type { ReportTree } from '../../domain/schema/report/reportTree';
 import { filterReportRows, filterRowsByExpression } from '../../domain/schema/report/reportRowFilter';
 import { materializeReportDimensions } from '../../domain/schema/report/reportComputedDimension';
 import type { ReportResult } from '../../domain/schema/report/reportResult';
@@ -523,10 +525,14 @@ export const runReportQuery = async ({
     return { ok: false, error: '@core.reports/drill.disabled', issues };
   }
 
+  const trees = await readReportTrees(spec, schema, lookup, reader, tenantId, deps);
+  if (!trees.ok) return { ok: false, error: trees.error, errorParams: trees.errorParams, issues };
+
   const aggregated = aggregateReportRows({
     spec,
     rows: filtered.rows,
     measureFilters,
+    trees: trees.trees,
     scanned: outcome.value.scanned,
     complete: outcome.value.complete && relatedComplete,
     limits: {
@@ -548,6 +554,7 @@ export const runReportQuery = async ({
             rows: filtered.rows,
             target: drill,
             measureFilters,
+            trees: trees.trees,
             maxRecords: REPORT_MAX_RECORDS,
           }),
         }
@@ -556,6 +563,48 @@ export const runReportQuery = async ({
       ? { ...aggregated, series: reportSeriesInfo(snapshots) }
       : await withTotalsFromDatabase(aggregated, spec, schema, outcome.value, tenantId, deps),
   };
+};
+
+/** O id que uma referência grava: o texto, ou o objeto com `id`. */
+const referenceId = (value: unknown): string | null => {
+  if (typeof value === 'string' && value !== '') return value;
+  if (value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string') return (value as { id: string }).id;
+  return null;
+};
+
+/**
+ * A árvore da dimensão (#127), lida INTEIRA a cada execução: só o pai e o título de cada nó, até o teto. É o
+ * que faz mover um nó valer na próxima execução sem regravar registro nenhum.
+ *
+ * O leitor que não vê a tela dos nós inteira é RECUSADO: um ancestral escondido cortaria a cadeia, e a
+ * subárvore dele somaria no nó de cima com o rótulo de outro.
+ */
+const readReportTrees = async (
+  spec: ReportSpec,
+  schema: SchemaContext,
+  lookup: MemberVisibilityLookup,
+  reader: RecordReader | null | undefined,
+  tenantId: string,
+  deps: WorkflowQueryDeps,
+): Promise<{ ok: true; trees: Record<string, ReportTree> } | { ok: false; error: string; errorParams: Record<string, string> }> => {
+  const dimension = reportTreeDimension(spec);
+  const root = dimension ? resolveQueryTable(spec.dataset.table, schema)?.root : undefined;
+  const source = dimension && root ? reportTreeSource(schema, root, dimension) : null;
+  if (!dimension || !source) return { ok: true, trees: {} };
+  if (!readerSeesWholeCollection(lookup, source.collection, reader)) {
+    return { ok: false, error: '@core.reports/tree.restricted', errorParams: { collection: source.collection } };
+  }
+  const fields = [source.parentField, ...(source.titleField ? [source.titleField] : [])];
+  const rows = await deps.queryRepository.queryByEquality(tenantId, source.collection, [], REPORT_TREE_MAX_NODES + 1, undefined, fields);
+  if (rows.length > REPORT_TREE_MAX_NODES) {
+    return { ok: false, error: '@core.reports/tree.too-large', errorParams: { key: dimension.key, max: String(REPORT_TREE_MAX_NODES) } };
+  }
+  const built = buildReportTree(rows.map((row) => {
+    const title = source.titleField ? row.data[source.titleField] : undefined;
+    return { id: row.id, parent: referenceId(row.data[source.parentField]), title: typeof title === 'string' ? title : '' };
+  }));
+  if (!built.ok) return { ok: false, error: '@core.reports/tree.cycle', errorParams: { key: dimension.key, node: built.cycle } };
+  return { ok: true, trees: { [dimension.key]: built.tree } };
 };
 
 /**

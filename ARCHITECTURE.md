@@ -13074,6 +13074,31 @@ grupos dele.
 
 Kernel `2.167.0` (`REPORT_MEASURE_PROMPT_SINCE_KERNEL`).
 
+### A dimensão que se abre em árvore (`tree`, #127)
+
+Plano de contas, árvore de categorias, organograma: o registro aponta para UMA folha, e o relatório precisa do
+total de cada ramo. Agrupar pela referência dava uma linha por folha; o total do "Ativo" não existia.
+
+`ReportDimension.tree = { parentField, showEmpty? }` diz que a referência aponta para uma tela que aponta para
+si mesma pelo `parentField`. `reportTree.ts` valida e monta a árvore; `walkTree` (em `aggregateRows.ts`)
+emite os nós.
+
+| Decisão | Por quê |
+|---|---|
+| Só no ÚLTIMO nível de um `summary`, sobre a referência crua | numa matriz, cada nó seria uma coluna de profundidades misturadas; um nível abaixo teria de se repetir sob cada ancestral. Faixa, corte de data, expressão e Top N agrupariam outra coisa que não o nó |
+| Cada nó soma as linhas da SUBÁRVORE, nunca a soma dos filhos | média, máximo e contagem distinta continuam certos; o total geral, somado sobre as linhas, nunca conta duas vezes |
+| Linha "direto" sob o nó interno que tem registro próprio | sem ela os filhos não fecham com o pai. O rótulo é a referência `@core.reports/tree.direct` — o servidor não fala idioma |
+| Nó apagado ou sem nó vira raiz, com a chave dele | some-lo tiraria da tabela o que o total geral conta |
+| Árvore lida INTEIRA a cada execução, só pai e título, teto `REPORT_TREE_MAX_NODES` (2000) | mover um nó vale na próxima execução sem regravar registro. Acima do teto, ciclo, ou leitor que vê só parte da tela dos nós: RECUSA. Uma árvore cortada, ou com um ancestral escondido, poria o ramo sob o pai errado — um número com o rótulo de outro |
+| Permissão: leitura da tela dos nós + o `read-all` dela quando restringe por pessoa | entra em `reportAccessPermissions`, que é o que a callable, o aval e o agente cobram |
+| Token `dimension.tree`, AVISO | o kernel anterior agrupa pela folha: cada número continua certo, falta só a soma dos ramos |
+| O detalhe do nó traz a subárvore; o do "direto", só os registros do nó | `ReportGroupKey.direct` distingue os dois no caminho do clique |
+
+O rollup agrupado pela referência abre a árvore do mesmo jeito: a chave do grupo herda a definição do campo,
+e `reportTreeContext` resolve o caminho na tabela sintética.
+
+Kernel `2.168.0` (`REPORT_TREE_SINCE_KERNEL`).
+
 ### A DATA atravessa a rede como texto, e a autoria edita o que gravou
 
 Um campo de data é gravado como Timestamp (é o `formatAndValidateRecord` que converte), e a leitura

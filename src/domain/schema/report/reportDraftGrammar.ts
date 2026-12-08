@@ -47,6 +47,8 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
     'Top N: on a dimension, "sort": { "by": "<measure key>", "dir": "desc" } with "limit": <n>.',
   'dimension.others':
     'With "limit", "others": true keeps the rest as one "Others" group, so the rows still add up to the total.',
+  'dimension.tree':
+    'A reference to a screen that points to ITSELF (a chart of accounts, a category tree) can open as a tree: "tree": { "parentField": "<the reference field, on that screen, to the parent node>" }, optionally "showEmpty": true. Each node row totals everything under it, and a node with records of its own gets a "direct" row. Only on the LAST level of a "summary" groupBy, on the plain reference path — no buckets, granularity, expression, limit or others.',
   'measure.aggregate':
     `A measure: { "key", "label", "op": ${list(NUMERIC_AGGREGATION_OPS)}, "path": "<numeric field>" } — "count" takes no path.`,
   'measure.distinct':

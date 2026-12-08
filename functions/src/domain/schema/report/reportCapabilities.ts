@@ -35,6 +35,7 @@ export const REPORT_CAPABILITIES: readonly string[] = [
   'dimension.granularity',
   'dimension.others',
   'dimension.sort.measure',
+  'dimension.tree',
   'export.csv',
   'export.filename',
   'export.pdf',
@@ -114,6 +115,9 @@ export const deriveReportRequires = (spec: ReportSpec): string[] => {
       required.add(measureKeys.has(by) ? 'dimension.sort.measure' : 'dimension.sort.by');
     }
     if (dimension.others === true) required.add('dimension.others');
+    // A árvore só AVISA: o kernel que não a conhece agrupa pela folha, e cada número segue certo — falta só
+    // a soma de cada ramo.
+    if (typeof dimension.tree === 'object' && dimension.tree !== null) required.add('dimension.tree');
   }
 
   for (const measure of spec.dataset.measures ?? []) {

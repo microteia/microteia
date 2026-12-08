@@ -38,7 +38,8 @@ import {
   isAggregateMeasure,
   reportDrillEnabled,
 } from '../../../domain/schema/report/reportSpec';
-import { QUERY_OPERATORS } from '../../../domain/schema/querySpec';
+import { QUERY_OPERATORS, resolveQueryTable } from '../../../domain/schema/querySpec';
+import { reportTreeParentFields } from '../../../domain/schema/report/reportTree';
 import type { QueryOperator, QueryPredicate } from '../../../domain/schema/querySpec';
 import type {
   ReportBucket,
@@ -124,6 +125,14 @@ export interface ReportDesignDimension {
   expression: string;
   /** Os limites das faixas, como a pessoa os digita (`30, 60, 90`); vazio = sem faixas. */
   bandLimits: string;
+  /**
+   * Os campos pelos quais o agrupamento pode se abrir em árvore (#127): as referências da tela apontada a
+   * ela mesma. Vazio = o campo não aponta para uma tela assim, e a escolha nem aparece.
+   */
+  treeOptions: { value: string; label: string }[];
+  /** O campo-pai escolhido; vazio = agrupa pelo registro, sem árvore. */
+  treeParent: string;
+  treeShowEmpty: boolean;
 }
 
 /** Uma medida como a TELA a mostra: o que ela é e como é exibida. */
@@ -415,6 +424,8 @@ export interface ReportDesignViewModel {
   setDimensionSort: (key: string, value: string) => void;
   setDimensionLimit: (key: string, limit: string) => void;
   setDimensionBands: (key: string, limits: string) => void;
+  setDimensionTree: (key: string, parentField: string) => void;
+  setDimensionTreeShowEmpty: (key: string, showEmpty: boolean) => void;
   computedDimensionName: string;
   setComputedDimensionName: (value: string) => void;
   computedDimensionExpression: string;
@@ -654,6 +665,9 @@ export interface ReportDesignViewModel {
     computedDimensionPlaceholder: string;
     bands: string;
     bandsPlaceholder: string;
+    tree: string;
+    treeNone: string;
+    treeShowEmpty: string;
     others: string;
     grandTotal: string;
     drill: string;
@@ -1193,6 +1207,25 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     [patchDimension],
   );
 
+  /**
+   * A árvore agrupa pelo PRÓPRIO nó: escolher o pai tira o limite, o "Outros", as faixas e o corte de data,
+   * que agrupariam outra coisa — e que a validação recusaria ao lado dela.
+   */
+  const setDimensionTree = useCallback((key: string, parentField: string) => patchDimension(key, (one) => {
+    const next = { ...one };
+    delete next.tree;
+    if (parentField === '') return next;
+    delete next.limit;
+    delete next.others;
+    delete next.buckets;
+    delete next.granularity;
+    return { ...next, tree: { parentField, ...(one.tree?.showEmpty ? { showEmpty: true } : {}) } };
+  }), [patchDimension]);
+
+  const setDimensionTreeShowEmpty = useCallback((key: string, showEmpty: boolean) => patchDimension(key, (one) => (
+    one.tree ? { ...one, tree: { parentField: one.tree.parentField, ...(showEmpty ? { showEmpty: true } : {}) } } : one
+  )), [patchDimension]);
+
   const setDimensionBands = useCallback((key: string, text: string) => patchDimension(key, (one) => {
     const next = { ...one };
     delete next.buckets;
@@ -1526,6 +1559,7 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
    * O `isDate` sai do CAMPO, e não de já haver corte escolhido — é o que devolve o caminho de volta
    * a quem escolheu "Valor exato" e viu o seletor desaparecer.
    */
+  const treeRoot = useMemo(() => resolveQueryTable(draft.table, designSchema)?.root ?? null, [draft.table, designSchema]);
   const designDimensions = useMemo<ReportDesignDimension[]>(
     () => draft.dimensions.map((dimension, index) => ({
       key: dimension.key,
@@ -1541,8 +1575,12 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
       others: dimension.others === true,
       expression: dimension.expression ?? '',
       bandLimits: limitsOfBuckets(dimension.buckets),
+      treeOptions: (treeRoot && !dimension.expression ? reportTreeParentFields(designSchema, treeRoot, dimension.path)?.fields ?? [] : [])
+        .map((field) => ({ value: field.key, label: label(field.label) })),
+      treeParent: dimension.tree?.parentField ?? '',
+      treeShowEmpty: dimension.tree?.showEmpty === true,
     })),
-    [draft, pathOptions],
+    [draft, pathOptions, treeRoot, designSchema, label],
   );
 
   const designMeasures = useMemo<ReportDesignMeasure[]>(
@@ -1907,6 +1945,8 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
     dimensions: designDimensions,
     addDimension,
     setDimensionBands,
+    setDimensionTree,
+    setDimensionTreeShowEmpty,
     computedDimensionName,
     setComputedDimensionName,
     computedDimensionExpression,
@@ -2185,6 +2225,9 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
       computedDimensionPlaceholder: t('design.dimension.computed.placeholder'),
       bands: t('design.dimension.bands'),
       bandsPlaceholder: t('design.dimension.bands.placeholder'),
+      tree: t('design.dimension.tree'),
+      treeNone: t('design.dimension.tree.none'),
+      treeShowEmpty: t('design.dimension.tree.show-empty'),
       others: t('design.others'),
       grandTotal: t('design.grand-total'),
       drill: t('design.drill'),

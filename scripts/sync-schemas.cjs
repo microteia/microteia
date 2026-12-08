@@ -182,6 +182,7 @@ const SHARED_FILES = [
   'domain/schema/report/reportPeriod.ts',
   'domain/schema/report/reportPromptContainer.ts',
   'domain/schema/report/reportPromptOperand.ts',
+  'domain/schema/report/reportTree.ts',
   'domain/schema/report/reportHighlight.ts',
   'domain/schema/report/reportStep.ts',
   'domain/schema/report/reportDraftGrammar.ts',

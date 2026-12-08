@@ -21,6 +21,7 @@ import { isSingleSeriesChartKind, reportChartSplit } from './reportChartSplit';
 import { isDeclarableReportPeriod, REPORT_PROMPT_PERIOD_CONTROL } from './reportPeriod';
 import { promptAnsweredByContainer, promptFromContainer, schemaContainerCollection } from './reportPromptContainer';
 import { measurePromptIssues } from './reportPromptOperand';
+import { reportTreeSchemaIssues, reportTreeShapeIssues } from './reportTree';
 import {
   DEFAULT_REPORT_DATASET_KIND,
   isAggregateMeasure,
@@ -497,6 +498,9 @@ export const validateReportSpecShape = (
   // obrigatório, e o limite do período está dito — sem esquema, então o pacote também o cobra.
   issues.push(...measurePromptIssues(spec));
 
+  // A dimensão em árvore (#127) só se abre no último nível de um resumo, sobre a referência crua.
+  issues.push(...reportTreeShapeIssues(spec));
+
   // As colunas e a ordem do detalhe são APARÊNCIA, como o realce: a chave que não é dimensão é
   // ignorada com aviso — o número do relatório é o mesmo com ou sem ela.
   drillColumnsOf(spec).forEach((key, index) => {
@@ -593,6 +597,7 @@ export const validateReportSpec = (
 
   issues.push(...checkQueryPredicates(ctx.schema, root, spec.dataset.where ?? [], 'dataset.where'));
   issues.push(...relatedIssues(spec, ctx.schema));
+  issues.push(...reportTreeSchemaIssues(spec, ctx.schema, root));
 
   // Os caminhos que a EXPRESSÃO lê passam pela mesma porta dos outros: é a lista que a hidratação
   // traz e que o RBAC cobra, então um caminho que o esquema não sabe atravessar tem de aparecer aqui

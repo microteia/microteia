@@ -20,6 +20,8 @@ import { computedMeasureReferences, evaluateComputedMeasure, isComputedMeasure }
 import type { ReportGroupKey, ReportResult, ReportRow, ReportTotals } from './reportResult';
 import { isAggregateMeasure, REPORT_OTHERS_KEY, reportGranularityOf } from './reportSpec';
 import type { ReportDimension, ReportGroupLevel, ReportMeasure, ReportSpec } from './reportSpec';
+import { REPORT_TREE_DIRECT_LABEL, isTreeDimension, reportSubtree } from './reportTree';
+import type { ReportTree } from './reportTree';
 
 export interface ReportAggregateLimits {
   /** Teto de LINHAS devolvidas — grupos, não registros varridos. */
@@ -52,6 +54,8 @@ export interface AggregateReportInput {
   complete?: boolean;
   limits?: Partial<ReportAggregateLimits>;
   now?: Date;
+  /** As árvores lidas pelo servidor, por chave de dimensão (#127). Sem a da dimensão, ela agrupa pela folha. */
+  trees?: Record<string, ReportTree>;
 }
 
 /** O separador das chaves compostas: fora do alcance de qualquer valor digitado. */
@@ -350,6 +354,126 @@ const totalsOf = (
   count: rows.length,
 });
 
+interface TreeWalkInput {
+  /** O grupo dos níveis de cima: os filhos dele são as FOLHAS da árvore — a chave que cada linha guarda. */
+  parent: GroupNode;
+  depth: number;
+  dimension: ReportDimension;
+  tree: ReportTree;
+  ctx: LevelContext;
+  values: string[];
+  showEmpty: boolean;
+  room: () => number;
+  emit: (row: ReportRow) => void;
+}
+
+/**
+ * O nível que se abre em ÁRVORE (#127): cada nó com o título dele e a soma de tudo abaixo, em ordem de árvore,
+ * o recuo dizendo a profundidade.
+ *
+ * Cada linha está numa folha só, e cada nó soma as linhas da SUBÁRVORE dele — nunca a soma das somas dos
+ * filhos. É o que mantém o total certo com uma medida que não é soma, e o total geral, somado sobre as linhas,
+ * nunca conta duas vezes.
+ *
+ * A linha que aponta para um nó que tem filhos aparece numa linha "direto" logo abaixo dele: sem ela, os filhos
+ * não fechariam com o pai. A que aponta para um nó que a árvore não tem (apagado) ou para nenhum sobe como raiz,
+ * com a chave dela — some-la seria tirar da conta o que o total geral conta.
+ */
+const walkTree = (input: TreeWalkInput): { truncated: boolean } => {
+  const { parent, depth, dimension, tree, ctx } = input;
+  const leafRows = new Map<string, Record<string, unknown>[]>();
+  for (const child of parent.children.values()) {
+    const key = child.keys[child.keys.length - 1]?.key;
+    if (key !== undefined) leafRows.set(key, child.rows);
+  }
+
+  const rowsUnder = new Map<string, Record<string, unknown>[]>();
+  const under = (id: string): Record<string, unknown>[] => {
+    const cached = rowsUnder.get(id);
+    if (cached) return cached;
+    const found = [...reportSubtree(tree, id)].flatMap((member) => leafRows.get(member) ?? []);
+    rowsUnder.set(id, found);
+    return found;
+  };
+
+  const direction = dimension.sort?.dir === 'desc' ? -1 : 1;
+  const by = dimension.sort?.by;
+  const byMeasure = by !== undefined && ctx.measures.some((measure) => measure.key === by) ? by : undefined;
+  const titleOf = (id: string): string => tree.nodes.get(id)?.title ?? id;
+  const ordered = (ids: readonly string[]): string[] => {
+    const shown = ids.filter((id) => input.showEmpty || under(id).length > 0);
+    if (!byMeasure) {
+      return shown.sort((left, right) => titleOf(left).localeCompare(titleOf(right)) * direction || left.localeCompare(right));
+    }
+    const score = new Map(shown.map((id) => [id, valuesOf(ctx.measures, [byMeasure], under(id), ctx.filters)[byMeasure] ?? null] as const));
+    return shown.sort((left, right) => {
+      const a = score.get(left) ?? null;
+      const b = score.get(right) ?? null;
+      if (a === null && b === null) return titleOf(left).localeCompare(titleOf(right));
+      if (a === null) return 1;
+      if (b === null) return -1;
+      return (a - b) * direction || titleOf(left).localeCompare(titleOf(right));
+    });
+  };
+
+  let truncated = false;
+  const emit = (row: ReportRow): boolean => {
+    if (input.room() <= 0) {
+      truncated = true;
+      return false;
+    }
+    input.emit(row);
+    return true;
+  };
+  const keyOf = (id: string, direct = false): ReportGroupKey => ({
+    dimension: dimension.key,
+    key: id,
+    label: direct ? REPORT_TREE_DIRECT_LABEL : titleOf(id),
+    ...(direct ? { direct: true } : {}),
+  });
+
+  const visit = (id: string, nodeDepth: number): boolean => {
+    const children = ordered(tree.children.get(id) ?? []);
+    const own = leafRows.get(id) ?? [];
+    const level = depth + nodeDepth;
+    const inner = children.length > 0;
+    if (!emit({
+      keys: [...parent.keys, keyOf(id)],
+      values: valuesOf(ctx.measures, input.values, under(id), ctx.filters),
+      count: under(id).length,
+      level,
+      ...(inner ? { subtotal: true } : {}),
+    })) return false;
+    if (inner && own.length > 0 && !emit({
+      keys: [...parent.keys, keyOf(id, true)],
+      values: valuesOf(ctx.measures, input.values, own, ctx.filters),
+      count: own.length,
+      level: level + 1,
+    })) return false;
+    for (const child of children) {
+      if (!visit(child, nodeDepth + 1)) return false;
+    }
+    return true;
+  };
+
+  // Raízes: as da árvore, e as chaves que a árvore não conhece — o nó apagado, ou o registro sem nó.
+  const strays = [...parent.children.values()]
+    .filter((child) => !tree.nodes.has(child.keys[child.keys.length - 1]?.key ?? ''))
+    .sort((left, right) => (left.keys[left.keys.length - 1]?.key ?? '').localeCompare(right.keys[right.keys.length - 1]?.key ?? ''));
+  for (const root of ordered(tree.children.get(null) ?? [])) {
+    if (!visit(root, 0)) return { truncated: true };
+  }
+  for (const stray of strays) {
+    if (!emit({
+      keys: stray.keys,
+      values: valuesOf(ctx.measures, input.values, stray.rows, ctx.filters),
+      count: stray.rows.length,
+      level: depth,
+    })) return { truncated: true };
+  }
+  return { truncated };
+};
+
 /**
  * Agrega as linhas varridas no resultado que a tela, o CSV e a impressão consomem.
  *
@@ -453,8 +577,20 @@ export const aggregateReportRows = (input: AggregateReportInput): ReportResult =
     const emitted: ReportRow[] = [];
     let truncated = false;
     const ctx = contextOf(levels);
+    const lastDimension = dimensions.get(levels[levels.length - 1]?.dimension ?? '');
+    const nodeTree = isTreeDimension(lastDimension) ? input.trees?.[lastDimension.key] : undefined;
 
     const walk = (node: GroupNode, depth: number): void => {
+      if (nodeTree && lastDimension && depth === levels.length - 1) {
+        const outcome = walkTree({
+          parent: node, depth, dimension: lastDimension, tree: nodeTree, ctx, values,
+          showEmpty: lastDimension.tree?.showEmpty === true,
+          room: () => limits.maxGroups - emitted.length,
+          emit: (row) => emitted.push(row),
+        });
+        truncated = truncated || outcome.truncated;
+        return;
+      }
       const level = sortedChildren(node, depth, ctx);
       truncated = truncated || level.dropped;
 
@@ -587,6 +723,8 @@ export interface ReportDrillInput {
   target: ReportDrillTarget;
   measureFilters?: Record<string, ResolvedPredicate[]>;
   maxRecords?: number;
+  /** As mesmas árvores da agregação: o nó clicado detalha a subárvore dele (#127). */
+  trees?: Record<string, ReportTree>;
 }
 
 export interface ReportDrillResult {
@@ -609,6 +747,7 @@ const descend = (
   rows: Record<string, unknown>[],
   path: ReportGroupKey[],
   filters: Record<string, ResolvedPredicate[]>,
+  trees: Record<string, ReportTree> = {},
 ): Record<string, unknown>[] => {
   const dimensions = new Map((spec.dataset.dimensions ?? []).map((one) => [one.key, one]));
   const measures = spec.dataset.measures ?? [];
@@ -616,6 +755,16 @@ const descend = (
   const prefix: ReportGroupKey[] = [];
 
   for (const entry of path) {
+    // O nó da árvore detalha a subárvore dele; o "direto", só o que aponta para ele (#127).
+    const dimension = dimensions.get(entry.dimension);
+    const tree = isTreeDimension(dimension) ? trees[dimension.key] : undefined;
+    if (dimension && tree) {
+      const members = entry.direct === true || !tree.nodes.has(entry.key) ? new Set([entry.key]) : reportSubtree(tree, entry.key);
+      current = current.filter((row) => members.has(dimensionKeyOf(row, dimension).key));
+      prefix.push(entry);
+      if (current.length === 0) break;
+      continue;
+    }
     const level: ReportGroupLevel = { dimension: entry.dimension };
     const node = buildTree(current, [level], dimensions, prefix);
     const { shown } = sortedChildren(node, 0, { dimensions, measures, filters, levels: [level] });
@@ -665,7 +814,7 @@ const drillOrder = (spec: ReportSpec): ((left: Record<string, unknown>, right: R
 export const drillReportRows = (input: ReportDrillInput): ReportDrillResult => {
   const filters = input.measureFilters ?? {};
   const maxRecords = input.maxRecords ?? DEFAULT_REPORT_AGGREGATE_LIMITS.maxRecords;
-  const byRows = descend(input.spec, input.rows, input.target.keys, filters);
+  const byRows = descend(input.spec, input.rows, input.target.keys, filters, input.trees);
   const column = input.target.column ?? [];
   const selected = column.length === 0
     ? byRows

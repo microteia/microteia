@@ -238,6 +238,24 @@ export const ReportDesignView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
                           label={vm.labels.others}
                         />
                       )}
+                      {/* A árvore só se oferece quando o campo aponta para uma tela que aponta para si (#127). */}
+                      {dimension.isGroup && vm.shapeKind === 'summary' && dimension.treeOptions.length > 0 && (
+                        <>
+                          <SearchSelect
+                            label={vm.labels.tree}
+                            options={[{ value: '', label: vm.labels.treeNone }, ...dimension.treeOptions]}
+                            value={dimension.treeParent}
+                            onChange={(value) => vm.setDimensionTree(dimension.key, value)}
+                          />
+                          {dimension.treeParent !== '' && (
+                            <Checkbox
+                              checked={dimension.treeShowEmpty}
+                              onChange={(checked) => vm.setDimensionTreeShowEmpty(dimension.key, checked)}
+                              label={vm.labels.treeShowEmpty}
+                            />
+                          )}
+                        </>
+                      )}
                       {/* Faixas valem sobre NÚMERO: num campo de data, o corte é o balde de tempo acima. */}
                       {dimension.isGroup && !dimension.isDate && (
                         <>

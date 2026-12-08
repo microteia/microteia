@@ -168,7 +168,7 @@ const PUBLISHED_TYPES = [
   'DocumentTemplateSpec', 'TemplateIssue', 'TemplateNode',
   'ReportAccess', 'ReportAggregateMeasure', 'ReportChart', 'ReportChartKind',
   'ReportComputedMeasure', 'ReportContributionMetadata', 'ReportDataset', 'ReportDatasetKind',
-  'ReportDefinition', 'ReportDimension', 'ReportDrillDown', 'ReportDrillOrder', 'ReportFieldPresentation', 'ReportGranularity',
+  'ReportDefinition', 'ReportDimension', 'ReportDimensionTree', 'ReportDrillDown', 'ReportDrillOrder', 'ReportFieldPresentation', 'ReportGranularity',
   'ReportGroupKey', 'ReportGroupLevel', 'ReportHighlight', 'ReportHighlightOp', 'ReportHighlightTone',
   'ReportMatrixShape', 'ReportMeasure', 'ReportMeasurePredicate', 'ReportPeriod',
   'ReportModuleTemplate', 'ReportPresentation', 'ReportPrompt', 'ReportPromptBound', 'ReportPromptOperand',

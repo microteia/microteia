@@ -50,6 +50,7 @@ export type {
   ReportSchedule,
   ReportShape,
   ReportShapeKind,
+  ReportDimensionTree,
   ReportSpec,
   ReportSummaryShape,
   ReportTabularShape,

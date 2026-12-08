@@ -2075,3 +2075,101 @@ describe('runReportQuery — o container de trabalho escolhido na barra do topo 
     });
   });
 });
+
+describe('runReportQuery — a dimensão em árvore (#127)', () => {
+  const contas: SchemaScreen = {
+    id: 'contas',
+    titleSingular: 'Conta',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'mae', label: 'Conta-mãe', type: 'reference', refEntity: 'contas', required: false, order: 1, origin: 'design' },
+      { key: 'dono', label: 'Dono', type: 'reference', refEntity: 'members', required: false, order: 2, origin: 'design' },
+    ],
+  };
+  const partidas: SchemaScreen = {
+    id: 'partidas',
+    titleSingular: 'Partida',
+    titleFieldKey: 'historico',
+    fields: [
+      { key: 'historico', label: 'Histórico', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'conta', label: 'Conta', type: 'reference', refEntity: 'contas', required: false, order: 1, origin: 'design' },
+      { key: 'valor', label: 'Valor', type: 'currency', required: false, order: 2, origin: 'design' },
+    ],
+  };
+  const arvore: ReportSpec = {
+    v: 1,
+    dataset: {
+      table: 'partidas',
+      dimensions: [{ key: 'conta', path: 'conta', tree: { parentField: 'mae' } }],
+      measures: [{ key: 'total', op: 'sum', path: 'valor' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'conta' }], values: ['total'] },
+  };
+
+  /** Cada coleção com as linhas dela: a árvore é lida da tela dos nós, e as partidas da tela do relatório. */
+  class PorColecao extends FakeQueryRepository {
+    reads: { collection: string; fields?: readonly string[] }[] = [];
+    constructor(private readonly byCollection: Record<string, WorkflowQueryRow[]>) {
+      super([]);
+    }
+    override async queryByEquality(
+      _tenantId: string,
+      collection: string,
+      _filters: WorkflowEqualityFilter[],
+      limit: number,
+      _page?: unknown,
+      fields?: readonly string[],
+    ): Promise<WorkflowQueryRow[]> {
+      this.reads.push({ collection, fields });
+      return (this.byCollection[collection] ?? []).slice(0, limit);
+    }
+  }
+
+  const nos: WorkflowQueryRow[] = [
+    { id: '1', data: { nome: 'Ativo', mae: null } },
+    { id: '1.1', data: { nome: 'Circulante', mae: '1' } },
+    { id: '1.1.1', data: { nome: 'Caixa', mae: '1.1' } },
+  ];
+  const lancadas: WorkflowQueryRow[] = [
+    { id: 'p1', data: { conta: '1.1.1', valor: 100 } },
+    { id: 'p2', data: { conta: '1.1', valor: 5 } },
+  ];
+  const depsArvore = (contasRows: WorkflowQueryRow[], screen: SchemaScreen = contas) => {
+    const queryRepository = new PorColecao({ contas: contasRows, partidas: lancadas });
+    return { queryRepository, fetcher: new FakeFetcher(), screenProvider: fakeScreenProvider([screen, partidas]) };
+  };
+
+  it('lê os nós uma vez, só o pai e o título, e soma cada ramo', async () => {
+    const used = depsArvore(nos);
+    const outcome = await runReportQuery({ spec: arvore, context: context(), deps: used });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.rows.map((row) => `${row.level}:${row.keys[0].label}:${row.values.total}`)).toEqual([
+      '0:Ativo:105', '1:Circulante:105', '2:@core.reports/tree.direct:5', '2:Caixa:100',
+    ]);
+    expect(used.queryRepository.reads.filter((read) => read.collection === 'contas')).toEqual([{ collection: 'contas', fields: ['mae', 'nome'] }]);
+  });
+
+  it('recusa o ciclo, dizendo o nó', async () => {
+    const volta = [{ id: '1', data: { nome: 'Ativo', mae: '1.1' } }, { id: '1.1', data: { nome: 'Circulante', mae: '1' } }];
+    const outcome = await runReportQuery({ spec: arvore, context: context(), deps: depsArvore(volta) });
+    expect(outcome).toMatchObject({ ok: false, error: '@core.reports/tree.cycle', errorParams: { key: 'conta' } });
+  });
+
+  it('recusa a árvore acima do teto, em vez de cortá-la', async () => {
+    const muitos = Array.from({ length: 2001 }, (_, index) => ({ id: `n${index}`, data: { nome: `N${index}`, mae: null } }));
+    const outcome = await runReportQuery({ spec: arvore, context: context(), deps: depsArvore(muitos) });
+    expect(outcome).toMatchObject({ ok: false, error: '@core.reports/tree.too-large', errorParams: { max: '2000' } });
+  });
+
+  it('recusa quem vê só parte da tela dos nós', async () => {
+    const restrita = { ...contas, memberVisibility: { userFields: ['dono'] } };
+    const outcome = await runReportQuery({
+      spec: arvore,
+      context: { ...context(), reader: { uid: 'ana', permissions: ['contas.read', 'partidas.read'] } },
+      deps: depsArvore(nos, restrita),
+    });
+    expect(outcome).toMatchObject({ ok: false, error: '@core.reports/tree.restricted', errorParams: { collection: 'contas' } });
+  });
+});

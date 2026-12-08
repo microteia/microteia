@@ -140,6 +140,20 @@ export interface ReportDimension {
    * `REPORT_OTHERS_KEY`, e é ela que a tela traduz.
    */
   others?: boolean;
+  /**
+   * A ÁRVORE (#127): a referência aponta para uma tela que aponta para si mesma (a categoria e a categoria
+   * pai), e o nível mostra cada nó com o título dele e a soma de tudo abaixo — de profundidade variável, sem
+   * declarar um nível por andar. Os nós são lidos a cada execução: mover um nó muda os totais sem regravar
+   * registro nenhum. Só no ÚLTIMO nível de um `summary`.
+   */
+  tree?: ReportDimensionTree;
+}
+
+export interface ReportDimensionTree {
+  /** O campo de referência, NA TELA APONTADA, que aponta para o nó pai na mesma tela. */
+  parentField: string;
+  /** Mostra também o nó sem nada abaixo dele. Ausente = só os nós com linha. */
+  showEmpty?: boolean;
 }
 
 /**

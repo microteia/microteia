@@ -15,6 +15,7 @@ import {
   rollupSchemaContext,
 } from './reportRollup';
 import type { ReportSpec } from './reportSpec';
+import { reportTreePermissions } from './reportTree';
 
 /**
  * O INSTANTÂNEO de um relatório — a foto do resultado, tirada por uma automação, para virar série.
@@ -194,13 +195,19 @@ export const reportSeriesInfo = (snapshots: readonly ReportSnapshot[]): ReportSe
  * de ORIGEM — a foto foi tirada com a visão da automação, e contar o que a origem esconde seria vazar por
  * outra porta. `null` quando a série não tem origem: falha FECHADA, quem chama recusa.
  */
+/** A árvore pede a leitura dos nós e, na tela que restringe por pessoa, a supervisão — somadas às da fonte. */
+const withTree = (own: string[] | null, spec: ReportSpec, ctx: SchemaContext): string[] | null => {
+  const tree = own ? reportTreePermissions(spec, ctx).filter((one) => !own.includes(one)) : [];
+  return own && tree.length > 0 ? [...own, ...tree] : own;
+};
+
 export const reportAccessPermissions = (
   spec: ReportSpec,
   ctx: SchemaContext,
   source: ReportSpec | null | undefined,
 ): string[] | null => {
-  if (isRollupReport(spec)) return rollupReportPermissions(spec, ctx);
-  if (!isSnapshotReport(spec)) return reportRequiredPermissions(spec, ctx);
+  if (isRollupReport(spec)) return withTree(rollupReportPermissions(spec, ctx), spec, ctx);
+  if (!isSnapshotReport(spec)) return withTree(reportRequiredPermissions(spec, ctx), spec, ctx);
   if (!source || isSnapshotReport(source)) return null;
   const own = spec.access?.permission?.trim();
   return [...new Set([...(own ? [own] : []), ...reportRequiredPermissions(source, ctx)])];

@@ -79,6 +79,7 @@ import {
 import { REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL, REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptContainer';
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
+import { REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -5232,6 +5233,35 @@ measures: [
   its groups.
 - Needs kernel ${REPORT_MEASURE_PROMPT_SINCE_KERNEL}. An older one refuses the report by name
   (\`measure.filter.prompt\`, \`dataset.prompt.open-start\`) instead of summing the wrong rows.
+
+#### A grouping that opens as a tree
+
+A grouping on a reference to a screen that points to ITSELF — a chart of accounts, a category tree, an org
+chart — can open as a tree: \`tree: { parentField: '<the reference, on that screen, to the parent node>' }\`.
+
+\`\`\`ts
+dimensions: [{ key: 'account', path: 'account', tree: { parentField: 'parent' } }],
+shape: { kind: 'summary', groupBy: [{ dimension: 'account' }], values: ['total'] },
+\`\`\`
+
+- Each node row carries the node's title and totals EVERYTHING under it, indented by depth. A measure is
+  computed over the rows of the subtree — never as the sum of the children's totals —, so an average or a
+  max stays right, and the grand total never counts a row twice.
+- A record that points to a node with children appears in a "(direct)" row under it, so the children add
+  up to the parent. A record pointing to a node that no longer exists, or to none, stays as a top row.
+- Siblings are ordered by title, or by a measure with \`sort: { by: '<measure>', dir }\`.
+  \`showEmpty: true\` also shows nodes with nothing under them.
+- Only on the LAST level of a \`summary\`, on the plain reference path: no \`buckets\`, \`granularity\`,
+  \`expression\`, \`limit\` or \`others\`, and not as a matrix axis, a list column or the chart split.
+  A level above it repeats the tree under each of its groups. Works the same over a rollup grouped by
+  the reference.
+- The tree is read whole on every run — moving a node counts on the next run, with no record rewritten.
+  More than ${REPORT_TREE_MAX_NODES} nodes, or a node that is its own ancestor, refuses the run instead
+  of putting branches under the wrong parent. Someone who sees only part of the node screen is refused
+  too: a hidden parent would move its branch under another. Opening the report asks for reading the node
+  screen (and its read-all, when it restricts per person).
+- Needs kernel ${REPORT_TREE_SINCE_KERNEL}. An older one groups by the leaf, with a warning
+  (\`dimension.tree\`): every figure stays right, only the branch totals are missing.
 
 ### The question asked of each row
 
