@@ -170,11 +170,18 @@ service cloud.firestore {
         && request.time < member.planDeferredUntil;
     }
 
+    // A LISTA vem antes da sessão, do segundo fator, da suspensão e do plano: é a mesma conta
+    // (`membro ∧ permissão ∧ ¬plano` ∨ `dono ∧ ¬plano`), mas o `can()` que responde NÃO — o mais comum
+    // numa regra com alternativas, como a de alterar registro — deixa de pagar por eles. Era esse custo,
+    // repetido a cada alternativa, que levava a escrita legítima ao teto de 1000 expressões (#125).
     function can(tenantId, permission) {
       return isSystemAdmin()
-        || (!deniedByPlan(tenantId, permission)
-          && ((isTenantMember(tenantId) && memberPermissions(tenantId).hasAny([permission, '*']))
-            || isTenantOwner(tenantId)));
+        || (belongsToTenant(tenantId)
+          && memberPermissions(tenantId).hasAny([permission, '*'])
+          && (!memberPermissions(tenantId).hasAny(['!' + permission]) || planDeferred(memberData(tenantId)))
+          && memberActive(memberData(tenantId))
+          && sessionSatisfiesMfa(memberData(tenantId)))
+        || (isTenantOwner(tenantId) && !deniedByPlan(tenantId, permission));
     }
 
     // ─── Usuários ─────────────────────────────────────────────────────────────
@@ -1585,6 +1592,8 @@ service cloud.firestore {
         // Alterar e excluir pedem também VER o registro: quem não o lê não grava nele às cegas, e a
         // recusa não lhe conta que ele existe. Criar não pede — o registro pode nascer nomeando outra
         // pessoa, e é o encaminhamento que a restrição existe para permitir.
+        // Nas alternativas, a FORMA da escrita (só campos do membro, só etiquetas) é perguntada antes da
+        // permissão: custa quase nada, e poupa um `can()` inteiro a quem não está naquele caso (#125).
         allow update: if isWritableScreen(screenCollection)
           && keepsWriteViaOnUpdate()
           && leavesSearchTermsToServerOnUpdate()
@@ -1592,8 +1601,8 @@ service cloud.firestore {
           && respectsRecordLockOnUpdate(screenCollection)
           && respectsVisibilityRootOnUpdate(screenCollection)
           && (canOnCollection(screenCollection, 'update')
-              || (isMember(tenantId) && touchesOnlyMemberWritableFields(screenCollection))
-              || (canOnCollection(screenCollection, 'tag') && touchesOnlyTags()))
+              || (touchesOnlyMemberWritableFields(screenCollection) && isMember(tenantId))
+              || (touchesOnlyTags() && canOnCollection(screenCollection, 'tag')))
           && seesRecord(screenCollection, resource.data);
         allow delete: if isWritableScreen(screenCollection)
           && respectsEditWindowOnDelete(screenCollection)

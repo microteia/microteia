@@ -1141,7 +1141,7 @@ O papel `SUPPORT` **deixou de existir**.
 | Contribuição de UI | `requiredPermissions?: string[]` em `ui.page`, `ui.nav`, `ui.tab`, `ui.widget`, `ui.record.action` — basta UMA |
 | ViewModel | `const { can } = useAuthorization()` — nunca uma comparação de papel |
 | Extensão | `useCan()` da API curada; o `ExtensionViewer` traz `permissions`, e não papel nenhum |
-| Security Rules | `can(tenantId, permission)`, uma leitura — a mesma que `memberData()` já fazia |
+| Security Rules | `can(tenantId, permission)`, uma leitura — a mesma que `memberData()` já fazia. A lista é olhada ANTES da sessão, do fator e do plano: o `can()` que responde não é o mais comum numa regra com alternativas, e é ele que precisa ser barato (#125) |
 | Callable | `requirePermission(tenantId, uid, permission)`, que DEVOLVE o conjunto para montar o ator |
 | Expressão | `hasPermission("<entity>.delete")` — em campo, ação, condição de passo e Script (`fn.hasPermission`) |
 
@@ -18683,6 +18683,27 @@ linha gravada no mesmo instante em que a fatura é lançada pode passar. A guard
 (`RecordStateGuard`) é sobre o documento que se grava; a do pai exigiria ler o pai dentro da transação
 do filho, e a regra do cliente já fecha a janela para quem grava pelo banco.
 
+### O orçamento de expressões das regras de registro (#125)
+
+O Firestore avalia no máximo **1000 expressões** por requisição e, passado o teto, RECUSA — com a
+mensagem "maximum of 1000 expressions", não com uma condição falsa. A regra de alterar registro soma o
+custo de cada declaração da tela (visibilidade, campos do membro, janela, trava) às alternativas de
+permissão (`update`, campos do membro, `tag`) e à pergunta "vê o registro?", que no supervisor sem nome
+no registro termina em mais um `can()` de `read-all`. Foi assim que o membro que só etiqueta, e depois o
+supervisor, deixaram de gravar sem que regra nenhuma estivesse errada.
+
+- **`rules-tests/rulesBudget.test.ts` é a guarda.** Carrega o `firestore.rules` real com uma FOLGA de
+  ≈150 expressões injetada no início de `create`, `update` e `delete` dos registros, e exige que as
+  telas mais caras declaráveis (visibilidade própria, herdada e filha com trava do pai, todas com campos
+  do membro, janela e trava) aceitem as escritas legítimas de cada perfil. A calibração prova que a folga
+  é contada. Passar sem folga não basta: o caso que passa com 990 quebra na próxima declaração.
+- **`KNOWN_OVER_BUDGET` só encolhe.** O que ainda estoura a folga é cobrado a estourar PELO TETO; a
+  mudança que o resolve reprova até tirá-lo da lista, e nenhum caso fora dela pode passar a estourar.
+- **O `can()` que falha é o caro.** Por isso a lista vem antes da sessão no `can()`, e nas alternativas
+  do `update` a forma da escrita (só campos do membro, só etiquetas) é perguntada antes da permissão.
+  Pôr o ramo de etiqueta à frente do de edição foi medido e descartado: alivia quem só etiqueta e leva o
+  EDITOR que etiqueta ao teto.
+
 ### O limite, dito com todas as letras
 
 - **Anotações** do registro travado não estão sob a trava: comentar não altera o registro.
@@ -18691,7 +18712,8 @@ do filho, e a regra do cliente já fecha a janela para quem grava pelo banco.
 - **O teto de 1000 expressões da regra.** A trava custa algumas dezenas de expressões no caminho de toda
   alteração; para caber, `screenList` passou a ler o documento da tela uma vez só e
   `touchesOnlyMemberWritableFields` a pedir a lista uma vez só. A gravação de quem SÓ etiqueta, numa tela
-  com `memberVisibility` e `memberWritableFields`, já passava do teto antes da trava — defeito à parte.
+  com `memberVisibility` e `memberWritableFields`, já passava do teto antes da trava — é a #125, e o
+  orçamento agora tem guarda própria (ver "O orçamento de expressões das regras de registro").
 
 ### Kernel e pacote
 

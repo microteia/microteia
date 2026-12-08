@@ -221,9 +221,8 @@ const CASES: Record<string, { title: string; write: Write }> = {
  * da lista, e nenhum caso fora dela pode passar a estourar.
  */
 const KNOWN_OVER_BUDGET = new Set([
-  'heavy:tag-named', 'heavy:tag-read-all', 'heavy:update-read-all', 'heavy:member-writable',
-  'inherited:tag-named', 'inherited:tag-read-all', 'inherited:tag-editor', 'inherited:update-named',
-  'inherited:update-read-all', 'inherited:member-writable', 'inherited:delete-read-all',
+  'heavy:tag-named', 'heavy:tag-read-all', 'heavy:update-read-all',
+  'inherited:tag-named', 'inherited:tag-read-all', 'inherited:update-read-all', 'inherited:member-writable',
   'child:tag-named', 'child:tag-read-all', 'child:update-named', 'child:update-read-all',
   'child:member-writable', 'child:delete-read-all',
 ]);

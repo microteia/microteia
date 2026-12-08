@@ -43,6 +43,7 @@ beforeEach(async () => {
   await seed(env, {
     users: {
       ana: {}, bia: {}, caio: {}, chefe: {}, fiscal: {}, estranho: {}, desenhista: {}, sigilo: {}, instalador: {},
+      etiquetadora: {},
       sys: { role: 'SYSTEM' },
     },
     owners: { [TENANT]: 'dono' },
@@ -51,6 +52,7 @@ beforeEach(async () => {
         ana: [...ESCREVE, ...OUTRAS],
         bia: [...ESCREVE, ...OUTRAS],
         caio: LE,
+        etiquetadora: ['respostas.read', 'respostas.tag'],
         chefe: [...LE, 'respostas.read-all', 'quebrada.read', 'quebrada.read-all', 'torta.read', 'torta.read-all'],
         fiscal: ['oficios.read', 'oficios.supervise'],
         estranho: [],
@@ -215,6 +217,17 @@ describe('visibilidade por registro — gravar', () => {
     await assertSucceeds(updateDoc(record('ana', 'respostas/da-ana'), { emissor: 'bia' }));
     await assertFails(getDoc(record('ana', 'respostas/da-ana')));
     await assertSucceeds(getDoc(record('bia', 'respostas/da-ana')));
+  });
+
+  // A tela com `memberWritableFields` E `memberVisibility` levava o caminho de quem só etiqueta ao teto
+  // de 1000 expressões: a recusa vinha do orçamento, não de condição falsa (#125).
+  it('quem só etiqueta etiqueta o registro que lê — e só ele, e só as etiquetas', async () => {
+    await seed(env, { records: { [TENANT]: {
+      'respostas/da-etiquetadora': { emissor: 'etiquetadora', equipe: [], processo: 'p1', lidaPor: [], tagIds: [] },
+    } } });
+    await assertSucceeds(updateDoc(record('etiquetadora', 'respostas/da-etiquetadora'), { tagIds: ['t1'] }));
+    await assertFails(updateDoc(record('etiquetadora', 'respostas/da-etiquetadora'), { processo: 'p9' }));
+    await assertFails(updateDoc(record('etiquetadora', 'respostas/da-bia'), { tagIds: ['t1'] }));
   });
 
   it('os campos de membro não abrem o registro de outra pessoa', async () => {
