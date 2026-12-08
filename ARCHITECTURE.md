@@ -1141,7 +1141,7 @@ O papel `SUPPORT` **deixou de existir**.
 | Contribuição de UI | `requiredPermissions?: string[]` em `ui.page`, `ui.nav`, `ui.tab`, `ui.widget`, `ui.record.action` — basta UMA |
 | ViewModel | `const { can } = useAuthorization()` — nunca uma comparação de papel |
 | Extensão | `useCan()` da API curada; o `ExtensionViewer` traz `permissions`, e não papel nenhum |
-| Security Rules | `can(tenantId, permission)`, uma leitura — a mesma que `memberData()` já fazia. A lista é olhada ANTES da sessão, do fator e do plano: o `can()` que responde não é o mais comum numa regra com alternativas, e é ele que precisa ser barato (#125) |
+| Security Rules | `can(tenantId, permission)`, uma leitura — a mesma que `memberData()` já fazia. A lista é olhada ANTES da sessão, do fator e do plano. A regra que pergunta mais de uma vez lê o membro com `memberOf` e pergunta com `canAs`/`canEitherAs` — ver "O orçamento de expressões das regras de registro" (#125) |
 | Callable | `requirePermission(tenantId, uid, permission)`, que DEVOLVE o conjunto para montar o ator |
 | Expressão | `hasPermission("<entity>.delete")` — em campo, ação, condição de passo e Script (`fn.hasPermission`) |
 
@@ -7437,7 +7437,7 @@ Detalhes que valem registrar:
   quando o pacote não restringia papéis (é assim que uma reinstalação apaga uma restrição anterior),
   então toda gravação em `persons`, `deadlines` e `news` era recusada, enquanto `cases`, `financials`,
   `contracts` e `calendar` — que declaram a lista — gravavam. Por isso as rules leem toda lista de
-  tela por `screenList(name, field)`, que checa `is list` antes de usar, e o teste em
+  tela por `screenList(screen, field)`, que checa `is list` antes de usar, e o teste em
   `scripts/reservedCollections.test.ts` recusa qualquer `.get('writeRoles'…)` direto. O sintoma era
   o pior possível: "Missing or insufficient permissions" ao salvar, idêntico ao de uma coleção sem
   tela declarada, e dependente de qual extensão declarava a permissão.
@@ -18697,11 +18697,27 @@ supervisor, deixaram de gravar sem que regra nenhuma estivesse errada.
   telas mais caras declaráveis (visibilidade própria, herdada e filha com trava do pai, todas com campos
   do membro, janela e trava) aceitem as escritas legítimas de cada perfil. A calibração prova que a folga
   é contada. Passar sem folga não basta: o caso que passa com 990 quebra na próxima declaração.
-- **`KNOWN_OVER_BUDGET` só encolhe.** O que ainda estoura a folga é cobrado a estourar PELO TETO; a
-  mudança que o resolve reprova até tirá-lo da lista, e nenhum caso fora dela pode passar a estourar.
-- **O `can()` que falha é o caro.** Por isso a lista vem antes da sessão no `can()`, e nas alternativas
-  do `update` a forma da escrita (só campos do membro, só etiquetas) é perguntada antes da permissão.
-  Pôr o ramo de etiqueta à frente do de edição foi medido e descartado: alivia quem só etiqueta e leva o
+- **Declaração nova que reprova na guarda pede regra mais barata, não folga menor.**
+- **O que custava, medido na #125 (tela pesada, em expressões):** "vê o registro?" ≈ 125 nomeado e
+  ≈ 330 pela supervisão (um `can()` inteiro a mais); trava ≈ 115; tela gravável ≈ 85 (a lista de
+  reservadas); janela ≈ 75; raiz de visibilidade ≈ 55; carimbos e termos de busca ≈ 50; o resto eram as
+  perguntas de permissão, cada `can()` remontando o caminho do membro quatro vezes. Quem só etiqueta, na
+  tela com visibilidade, campos do membro, janela e trava: acima de 1000 no início, ≈ 935 depois da fase 2,
+  ≈ 770 no meio da fase 3. NÃO
+  pesam: o tamanho da lista de permissões do membro (4 e 304 custam o mesmo), nem o tamanho do documento
+  lido (a tela com 50 campos custa o mesmo).
+- **Ler uma vez, passar adiante.** As três gravações de registro recebem a declaração da tela
+  (`screenOf`), as chaves alteradas (`changed`) e o documento de membro (`memberOf`) como ARGUMENTO —
+  uma regra `allow` não tem `let`, e o argumento é avaliado uma vez só. As funções auxiliares recebem o
+  mapa, nunca o nome: a releitura pelo nome era o grosso do custo. A tela de OUTRA coleção (a do pai, a
+  da raiz) continua lida por `screenData`.
+- **`canAs` pergunta pelo membro antes do SYSTEM**, e `canEitherAs` junta `update` e `tag` na escrita só
+  de etiquetas: o SYSTEM e o dono são perguntados uma vez, não uma por permissão. Nas alternativas do
+  `update`, a forma da escrita (só campos do membro, só etiquetas) é perguntada antes da permissão.
+- **A reservada é recusada antes, na própria regra.** A gravação em `members` também casa com o curinga
+  dos registros; sem `!isReservedCollection` à frente, ela gastaria com ele leituras do teto de 10 da
+  regra dela.
+- **Medido e descartado:** pôr o ramo de etiqueta à frente do de edição alivia quem só etiqueta e leva o
   EDITOR que etiqueta ao teto.
 
 ### O limite, dito com todas as letras
@@ -18710,10 +18726,9 @@ supervisor, deixaram de gravar sem que regra nenhuma estivesse errada.
 - **O backend lê a declaração pelo `ScreenDefinitionCache`** (confere a revisão a cada 5 s, #58); a
   regra, na hora.
 - **O teto de 1000 expressões da regra.** A trava custa algumas dezenas de expressões no caminho de toda
-  alteração; para caber, `screenList` passou a ler o documento da tela uma vez só e
-  `touchesOnlyMemberWritableFields` a pedir a lista uma vez só. A gravação de quem SÓ etiqueta, numa tela
-  com `memberVisibility` e `memberWritableFields`, já passava do teto antes da trava — é a #125, e o
-  orçamento agora tem guarda própria (ver "O orçamento de expressões das regras de registro").
+  alteração. A gravação de quem SÓ etiqueta, numa tela com `memberVisibility` e `memberWritableFields`,
+  já passava do teto antes da trava — foi a #125, e o orçamento agora tem guarda própria (ver "O
+  orçamento de expressões das regras de registro").
 
 ### Kernel e pacote
 

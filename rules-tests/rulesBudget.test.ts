@@ -16,6 +16,10 @@ import { TENANT, asUser, seed } from './helpers';
  * dos registros — `MARGIN_CONDITIONS` comparações que sempre valem —, e os piores casos declarados têm
  * de passar mesmo assim. A calibração abaixo prova que a folga é contada; sem ela, este arquivo
  * provaria coisa nenhuma.
+ *
+ * Declaração nova que encarece a regra e reprova aqui não pede folga menor: pede a regra mais barata.
+ * A conta do que custa o quê está em "O orçamento de expressões das regras de registro", no
+ * `ARCHITECTURE.md`.
  */
 
 /** ≈150 expressões: a calibração mede 200 comparações ≈ o teto inteiro. */
@@ -215,28 +219,10 @@ const CASES: Record<string, { title: string; write: Write }> = {
   },
 };
 
-/**
- * O que AINDA estoura a folga — o defeito da #125, medido, à espera das fases da correção. A lista só
- * encolhe: o caso daqui é cobrado a estourar PELO TETO, então a fase que o resolve reprova até tirá-lo
- * da lista, e nenhum caso fora dela pode passar a estourar.
- */
-const KNOWN_OVER_BUDGET = new Set([
-  'heavy:tag-named', 'heavy:tag-read-all', 'heavy:update-read-all',
-  'inherited:tag-named', 'inherited:tag-read-all', 'inherited:update-read-all', 'inherited:member-writable',
-  'child:tag-named', 'child:tag-read-all', 'child:update-named', 'child:update-read-all',
-  'child:member-writable', 'child:delete-read-all',
-]);
-
 describe.each(SCREEN_KEYS)('orçamento das regras — tela %s, com folga', (screen) => {
-  for (const [key, { title, write }] of Object.entries(CASES)) {
-    if (KNOWN_OVER_BUDGET.has(`${screen}:${key}`)) {
-      it(`${title} — AINDA estoura a folga (#125)`, async () => {
-        await expect(write(screen)).rejects.toThrow(/1000 expressions/);
-      });
-    } else {
-      it(title, async () => {
-        await succeeds(write(screen));
-      });
-    }
+  for (const { title, write } of Object.values(CASES)) {
+    it(title, async () => {
+      await succeeds(write(screen));
+    });
   }
 });

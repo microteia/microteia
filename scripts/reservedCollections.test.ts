@@ -82,7 +82,7 @@ describe('coleções reservadas', () => {
     const rules = readFileSync(join(process.cwd(), 'firestore.rules'), 'utf8');
 
     expect(rules, 'screenList precisa checar o tipo antes de usar a lista')
-      .toMatch(/function screenList\(name, field\)[\s\S]{0,200}?is list/);
+      .toMatch(/function screenList\(screen, field\)[\s\S]{0,200}?is list/);
 
     for (const field of ['writeRoles', 'memberWritableFields']) {
       expect(rules, `${field} lido direto de .get() volta nulo e derruba a regra: use screenList`)
