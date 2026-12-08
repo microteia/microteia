@@ -219,19 +219,21 @@ export const ReportDesignView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
                               onChange={(value) => vm.setDimensionSort(dimension.key, value)}
                             />
                           </S.Grow>
-                          <S.Grow>
-                            <S.Legend as="label" htmlFor={`limit-${dimension.key}`}>{vm.labels.limit}</S.Legend>
-                            <Input
-                              id={`limit-${dimension.key}`}
-                              inputMode="numeric"
-                              value={dimension.limit}
-                              placeholder={vm.labels.limitPlaceholder}
-                              onChange={(event) => vm.setDimensionLimit(dimension.key, event.target.value)}
-                            />
-                          </S.Grow>
+                          {dimension.treeParent === '' && (
+                            <S.Grow>
+                              <S.Legend as="label" htmlFor={`limit-${dimension.key}`}>{vm.labels.limit}</S.Legend>
+                              <Input
+                                id={`limit-${dimension.key}`}
+                                inputMode="numeric"
+                                value={dimension.limit}
+                                placeholder={vm.labels.limitPlaceholder}
+                                onChange={(event) => vm.setDimensionLimit(dimension.key, event.target.value)}
+                              />
+                            </S.Grow>
+                          )}
                         </S.Row>
                       )}
-                      {dimension.isGroup && dimension.limit !== '' && (
+                      {dimension.isGroup && dimension.treeParent === '' && dimension.limit !== '' && (
                         <Checkbox
                           checked={dimension.others}
                           onChange={(checked) => vm.setDimensionOthers(dimension.key, checked)}
@@ -256,8 +258,9 @@ export const ReportDesignView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
                           )}
                         </>
                       )}
-                      {/* Faixas valem sobre NÚMERO: num campo de data, o corte é o balde de tempo acima. */}
-                      {dimension.isGroup && !dimension.isDate && (
+                      {/* Faixas valem sobre NÚMERO: num campo de data, o corte é o balde de tempo acima. A árvore
+                          agrupa pelo próprio nó, e com ela limite, "Outros" e faixas somem. */}
+                      {dimension.isGroup && !dimension.isDate && dimension.treeParent === '' && (
                         <>
                           <S.Legend as="label" htmlFor={`bands-${dimension.key}`}>{vm.labels.bands}</S.Legend>
                           <Input
