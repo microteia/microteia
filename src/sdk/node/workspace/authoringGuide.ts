@@ -78,6 +78,7 @@ import {
 } from '../../../domain/schema/rollupSpec';
 import { REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL, REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptContainer';
+import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -5199,6 +5200,38 @@ A reference or an option list is answered as a LIST of the chosen ones, so decla
 
 A report that would be wrong unrestricted still needs its restriction in \`dataset.where\`, where
 nobody can skip it.
+
+#### Balance before, movement, balance after — a measure that reads the answer
+
+A measure \`filter\` can compare with the answer to a prompt: \`value: { kind: 'Prompt', key: '<prompt key>' }\`.
+The prompt bounds what is read; each measure picks its part of it. Over a rollup kept per product and
+month (\`month\` a \`'YYYY-MM'\` text), one row per product holds the stock before March, March's ins and
+outs, and the stock after:
+
+\`\`\`ts
+prompts: [{ key: 'month', path: 'month', op: 'lte', required: true }],
+measures: [
+  { key: 'openingIn', op: 'sum', path: 'in', filter: [{ path: 'month', op: 'lt', value: { kind: 'Prompt', key: 'month' } }] },
+  { key: 'openingOut', op: 'sum', path: 'out', filter: [{ path: 'month', op: 'lt', value: { kind: 'Prompt', key: 'month' } }] },
+  { key: 'in', op: 'sum', path: 'in', filter: [{ path: 'month', op: 'eq', value: { kind: 'Prompt', key: 'month' } }] },
+  { key: 'out', op: 'sum', path: 'out', filter: [{ path: 'month', op: 'eq', value: { kind: 'Prompt', key: 'month' } }] },
+  { key: 'opening', kind: 'computed', expression: 'openingIn - openingOut' },
+  { key: 'closing', kind: 'computed', expression: 'opening + in - out' },
+],
+\`\`\`
+
+- The value is the answer the report ran with — the reader's, the working container, or the \`default\` —,
+  the same on screen, in the CSV, in a \`run-report\` step and in an agent's \`run_report\`.
+- The prompt must be \`required: true\`: with no answer there is nothing to compare with, and the measure
+  is never summed without its filter. A prompt that does not exist, or is not required, refuses the report.
+- On a **period** prompt, say which end: \`bound: 'from'\` (its first day) or \`bound: 'until'\` (the day
+  AFTER its last). Before the period is \`op: 'lt'\` with \`from\`; in the period is \`gte\` \`from\` and
+  \`lt\` \`until\`. A period prompt reads only the period, so the rows before it would never arrive:
+  declare **\`openStart: true\`** on it, and the read goes from the beginning up to the end of the period.
+- A rollup report still reads at most the group ceiling: filter by a group key (one product) to read only
+  its groups.
+- Needs kernel ${REPORT_MEASURE_PROMPT_SINCE_KERNEL}. An older one refuses the report by name
+  (\`measure.filter.prompt\`, \`dataset.prompt.open-start\`) instead of summing the wrong rows.
 
 ### The question asked of each row
 

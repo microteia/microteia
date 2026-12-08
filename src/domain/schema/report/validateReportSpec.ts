@@ -20,6 +20,7 @@ import {
 import { isSingleSeriesChartKind, reportChartSplit } from './reportChartSplit';
 import { isDeclarableReportPeriod, REPORT_PROMPT_PERIOD_CONTROL } from './reportPeriod';
 import { promptAnsweredByContainer, promptFromContainer, schemaContainerCollection } from './reportPromptContainer';
+import { measurePromptIssues } from './reportPromptOperand';
 import {
   DEFAULT_REPORT_DATASET_KIND,
   isAggregateMeasure,
@@ -491,6 +492,10 @@ export const validateReportSpecShape = (
       });
     });
   });
+
+  // O filtro de medida que compara com a resposta de um filtro do leitor (#126): o filtro existe, é
+  // obrigatório, e o limite do período está dito — sem esquema, então o pacote também o cobra.
+  issues.push(...measurePromptIssues(spec));
 
   // As colunas e a ordem do detalhe são APARÊNCIA, como o realce: a chave que não é dimensão é
   // ignorada com aviso — o número do relatório é o mesmo com ou sem ela.

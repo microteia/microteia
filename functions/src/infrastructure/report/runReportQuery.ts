@@ -53,6 +53,7 @@ import {
 } from '../../domain/schema/report/reportSpec';
 import type { ReportPrompt, ReportSpec } from '../../domain/schema/report/reportSpec';
 import { withContainerAnswers } from '../../domain/schema/report/reportPromptContainer';
+import { promptOpensStart, resolveMeasurePromptOperands } from '../../domain/schema/report/reportPromptOperand';
 import {
   isReportPeriod,
   REPORT_PROMPT_PERIOD_CONTROL,
@@ -183,10 +184,10 @@ const promptPredicates = (
       // `invalidPeriodPrompt` já recusou o que não é período; sem intervalo aqui, só um dia ilegível.
       const range = isReportPeriod(value) ? reportPeriodRange(value, today) : null;
       if (!range) return [];
-      return [
-        { path: prompt.path, op: 'gte', value: { kind: 'Literal', value: range.from } },
-        { path: prompt.path, op: 'lt', value: { kind: 'Literal', value: range.until } },
-      ];
+      const until: QueryPredicate = { path: prompt.path, op: 'lt', value: { kind: 'Literal', value: range.until } };
+      // O início aberto (#126): as linhas de antes entram, e cada medida escolhe a sua parte.
+      if (promptOpensStart(prompt)) return [until];
+      return [{ path: prompt.path, op: 'gte', value: { kind: 'Literal', value: range.from } }, until];
     }
 
     return [{ path: prompt.path, op: prompt.op, value: { kind: 'Literal', value: promptOperand(prompt, value) } }];
@@ -367,7 +368,17 @@ export const runReportQuery = async ({
     rollupRead = { collection, rollup, roots };
   }
   const narrowedTo = choice && reader === choice.reader ? choice.id : null;
-  const context: WorkflowContext = reader === callerContext.reader ? callerContext : { ...callerContext, reader };
+  /*
+   * O evento do relatório é o PEDIDO, em toda porta. A callable sempre o montou assim, e um `Event` num filtro
+   * lia a resposta na tela; no passo `run-report` e no agente o contexto é outro, e o mesmo filtro lia o
+   * evento que disparou a automação — o mesmo rótulo com outro número (#126). O jeito declarado de ler a
+   * resposta é o operando `Prompt`; isto só faz o `Event` dizer a mesma coisa nas três.
+   */
+  const context: WorkflowContext = {
+    ...callerContext,
+    reader,
+    event: { ...callerContext.event, name: 'report.run', payload: prompts ?? {} },
+  };
 
   const issues = validateReportSpec(spec, { schema, scanCeiling: REPORT_MAX_SCAN });
   if (hasBlockingReportIssue(issues)) {
@@ -488,10 +499,21 @@ export const runReportQuery = async ({
     return { ok: false, error: filtered.error, errorParams: filtered.errorParams, issues };
   }
 
+  // A resposta de um filtro do leitor num filtro de medida (#126) é a EFETIVA — a mesma que recortou a leitura.
   const measureFilters: Record<string, ResolvedPredicate[]> = {};
+  const today = dayInTimeZone(now, context.services.timeZone ?? '');
   for (const measure of spec.dataset.measures ?? []) {
     if (isAggregateMeasure(measure) && measure.filter && measure.filter.length > 0) {
-      measureFilters[measure.key] = resolvedFilters(measure.filter, context);
+      const withAnswers = resolveMeasurePromptOperands(
+        measure.filter,
+        spec.presentation?.prompts ?? [],
+        (prompt) => promptAnswer(prompt, answers, context),
+        today,
+      );
+      if (!withAnswers.ok) {
+        return { ok: false, error: '@core.reports/prompt.required.missing', errorParams: { keys: withAnswers.key }, issues };
+      }
+      measureFilters[measure.key] = resolvedFilters(withAnswers.predicates, context);
     }
   }
 

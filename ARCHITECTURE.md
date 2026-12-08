@@ -13040,6 +13040,40 @@ varredura inteira para mostrar o ano todo a quem abriu o relatório justamente p
 A correção é a mesma nos dois: `runWith(values)` recebe os valores em vez de os capturar, e o efeito
 só dispara quando não há nada a perguntar.
 
+### A medida que lê a resposta do filtro (`Prompt`, #126)
+
+O saldo é a pergunta que todo rollup responde e nenhum relatório escrevia: o saldo ANTES do período, o
+movimento NELE e o saldo DEPOIS, por item, numa linha. O filtro do leitor recortava a leitura inteira, então
+um relatório dava o movimento OU o acumulado; e o `filter` da medida era fixo.
+
+Agora o valor de um predicado de medida pode ser `{ kind: 'Prompt', key, bound? }` (`ReportPromptOperand`,
+`reportPromptOperand.ts`). O filtro `month lte X` recorta a leitura; a medida `lt` soma o antes, a `eq` o
+mês, e a calculada fecha o saldo.
+
+| Decisão | Por quê |
+|---|---|
+| Operando do RELATÓRIO, nunca um sexto `InputMapping` | aquele vocabulário é fechado e é do motor de automação, que não sabe o que é um filtro do leitor. `resolveMeasurePromptOperands` o troca por `Literal` antes de qualquer `resolveMapping` |
+| A resposta EFETIVA (`promptAnswer`: leitor, container, `default`) | é a mesma que recortou a leitura. O operando e o recorte não podem discordar |
+| O filtro citado tem de ser `required` | sem resposta, "antes do período" não compara com nada, e a medida sem o filtro somaria tudo sob o rótulo do saldo anterior. É erro de forma — o `pack` cobra |
+| Período exige `bound` (`from` / `until`, semiaberto) | o período é intervalo, e a comparação é com um dia |
+| `openStart` no filtro de período | o período recortava o início, e as linhas de antes nunca chegavam. Com ele, só o fim recorta |
+| Tokens `measure.filter.prompt` e `dataset.prompt.open-start` | os dois RECUSAM num kernel anterior: ele leria o operando como `undefined`, ou recortaria o início, e devolveria outro número com o mesmo rótulo. O segundo mora sob `dataset.` embora o filtro more em `presentation` |
+
+**O `Event` agora diz o mesmo nas três portas.** A callable montava o evento do relatório com as respostas
+como `payload`, e um `{ kind: 'Event' }` num filtro lia a resposta na tela; no passo `run-report` e no agente
+o contexto era o da automação ou da sessão, e o mesmo filtro lia outra coisa. `runReportQuery` monta o evento
+do PEDIDO em toda porta. O jeito declarado continua sendo o `Prompt` — o `Event` lê o pedido cru, sem
+`default` nem container.
+
+Uma exceção à regra da camada, e por isso escrita aqui: tirar `presentation` de um relatório com o operando
+o deixa INVÁLIDO (o filtro citado some). Ele é recusado, nunca somado errado — a promessa que a regra protege.
+
+Fora desta fase (comentário da #126): "exato com qualquer tamanho de histórico". O rollup continua lido até
+`REPORT_ROLLUP_MAX_GROUPS`; a igualdade sobre uma chave do grupo (um produto) desce ao banco e lê só os
+grupos dele.
+
+Kernel `2.167.0` (`REPORT_MEASURE_PROMPT_SINCE_KERNEL`).
+
 ### A DATA atravessa a rede como texto, e a autoria edita o que gravou
 
 Um campo de data é gravado como Timestamp (é o `formatAndValidateRecord` que converte), e a leitura

@@ -112,6 +112,9 @@ export const CORE_REPORTS: Record<string, string> = {
   'measure.expression.missing': 'O número "{key}" é calculado, mas não diz como.',
   'measure.expression.syntax': 'O cálculo do número "{key}" não está escrito corretamente: {detail}',
   'measure.expression.unknown': 'O cálculo do número "{key}" cita "{name}", que não é um número deste relatório.',
+  'measure.filter.prompt.bound': 'O número "{measure}" compara com o filtro "{prompt}". Num filtro de período, diga com qual ponta ele compara ("from" ou "until"); em qualquer outro filtro, deixe a ponta de fora.',
+  'measure.filter.prompt.not-required': 'O número "{measure}" compara com o filtro "{prompt}", que precisa ser obrigatório: sem resposta, não há com o que comparar.',
+  'measure.filter.prompt.unknown': 'O número "{measure}" compara com o filtro "{prompt}", que este relatório não pergunta.',
   'measure.kind.unsupported':
     'O número "{key}" é de um tipo que esta versão não calcula ({kind}), então o relatório não pode ser executado aqui.',
   'measure.op.unsupported': 'O número "{key}" pede um cálculo que esta versão não tem ({op}).',
@@ -386,6 +389,7 @@ export const CORE_REPORTS: Record<string, string> = {
   'subscribe.file.csv': 'CSV em Downloads',
   'subscribe.notify.message-file': 'O relatório agendado está pronto: {count} registros contados, total {total}. O arquivo "{file}" está em Downloads.',
   'subscribe.alert.message-file': 'O limite definido neste relatório foi ultrapassado: o valor agora é {value} ({count} registros). O arquivo "{file}" está em Downloads.',
+  'prompt.open-start.not-period': 'O filtro "{key}" deixa o início aberto, o que só um filtro de período faz. Ele filtra como antes.',
   'prompt.period.default-invalid': 'O filtro "{key}" começa em "{value}", que não é um dos períodos que ele oferece.',
   'prompt.container.not-reference': 'O filtro "{key}" começa no container de trabalho, mas não aponta para a tela de container. Ele vai abrir vazio.',
   'prompt.period.not-date': 'O filtro "{key}" pede um período, mas o campo que ele lê não é uma data.',

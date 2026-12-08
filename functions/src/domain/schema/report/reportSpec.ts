@@ -174,10 +174,46 @@ export interface ReportAggregateMeasure extends ReportMeasureBase {
   op: NumericAggregationOp;
   /** Caminho medido. Obrigatório salvo em `count`. */
   path?: string;
-  /** A MEDIDA FILTRADA do Cube: restringe esta medida, e só ela. */
-  filter?: QueryPredicate[];
+  /**
+   * A MEDIDA FILTRADA do Cube: restringe esta medida, e só ela. O valor pode ser a RESPOSTA de um filtro do
+   * leitor (`ReportPromptOperand`) — o saldo anterior e o movimento do período, lado a lado (#126).
+   */
+  filter?: ReportMeasurePredicate[];
   distinct?: boolean;
 }
+
+/** Os limites de um filtro de PERÍODO que um filtro de medida pode ler: o primeiro dia e o dia seguinte ao último. */
+export const REPORT_PROMPT_BOUNDS = ['from', 'until'] as const;
+
+export type ReportPromptBound = typeof REPORT_PROMPT_BOUNDS[number];
+
+/**
+ * A resposta de um filtro do LEITOR usada como valor de um filtro de medida (#126).
+ *
+ * Mora no relatório e não no `InputMapping`: aquele vocabulário é fechado e é do motor de automação, que
+ * não sabe o que é um filtro do leitor. Ela é trocada por um `Literal` antes de qualquer `resolveMapping`.
+ *
+ * O valor é a resposta EFETIVA — a do leitor, a do container, ou o `default` —, a mesma que recorta a
+ * leitura, e não o que chegou no pedido. Era essa a armadilha do `Event`: na tela ele lia a resposta, e no
+ * passo `run-report` o evento que disparou a automação, com o mesmo rótulo na coluna.
+ */
+export interface ReportPromptOperand {
+  kind: 'Prompt';
+  /** A `key` de um filtro de `presentation.prompts`, que tem de ser obrigatório. */
+  key: string;
+  /** Só num filtro de PERÍODO, e obrigatório nele: o período é um intervalo, e a comparação é com um dia. */
+  bound?: ReportPromptBound;
+}
+
+/** O predicado de uma medida: o do `QuerySpec`, com a resposta de um filtro do leitor como valor possível. */
+export interface ReportMeasurePredicate {
+  path: string;
+  op: QueryOperator;
+  value?: InputMapping | ReportPromptOperand;
+}
+
+export const isReportPromptOperand = (value: unknown): value is ReportPromptOperand =>
+  typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'Prompt';
 
 /**
  * A medida CALCULADA — razão, percentual, ticket médio. Um kernel que não a saiba fazer recusa pelo
@@ -380,6 +416,12 @@ export interface ReportPrompt {
    * nomeados. Limita a TELA, não o servidor — o MCP e o `run-report` podem responder qualquer período.
    */
   periods?: string[];
+  /**
+   * Só com `control: 'period'`: o INÍCIO do período não recorta a leitura — só o fim (#126). As linhas de
+   * antes entram, e cada medida escolhe a sua parte comparando com `bound: 'from'` (o saldo anterior) ou com
+   * os dois limites (o movimento). Sem medida que as separe, o relatório soma do começo até o fim do período.
+   */
+  openStart?: boolean;
   /** Sem resposta, o relatório não roda: o servidor recusa, e a tela não deixa executar. */
   required?: boolean;
   /**

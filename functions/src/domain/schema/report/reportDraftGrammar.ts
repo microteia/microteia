@@ -59,6 +59,8 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
     '"distinct": true on a "count" with "path" counts different values instead of records.',
   'measure.filter':
     'A measure restricted on its own: "filter": [<same predicates as dataset.where>] — e.g. the paid total next to the total.',
+  'measure.filter.prompt':
+    'A measure filter may compare with the READER\'s answer: "value": { "kind": "Prompt", "key": "<prompt key>" } — the prompt must be "required". On a period prompt add "bound": "from" (its first day) or "until" (the day after its last): "before the period" is "op": "lt" with "from"; "in the period" is "gte" "from" and "lt" "until". It is how one row shows the balance before, the movement and the balance after.',
   'measure.computed':
     'A computed measure: { "key", "label", "kind": "computed", "expression": "<expression on OTHER measure keys>" } — a ratio, a percentage, an average ticket. It never sees the record.',
   'shape.tabular':
@@ -81,6 +83,8 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
     `"presentation.prompts": filters the READER answers: [{ "key", "label", "path", "op": ${list(QUERY_OPERATORS)} }] — use them when the request says "by client of my choice", never for a fixed restriction.`,
   'presentation.prompt.period':
     `A relative period the reader picks: { "key", "label", "path": "<date field>", "op": "eq", "control": "${REPORT_PROMPT_PERIOD_CONTROL}", "default": { "kind": "Literal", "value": ${list(REPORT_PERIODS)} } } — "this month", "last 30 days" go here.`,
+  'dataset.prompt.open-start':
+    '"openStart": true on a period prompt reads every row up to the END of the period, not only the period: use it with measures that compare with its "from" bound (opening balance, movement, closing balance).',
   'presentation.prompt.period.relative':
     `Beyond the named periods, "last-<n>-<unit>" ends with the current period, inclusive ("last-12-months"), and "previous-<n>-<unit>" is the n closed periods before it; unit ${list(REPORT_PERIOD_UNITS)}. Days roll back from today; weeks (Monday), months, quarters and years are whole calendar periods. "periods": ["last-15-days", "last-12-months", "this-year"] restricts and orders what the reader's picker offers.`,
   'presentation.prompt.default':

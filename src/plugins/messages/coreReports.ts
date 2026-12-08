@@ -120,6 +120,9 @@ export const CORE_REPORTS_MESSAGES: Record<string, string> = {
   'measure.expression.missing': 'The figure "{key}" is calculated, but does not say how.',
   'measure.expression.syntax': 'The calculation of the figure "{key}" is not written correctly: {detail}',
   'measure.expression.unknown': 'The calculation of the figure "{key}" mentions "{name}", which is not a figure of this report.',
+  'measure.filter.prompt.bound': 'The figure "{measure}" compares with the filter "{prompt}". On a period filter, say which end it compares with ("from" or "until"); on any other filter, leave the end out.',
+  'measure.filter.prompt.not-required': 'The figure "{measure}" compares with the filter "{prompt}", which must be required: without an answer there is nothing to compare with.',
+  'measure.filter.prompt.unknown': 'The figure "{measure}" compares with the filter "{prompt}", which this report does not ask for.',
   'measure.kind.unsupported':
     'The figure "{key}" is of a kind this version cannot calculate ({kind}), so the report cannot be run here.',
   'measure.op.unsupported': 'The figure "{key}" asks for a calculation this version does not have ({op}).',
@@ -394,6 +397,7 @@ export const CORE_REPORTS_MESSAGES: Record<string, string> = {
   'subscribe.file.csv': 'CSV in Downloads',
   'subscribe.notify.message-file': 'The scheduled report is ready: {count} records counted, total {total}. The file "{file}" is in Downloads.',
   'subscribe.alert.message-file': 'The limit set on this report was crossed: the value is now {value} ({count} records). The file "{file}" is in Downloads.',
+  'prompt.open-start.not-period': 'The filter "{key}" leaves its start open, which only a period filter does. It filters as before.',
   'prompt.period.default-invalid': 'The filter "{key}" starts at "{value}", which is not one of the periods it offers.',
   'prompt.container.not-reference': 'The filter "{key}" starts at the working container, but it does not point at the container screen. It will open empty.',
   'prompt.period.not-date': 'The filter "{key}" asks for a period, but the field it reads is not a date.',

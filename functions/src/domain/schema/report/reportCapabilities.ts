@@ -10,7 +10,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import { isNamedReportPeriod, REPORT_PROMPT_PERIOD_CONTROL } from './reportPeriod';
-import { DEFAULT_REPORT_DATASET_KIND, isAggregateMeasure, isComputedDimension } from './reportSpec';
+import { promptOpensStart } from './reportPromptOperand';
+import { DEFAULT_REPORT_DATASET_KIND, isAggregateMeasure, isComputedDimension, isReportPromptOperand } from './reportSpec';
 import type { ReportGroupLevel, ReportPrompt, ReportSpec } from './reportSpec';
 
 /**
@@ -26,6 +27,7 @@ export const REPORT_CAPABILITIES: readonly string[] = [
   'dataset.collection',
   'dataset.dimension.expression',
   'dataset.includeWhen',
+  'dataset.prompt.open-start',
   'dataset.related',
   'dataset.rollup',
   'dataset.snapshot',
@@ -41,6 +43,7 @@ export const REPORT_CAPABILITIES: readonly string[] = [
   'measure.computed',
   'measure.distinct',
   'measure.filter',
+  'measure.filter.prompt',
   'presentation.chart',
   'presentation.chart.split',
   'presentation.drilldown',
@@ -120,6 +123,11 @@ export const deriveReportRequires = (spec: ReportSpec): string[] => {
     }
     required.add('measure.aggregate');
     if (measure.filter && measure.filter.length > 0) required.add('measure.filter');
+    // Token PRÓPRIO, e não só `measure.filter`: o kernel anterior sabe filtrar a medida, mas leria o
+    // operando como um tipo desconhecido — `undefined` — e somaria as linhas erradas com o mesmo rótulo.
+    if ((measure.filter ?? []).some((predicate) => isReportPromptOperand(predicate.value))) {
+      required.add('measure.filter.prompt');
+    }
     if (measure.distinct === true) required.add('measure.distinct');
   }
 
@@ -156,6 +164,9 @@ export const deriveReportRequires = (spec: ReportSpec): string[] => {
     // AVISA num kernel que não o conhece: o filtro abre vazio, como antes da #120, e o número não muda —
     // o container de trabalho já recorta os dados (#107).
     if (prompt.fromContainer === true) required.add('presentation.prompt.container');
+    // Sob `dataset.`, embora o filtro more em `presentation`: o kernel que não o conhece recorta o início
+    // do período, e o relatório que somava desde o começo devolve só o período com o mesmo título.
+    if (promptOpensStart(prompt)) required.add('dataset.prompt.open-start');
   }
 
   if ((spec.presentation?.highlight ?? []).length > 0) required.add('presentation.highlight');

@@ -129,11 +129,14 @@ export const checkQueryPath = (
   ];
 };
 
-/** O mesmo para uma lista de predicados: caminho que resolve e, quando o operador exige, valor presente. */
+/**
+ * O mesmo para uma lista de predicados: caminho que resolve e, quando o operador exige, valor presente.
+ * O valor é só conferido como presente — o filtro de medida de um relatório o estende (#126).
+ */
 export const checkQueryPredicates = (
   ctx: SchemaContext,
   root: PathRoot,
-  predicates: QueryPredicate[],
+  predicates: ReadonlyArray<Pick<QueryPredicate, 'path' | 'op'> & { value?: unknown }>,
   prefix: string,
 ): QuerySpecIssue[] =>
   predicates.flatMap((predicate, index) => {

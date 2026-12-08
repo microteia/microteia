@@ -956,6 +956,48 @@ describe('runReportQuery — o filtro obrigatório, o padrão e o período', () 
     if (!outcome.ok) expect(outcome.error).toBe('@core.reports/prompt.period.unknown');
   });
 
+  describe('o início aberto e os limites do período (#126)', () => {
+    const extrato = (openStart: boolean): ReportSpec => ({
+      v: 1,
+      dataset: {
+        table: 'contas',
+        dimensions: [{ key: 'situacao', path: 'situacao' }],
+        measures: [
+          { key: 'total', op: 'sum', path: 'valor' },
+          { key: 'antes', op: 'sum', path: 'valor', filter: [{ path: 'vencimento', op: 'lt', value: { kind: 'Prompt', key: 'mes', bound: 'from' } }] },
+          {
+            key: 'noPeriodo', op: 'sum', path: 'valor', filter: [
+              { path: 'vencimento', op: 'gte', value: { kind: 'Prompt', key: 'mes', bound: 'from' } },
+              { path: 'vencimento', op: 'lt', value: { kind: 'Prompt', key: 'mes', bound: 'until' } },
+            ],
+          },
+        ],
+      },
+      shape: { kind: 'summary', groupBy: [{ dimension: 'situacao' }], values: ['total', 'antes', 'noPeriodo'] },
+      presentation: {
+        prompts: [{
+          key: 'mes', path: 'vencimento', op: 'gte', control: 'period', required: true,
+          default: { kind: 'Literal', value: 'this-month' }, ...(openStart ? { openStart: true } : {}),
+        }],
+      },
+    });
+    const totaisDe = (outcome: Awaited<ReturnType<typeof runReportQuery>>) => (outcome.ok ? outcome.value.totals?.values : null);
+
+    it('com o início aberto, as linhas de antes entram, e cada medida escolhe a sua parte', async () => {
+      const outcome = await runReportQuery({ spec: extrato(true), context: context(), deps: contasDeps(), prompts: {} });
+
+      // `d` vence em junho, depois do fim de maio: o fim continua recortando.
+      expect(totaisDe(outcome)).toMatchObject({ total: 70, antes: 10, noPeriodo: 60 });
+    });
+
+    it('sem ele, o período recorta o início, e o saldo anterior não tem linha nenhuma', async () => {
+      const outcome = await runReportQuery({ spec: extrato(false), context: context(), deps: contasDeps(), prompts: {} });
+
+      expect(totaisDe(outcome)).toMatchObject({ total: 60, noPeriodo: 60 });
+      expect(totaisDe(outcome)?.antes ?? 0).toBe(0);
+    });
+  });
+
   it('o obrigatório com padrão roda — o padrão É a resposta', async () => {
     const outcome = await runReportQuery({
       spec: porPeriodo({ required: true, default: { kind: 'Literal', value: 'this-month' } }),
@@ -1335,6 +1377,87 @@ describe('runReportQuery — o rollup (#62)', () => {
     const outcome = await runReportQuery({ spec, context: context(), deps: rollupDeps(), rollups: fake });
     expect(fake.reads[0].filters).toEqual([{ path: 'conta', value: ['1.1', '2.1'], op: 'in' }]);
     expect(outcome.ok && outcome.value.rows.map((row) => row.keys[0].key)).toEqual(['2026-03']);
+  });
+
+  describe('o saldo: a medida que compara com a resposta do filtro (#126)', () => {
+    const saldoSpec = (prompt: { required?: boolean } = { required: true }): ReportSpec => ({
+      v: 1,
+      dataset: {
+        kind: 'rollup',
+        table: 'linhas',
+        rollup: 'por-conta-mes',
+        dimensions: [{ key: 'conta', path: 'conta' }],
+        measures: [
+          { key: 'antes', op: 'sum', path: 'debito', filter: [{ path: 'mes', op: 'lt', value: { kind: 'Prompt', key: 'mes' } }] },
+          { key: 'noMes', op: 'sum', path: 'debito', filter: [{ path: 'mes', op: 'eq', value: { kind: 'Prompt', key: 'mes' } }] },
+          { key: 'depois', kind: 'computed', expression: 'antes + noMes' },
+        ],
+      },
+      shape: { kind: 'summary', groupBy: [{ dimension: 'conta' }], values: ['antes', 'noMes', 'depois'] },
+      presentation: { prompts: [{ key: 'mes', path: 'mes', op: 'lte', ...prompt }] },
+    });
+    const porConta = (outcome: Awaited<ReturnType<typeof runReportQuery>>) => (outcome.ok
+      ? Object.fromEntries(outcome.value.rows.map((row) => [String(row.keys[0].key), row.values]))
+      : null);
+
+    it('uma linha por conta com o saldo anterior, o movimento do mês e o saldo depois, da mesma leitura', async () => {
+      const outcome = await runReportQuery({
+        spec: saldoSpec(), context: context(), deps: rollupDeps(), rollups: reader(), prompts: { mes: '2026-04' },
+      });
+
+      expect(porConta(outcome)?.['1.1']).toMatchObject({ antes: 187300, noMes: 90000, depois: 277300 });
+      expect(porConta(outcome)?.['2.1']).toMatchObject({ antes: 5 });
+      expect(outcome.ok && outcome.value.complete).toBe(true);
+    });
+
+    it('o mesmo pedido pelo passo `run-report` — cujo evento é o da automação — dá o mesmo número', async () => {
+      const doPasso: WorkflowContext = {
+        ...context(),
+        event: { id: 'ev', tenantId: 't1', name: 'record.saved', payload: { mes: '2026-03' }, timestamp: new Date() },
+      };
+      const outcome = await runReportQuery({
+        spec: saldoSpec(), context: doPasso, deps: rollupDeps(), rollups: reader(), prompts: { mes: '2026-04' },
+      });
+
+      expect(porConta(outcome)?.['1.1']).toMatchObject({ antes: 187300, noMes: 90000 });
+    });
+
+    it('um `Event` no filtro da medida lê o PEDIDO em toda porta, e não o evento que disparou a automação', async () => {
+      const comEvento: ReportSpec = {
+        ...saldoSpec(),
+        dataset: {
+          ...saldoSpec().dataset,
+          measures: [{ key: 'noMes', op: 'sum', path: 'debito', filter: [{ path: 'mes', op: 'eq', value: { kind: 'Event', path: 'mes' } }] }],
+        },
+        shape: { kind: 'summary', groupBy: [{ dimension: 'conta' }], values: ['noMes'] },
+      };
+      const doPasso: WorkflowContext = {
+        ...context(),
+        event: { id: 'ev', tenantId: 't1', name: 'record.saved', payload: { mes: '2026-03' }, timestamp: new Date() },
+      };
+      const outcome = await runReportQuery({
+        spec: comEvento, context: doPasso, deps: rollupDeps(), rollups: reader(), prompts: { mes: '2026-04' },
+      });
+
+      expect(porConta(outcome)?.['1.1']).toMatchObject({ noMes: 90000 });
+    });
+
+    it('o filtro citado que não é obrigatório recusa o relatório — sem resposta, a medida somaria tudo', async () => {
+      const outcome = await runReportQuery({
+        spec: saldoSpec({}), context: context(), deps: rollupDeps(), rollups: reader(), prompts: { mes: '2026-04' },
+      });
+
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) expect(outcome.error).toBe('@core.reports/spec.invalid');
+    });
+
+    it('sem resposta, recusa pelo filtro obrigatório antes de somar', async () => {
+      const outcome = await runReportQuery({
+        spec: saldoSpec(), context: context(), deps: rollupDeps(), rollups: reader(), prompts: {},
+      });
+
+      expect(outcome).toMatchObject({ ok: false, error: '@core.reports/prompt.required.missing', errorParams: { keys: 'mes' } });
+    });
   });
 
   it('com o preenchimento em curso, sai parcial e avisa', async () => {
