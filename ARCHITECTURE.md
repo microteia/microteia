@@ -18538,6 +18538,7 @@ lock: {
   fields: ['paymentNote'],                  // o que continua gravável
   delete: true, clone: false,
   unlockedBy: ['wf-reverse', 'wf-reopen'],  // as automações do pacote que gravam por cima
+  enteredBy: ['wf-post'],                    // só elas põem o registro no estado (fase 2, opcional)
   message: '@com.example.billing/lock.posted',
 }
 ```
@@ -18571,9 +18572,21 @@ etiquetas (`tagIds` — classificar não é alterar, #37) e, com a exclusão liv
 vem antes da exclusão. O recálculo de agregados e de rollups e a adoção de chave gravam pelo Admin SDK
 sem passar por `runWorkflowUpsert`, e não são barrados — como na janela.
 
-**Entrar no estado não é barrado.** A trava lê o registro gravado: a gravação que o LEVA para `in` passa,
-e criar já nele também. A issue tratava o Clonar como o furo; esconder o botão não fecha o agente nem a
-importação. O `enteredBy` (só as automações listadas levam o registro para o estado) ficou para a fase 2.
+**Entrar no estado é livre — salvo com `enteredBy`.** A trava lê o registro gravado: a gravação que o LEVA
+para `in` passa, e criar já nele também. A issue tratava o Clonar como o furo; esconder o botão não fecha
+o agente nem a importação. Com `enteredBy` (fase 2), só as automações listadas — nomeadas como em
+`unlockedBy` — criam o registro já travado ou o levam até lá:
+
+- a regra (`recordLockAllowsEntry` no update, `respectsRecordLockOnCreate` no create) recusa TODO
+  cliente que entra: declarado é qualquer valor não nulo, e o que não é lista restringe sem nomear
+  ninguém. O registro JÁ travado não "entra" — o que muda nele é a trava de sempre quem decide;
+- `runWorkflowUpsert` recusa com `mutation.upsert.record-lock-entry`, exceto a automação nomeada e a
+  SEMENTE da extensão (`options.seed`): quem declara a trava declara a semente, e o registro de exemplo já
+  lançado não pulou conferência nenhuma;
+- o repositório do front antecipa a recusa com `record-lock.entry-refused` — inclusive no Clonar.
+
+O `enteredBy` tem kernel próprio, `2.165.0` (`RECORD_LOCK_ENTERED_BY_SINCE_KERNEL`): o `2.164.0` lê a
+trava mas ignora a entrada, e a extensão que a declarou acharia o lançamento restrito sem estar.
 
 ### A saída — `unlockedBy`
 
@@ -18581,8 +18594,14 @@ As automações listadas gravam por cima da trava, inclusive o campo que a liber
 SDK, que a regra não vê; por isso a regra recusa TODO cliente e só o servidor sabe quem grava:
 
 - `WorkflowExecutor` põe em `context.execution.source` o `ownerPluginId` e o `sourceId` (o `templateId`)
-  da definição em execução. O Script do passo herda o contexto; um fluxo chamado roda com a definição
-  DELE, e não herda a passagem.
+  da definição em execução — **só enquanto `contentOrigin.kind == 'extension'`** (fase 2). Editar no
+  escritório a automação de pacote grava a origem de edição, e ela deixa de ser a que a trava nomeia até a
+  extensão ser reinstalada: quem tem `automation.manage` não tem, por isso, a reabertura da fatura. O
+  Script do passo herda o contexto — e o perde, se o próprio Script foi editado no escritório
+  (`ScriptStep`). Um fluxo chamado roda com a definição DELE, e não herda a passagem.
+- O mapeamento das definições no backend (`mapWorkflowDefinition`) não lia o `ownerPluginId`: na fase 1,
+  a entrada qualificada nunca casava fora dos testes. Corrigido na fase 2, junto com a leitura de
+  `contentOrigin` (da automação e do Script).
 - A instalação qualifica cada `templateId` com a extensão (`qualifyRecordLock`, em `screenModule`):
   `wf-reopen` vira `com.acme.billing/wf-reopen`. Sozinho, o `templateId` casaria com a automação homônima
   de outra extensão. Entrada já qualificada (de outra extensão) fica como está; entrada sem barra casa
@@ -18594,12 +18613,35 @@ SDK, que a regra não vê; por isso a regra recusa TODO cliente e só o servidor
 (`RecordStateGuard` em `IWorkflowMutationRepository.update`): sem isso, gravaria por cima da fatura que
 outra automação acabou de lançar. A exclusão confere antes da cascata, como a janela.
 
-### O limite, dito com todas as letras (fase 1)
+### A procedência não se forja — e a declaração tem permissão própria (fase 2)
 
-- **A saída confia em quem gere automações.** `automation.manage` edita a automação de `unlockedBy`, ou
-  grava `ownerPluginId`/`sourceId` numa automação nova, e com isso grava por cima da trava. Proteger as
-  automações nomeadas, e a própria declaração (hoje `screens.manage` a altera), é a fase 2.
-- **Documentos e anotações** do registro travado ainda não estão sob a trava (na janela, estão).
+- **`keepsArtifactProvenance`** (`firestore.rules`, em `workflow_definitions` e `scripts`): quem não tem
+  `extensions.manage` não cria com `ownerPluginId` nem com origem de extensão, não muda `ownerPluginId`
+  nem `sourceId`, e a gravação dele que toca CONTEÚDO tem de levar a origem de edição. As chaves de
+  conteúdo da regra são as de `WORKFLOW_VERSION_CONTENT_KEYS`/`SCRIPT_VERSION_CONTENT_KEYS`, repetidas à
+  mão — `scripts/artifactProvenanceRules.test.ts` reprova a divergência. Ligar e desligar não é conteúdo:
+  a passagem fica.
+- **`screens.record-lock`** (implica `screens.manage`, como `screens.edit-window`): a regra de
+  `screenDefinitions` compara o VALOR de `lock` na criação, na alteração e na exclusão. O Form Design
+  reenvia a tela inteira, e a trava igual passa para quem só desenha telas.
+- **A aba "Trava por estado" do Form Design** (`ScreenRecordLockPanel`) só aparece com a permissão e numa
+  tela que já existe; grava só quando tocada, e também no documento da coleção numa tela com
+  `dataCollection`. A automação de extensão é oferecida pelo endereço qualificado; a do escritório, pelo
+  id. **Limite:** a automação DO ESCRITÓRIO nomeada atravessa a trava como estiver quando rodar — não há
+  procedência que distinga uma edição dela; a aba diz isso a quem a nomeia.
+
+### Documentos do registro travado (fase 2)
+
+Como na janela: nenhum documento sai do registro travado (`recordDocumentsUnlocked` também lê a trava),
+nem o arquivo no Storage (`recordLockOpen` em `memberDeletesFilesUnder` e `recordFilesUnlocked`) — com ou
+sem `lock.delete`. Anexar continua livre; a cascata, que apaga o registro primeiro, libera os anexos. No
+Storage, a leitura do registro custa a terceira consulta do orçamento de duas, e a exclusão do arquivo
+sob trava é recusada em produção mesmo fora do estado travado — o mesmo destino da janela (o cliente
+ignora a recusa: o documento sai, o arquivo fica).
+
+### O limite, dito com todas as letras
+
+- **Anotações** do registro travado não estão sob a trava: comentar não altera o registro.
 - **Filhos não seguem o pai** (`fromParent`): a linha da fatura lançada continua editável, e o agregado
   do pai é recalculado. Até lá, a automação que lança grava o estado também nas linhas.
 - **O backend lê a declaração pelo `ScreenDefinitionCache`** (confere a revisão a cada 5 s, #58); a
@@ -18611,10 +18653,11 @@ outra automação acabou de lançar. A exclusão confere antes da cascata, como 
 
 ### Kernel e pacote
 
-**Kernel `2.164.0`** (`RECORD_LOCK_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e
-os `fields` que a tela não declara (exceto em tela com `dataCollection`, cuja coleção tem campos que o
-pacote não lista), a automação de `unlockedBy` que o pacote não traz, e o `kernel` que admita versão
-anterior — recusa de GARANTIA, como a da janela. Na atualização, o que o pacote declara vence; a ausência
+**Kernel `2.164.0`** (`RECORD_LOCK_SINCE_KERNEL`), e `2.165.0` com `enteredBy`
+(`RECORD_LOCK_ENTERED_BY_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e os `fields`
+que a tela não declara (exceto em tela com `dataCollection`, cuja coleção tem campos que o pacote não
+lista), a automação de `unlockedBy`/`enteredBy` que o pacote não traz, o `enteredBy` vazio, e o `kernel`
+que admita versão anterior — recusa de GARANTIA, como a da janela. Na atualização, o que o pacote declara vence; a ausência
 não apaga (`upsertPluginScreens`, `ensureTargetCollectionScreen`). No modelo de domínio do SDK a trava
 ainda não existe (`coverage.ts` a lista como lacuna).
 
@@ -18626,8 +18669,10 @@ ainda não existe (`coverage.ts` a lista como lacuna).
 | `functions/src/infrastructure/workflow/mutation/runWorkflowMutation.ts` | recusa no backend, a saída e a conferência na transação |
 | `functions/src/data/services/FirestoreWorkflowMutationRepository.ts` | `RecordStateGuard` na transação |
 | `presentation/shared/entityScreen/useRecordLock.ts` | o estado do formulário |
-| `functions/src/infrastructure/agent/describeScreen.ts` | o agente vê a trava antes de tentar |
-| `rules-tests/recordLock.test.ts` | a regra, contra o emulador |
+| `functions/src/infrastructure/agent/describeScreen.ts` | o agente vê a trava (e o `enteredBy`) antes de tentar |
+| `functions/src/domain/engine/WorkflowExecutor.ts`, `ScriptStep.ts` | a origem só com o conteúdo da extensão |
+| `presentation/pages/ScreenBuilder/components/ScreenRecordLockPanel/` | a aba do Form Design |
+| `rules-tests/recordLock.test.ts`, `rules-tests/recordLockProvenance.test.ts` | a regra, contra o emulador |
 
 ---
 

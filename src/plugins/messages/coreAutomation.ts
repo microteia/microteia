@@ -1318,6 +1318,7 @@ export const CORE_AUTOMATION_MESSAGES: Record<string, string> = {
   'mutation.remove.edit-window-closed': 'This record can no longer be deleted: its screen only allows deleting it within {minutes} minutes of its creation.',
   'mutation.upsert.record-locked': 'This record cannot be changed in its current state: its screen only allows the workflows it names for that.',
   'mutation.remove.record-locked': 'This record cannot be deleted in its current state.',
+  'mutation.upsert.record-lock-entry': 'This record cannot be put in this state here: its screen only allows the workflows it names to do that.',
   'mutation.upsert.key-conflict':
     'Another record already holds the key "{key}" with the value {value}.',
   'mutation.upsert.key-required': 'The key "{key}" needs a value: {fields}.',

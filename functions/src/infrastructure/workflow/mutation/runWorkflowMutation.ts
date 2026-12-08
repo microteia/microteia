@@ -42,6 +42,7 @@ import {
 import {
   isRecordLocked,
   recordLockAllowsDelete,
+  recordLockAllowsEntry,
   recordLockAllowsUpdate,
   recordLockMessage,
   recordLockUnlockedBy,
@@ -83,6 +84,7 @@ const lockWriterOf = (context: WorkflowContext): RecordLockWriter | null =>
 
 const RECORD_LOCK_UPDATE_REFUSED = '@core.automation/mutation.upsert.record-locked';
 const RECORD_LOCK_DELETE_REFUSED = '@core.automation/mutation.remove.record-locked';
+const RECORD_LOCK_ENTRY_REFUSED = '@core.automation/mutation.upsert.record-lock-entry';
 
 interface WriteAuthor {
   by: string;
@@ -502,13 +504,20 @@ export async function runWorkflowUpsert(
   // registro para o estado travado passa, e a que muda o registro já travado só passa pelas automações
   // que a tela declara (`unlockedBy`). Se ele não estava travado na leitura, a gravação confere de novo
   // DENTRO da transação (`guard`): outra automação pode tê-lo lançado nesse meio-tempo.
-  const recordLock = existing ? resolveRecordLock(ctx, collection) : null;
-  const unlocks = !!recordLock && recordLockUnlockedBy(recordLock.lock, lockWriterOf(context));
+  const recordLock = resolveRecordLock(ctx, collection);
+  const unlocks = !!recordLock && !!existing && recordLockUnlockedBy(recordLock.lock, lockWriterOf(context));
   if (recordLock && existing && !unlocks && !recordLockAllowsUpdate(recordLock.lock, existing, {
     changedKeys: changedRecordKeys(existing, fieldPayload),
     memberWritableFields: recordLock.memberWritableFields,
   })) {
     return { ok: false, error: recordLockMessage(recordLock.lock, RECORD_LOCK_UPDATE_REFUSED) };
+  }
+  // Com `enteredBy`, pôr o registro no estado travado — criá-lo nele ou levá-lo até lá — é das automações
+  // nomeadas. A semente da extensão passa: quem declara a trava é quem declara a semente, e o registro
+  // que ela traz já lançado é dado de exemplo, não um lançamento que pulou a conferência.
+  if (recordLock && !options.seed
+    && !recordLockAllowsEntry(recordLock.lock, existing, { ...(existing ?? {}), ...fieldPayload }, lockWriterOf(context))) {
+    return { ok: false, error: RECORD_LOCK_ENTRY_REFUSED };
   }
   const stateGuard: RecordStateGuard | undefined = recordLock && existing && !unlocks && !isRecordLocked(recordLock.lock, existing)
     ? { field: recordLock.lock.spec.field, lockedValues: recordLock.lock.spec.in }

@@ -19,7 +19,11 @@ vi.mock('firebase/firestore', () => ({
     id: ref.path.split('/').pop(),
   }),
   getDocs: async () => ({ empty: true, docs: [] }),
-  addDoc: async () => ({ path: 'x', id: 'x' }),
+  addDoc: async (ref: { path: string }, data: Record<string, unknown>) => {
+    writes.push('create');
+    store.set(`${ref.path}/x`, data);
+    return { path: `${ref.path}/x`, id: 'x' };
+  },
   setDoc: async () => {},
   updateDoc: async (ref: { path: string }, data: Record<string, unknown>) => {
     writes.push(`update ${ref.path}`);
@@ -93,5 +97,38 @@ describe('trava por estado no repositório do front', () => {
     store.set(RECORD('r1'), { numero: '1', status: 'draft' });
     await repo.delete(TENANT, 'faturas', 'r1', actor);
     expect(writes).toEqual([`stamp ${RECORD('r1')}`, `delete ${RECORD('r1')}`]);
+  });
+});
+
+describe('entrada no estado travado (`enteredBy`) pelo repositório do front', () => {
+  beforeEach(() => {
+    setRecordRulesScreens([{
+      id: 'faturas',
+      titleSingular: 'Fatura',
+      titleFieldKey: 'numero',
+      fields: [
+        { key: 'numero', label: 'numero', type: 'text', required: false, order: 0, origin: 'plugin' },
+        { key: 'status', label: 'status', type: 'text', required: false, order: 1, origin: 'plugin' },
+      ],
+      lock: { field: 'status', in: ['posted'], enteredBy: ['com.acme/wf-post'] },
+    }]);
+  });
+
+  it('não cria o registro já lançado — nem pelo Clonar de um lançado', async () => {
+    await expect(repo.create(TENANT, 'faturas', { numero: '1', status: 'posted' } as never))
+      .rejects.toMatchObject({ message: '@core.records/record-lock.entry-refused' });
+    expect(writes).toEqual([]);
+  });
+
+  it('cria fora do estado travado', async () => {
+    await repo.create(TENANT, 'faturas', { numero: '1', status: 'draft' } as never);
+    expect(writes).toEqual(['create']);
+  });
+
+  it('não leva o registro até o estado travado: é a automação que lança', async () => {
+    store.set(RECORD('r1'), { numero: '1', status: 'draft' });
+    await expect(repo.update(TENANT, 'faturas', 'r1', { numero: '1', status: 'posted' } as never))
+      .rejects.toBeInstanceOf(RecordLockedError);
+    expect(writes).toEqual([]);
   });
 });

@@ -1182,3 +1182,39 @@ describe('runWorkflow — onAdmitted (a execução nasce gravada, #6)', () => {
     expect(run.status).toBe('SUCCESS');
   });
 });
+
+describe('runWorkflow — a origem que a trava por estado reconhece (#124)', () => {
+  const sourceSeen = async (extra: Partial<WorkflowDefinition>) => {
+    let seen: unknown = 'not-run';
+    const probe: StepDefinition = {
+      ...makeRecordStep([]),
+      id: 'probe',
+      inputs: [],
+      createExecutor: () => ({
+        execute: async (_inputs, context) => {
+          seen = context.execution.source;
+          return { success: true };
+        },
+      }),
+    };
+    const registry: StepRegistry = { register: () => undefined, resolve: () => probe, list: () => [probe] };
+    await runWorkflow({
+      definition: { ...makeDefinition([{ ...recordStep('p'), stepDefinitionId: 'probe', configuration: {} }]), ...extra },
+      event: makeEvent({}),
+      registry,
+      services,
+    });
+    return seen;
+  };
+
+  it('a automação de pacote com o conteúdo que a extensão instalou leva a origem', async () => {
+    expect(await sourceSeen({
+      ownerPluginId: 'com.acme', sourceId: 'wf-reopen', contentOrigin: { kind: 'extension', pluginId: 'com.acme', sourceRev: 1 },
+    })).toEqual({ pluginId: 'com.acme', templateId: 'wf-reopen' });
+  });
+
+  it('editada no escritório, ou sem procedência gravada, não leva origem nenhuma', async () => {
+    expect(await sourceSeen({ ownerPluginId: 'com.acme', sourceId: 'wf-reopen', contentOrigin: { kind: 'edit' } })).toBeNull();
+    expect(await sourceSeen({ ownerPluginId: 'com.acme', sourceId: 'wf-reopen' })).toBeNull();
+  });
+});

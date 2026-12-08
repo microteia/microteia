@@ -25,4 +25,15 @@ describe('mapWorkflowDefinition', () => {
     expect(mapped.mailFilter).toBeNull();
     expect(mapped.subscribable).toBe(false);
   });
+
+  // A trava por estado (#124) reconhece a automação de pacote pelo dono, pelo endereço e pela procedência
+  // do conteúdo. O mapeamento não lia o dono: a passagem declarada em `unlockedBy` nunca casava.
+  it('lê o dono e a procedência do conteúdo', () => {
+    const mapped = mapWorkflowDefinition('w', 't', {
+      ...base, ownerPluginId: 'com.acme', sourceId: 'wf-reopen', contentOrigin: { kind: 'extension', pluginId: 'com.acme', sourceRev: 3 },
+    });
+    expect(mapped.ownerPluginId).toBe('com.acme');
+    expect(mapped.contentOrigin).toEqual({ kind: 'extension', pluginId: 'com.acme', sourceRev: 3 });
+    expect(mapWorkflowDefinition('w', 't', base).contentOrigin).toBeUndefined();
+  });
 });

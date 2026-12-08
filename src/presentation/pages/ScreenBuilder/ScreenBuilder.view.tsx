@@ -32,6 +32,7 @@ import { ColorDot } from '../../components/ui/Badge';
 import { getScreenIcon } from '../../shared/screenIcons';
 import { ScreenPortalPanel } from './components/ScreenPortalPanel';
 import { ScreenEditWindowPanel } from './components/ScreenEditWindowPanel';
+import { ScreenRecordLockPanel } from './components/ScreenRecordLockPanel';
 import { ScreenCardTemplatePanel } from './components/ScreenCardTemplatePanel';
 import { ScreenListOrderPanel } from './components/ScreenListOrderPanel';
 import { ScreenRollupsPanel } from './components/ScreenRollupsPanel';
@@ -510,6 +511,20 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               maxFields={vm.memberVisibilityPanel.maxFields}
               fromExtension={vm.editWindowFromExtension}
               onChange={vm.updateMemberVisibilityForm}
+            />
+          </S.ModalForm>
+        )}
+        {vm.screenModalTab === 'recordLock' && (
+          <S.ModalForm>
+            <ScreenRecordLockPanel
+              form={vm.screenForm.recordLock}
+              stateFieldOptions={vm.recordLockPanel.stateFieldOptions}
+              valueOptions={vm.recordLockPanel.valueOptions}
+              writableFieldOptions={vm.recordLockPanel.writableFieldOptions}
+              workflowOptions={vm.recordLockPanel.workflowOptions}
+              issue={vm.recordLockPanel.issue}
+              fromExtension={vm.editWindowFromExtension}
+              onChange={vm.updateRecordLockForm}
             />
           </S.ModalForm>
         )}

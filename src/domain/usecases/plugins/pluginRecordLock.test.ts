@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { RECORD_LOCK_SINCE_KERNEL } from '../../schema/recordLock';
+import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../schema/recordLock';
 import { packageRecordLockIssues } from './pluginRecordLock';
 import { packageIssues } from './pluginReferences';
 
@@ -50,8 +50,22 @@ describe('lock no pacote (#124)', () => {
     expect(packageRecordLockIssues(pkg({ field: 'state', in: ['posted'], fields: ['memo'], unlockedBy: ['wf-reverse'] }))).toEqual([
       { message: '@core.marketplace/issue.record-lock.unknown-field', messageParams: { screen: 'invoices', field: 'state' } },
       { message: '@core.marketplace/issue.record-lock.unknown-field', messageParams: { screen: 'invoices', field: 'memo' } },
-      { message: '@core.marketplace/issue.record-lock.unknown-workflow', messageParams: { screen: 'invoices', workflow: 'wf-reverse' } },
+      { message: '@core.marketplace/issue.record-lock.unknown-workflow', messageParams: { screen: 'invoices', workflow: 'wf-reverse', property: 'unlockedBy' } },
     ]);
+  });
+
+  it('enteredBy: a automação que o pacote não traz, a forma e o kernel que a cobra', () => {
+    expect(packageRecordLockIssues(pkg({ field: 'status', in: ['posted'], enteredBy: ['wf-post'] }, `^${RECORD_LOCK_ENTERED_BY_SINCE_KERNEL}`))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.unknown-workflow', messageParams: { screen: 'invoices', workflow: 'wf-post', property: 'enteredBy' } },
+    ]);
+    expect(packageRecordLockIssues(pkg({ field: 'status', in: ['posted'], enteredBy: [] }, `^${RECORD_LOCK_ENTERED_BY_SINCE_KERNEL}`))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.entered-by', messageParams: { screen: 'invoices' } },
+    ]);
+    expect(packageRecordLockIssues(pkg({ field: 'status', in: ['posted'], enteredBy: ['wf-reopen'] }))).toEqual([{
+      message: '@core.marketplace/issue.record-lock.entered-by-kernel',
+      messageParams: { screen: 'invoices', minimum: RECORD_LOCK_ENTERED_BY_SINCE_KERNEL },
+    }]);
+    expect(packageRecordLockIssues(pkg({ field: 'status', in: ['posted'], enteredBy: ['wf-reopen'] }, `^${RECORD_LOCK_ENTERED_BY_SINCE_KERNEL}`))).toEqual([]);
   });
 
   it('numa tela sobre outra coleção, o campo não é conferido: a coleção tem campos que o pacote não lista', () => {

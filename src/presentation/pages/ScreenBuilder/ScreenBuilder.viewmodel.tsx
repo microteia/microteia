@@ -5,7 +5,19 @@ import {
   PERMISSION_PORTAL_MANAGE,
   PERMISSION_SCREENS_EDIT_WINDOW,
   PERMISSION_SCREENS_MEMBER_VISIBILITY,
+  PERMISSION_SCREENS_RECORD_LOCK,
 } from '../../../domain/schema/access/kernelPermissions';
+import {
+  EMPTY_RECORD_LOCK_FORM,
+  fromRecordLockForm,
+  recordLockFormIssue,
+  toRecordLockForm,
+} from './components/ScreenRecordLockPanel/screenRecordLockForm';
+import type {
+  RecordLockFormIssue,
+  RecordLockFormState,
+  RecordLockValueKind,
+} from './components/ScreenRecordLockPanel/screenRecordLockForm';
 import {
   isMemberReferenceField,
   MEMBER_VISIBILITY_MAX_FIELDS,
@@ -75,6 +87,7 @@ import { useScreenDefinitions } from '../../../stores/useScreenDefinitions';
 import type { ScreenDefinitionSaveInput } from '../../../stores/useScreenDefinitions';
 import { useNotification } from '../../../stores/useNotification';
 import { useActions } from '../../../stores/useActions';
+import { useWorkflowStore } from '../../../stores/useWorkflowStore';
 import { ensureUniqueKey, slugifyFieldKey, sortFieldsByOrder, validateFieldKey } from '../../../domain/services/customFieldValues';
 import { getDefaultTagColor } from '../../../shared/styles/colorUtils';
 import { getScreenIconOptions } from '../../shared/screenIcons';
@@ -201,6 +214,9 @@ export interface ScreenFormState {
   /** Quem lê cada registro. Como a janela, só é gravada quando a aba foi tocada. */
   memberVisibility: MemberVisibilityFormState;
   memberVisibilityTouched: boolean;
+  /** A trava por estado (#124). Como a janela, só é gravada quando a aba foi tocada. */
+  recordLock: RecordLockFormState;
+  recordLockTouched: boolean;
   /** O cartão da listagem. Como a janela, só é gravado quando a aba foi tocada. */
   cardTemplate: CardTemplateFormState;
   cardTemplateTouched: boolean;
@@ -401,7 +417,20 @@ const MEMBER_VISIBILITY_ISSUE_KEYS: Record<MemberVisibilityFormIssue, string> = 
   'source-required': 'member-visibility.panel.source-required',
 };
 
-export type ScreenModalTab = 'general' | 'actions' | 'card' | 'children' | 'portal' | 'editWindow' | 'memberVisibility' | 'rollups';
+const RECORD_LOCK_ISSUE_KEYS: Record<RecordLockFormIssue, string> = {
+  field: 'record-lock.panel.field-required',
+  values: 'record-lock.panel.values-required',
+  number: 'record-lock.panel.values-number',
+  'entered-by': 'record-lock.panel.entered-by-required',
+};
+
+/** Os tipos de campo que guardam um estado que a regra compara sem conversão. */
+const RECORD_LOCK_STATE_TYPES: ReadonlySet<string> = new Set(['text', 'number', 'select', 'checkbox', 'masked']);
+
+const recordLockValueKind = (type: string | undefined): RecordLockValueKind =>
+  type === 'checkbox' ? 'boolean' : type === 'number' ? 'number' : 'text';
+
+export type ScreenModalTab = 'general' | 'actions' | 'card' | 'children' | 'portal' | 'editWindow' | 'memberVisibility' | 'recordLock' | 'rollups';
 export type FieldModalTab = 'general' | 'options' | 'behaviour' | 'sequence' | 'rules' | 'logic' | 'provider' | 'aggregation';
 
 /** Uma aba do editor, com o ícone que a navegação vertical mostra (do conjunto curado de telas). */
@@ -539,6 +568,15 @@ export interface ScreenBuilderViewModel {
     maxFields: number;
   };
   updateMemberVisibilityForm: (patch: Partial<MemberVisibilityFormState>) => void;
+  /** A aba "Trava por estado": opções já rotuladas e o defeito que impede gravar. */
+  recordLockPanel: {
+    stateFieldOptions: SearchSelectOption[];
+    valueOptions: Array<{ value: string; label: string }>;
+    writableFieldOptions: Array<{ value: string; label: string }>;
+    workflowOptions: Array<{ value: string; label: string; meta?: string }>;
+    issue: string | null;
+  };
+  updateRecordLockForm: (patch: Partial<RecordLockFormState>) => void;
   toggleListAction: (action: ScreenListAction) => void;
   moveListAction: (action: ScreenListAction, delta: -1 | 1) => void;
   titleFieldOptions: SearchSelectOption[];
@@ -765,6 +803,8 @@ const EMPTY_SCREEN_FORM: ScreenFormState = {
   editWindowTouched: false,
   memberVisibility: EMPTY_MEMBER_VISIBILITY_FORM,
   memberVisibilityTouched: false,
+  recordLock: EMPTY_RECORD_LOCK_FORM,
+  recordLockTouched: false,
   cardTemplate: EMPTY_CARD_TEMPLATE_FORM,
   cardTemplateTouched: false,
   listOrder: [],
@@ -1135,6 +1175,8 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
   const canManagePortal = can(PERMISSION_PORTAL_MANAGE);
   const canManageEditWindow = can(PERMISSION_SCREENS_EDIT_WINDOW);
   const canManageMemberVisibility = can(PERMISSION_SCREENS_MEMBER_VISIBILITY);
+  const canManageRecordLock = can(PERMISSION_SCREENS_RECORD_LOCK);
+  const { workflows } = useWorkflowStore();
   const tagColors = theme.tagColors;
   const defaultTagColor = useMemo(() => getDefaultTagColor(theme), [theme]);
 
@@ -1397,6 +1439,10 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     }));
   }, []);
 
+  const updateRecordLockForm = useCallback((patch: Partial<RecordLockFormState>) => {
+    setScreenForm((prev) => ({ ...prev, recordLock: { ...prev.recordLock, ...patch }, recordLockTouched: true }));
+  }, []);
+
   const updateScreenForm = useCallback((patch: Partial<ScreenFormState>) => {
     setScreenForm((prev) => {
       const next = { ...prev, ...patch };
@@ -1511,6 +1557,8 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
       editWindowTouched: false,
       memberVisibility: toMemberVisibilityForm(def.memberVisibility),
       memberVisibilityTouched: false,
+      recordLock: toRecordLockForm(def.lock),
+      recordLockTouched: false,
       cardTemplate: toCardTemplateForm(def.cardTemplate),
       cardTemplateTouched: false,
       listOrder: toListOrderForm(def.listOrder),
@@ -1689,11 +1737,60 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     ...(!screenModalIsBuiltin && !!screenModal?.screenKey && canManageMemberVisibility
       ? [{ key: 'memberVisibility' as const, label: t('screen.tab.member-visibility'), icon: 'shieldUser' }]
       : []),
+    // A trava por estado é garantia de prova, como a janela, e a regra a cobra de quem tem
+    // `screens.record-lock`. Só em tela que já existe: o estado é um campo dela.
+    ...(!screenModalIsBuiltin && !!screenModal?.screenKey && canManageRecordLock
+      ? [{ key: 'recordLock' as const, label: t('screen.tab.record-lock'), icon: 'lock' }]
+      : []),
     // Os totais agrupam e somam campos que a tela já tem: só em tela que já existe.
     ...(!screenModalIsBuiltin && !!screenModal?.screenKey
       ? [{ key: 'rollups' as const, label: t('screen.tab.rollups'), icon: 'calculator' }]
       : []),
-  ], [screenModalIsBuiltin, screenModal, childCandidates, canManagePortal, canManageEditWindow, canManageMemberVisibility, t]);
+  ], [screenModalIsBuiltin, screenModal, childCandidates, canManagePortal, canManageEditWindow, canManageMemberVisibility, canManageRecordLock, t]);
+
+  /**
+   * As opções da aba "Trava por estado". A automação de extensão é oferecida pelo endereço que a
+   * instalação reconhece (`<extensão>/<sourceId>`) — o id instalado muda de escritório para escritório —
+   * e a do escritório, pelo id. O que a declaração já nomeia e não está mais instalado continua na lista,
+   * para não sumir calado na próxima gravação.
+   */
+  const recordLockDef = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;
+  const recordLockStateField = recordLockDef?.fields.find((field) => field.key === screenForm.recordLock.field);
+  const recordLockKind = recordLockValueKind(recordLockStateField?.type);
+  const recordLockPanel = useMemo(() => {
+    const fields = recordLockDef?.fields ?? [];
+    const fieldLabel = (key: string) => label(fields.find((field) => field.key === key)?.label) || key;
+    const stateFieldOptions = fields
+      .filter((field) => RECORD_LOCK_STATE_TYPES.has(field.type))
+      .map((field) => ({ value: field.key, label: fieldLabel(field.key) }));
+    const valueOptions = recordLockKind === 'boolean'
+      ? [
+        { value: 'true', label: t('record-lock.panel.values.true') },
+        { value: 'false', label: t('record-lock.panel.values.false') },
+      ]
+      : (recordLockStateField?.type === 'select' ? recordLockStateField.options ?? [] : [])
+        .map((option) => ({ value: option.key, label: label(option.label) || option.key }));
+    const writableFieldOptions = fields
+      .filter((field) => field.key !== screenForm.recordLock.field)
+      .map((field) => ({ value: field.key, label: fieldLabel(field.key) }));
+    const installed = workflows.map((workflow) => ({
+      value: workflow.ownerPluginId && workflow.sourceId ? `${workflow.ownerPluginId}/${workflow.sourceId}` : workflow.id,
+      label: label(workflow.name) || workflow.id,
+      meta: workflow.ownerPluginId ?? workflow.id,
+    }));
+    const known = new Set(installed.map((option) => option.value));
+    const named = [...screenForm.recordLock.unlockedBy, ...screenForm.recordLock.enteredBy]
+      .filter((entry, index, all) => !known.has(entry) && all.indexOf(entry) === index)
+      .map((entry) => ({ value: entry, label: entry }));
+    const issue = recordLockFormIssue(screenForm.recordLock, recordLockKind);
+    return {
+      stateFieldOptions,
+      valueOptions,
+      writableFieldOptions,
+      workflowOptions: [...installed, ...named],
+      issue: issue ? t(RECORD_LOCK_ISSUE_KEYS[issue]) : null,
+    };
+  }, [recordLockDef, recordLockStateField, recordLockKind, workflows, screenForm.recordLock, label, t]);
 
   /**
    * As opções da aba "Visibilidade dos registros". Os campos são só os de referência a membro — é o uid
@@ -2062,6 +2159,13 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
         parentFieldKey: visibilityDef?.parentFieldKey ?? null,
       })
       : undefined;
+    const recordLockChanged = canManageRecordLock && screenForm.recordLockTouched;
+    if (recordLockChanged && recordLockPanel.issue) {
+      setScreenModalTab('recordLock');
+      notify(recordLockPanel.issue, 'error');
+      return;
+    }
+    const recordLockValue = recordLockChanged ? fromRecordLockForm(screenForm.recordLock, recordLockKind) : undefined;
     const cardTemplateChanged = screenForm.cardTemplateTouched;
     if (cardTemplateChanged && cardTemplateFormIssues(screenForm.cardTemplate, cardTemplateFields).length > 0) {
       setScreenModalTab('card');
@@ -2164,6 +2268,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           ...(portalChanged ? { portal: fromPortalForm(screenForm.portal) } : {}),
           ...(editWindowValue !== undefined ? { editWindow: editWindowValue } : {}),
           ...(memberVisibilityValue !== undefined ? { memberVisibility: memberVisibilityValue } : {}),
+          ...(recordLockValue !== undefined ? { lock: recordLockValue } : {}),
           ...(cardTemplateChanged ? { cardTemplate: fromCardTemplateForm(screenForm.cardTemplate) as ScreenDefinition['cardTemplate'] } : {}),
           ...(listOrderChanged ? { listOrder: fromListOrderForm(screenForm.listOrder) } : {}),
           ...(rollupsChanged ? { rollups: withPatchedRollups(fromRollupsForm(screenForm.rollups, rollupFields), screenForm.patchedRollups) } : {}),
@@ -2174,6 +2279,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
         const ruleDeclarations = {
           ...(editWindowValue !== undefined ? { editWindow: editWindowValue } : {}),
           ...(memberVisibilityValue !== undefined ? { memberVisibility: memberVisibilityValue } : {}),
+          ...(recordLockValue !== undefined ? { lock: recordLockValue } : {}),
         };
         const ruleDocument = Object.keys(ruleDeclarations).length > 0 && def.dataCollection && def.dataCollection !== def.id
           ? getDefinitionByKey(def.dataCollection)
@@ -2251,7 +2357,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     } finally {
       setSavingScreen(false);
     }
-  }, [artifactPrefix, screenForm, screenModal, getDefinitionByKey, saveDefinition, definitions, dynamicDefinitions, childCandidates, persistChildLinks, notify, schemaContext, declareTagList, t, label, canManagePortal, portalPanel, canManageEditWindow, canManageMemberVisibility, memberVisibilityPanel, cardTemplateFields, listOrderIssueTexts, rollupIssueTexts, rollupFields]);
+  }, [artifactPrefix, screenForm, screenModal, getDefinitionByKey, saveDefinition, definitions, dynamicDefinitions, childCandidates, persistChildLinks, notify, schemaContext, declareTagList, t, label, canManagePortal, portalPanel, canManageEditWindow, canManageMemberVisibility, memberVisibilityPanel, canManageRecordLock, recordLockPanel, recordLockKind, cardTemplateFields, listOrderIssueTexts, rollupIssueTexts, rollupFields]);
 
   const toggleScreenEnabled = useCallback(async (screenKey: string) => {
     const def = getDefinitionByKey(screenKey);
@@ -3326,6 +3432,8 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     editWindowFromExtension: !!screenModal?.screenKey && getDefinitionByKey(screenModal.screenKey)?.managed === true,
     memberVisibilityPanel,
     updateMemberVisibilityForm,
+    recordLockPanel,
+    updateRecordLockForm,
     screenModalTab: activeScreenModalTab,
     setScreenModalTab,
     screenModalTitle: screenModalIsBuiltin

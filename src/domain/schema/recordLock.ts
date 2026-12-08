@@ -18,7 +18,8 @@
  * texto: uma trava que só o servidor entendesse deixaria passar justamente a gravação direta.
  *
  * A saída é declarada: as automações em `unlockedBy` gravam por cima da trava — inclusive o campo que a
- * libera. Elas gravam pelo Admin SDK, que a regra não vê; por isso a regra recusa TODO cliente, e só o
+ * libera. A ENTRADA também pode ser: com `enteredBy`, só as automações nomeadas põem o registro no estado
+ * travado — o lançamento passa pela conferência que a extensão escreveu, e não por um campo editado à mão. Elas gravam pelo Admin SDK, que a regra não vê; por isso a regra recusa TODO cliente, e só o
  * servidor sabe quem está gravando.
  *
  * As funções daqui são a mesma conta nas duas primeiras pontas, e espelham a terceira — inclusive no que
@@ -34,6 +35,12 @@ import { DELETION_STAMP_FIELDS, EDIT_WINDOW_STAMP_FIELDS } from './editWindow';
  * exigir este kernel.
  */
 export const RECORD_LOCK_SINCE_KERNEL = '2.164.0';
+
+/**
+ * O kernel a partir do qual `lock.enteredBy` é cobrado. Um kernel anterior lê a trava, mas deixa
+ * qualquer um pôr o registro no estado travado — o lançamento que a extensão quis restringir.
+ */
+export const RECORD_LOCK_ENTERED_BY_SINCE_KERNEL = '2.165.0';
 
 /** Os valores que um estado pode ter: o que a regra compara com `in`. */
 export type RecordLockValue = string | number | boolean;
@@ -54,6 +61,12 @@ export interface RecordLockSpec {
    * qualifica como `<pluginId>/<templateId>`; numa tela do escritório, o id da automação.
    */
   unlockedBy?: string[];
+  /**
+   * As automações que PÕEM o registro no estado travado — criando-o nele ou levando-o até ele. Presente,
+   * mais ninguém o faz: nem o formulário, nem o agente, nem a importação. Ausente, qualquer gravação
+   * permitida pode lançar. Nomeadas como em `unlockedBy`.
+   */
+  enteredBy?: string[];
   /** O que a pessoa lê quando a gravação é recusada: `@namespace/chave` ou texto do escritório. */
   message?: string;
 }
@@ -64,7 +77,8 @@ export interface RecordLockSpec {
  */
 export const RECORD_LOCK_EXEMPT_FIELDS: readonly string[] = [...EDIT_WINDOW_STAMP_FIELDS, 'tagIds'];
 
-export type RecordLockIssue = 'shape' | 'field' | 'in' | 'fields' | 'delete' | 'clone' | 'unlocked-by' | 'message';
+export type RecordLockIssue =
+  | 'shape' | 'field' | 'in' | 'fields' | 'delete' | 'clone' | 'unlocked-by' | 'entered-by' | 'message';
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -88,6 +102,7 @@ export const recordLockIssue = (value: unknown): RecordLockIssue | null => {
   if (value.delete !== undefined && typeof value.delete !== 'boolean') return 'delete';
   if (value.clone !== undefined && typeof value.clone !== 'boolean') return 'clone';
   if (value.unlockedBy !== undefined && !isStringList(value.unlockedBy)) return 'unlocked-by';
+  if (value.enteredBy !== undefined && (!isStringList(value.enteredBy) || value.enteredBy.length === 0)) return 'entered-by';
   if (value.message !== undefined && !isNonEmptyString(value.message)) return 'message';
   return null;
 };
@@ -113,10 +128,22 @@ const ruleWellFormed = (value: unknown): value is Record<string, unknown> =>
   && (value.fields === undefined || Array.isArray(value.fields))
   && (value.delete === undefined || typeof value.delete === 'boolean');
 
+/**
+ * `enteredBy` declarado é o que a REGRA vê: qualquer valor que não seja `null`. Um valor que não é lista
+ * restringe a entrada sem nomear ninguém — a regra recusa todo cliente, e o servidor, toda automação.
+ */
+const enteredByOf = (value: Record<string, unknown>): { enteredBy?: string[] } =>
+  value.enteredBy === undefined || value.enteredBy === null
+    ? {}
+    : { enteredBy: Array.isArray(value.enteredBy) ? value.enteredBy.filter(isNonEmptyString) : [] };
+
 export const readRecordLock = (value: unknown): ReadRecordLock | null => {
   if (value === null || value === undefined) return null;
   if (!ruleWellFormed(value)) {
-    return { spec: { field: '', in: [], delete: true, clone: false }, malformed: true };
+    return {
+      spec: { field: '', in: [], delete: true, clone: false, ...(isPlainObject(value) ? enteredByOf(value) : {}) },
+      malformed: true,
+    };
   }
   // O que a regra não lê, e está malformado, vale como ausente: nenhuma saída, a frase do kernel, o
   // Clonar oferecido.
@@ -127,6 +154,7 @@ export const readRecordLock = (value: unknown): ReadRecordLock | null => {
     ...(value.delete === true ? { delete: true } : {}),
     ...(value.clone === false ? { clone: false } : {}),
     ...(isStringList(value.unlockedBy) ? { unlockedBy: value.unlockedBy } : {}),
+    ...enteredByOf(value),
     ...(isNonEmptyString(value.message) ? { message: value.message } : {}),
   };
   return { spec, malformed: false };
@@ -192,11 +220,34 @@ export interface RecordLockWriter {
  *
  * Quem não é automação (o agente, a importação, o portal, uma pessoa) nunca passa.
  */
-export const recordLockUnlockedBy = (lock: ReadRecordLock, writer: RecordLockWriter | null | undefined): boolean => {
-  if (lock.malformed || !writer?.workflowId) return false;
+const namesWriter = (entries: readonly string[] | undefined, writer: RecordLockWriter | null | undefined): boolean => {
+  if (!writer?.workflowId) return false;
   const qualified = writer.pluginId && writer.templateId ? `${writer.pluginId}/${writer.templateId}` : null;
-  return (lock.spec.unlockedBy ?? []).some((entry) =>
-    entry.includes('/') ? entry === qualified : entry === writer.workflowId);
+  return (entries ?? []).some((entry) => (entry.includes('/') ? entry === qualified : entry === writer.workflowId));
+};
+
+export const recordLockUnlockedBy = (lock: ReadRecordLock, writer: RecordLockWriter | null | undefined): boolean =>
+  !lock.malformed && namesWriter(lock.spec.unlockedBy, writer);
+
+/**
+ * A gravação pode deixar o registro como `next`? Só pergunta algo quando a tela declara `enteredBy` e a
+ * gravação LEVA o registro ao estado travado — criando-o nele, ou mudando o estado de um que não estava.
+ * O registro já travado não "entra": o que muda nele é `recordLockAllowsUpdate` quem decide.
+ *
+ * Espelha `recordLockAllowsEntry` do `firestore.rules`, que recusa todo cliente nesse ponto: só o
+ * servidor sabe qual automação está gravando.
+ */
+export const recordLockAllowsEntry = (
+  lock: ReadRecordLock,
+  stored: Record<string, unknown> | null | undefined,
+  next: Record<string, unknown>,
+  writer: RecordLockWriter | null | undefined,
+): boolean => {
+  if (lock.spec.enteredBy === undefined) return true;
+  if (lock.malformed) return false;
+  if (stored && isRecordLocked(lock, stored)) return true;
+  if (!isRecordLocked(lock, next)) return true;
+  return namesWriter(lock.spec.enteredBy, writer);
 };
 
 /**
@@ -205,10 +256,12 @@ export const recordLockUnlockedBy = (lock: ReadRecordLock, writer: RecordLockWri
  * Entrada já qualificada (de outra extensão) fica como está.
  */
 export const qualifyRecordLock = (value: unknown, pluginId: string): unknown => {
-  if (!isPlainObject(value) || !isStringList(value.unlockedBy)) return value;
+  if (!isPlainObject(value)) return value;
+  const qualify = (entries: string[]) => entries.map((entry) => (entry.includes('/') ? entry : `${pluginId}/${entry}`));
   return {
     ...value,
-    unlockedBy: value.unlockedBy.map((entry) => (entry.includes('/') ? entry : `${pluginId}/${entry}`)),
+    ...(isStringList(value.unlockedBy) ? { unlockedBy: qualify(value.unlockedBy) } : {}),
+    ...(isStringList(value.enteredBy) ? { enteredBy: qualify(value.enteredBy) } : {}),
   };
 };
 

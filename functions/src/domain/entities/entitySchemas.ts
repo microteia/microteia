@@ -352,7 +352,8 @@ export interface ScreenDefinition {
    * sem trava. É para o registro que vira final por um gesto: a fatura lançada, o pedido confirmado.
    *
    * Vale nas três pontas da `editWindow`: o formulário mostra somente leitura, os caminhos de gravação
-   * recusam, e o `firestore.rules` recusa quem grava direto no banco.
+   * recusam, e o `firestore.rules` recusa quem grava direto no banco. Declará-la, mudá-la ou retirá-la
+   * exige `screens.record-lock` ou `extensions.manage`.
    *
    * Guardado COMO ESTÁ gravado, pelo motivo de `editWindow`; quem a interpreta passa por
    * `readRecordLock`. Ver `domain/schema/recordLock.ts`.

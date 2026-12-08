@@ -56,7 +56,7 @@ import {
 } from '../utils/recordRulesGate';
 import type { RecordKeyEntry } from '../../domain/schema/recordKeys';
 import { changedRecordKeys, editWindowAllowsDelete, editWindowAllowsUpdate } from '../../domain/schema/editWindow';
-import { recordLockAllowsDelete, recordLockAllowsUpdate, recordLockMessage } from '../../domain/schema/recordLock';
+import { recordLockAllowsDelete, recordLockAllowsEntry, recordLockAllowsUpdate, recordLockMessage } from '../../domain/schema/recordLock';
 import {
   isRootVisibilityFilter,
   memberVisibilityClauses,
@@ -508,6 +508,11 @@ export class FirebaseRecordRepository implements IRecordRepository {
     const loaders = visibilityLoaders(tenantId);
     const stamp = await visibilityRootStampFor(collection, applied, applied, loaders.source, loaders.roots, recordId);
     const ruled = { ...applied, ...stamp };
+    // Com `enteredBy`, nenhum cliente cria o registro já no estado travado — nem o Clonar de um lançado.
+    const recordLock = recordLockFor(collection);
+    if (recordLock && !recordLockAllowsEntry(recordLock.lock, null, ruled, null)) {
+      throw new RecordLockedError('@core.records/record-lock.entry-refused');
+    }
     const plan = planRecordKeysFor(collection, ruled);
     if (plan.gaps.length > 0) throw new RecordKeyMissingError(collection, plan.gaps);
 
@@ -645,6 +650,10 @@ export class FirebaseRecordRepository implements IRecordRepository {
       memberWritableFields: recordLock.memberWritableFields,
     })) {
       throw new RecordLockedError(recordLockMessage(recordLock.lock, '@core.records/record-lock.update-refused'));
+    }
+    if (recordLock && baseline
+      && !recordLockAllowsEntry(recordLock.lock, baseline, { ...baseline, ...(ruled as Record<string, unknown>) }, null)) {
+      throw new RecordLockedError('@core.records/record-lock.entry-refused');
     }
 
     if (!hasKeys) {

@@ -4,6 +4,7 @@ import type { Firestore, DocumentData } from 'firebase-admin/firestore';
 import type { IWorkflowDefinitionRepository } from '../../domain/repositories/IWorkflowDefinitionRepository';
 import type { WorkflowDefinition } from '../../domain/entities/Workflow';
 import { parseArtifactRef } from '../../domain/schema/plugin/artifactRef';
+import { contentOriginOf } from '../../domain/schema/workflowVersion';
 
 const toDate = (value: unknown): Date => (value instanceof Timestamp ? value.toDate() : (value as Date));
 
@@ -39,8 +40,12 @@ export const mapWorkflowDefinition = (id: string, tenantId: string, data: Docume
   version: data.version ?? 1,
   condition: data.condition ?? { kind: 'AlwaysTrue' },
   steps: data.steps ?? [],
+  // O dono, a origem e a procedência do conteúdo são o que a trava por estado confere para deixar uma
+  // automação de pacote atravessá-la (`lock.unlockedBy`, #124).
+  ownerPluginId: data.ownerPluginId ?? undefined,
   ownerPluginIds: data.ownerPluginIds ?? null,
   sourceId: data.sourceId ?? null,
+  ...(data.contentOrigin ? { contentOrigin: contentOriginOf(data.contentOrigin) } : {}),
   createdAt: toDate(data.createdAt),
   updatedAt: toDate(data.updatedAt),
 });

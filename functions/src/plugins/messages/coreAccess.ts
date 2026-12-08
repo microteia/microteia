@@ -273,6 +273,9 @@ export const CORE_ACCESS_MESSAGES: Record<string, string> = {
   'permission.screens.member-visibility': 'Restrict who sees each record',
   'permission.screens.member-visibility.description':
     'Turn on, change or remove, in the Form Design, the rule that lets each person see only the records that name them — and choose who sees them all.',
+  'permission.screens.record-lock': 'Lock records by their state',
+  'permission.screens.record-lock.description':
+    'Turn on, change or remove, in the Form Design, the rule that makes a record read-only while it is in a given state — which fields stay editable, whether it can be deleted, and which automations may still change it.',
   'permission.portal.manage': 'Manage the portal',
   'permission.portal.manage.description':
     'Invite people from outside the organization to the portal and revoke their access. Each guest only sees the records linked to them, and only the fields each screen chose to expose. Linking a guest to a record still requires being able to read that record.',

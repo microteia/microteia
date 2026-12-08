@@ -871,6 +871,53 @@ describe('trava por estado na gravação por automação, agente, importação e
     repo.seed('pedidos', 'p1', { numero: '1', status: 'confirmed' });
     expect((await runWorkflowRemove({ table: 'pedidos', id: 'p1' } as RemoveSpec, context(), lockDeps(repo))).ok).toBe(true);
   });
+
+  describe('entrada no estado travado (`enteredBy`)', () => {
+    const notasScreen: SchemaScreen = {
+      id: 'notas',
+      titleSingular: 'Nota',
+      titleFieldKey: 'numero',
+      fields: [
+        { key: 'numero', label: 'Número', type: 'text', required: false, order: 0, origin: 'plugin' },
+        { key: 'status', label: 'Status', type: 'text', required: false, order: 1, origin: 'plugin' },
+      ],
+      lock: { field: 'status', in: ['posted'], enteredBy: ['com.acme.billing/wf-post'] },
+    };
+    const entryDeps = (repo: FakeMutationRepository): WorkflowMutationDeps => ({
+      mutationRepository: repo,
+      screenProvider: fakeScreenProvider([notasScreen]),
+    });
+    const post = running('instalada-9', { pluginId: 'com.acme.billing', templateId: 'wf-post' });
+    const ENTRY = '@core.automation/mutation.upsert.record-lock-entry';
+
+    it('o agente, a importação e outra automação não criam a nota já lançada, nem a levam até lá', async () => {
+      for (const ctx of [agentContext(), running('outra-1')]) {
+        const repo = new FakeMutationRepository();
+        expect(await runWorkflowUpsert({ table: 'notas', data: { numero: '1', status: 'posted' } } as UpsertSpec, ctx, entryDeps(repo)))
+          .toEqual({ ok: false, error: ENTRY });
+        repo.seed('notas', 'n1', { numero: '1', status: 'draft' });
+        expect(await runWorkflowUpsert({ table: 'notas', id: 'n1', data: { status: 'posted' } } as UpsertSpec, ctx, entryDeps(repo)))
+          .toEqual({ ok: false, error: ENTRY });
+        expect(repo.createCalls).toHaveLength(0);
+        expect(repo.updateCalls).toHaveLength(0);
+      }
+    });
+
+    it('a automação nomeada lança; fora do estado travado, qualquer um grava', async () => {
+      const repo = new FakeMutationRepository();
+      repo.seed('notas', 'n1', { numero: '1', status: 'draft' });
+      expect((await runWorkflowUpsert({ table: 'notas', id: 'n1', data: { status: 'posted' } } as UpsertSpec, post, entryDeps(repo))).ok).toBe(true);
+      expect((await runWorkflowUpsert({ table: 'notas', data: { numero: '2', status: 'posted' } } as UpsertSpec, post, entryDeps(repo))).ok).toBe(true);
+      expect((await runWorkflowUpsert({ table: 'notas', data: { numero: '3', status: 'draft' } } as UpsertSpec, agentContext(), entryDeps(repo))).ok).toBe(true);
+    });
+
+    it('a semente da extensão traz a nota já lançada', async () => {
+      const repo = new FakeMutationRepository();
+      const outcome = await runWorkflowUpsert(
+        { table: 'notas', data: { numero: '1', status: 'posted' } } as UpsertSpec, context(), entryDeps(repo), { seed: true });
+      expect(outcome.ok).toBe(true);
+    });
+  });
 });
 
 describe('visibilidade por registro na gravação', () => {

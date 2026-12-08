@@ -3,6 +3,7 @@ import type { Firestore, DocumentData } from 'firebase-admin/firestore';
 import type { IScriptRepository } from '../../domain/repositories/IScriptRepository';
 import type { Script } from '../../domain/entities/Script';
 import { parseArtifactRef } from '../../domain/schema/plugin/artifactRef';
+import { contentOriginOf } from '../../domain/schema/workflowVersion';
 
 const toDate = (value: unknown): Date => (value instanceof Timestamp ? value.toDate() : (value as Date));
 
@@ -21,6 +22,8 @@ const mapScript = (id: string, tenantId: string, data: DocumentData): Script => 
   outputParams: data.outputParams ?? [],
   ownerPluginIds: data.ownerPluginIds ?? null,
   sourceId: data.sourceId ?? null,
+  // Um Script editado no escritório tira da automação de pacote que o chama a passagem pela trava.
+  ...(data.contentOrigin ? { contentOrigin: contentOriginOf(data.contentOrigin) } : {}),
   createdAt: toDate(data.createdAt),
   updatedAt: toDate(data.updatedAt),
 });

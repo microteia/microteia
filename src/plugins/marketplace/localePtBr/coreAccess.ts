@@ -262,6 +262,9 @@ export const CORE_ACCESS: Record<string, string> = {
   'permission.screens.edit-window': 'Definir o prazo para alterar registros',
   'permission.screens.edit-window.description':
     'Definir, mudar ou retirar no Form Design o prazo de uma tela — por quanto tempo depois de criado um registro ainda pode ser alterado ou excluído.',
+  'permission.screens.record-lock': 'Travar registros pelo estado',
+  'permission.screens.record-lock.description':
+    'Ligar, mudar ou retirar, no Form Design, a regra que deixa o registro somente leitura enquanto ele está num estado — quais campos continuam editáveis, se ele pode ser excluído e quais automações ainda podem alterá-lo.',
   'permission.portal.manage': 'Gerenciar o portal',
   'permission.portal.activity': 'Receber a atividade do portal',
   'permission.portal.activity.description':

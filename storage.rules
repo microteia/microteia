@@ -34,7 +34,7 @@ service firebase.storage {
     // 2. `users/{uid}` (SYSTEM/SUPPORT) só é lido quando o membro não respondeu — e quem chega até ele
     //    não lê mais nada, porque o SYSTEM vê todo registro.
     // 3. a tela (`screenDefinitions`) e o registro só entram depois do membro, e o registro só quando a
-    //    tela declara `memberVisibility` ou `editWindow`.
+    //    tela declara `memberVisibility`, `editWindow` ou `lock`.
     //
     // Passar do teto não libera nada: a consulta excedente vira ERRO, e erro só cede num `||` cujo outro
     // lado já é verdadeiro sozinho. É o que deixa o supervisor apagar sob `memberVisibility` mesmo com o
@@ -159,7 +159,7 @@ service firebase.storage {
     //   read   — membro + tela (2); SYSTEM: membro + users (2), sem tela, porque ele vê todo registro.
     //            Sob `memberVisibility`, quem supervisiona continua em 2; quem só é NOMEADO no registro
     //            precisaria de 3 e é recusado — esse arquivo ele abre pelo link guardado no documento.
-    //   delete — membro + tela (2), sem `editWindow` nem `memberVisibility`. Sob `memberVisibility`,
+    //   delete — membro + tela (2), sem `editWindow`, `lock` nem `memberVisibility`. Sob `memberVisibility`,
     //            quem supervisiona continua em 2. Fora isso o registro entra na conta (exista ou não):
     //            são 3, e a exclusão do arquivo é recusada.
     //            O SYSTEM que não é membro chega a 3 (membro + users + tela) e também é recusado.
@@ -219,14 +219,16 @@ service firebase.storage {
     function memberDeletesFilesUnder(screen, tenantId, collection, recordId) {
       let spec = screen.get('memberVisibility', null);
       let windowSpec = screen.get('editWindow', null);
+      let lock = screen.get('lock', null);
       let recordPath = /databases/(default)/documents/tenants/$(tenantId)/$(collection)/$(recordId);
-      return (spec == null && windowSpec == null)
+      return (spec == null && windowSpec == null && lock == null)
         || !firestore.exists(recordPath)
         || ((spec == null
               || memberCan(tenantId, fileBypassPermission(collection, spec))
               || fileRecordNamesMember(spec, firestore.get(recordPath).data))
             && (windowSpec == null
-              || editWindowOpenSince(windowSpec, firestore.get(recordPath).data.get('createdAt', null))));
+              || editWindowOpenSince(windowSpec, firestore.get(recordPath).data.get('createdAt', null)))
+            && (lock == null || recordLockOpen(lock, firestore.get(recordPath).data)));
     }
     // Na tela que HERDA (#66), quem supervisiona é quem supervisiona a RAIZ. Ler a declaração da raiz
     // estouraria o orçamento de duas leituras, então vale a supervisão DERIVADA dela, que sai do nome da
@@ -265,9 +267,22 @@ service firebase.storage {
       let screenPath = /databases/(default)/documents/tenants/$(tenantId)/screenDefinitions/$(collection);
       let recordPath = /databases/(default)/documents/tenants/$(tenantId)/$(collection)/$(recordId);
       return !firestore.exists(screenPath)
-        || firestore.get(screenPath).data.get('editWindow', null) == null
+        || (firestore.get(screenPath).data.get('editWindow', null) == null
+            && firestore.get(screenPath).data.get('lock', null) == null)
         || !firestore.exists(recordPath)
-        || editWindowOpenSince(firestore.get(screenPath).data.editWindow, firestore.get(recordPath).data.get('createdAt', null));
+        || ((firestore.get(screenPath).data.get('editWindow', null) == null
+              || editWindowOpenSince(firestore.get(screenPath).data.editWindow, firestore.get(recordPath).data.get('createdAt', null)))
+            && (firestore.get(screenPath).data.get('lock', null) == null
+              || recordLockOpen(firestore.get(screenPath).data.lock, firestore.get(recordPath).data)));
+    }
+    // A trava por estado (`lock`, #124) vale para os arquivos como a janela: o registro travado não perde
+    // anexo — trocar o arquivo da nota lançada é mudar a prova. A mesma conta do `firestore.rules`
+    // (`recordDocumentsUnlocked`); a declaração malformada trava.
+    function recordLockOpen(lock, record) {
+      return lock is map
+        && lock.get('field', null) is string
+        && lock.get('in', null) is list
+        && !(record.get(lock.field, null) in lock['in']);
     }
     function editWindowOpenSince(spec, createdAt) {
       return spec.get('minutes', null) is int

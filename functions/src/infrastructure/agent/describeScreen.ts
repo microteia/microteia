@@ -76,9 +76,18 @@ export interface AgentScreenDescription {
    * A trava por estado (#124): enquanto o valor gravado de `field` está em `in`, `update_record` só
    * altera os campos de `writableFields` — e, com `delete`, `delete_record` é recusado. Quem tira o
    * registro do estado são as automações da tela (`unlockedBy`), nunca o agente: para estornar ou
-   * reabrir, rode a automação ou a ação que a tela oferece. Levar o registro PARA o estado é permitido.
+   * reabrir, rode a automação ou a ação que a tela oferece. Levar o registro PARA o estado é permitido —
+   * a não ser que a tela declare `enteredBy`: aí só aquelas automações o lançam, e o agente que precisa
+   * lançar roda uma delas.
    */
-  lock?: { field: string; in: (string | number | boolean)[]; writableFields: string[]; delete: boolean; unlockedBy: string[] };
+  lock?: {
+    field: string;
+    in: (string | number | boolean)[];
+    writableFields: string[];
+    delete: boolean;
+    unlockedBy: string[];
+    enteredBy?: string[];
+  };
   /**
    * A tela restringe cada registro a quem ele nomeia (`memberVisibility`). `seesAll` diz se ESTE acesso
    * lê todos; sem ele, `search_records`, `get_record` e `run_report` só alcançam os registros em que o
@@ -263,6 +272,7 @@ export const describeScreen = (
           writableFields: [...(recordLock.lock.spec.fields ?? [])],
           delete: recordLock.lock.spec.delete === true,
           unlockedBy: [...(recordLock.lock.spec.unlockedBy ?? [])],
+          ...(recordLock.lock.spec.enteredBy ? { enteredBy: [...recordLock.lock.spec.enteredBy] } : {}),
         },
       }
       : {}),

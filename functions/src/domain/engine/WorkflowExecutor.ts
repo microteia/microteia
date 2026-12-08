@@ -20,6 +20,7 @@ import type { MailFilterSubject } from '../schema/mailbox';
 import { MAX_STEP_RETRIES } from '../entities/Workflow';
 import type { WorkflowWait } from '../schema/workflowWait';
 import { pagedLoopPageSize } from '../schema/workflowLoopQuery';
+import { contentOriginOf } from '../schema/workflowVersion';
 import { MIN_PARALLEL_BRANCHES, loopConcurrencyOf } from '../schema/workflowParallel';
 import type { PagedLoopState, WorkflowLoopQuery } from '../schema/workflowLoopQuery';
 
@@ -211,7 +212,11 @@ export const runWorkflow = async ({
     ...(actor ? { actorId: actor.userId } : {}),
   });
 
+  // A origem só vale enquanto o conteúdo é o que uma extensão instalou: a automação de pacote editada
+  // no escritório deixa de ser a que a trava por estado nomeia (`lock.unlockedBy`, #124) — quem a
+  // editou tem `automation.manage`, não `screens.record-lock`. Reinstalar devolve a passagem.
   const source = definition.ownerPluginId && definition.sourceId
+    && contentOriginOf(definition.contentOrigin).kind === 'extension'
     ? { pluginId: definition.ownerPluginId, templateId: definition.sourceId }
     : null;
 

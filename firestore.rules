@@ -484,10 +484,31 @@ service cloud.firestore {
       // `steps` fica embutido no próprio documento (ver "Workflow Engine" no corpo do doc).
       // Workflows públicos (isPublic === true) podem ser lidos por qualquer tenant autenticado
       // para permitir cópia (ver "Workflows Públicos" no corpo do doc).
+      // A PROCEDÊNCIA de uma automação ou de um Script — a extensão dona (`ownerPluginId`), o endereço no
+      // pacote (`sourceId`) e o conteúdo vindo dela (`contentOrigin.kind == 'extension'`) — é o que a
+      // trava por estado confere para deixar a automação de pacote atravessá-la (`lock.unlockedBy`, #124).
+      // Quem só gerencia automações não a forja: não carimba dono nem origem de extensão, e a gravação
+      // dele que muda o CONTEÚDO tem de levar a origem de edição — que tira a passagem. Quem instala
+      // extensões (e o servidor, que a instala pelo Admin SDK) grava tudo.
+      function keepsArtifactProvenance(contentKeys) {
+        return can(tenantId, 'extensions.manage')
+          || (resource == null
+              ? request.resource.data.get('ownerPluginId', null) == null
+                && request.resource.data.get('contentOrigin', {}).get('kind', null) != 'extension'
+              : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerPluginId', 'sourceId'])
+                && (request.resource.data.get('contentOrigin', {}).get('kind', null) != 'extension'
+                    || !request.resource.data.diff(resource.data).affectedKeys()
+                      .hasAny(contentKeys.concat(['contentOrigin']))));
+      }
+
       match /workflow_definitions/{workflowId} {
         allow read: if request.auth != null && 
         (isMember(tenantId) || resource.data.isPublic == true);
-        allow create, update, delete: if can(tenantId, 'automation.manage');
+        allow create, update: if can(tenantId, 'automation.manage')
+          && keepsArtifactProvenance(['name', 'description', 'eventName', 'lookupCollection', 'parameters',
+            'schedule', 'dateReached', 'changeType', 'changedFields', 'mailFilter', 'subscribable',
+            'condition', 'steps']);
+        allow delete: if can(tenantId, 'automation.manage');
       }
 
       // As VERSÕES de cada automação — imutáveis, numeradas pelo servidor (`versionWorkflowDefinition`).
@@ -502,7 +523,9 @@ service cloud.firestore {
       // administrativa; só admin cria/edita/exclui. Ver "Step Script" no corpo do doc.
       match /scripts/{scriptId} {
         allow read: if isMember(tenantId);
-        allow create, update, delete: if can(tenantId, 'automation.manage');
+        allow create, update: if can(tenantId, 'automation.manage')
+          && keepsArtifactProvenance(['name', 'description', 'sourceTs', 'compiledJs', 'inputParams', 'outputParams']);
+        allow delete: if can(tenantId, 'automation.manage');
       }
 
       // As versões de cada script, pelo mesmo caminho das da automação (`versionScript`).
@@ -934,7 +957,9 @@ service cloud.firestore {
           && (request.resource.data.get('portal', null) == null
               || can(tenantId, 'portal.manage') || can(tenantId, 'extensions.manage'))
           && (request.resource.data.get('memberVisibility', null) == null
-              || can(tenantId, 'screens.member-visibility') || can(tenantId, 'extensions.manage'));
+              || can(tenantId, 'screens.member-visibility') || can(tenantId, 'extensions.manage'))
+          && (request.resource.data.get('lock', null) == null
+              || can(tenantId, 'screens.record-lock') || can(tenantId, 'extensions.manage'));
         // Numa tela que JÁ está no portal, a coleção, o pai e o título também decidem o que sai: trocar
         // o `dataCollection` projetaria outra coleção para os mesmos convidados, sem tocar no `portal`.
         // A janela de edição é a garantia de que um registro-prova não muda depois do prazo. Quem só
@@ -942,6 +967,8 @@ service cloud.firestore {
         // extensões. Compara-se o VALOR (ausente == null): o Form Design reenvia a tela inteira.
         // A visibilidade por registro (`memberVisibility`) segue o mesmo molde, com a permissão
         // `screens.member-visibility`: afrouxá-la entrega registros sigilosos a quem tem a coleção.
+        // A trava por estado (`lock`, #124), com `screens.record-lock`: retirá-la, ou acrescentar uma
+        // automação ao `unlockedBy`, devolve à edição o registro que o estado tornou final.
         // Na tela cujo portal oferece ações (`portal.actions`, por CHAVE), as ações do registro
         // (`viewActionIds`) decidem QUAL ação responde por cada chave — o que o convidado dispara.
         allow update: if (can(tenantId, 'screens.manage') || can(tenantId, 'extensions.manage'))
@@ -958,12 +985,17 @@ service cloud.firestore {
               || request.resource.data.get('viewActionIds', null) == resource.data.get('viewActionIds', null)
               || can(tenantId, 'portal.manage') || can(tenantId, 'extensions.manage'))
           && (request.resource.data.get('memberVisibility', null) == resource.data.get('memberVisibility', null)
-              || can(tenantId, 'screens.member-visibility') || can(tenantId, 'extensions.manage'));
+              || can(tenantId, 'screens.member-visibility') || can(tenantId, 'extensions.manage'))
+          && (request.resource.data.get('lock', null) == resource.data.get('lock', null)
+              || can(tenantId, 'screens.record-lock') || can(tenantId, 'extensions.manage'));
         // A visibilidade por registro mora NESTE documento: excluí-lo devolveria cada registro a todo
-        // membro com a leitura da coleção. Quem só desenha telas não a retira por esse atalho.
+        // membro com a leitura da coleção. Quem só desenha telas não a retira por esse atalho — nem a
+        // trava por estado, que também mora aqui.
         allow delete: if (can(tenantId, 'screens.manage') || can(tenantId, 'extensions.manage'))
           && (resource.data.get('memberVisibility', null) == null
-              || can(tenantId, 'screens.member-visibility') || can(tenantId, 'extensions.manage'));
+              || can(tenantId, 'screens.member-visibility') || can(tenantId, 'extensions.manage'))
+          && (resource.data.get('lock', null) == null
+              || can(tenantId, 'screens.record-lock') || can(tenantId, 'extensions.manage'));
       }
 
       // ─── Registros de qualquer tela ─────────────────────────────────────────
@@ -1143,12 +1175,18 @@ service cloud.firestore {
       // de data. Anexar continua livre. A única saída é a do próprio registro, quando a exclusão dele é
       // permitida: a cascata apaga o registro PRIMEIRO, e o documento de um registro que não existe
       // mais não é prova de nada.
+      //
+      // A trava por estado (#124) segue a mesma razão: no registro travado, nenhum documento sai — com ou
+      // sem `lock.delete`. Anexar continua livre, como etiquetar.
       function recordDocumentsUnlocked(name, recordId) {
         let spec = editWindowOf(name);
+        let lock = recordLockOf(name);
         let record = /databases/$(database)/documents/tenants/$(tenantId)/$(name)/$(recordId);
-        return spec == null
+        return (spec == null && lock == null)
           || !exists(record)
-          || editWindowOpenSince(spec, get(record).data.get('createdAt', null));
+          || ((spec == null || editWindowOpenSince(spec, get(record).data.get('createdAt', null)))
+              && (lock == null
+                  || (recordLockWellFormed(lock) && !(get(record).data.get(lock.field, null) in lock['in']))));
       }
       // ─── Trava por estado (`lock`, #124) ─────────────────────────────────────
       //
@@ -1186,9 +1224,24 @@ service cloud.firestore {
           || (lock.get('delete', false) != true
               && changed.hasOnly(['deletedBy', 'deletedByName', 'deletedByPhotoURL']));
       }
+      // `enteredBy` (#124): só as automações nomeadas PÕEM o registro no estado travado — e elas gravam
+      // pelo Admin SDK. Declarado, nenhum cliente cria o registro já travado nem o leva até lá. O que já
+      // estava travado não "entra": o que muda nele é `recordLockAllowsUpdate` quem decide.
+      function recordLockAllowsEntry(lock) {
+        return lock.get('enteredBy', null) == null
+          || resource.data.get(lock.field, null) in lock['in']
+          || !(request.resource.data.get(lock.field, null) in lock['in']);
+      }
       function respectsRecordLockOnUpdate(name) {
         let lock = recordLockOf(name);
-        return lock == null || (recordLockWellFormed(lock) && recordLockAllowsUpdate(name, lock));
+        return lock == null
+          || (recordLockWellFormed(lock) && recordLockAllowsUpdate(name, lock) && recordLockAllowsEntry(lock));
+      }
+      function respectsRecordLockOnCreate(name) {
+        let lock = recordLockOf(name);
+        return lock == null
+          || lock.get('enteredBy', null) == null
+          || (recordLockWellFormed(lock) && !(request.resource.data.get(lock.field, null) in lock['in']));
       }
       function respectsRecordLockOnDelete(name) {
         let lock = recordLockOf(name);
@@ -1467,6 +1520,7 @@ service cloud.firestore {
           && declaresOnlyUiOnCreate()
           && leavesSearchTermsToServerOnCreate()
           && respectsEditWindowOnCreate(screenCollection)
+          && respectsRecordLockOnCreate(screenCollection)
           && respectsVisibilityRootOnCreate(screenCollection);
         // Alterar e excluir pedem também VER o registro: quem não o lê não grava nele às cegas, e a
         // recusa não lhe conta que ele existe. Criar não pede — o registro pode nascer nomeando outra

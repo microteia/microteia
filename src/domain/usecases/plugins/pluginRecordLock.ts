@@ -1,5 +1,5 @@
 import type { MarketplacePlugin, ScreenModuleTemplate } from '../../entities/MarketplacePlugin';
-import { RECORD_LOCK_SINCE_KERNEL, recordLockIssue } from '../../schema/recordLock';
+import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL, recordLockIssue } from '../../schema/recordLock';
 import type { RecordLockSpec } from '../../schema/recordLock';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import type { LocalizedIssue } from './pluginReferences';
@@ -12,6 +12,7 @@ const SHAPE_MESSAGE = {
   delete: '@core.marketplace/issue.record-lock.boolean',
   clone: '@core.marketplace/issue.record-lock.boolean',
   'unlocked-by': '@core.marketplace/issue.record-lock.unlocked-by',
+  'entered-by': '@core.marketplace/issue.record-lock.entered-by',
   message: '@core.marketplace/issue.record-lock.message',
 } as const;
 
@@ -33,15 +34,18 @@ const referenceIssues = (pkg: MarketplacePlugin, screen: ScreenModuleTemplate, l
     : [lock.field, ...(lock.fields ?? [])].filter((field) => !known.has(field));
   const workflows = new Set((pkg.workflows ?? []).map((workflow) => workflow.templateId));
   // A entrada qualificada é de OUTRA extensão; quem confere que ela existe é a instalação.
-  const unknownWorkflows = (lock.unlockedBy ?? []).filter((entry) => !entry.includes('/') && !workflows.has(entry));
+  const unknownWorkflows = (['unlockedBy', 'enteredBy'] as const).flatMap((property) =>
+    (lock[property] ?? [])
+      .filter((entry) => !entry.includes('/') && !workflows.has(entry))
+      .map((workflow) => ({ property, workflow })));
   return [
     ...unknownFields.map((field) => ({
       message: '@core.marketplace/issue.record-lock.unknown-field',
       messageParams: { screen: screen.key, field },
     })),
-    ...unknownWorkflows.map((workflow) => ({
+    ...unknownWorkflows.map(({ property, workflow }) => ({
       message: '@core.marketplace/issue.record-lock.unknown-workflow',
-      messageParams: { screen: screen.key, workflow },
+      messageParams: { screen: screen.key, workflow, property },
     })),
   ];
 };
@@ -76,5 +80,15 @@ export const packageRecordLockIssues = (pkg: MarketplacePlugin): LocalizedIssue[
     }]
     : [];
 
-  return [...perScreen, ...kernel];
+  // `enteredBy` tem kernel próprio: um kernel que lê a trava mas não a entrada deixaria qualquer um lançar.
+  const entering = declared.find((screen) => (screen.lock as { enteredBy?: unknown }).enteredBy !== undefined);
+  const entryKernel = entering && kernel.length === 0
+    && !rangeExcludesBelow(pkg.manifest.kernel ?? '', RECORD_LOCK_ENTERED_BY_SINCE_KERNEL)
+    ? [{
+      message: '@core.marketplace/issue.record-lock.entered-by-kernel',
+      messageParams: { screen: entering.key, minimum: RECORD_LOCK_ENTERED_BY_SINCE_KERNEL },
+    }]
+    : [];
+
+  return [...perScreen, ...kernel, ...entryKernel];
 };

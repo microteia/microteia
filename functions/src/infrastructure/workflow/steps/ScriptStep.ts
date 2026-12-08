@@ -7,6 +7,7 @@ import { applyParameterDefaults } from '../../../domain/schema/eventCatalog';
 import { ruleIssueParams } from '../../../domain/schema/fieldRules';
 import { parseArtifactRef } from '../../../domain/schema/plugin/artifactRef';
 import { formatAndValidateParameters } from '../../../domain/schema/parameterRules';
+import { contentOriginOf } from '../../../domain/schema/workflowVersion';
 import { runScriptSandbox } from '../sandbox/runScriptSandbox';
 import type { WorkflowQueryDeps } from '../query/runWorkflowQuery';
 import type { WorkflowMutationDeps } from '../mutation/runWorkflowMutation';
@@ -62,8 +63,13 @@ export const makeScriptStepDefinition = (
       }
       const scriptInput = ruled.data;
 
+      // O Script editado no escritório não leva a origem da automação de pacote que o chama: é por ela
+      // que a trava por estado deixa a gravação passar (#124), e o código que grava já não é o do pacote.
+      const scriptContext = context.execution.source && contentOriginOf(script.contentOrigin).kind !== 'extension'
+        ? { ...context, execution: { ...context.execution, source: null } }
+        : context;
       try {
-        const output = await runScriptSandbox(script.compiledJs, scriptInput, context, queryDeps, mutationDeps);
+        const output = await runScriptSandbox(script.compiledJs, scriptInput, scriptContext, queryDeps, mutationDeps);
         return {
           success: true,
           message: '@core.automation/step.script.done',

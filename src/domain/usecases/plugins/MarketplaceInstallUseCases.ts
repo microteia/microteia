@@ -438,7 +438,7 @@ const upsertPluginScreens = async (
           // `screens.edit-window`, nunca efeito colateral de atualizar uma extensão.
           editWindow: input.editWindow ?? existing.editWindow ?? null,
           // A trava por estado, pela mesma razão (#124): uma versão que a retira devolveria à edição a
-          // fatura lançada. Retirá-la é gesto de pessoa.
+          // fatura lançada. Retirá-la é gesto de pessoa, com `screens.record-lock`.
           lock: input.lock ?? existing.lock ?? null,
           // A restrição de leitura segue a mesma regra, e pelo mesmo motivo: uma versão que a retira
           // entregaria a todo membro com a coleção os registros que ela guardava — e isso é decisão de

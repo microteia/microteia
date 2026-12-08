@@ -30,6 +30,13 @@ export const PERMISSION_SCREENS_EDIT_WINDOW = 'screens.edit-window';
  * na exclusão — de `screenDefinitions`.
  */
 export const PERMISSION_SCREENS_MEMBER_VISIBILITY = 'screens.member-visibility';
+/**
+ * Declarar, mudar ou retirar a TRAVA POR ESTADO de uma tela (`lock`, #124). Separada de `screens.manage`
+ * pelo motivo da janela: a fatura lançada é prova, e quem só desenha telas não pode devolvê-la à edição
+ * retirando a trava — nem escolher quem a atravessa. O `firestore.rules` a cobra na gravação e na exclusão
+ * de `screenDefinitions`.
+ */
+export const PERMISSION_SCREENS_RECORD_LOCK = 'screens.record-lock';
 export const PERMISSION_AUTOMATION_MANAGE = 'automation.manage';
 export const PERMISSION_AUTOMATION_RUN = 'automation.run';
 export const PERMISSION_EXTENSIONS_MANAGE = 'extensions.manage';
@@ -137,6 +144,13 @@ export const KERNEL_PERMISSIONS: AccessPermission[] = [
     id: PERMISSION_SCREENS_MEMBER_VISIBILITY,
     name: '@core.access/permission.screens.member-visibility',
     description: '@core.access/permission.screens.member-visibility.description',
+    requires: [PERMISSION_SCREENS_MANAGE],
+  },
+  {
+    // Também no Form Design.
+    id: PERMISSION_SCREENS_RECORD_LOCK,
+    name: '@core.access/permission.screens.record-lock',
+    description: '@core.access/permission.screens.record-lock.description',
     requires: [PERMISSION_SCREENS_MANAGE],
   },
   {

@@ -39,6 +39,7 @@ vi.mock('../../../stores/useAuthorization', () => ({
 }));
 vi.mock('../../../stores/useNotification', () => ({ useNotification: () => ({ notify }) }));
 vi.mock('../../../stores/useActions', () => ({ useActions: () => ({ actions: [] }) }));
+vi.mock('../../../stores/useWorkflowStore', () => ({ useWorkflowStore: () => ({ workflows: [] }) }));
 vi.mock('../../../stores/useInstalledExtensions', () => ({ useInstalledExtensions: () => ({ installed: [] }) }));
 vi.mock('../../../stores/useLookups', () => ({
   useLookups: () => ({ availableLookups: [], declareLookup: vi.fn(), getOptions: () => [] }),
