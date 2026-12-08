@@ -20,7 +20,7 @@ import type { OptionsFilterSpec } from '../schema/optionsFilter';
 import type { AutoValueSpec } from '../schema/recordSequence';
 import type { PortalDeclaration } from '../schema/portal';
 import type { EditWindowSpec } from '../schema/editWindow';
-import type { RecordLockSpec } from '../schema/recordLock';
+import type { ParentRecordLockSpec, RecordLockSpec } from '../schema/recordLock';
 import type { MemberVisibilitySpec } from '../schema/memberVisibility';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
@@ -352,7 +352,7 @@ export interface ScreenDefinition {
    * Guardado COMO ESTÁ gravado, pelo motivo de `editWindow`; quem a interpreta passa por
    * `readRecordLock`. Ver `domain/schema/recordLock.ts`.
    */
-  lock?: RecordLockSpec | null;
+  lock?: RecordLockSpec | ParentRecordLockSpec | null;
   /**
    * Quem, entre os membros que leem a coleção, lê CADA registro. Ausente (o normal) = todos os que
    * têm `<coleção>.read`. Presente, o membro lê só o registro que o nomeia num dos `userFields`

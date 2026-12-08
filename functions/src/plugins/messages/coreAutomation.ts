@@ -1325,6 +1325,8 @@ export const CORE_AUTOMATION_MESSAGES: Record<string, string> = {
   'mutation.upsert.record-locked': 'This record cannot be changed in its current state: its screen only allows the workflows it names for that.',
   'mutation.remove.record-locked': 'This record cannot be deleted in its current state.',
   'mutation.upsert.record-lock-entry': 'This record cannot be put in this state here: its screen only allows the workflows it names to do that.',
+  'mutation.upsert.parent-locked': 'This record cannot be saved: its parent record is locked in its current state, and only the workflows its screen names change what it holds.',
+  'mutation.remove.parent-locked': 'This record cannot be deleted: its parent record is locked in its current state.',
   'mutation.upsert.key-conflict':
     'Another record already holds the key "{key}" with the value {value}.',
   'mutation.upsert.key-required': 'The key "{key}" needs a value: {fields}.',

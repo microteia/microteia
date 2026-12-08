@@ -33,6 +33,15 @@ describe('toSchemaScreens', () => {
     expect(screens.map((screen) => screen.collection)).toEqual(['cases', undefined]);
   });
 
+  it('leva o pai que a trava herdada (`fromParent`) lê — o `parentEntity` da tela, como na regra', () => {
+    const [child, top] = toSchemaScreens([
+      { id: 'linhas', titleSingular: 'Linha', titleFieldKey: 'nome', fields, parentEntity: 'faturas', parentFieldKey: 'faturaId' },
+      { id: 'faturas', titleSingular: 'Fatura', titleFieldKey: 'nome', fields },
+    ]);
+    expect(child.recordLockParent).toEqual({ collection: 'faturas', field: 'faturaId' });
+    expect(top.recordLockParent).toBeNull();
+  });
+
   it('preserva o resto da tela', () => {
     const [screen] = toSchemaScreens([
       { id: 'produtos', titleSingular: 'Produto', titlePlural: 'Produtos', titleFieldKey: 'nome', fields },

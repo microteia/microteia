@@ -39,6 +39,7 @@ import {
   applyRecordRules,
   editWindowFor,
   EditWindowClosedError,
+  parentRecordLockFor,
   recordLockFor,
   RecordLockedError,
   loadRecordBaseline,
@@ -56,7 +57,16 @@ import {
 } from '../utils/recordRulesGate';
 import type { RecordKeyEntry } from '../../domain/schema/recordKeys';
 import { changedRecordKeys, editWindowAllowsDelete, editWindowAllowsUpdate } from '../../domain/schema/editWindow';
-import { recordLockAllowsDelete, recordLockAllowsEntry, recordLockAllowsUpdate, recordLockMessage } from '../../domain/schema/recordLock';
+import {
+  parentIdOf,
+  parentLockAllowsChange,
+  parentRecordLocks,
+  recordLockAllowsDelete,
+  recordLockAllowsEntry,
+  recordLockAllowsUpdate,
+  recordLockMessage,
+} from '../../domain/schema/recordLock';
+import type { ResolvedParentRecordLock } from '../../domain/schema/recordLock';
 import {
   isRootVisibilityFilter,
   memberVisibilityClauses,
@@ -310,6 +320,10 @@ const stripIdentity = (data: EntityRecordValues): Record<string, unknown> => {
   return withoutServerFields(rest);
 };
 
+/** A frase da recusa sob o pai travado: a que a tela do filho declara, ou a do kernel. */
+const parentLockRefusal = (resolved: ResolvedParentRecordLock): string =>
+  resolved.lock.message ?? '@core.records/record-lock.parent-refused';
+
 export class FirebaseRecordRepository implements IRecordRepository {
   async getAll(tenantId: string, collection: string): Promise<EntityRecord[]> {
     const q = query(recordsRef(tenantId, collection), orderBy('createdAt', 'desc'), limit(RECORD_WINDOW_DEFAULT));
@@ -513,6 +527,10 @@ export class FirebaseRecordRepository implements IRecordRepository {
     if (recordLock && !recordLockAllowsEntry(recordLock.lock, null, ruled, null)) {
       throw new RecordLockedError('@core.records/record-lock.entry-refused');
     }
+    const parentLock = parentRecordLockFor(collection);
+    if (parentLock && await this.parentLocks(tenantId, parentLock, ruled)) {
+      throw new RecordLockedError(parentLockRefusal(parentLock));
+    }
     const plan = planRecordKeysFor(collection, ruled);
     if (plan.gaps.length > 0) throw new RecordKeyMissingError(collection, plan.gaps);
 
@@ -602,7 +620,8 @@ export class FirebaseRecordRepository implements IRecordRepository {
     // update toca um campo só continua sendo a mesma chave, e planejar sobre o payload parcial
     // reservaria metade dos valores vazios. A janela de edição também: ela pergunta o que MUDA, e
     // quando o registro nasceu. E a trava por estado, que pergunta o estado GRAVADO.
-    const baseline = hasKeys || editWindow || recordLock
+    const parentLock = parentRecordLockFor(collection);
+    const baseline = hasKeys || editWindow || recordLock || parentLock
       ? await this.readRaw(tenantId, collection, recordId)
       : await loadRecordBaseline(collection, doc(recordsRef(tenantId, collection), recordId));
     // O número atribuído na criação não muda depois: o formulário reenvia o registro inteiro, e o
@@ -655,6 +674,16 @@ export class FirebaseRecordRepository implements IRecordRepository {
       && !recordLockAllowsEntry(recordLock.lock, baseline, { ...baseline, ...(ruled as Record<string, unknown>) }, null)) {
       throw new RecordLockedError('@core.records/record-lock.entry-refused');
     }
+    if (parentLock && baseline) {
+      const next = { ...baseline, ...(ruled as Record<string, unknown>) };
+      const changedKeys = changedRecordKeys(baseline, ruled as Record<string, unknown>);
+      const exempt = parentLockAllowsChange(parentLock.lock, { changedKeys, memberWritableFields: parentLock.memberWritableFields });
+      const moves = parentIdOf(next, parentLock.parent?.field) !== parentIdOf(baseline, parentLock.parent?.field);
+      if ((!exempt && await this.parentLocks(tenantId, parentLock, baseline))
+        || (moves && await this.parentLocks(tenantId, parentLock, next))) {
+        throw new RecordLockedError(parentLockRefusal(parentLock));
+      }
+    }
 
     if (!hasKeys) {
       await updateDoc(doc(recordsRef(tenantId, collection), recordId), {
@@ -688,6 +717,21 @@ export class FirebaseRecordRepository implements IRecordRepository {
     }
   }
 
+  /**
+   * O pai que `record` aponta está travado? A declaração malformada do filho trava sempre — como na
+   * regra. Lê o registro-pai só quando há pai a ler.
+   */
+  private async parentLocks(
+    tenantId: string,
+    resolved: ResolvedParentRecordLock,
+    record: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (resolved.lock.malformed) return true;
+    const parentId = parentIdOf(record, resolved.parent?.field);
+    if (!resolved.parent || !parentId || !resolved.parentLock) return false;
+    return parentRecordLocks(resolved.parentLock, await this.readRaw(tenantId, resolved.parent.collection, parentId));
+  }
+
   private async readRaw(
     tenantId: string,
     collection: string,
@@ -705,11 +749,15 @@ export class FirebaseRecordRepository implements IRecordRepository {
   async ensureDeletable(tenantId: string, collection: string, recordId: string): Promise<void> {
     const editWindow = editWindowFor(collection);
     const recordLock = recordLockFor(collection);
+    const parentLock = parentRecordLockFor(collection);
     const windowLocksDelete = !!editWindow && editWindow.spec.delete === true;
     const lockLocksDelete = !!recordLock && recordLock.lock.spec.delete === true;
-    if (!windowLocksDelete && !lockLocksDelete) return;
+    if (!windowLocksDelete && !lockLocksDelete && !parentLock) return;
     const raw = await this.readRaw(tenantId, collection, recordId);
     if (!raw) return;
+    if (parentLock && await this.parentLocks(tenantId, parentLock, raw)) {
+      throw new RecordLockedError(parentLockRefusal(parentLock));
+    }
     if (editWindow && windowLocksDelete && !editWindowAllowsDelete(editWindow.spec, raw.createdAt, new Date())) {
       throw new EditWindowClosedError(editWindow.spec.minutes, 'delete');
     }

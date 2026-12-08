@@ -5,8 +5,15 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import type { MarketplacePlugin, ScreenModuleTemplate } from '../../entities/MarketplacePlugin';
-import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL, recordLockIssue } from '../../schema/recordLock';
-import type { RecordLockSpec } from '../../schema/recordLock';
+import {
+  RECORD_LOCK_ENTERED_BY_SINCE_KERNEL,
+  RECORD_LOCK_FROM_PARENT_SINCE_KERNEL,
+  RECORD_LOCK_SINCE_KERNEL,
+  isParentLockDeclaration,
+  readRecordLock,
+  recordLockIssue,
+} from '../../schema/recordLock';
+import type { ParentRecordLockSpec, RecordLockSpec } from '../../schema/recordLock';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import type { LocalizedIssue } from './pluginReferences';
 
@@ -20,6 +27,7 @@ const SHAPE_MESSAGE = {
   'unlocked-by': '@core.marketplace/issue.record-lock.unlocked-by',
   'entered-by': '@core.marketplace/issue.record-lock.entered-by',
   message: '@core.marketplace/issue.record-lock.message',
+  'from-parent': '@core.marketplace/issue.record-lock.from-parent',
 } as const;
 
 const PROPERTY_OF_ISSUE: Partial<Record<keyof typeof SHAPE_MESSAGE, string>> = { delete: 'delete', clone: 'clone' };
@@ -57,6 +65,31 @@ const referenceIssues = (pkg: MarketplacePlugin, screen: ScreenModuleTemplate, l
 };
 
 /**
+ * A trava que vem do pai: a tela precisa de pai declarado, e o pai — quando o pacote o traz — de trava
+ * por ESTADO. Sem uma ou outra, a declaração não trava nada, e o autor acharia a linha protegida.
+ * O pai de outra extensão, ou do escritório, é conferido por quem instala.
+ */
+const parentLockIssues = (pkg: MarketplacePlugin, screen: ScreenModuleTemplate, lock: ParentRecordLockSpec): LocalizedIssue[] => {
+  if (!screen.parentEntity || !screen.parentFieldKey) {
+    return [{ message: '@core.marketplace/issue.record-lock.from-parent-no-parent', messageParams: { screen: screen.key } }];
+  }
+  const parent = (pkg.screens ?? []).find((candidate) => candidate.key === screen.parentEntity);
+  const known = declaredFieldKeys(screen);
+  return [
+    ...(parent && !readRecordLock(parent.lock)
+      ? [{
+        message: '@core.marketplace/issue.record-lock.from-parent-unlocked-parent',
+        messageParams: { screen: screen.key, parent: parent.key },
+      }]
+      : []),
+    ...(known === null ? [] : (lock.fields ?? []).filter((field) => !known.has(field))).map((field) => ({
+      message: '@core.marketplace/issue.record-lock.unknown-field',
+      messageParams: { screen: screen.key, field },
+    })),
+  ];
+};
+
+/**
  * O `lock` das telas do pacote (#124): a forma, os campos e as automações que ele nomeia, e o `kernel`.
  *
  * A forma é recusada aqui porque na regra do Firestore a declaração malformada TRAVA todo registro da
@@ -76,7 +109,9 @@ export const packageRecordLockIssues = (pkg: MarketplacePlugin): LocalizedIssue[
       const property = PROPERTY_OF_ISSUE[issue];
       return [{ message: SHAPE_MESSAGE[issue], messageParams: { screen: screen.key, ...(property ? { property } : {}) } }];
     }
-    return referenceIssues(pkg, screen, screen.lock as RecordLockSpec);
+    return isParentLockDeclaration(screen.lock)
+      ? parentLockIssues(pkg, screen, screen.lock as ParentRecordLockSpec)
+      : referenceIssues(pkg, screen, screen.lock as RecordLockSpec);
   });
 
   const kernel = declared.length > 0 && !rangeExcludesBelow(pkg.manifest.kernel ?? '', RECORD_LOCK_SINCE_KERNEL)
@@ -96,5 +131,15 @@ export const packageRecordLockIssues = (pkg: MarketplacePlugin): LocalizedIssue[
     }]
     : [];
 
-  return [...perScreen, ...kernel, ...entryKernel];
+  // `fromParent`, também: um kernel anterior a lê como trava malformada, e travaria a tela inteira.
+  const following = declared.find((screen) => isParentLockDeclaration(screen.lock));
+  const parentKernel = following && kernel.length === 0
+    && !rangeExcludesBelow(pkg.manifest.kernel ?? '', RECORD_LOCK_FROM_PARENT_SINCE_KERNEL)
+    ? [{
+      message: '@core.marketplace/issue.record-lock.from-parent-kernel',
+      messageParams: { screen: following.key, minimum: RECORD_LOCK_FROM_PARENT_SINCE_KERNEL },
+    }]
+    : [];
+
+  return [...perScreen, ...kernel, ...entryKernel, ...parentKernel];
 };

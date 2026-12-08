@@ -124,3 +124,24 @@ describe('describeScreen — o rollup separado por raiz (#103)', () => {
     expect(rollups.map((rollup) => [rollup.name, 'perRoot' in rollup])).toEqual([['por-assunto', true], ['geral', false]]);
   });
 });
+
+describe('describeScreen — a trava que vem do pai (#124)', () => {
+  const fields: SchemaScreen['fields'] = [
+    { key: 'assunto', label: 'Assunto', type: 'text', required: true, order: 0, origin: 'plugin' },
+    { key: 'obs', label: 'Obs', type: 'text', required: false, order: 1, origin: 'plugin' },
+  ];
+  const ctx = createSchemaContext([
+    { id: 'faturas', titleSingular: 'Fatura', titleFieldKey: 'assunto', fields, lock: { field: 'status', in: ['posted'] } },
+    {
+      id: 'comunicacoes', titleSingular: 'Linha', titleFieldKey: 'assunto', fields,
+      parentFieldKey: 'faturaId', recordLockParent: { collection: 'faturas', field: 'faturaId' },
+      lock: { fromParent: true, fields: ['obs'] },
+    },
+  ]);
+
+  it('diz ao agente de qual pai a tela segue a trava, e o que continua gravável', () => {
+    const described = describeScreen(ctx, { locale: 'en', messages: {} }, session, 'comunicacoes');
+    expect(described?.parentLock).toEqual({ parentScreen: 'faturas', parentField: 'faturaId', writableFields: ['obs'] });
+    expect(described?.lock).toBeUndefined();
+  });
+});

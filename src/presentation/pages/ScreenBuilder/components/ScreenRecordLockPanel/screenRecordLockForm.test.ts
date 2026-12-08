@@ -20,6 +20,16 @@ describe('aba "Trava por estado" — ida e volta', () => {
     expect(toRecordLockForm({ field: 'status', in: ['x'], enteredBy: [] }).restrictsEntry).toBe(true);
   });
 
+  it('seguir o pai grava só `fromParent`, `fields` e `message` — nenhuma chave do estado próprio', () => {
+    const stored = { fromParent: true, fields: ['nota'], message: 'Fatura lançada' };
+    const form = toRecordLockForm(stored);
+    expect(form.fromParent).toBe(true);
+    expect(fromRecordLockForm(form, 'text')).toEqual(stored);
+    expect(fromRecordLockForm({ ...form, field: 'status', values: ['x'], locksDelete: true, unlockedBy: ['wf'] }, 'text'))
+      .toEqual(stored);
+    expect(fromRecordLockForm(toRecordLockForm({ fromParent: true }), 'text')).toEqual({ fromParent: true });
+  });
+
   it('desligada é `null`, que apaga a chave', () => {
     expect(fromRecordLockForm(EMPTY_RECORD_LOCK_FORM, 'text')).toBeNull();
     expect(toRecordLockForm(null)).toEqual(EMPTY_RECORD_LOCK_FORM);
@@ -30,12 +40,18 @@ describe('aba "Trava por estado" — o que impede gravar', () => {
   const on = { ...EMPTY_RECORD_LOCK_FORM, enabled: true };
 
   it('campo, estados, número e entrada sem automação', () => {
-    expect(recordLockFormIssue(on, 'text')).toBe('field');
-    expect(recordLockFormIssue({ ...on, field: 'status' }, 'text')).toBe('values');
-    expect(recordLockFormIssue({ ...on, field: 'status', values: ['posted', ' '] }, 'text')).toBe('values');
-    expect(recordLockFormIssue({ ...on, field: 'fase', values: ['três'] }, 'number')).toBe('number');
-    expect(recordLockFormIssue({ ...on, field: 'status', values: ['posted'], restrictsEntry: true }, 'text')).toBe('entered-by');
-    expect(recordLockFormIssue({ ...on, field: 'status', values: ['posted'] }, 'text')).toBeNull();
-    expect(recordLockFormIssue(EMPTY_RECORD_LOCK_FORM, 'text')).toBeNull();
+    expect(recordLockFormIssue(on, 'text', false)).toBe('field');
+    expect(recordLockFormIssue({ ...on, field: 'status' }, 'text', false)).toBe('values');
+    expect(recordLockFormIssue({ ...on, field: 'status', values: ['posted', ' '] }, 'text', false)).toBe('values');
+    expect(recordLockFormIssue({ ...on, field: 'fase', values: ['três'] }, 'number', false)).toBe('number');
+    expect(recordLockFormIssue({ ...on, field: 'status', values: ['posted'], restrictsEntry: true }, 'text', false)).toBe('entered-by');
+    expect(recordLockFormIssue({ ...on, field: 'status', values: ['posted'] }, 'text', false)).toBeNull();
+    expect(recordLockFormIssue(EMPTY_RECORD_LOCK_FORM, 'text', false)).toBeNull();
+  });
+
+  it('seguir o pai só exige que a tela tenha pai — campo e estados não se pedem', () => {
+    const parent = { ...on, fromParent: true };
+    expect(recordLockFormIssue(parent, 'text', false)).toBe('parent');
+    expect(recordLockFormIssue(parent, 'text', true)).toBeNull();
   });
 });

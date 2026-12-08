@@ -26,6 +26,7 @@ import type { CustomFieldValue, EntityRecord } from '../../../domain/entities';
 import { useTagAdapter } from '../entityScreen/useTagAdapter';
 import { useEditWindow } from '../entityScreen/useEditWindow';
 import { useRecordLock } from '../entityScreen/useRecordLock';
+import { useParentRecordLock } from '../entityScreen/useParentRecordLock';
 import { isBoundScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
 import { screenForDisplay, useEntityFormFields, useResolvedFields } from '../useEntityFormFields';
 
@@ -231,7 +232,10 @@ export const useEntityDetailVM = (
   const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
   // A trava por estado (#124) soma do mesmo jeito: no estado travado, nenhum cliente grava — a saída é
   // a automação que a tela declara, pelo servidor. Etiquetar continua: é classificar, não alterar.
-  const recordLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
+  const stateLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
+  // O filho que segue o pai (`fromParent`): aqui não há aba do pai, e a criação só é conferida ao gravar.
+  const parentLock = useParentRecordLock(definition, detail.isNew ? null : sourceRecord as Record<string, unknown> | null | undefined);
+  const recordLock = stateLock ?? parentLock;
   const isWindowClosed = editWindow !== null && !editWindow.isOpen;
   const isEditLocked = isWindowClosed || (recordLock?.isLocked ?? false);
   const canSave = can(`${collection}.${detail.isNew ? 'create' : 'update'}`) && !isEditLocked;

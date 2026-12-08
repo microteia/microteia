@@ -41,14 +41,19 @@ import {
 } from '../../../domain/schema/editWindow';
 import {
   isRecordLocked,
+  parentIdOf,
+  parentLockAllowsChange,
+  parentRecordLocks,
+  readRecordLock,
   recordLockAllowsDelete,
   recordLockAllowsEntry,
   recordLockAllowsUpdate,
   recordLockMessage,
   recordLockUnlockedBy,
+  resolveParentRecordLock,
   resolveRecordLock,
 } from '../../../domain/schema/recordLock';
-import type { RecordLockWriter } from '../../../domain/schema/recordLock';
+import type { RecordLockWriter, ResolvedParentRecordLock } from '../../../domain/schema/recordLock';
 import {
   crossRootReference,
   deriveVisibilityRoot,
@@ -85,6 +90,30 @@ const lockWriterOf = (context: WorkflowContext): RecordLockWriter | null =>
 const RECORD_LOCK_UPDATE_REFUSED = '@core.automation/mutation.upsert.record-locked';
 const RECORD_LOCK_DELETE_REFUSED = '@core.automation/mutation.remove.record-locked';
 const RECORD_LOCK_ENTRY_REFUSED = '@core.automation/mutation.upsert.record-lock-entry';
+const PARENT_LOCK_UPSERT_REFUSED = '@core.automation/mutation.upsert.parent-locked';
+const PARENT_LOCK_REMOVE_REFUSED = '@core.automation/mutation.remove.parent-locked';
+
+/**
+ * A pergunta da trava que vem do pai (#124): o pai que `record` aponta está travado? A declaração
+ * malformada do filho trava sempre, como na regra.
+ */
+const parentLocksRecord = async (
+  tenantId: string,
+  deps: WorkflowMutationDeps,
+  resolved: ResolvedParentRecordLock,
+  record: Record<string, unknown>,
+): Promise<boolean> => {
+  if (resolved.lock.malformed) return true;
+  const parentId = parentIdOf(record, resolved.parent?.field);
+  if (!resolved.parent || !parentId || !resolved.parentLock) return false;
+  return parentRecordLocks(resolved.parentLock, await deps.mutationRepository.getById(tenantId, resolved.parent.collection, parentId));
+};
+
+/** A saída do pai vale para os filhos: quem atravessa a trava da fatura mexe nas linhas dela. */
+const parentLockUnlockedBy = (resolved: ResolvedParentRecordLock, context: WorkflowContext): boolean => {
+  const parentLock = readRecordLock(resolved.parentLock);
+  return !!parentLock && recordLockUnlockedBy(parentLock, lockWriterOf(context));
+};
 
 interface WriteAuthor {
   by: string;
@@ -519,6 +548,21 @@ export async function runWorkflowUpsert(
     && !recordLockAllowsEntry(recordLock.lock, existing, { ...(existing ?? {}), ...fieldPayload }, lockWriterOf(context))) {
     return { ok: false, error: RECORD_LOCK_ENTRY_REFUSED };
   }
+  // A trava que vem do pai (#124): com o pai travado, nem criar filho sob ele, nem alterá-lo fora do que
+  // a declaração deixa; mudar o filho de pai pergunta pelos dois. A semente passa, pela razão da entrada.
+  const parentLock = resolveParentRecordLock(ctx, collection);
+  if (parentLock && !options.seed && !parentLockUnlockedBy(parentLock, context)) {
+    const next = { ...(existing ?? {}), ...fieldPayload };
+    const exempt = !!existing && parentLockAllowsChange(parentLock.lock, {
+      changedKeys: changedRecordKeys(existing, fieldPayload),
+      memberWritableFields: parentLock.memberWritableFields,
+    });
+    const moves = !existing || parentIdOf(next, parentLock.parent?.field) !== parentIdOf(existing, parentLock.parent?.field);
+    if ((existing && !exempt && await parentLocksRecord(tenantId, deps, parentLock, existing))
+      || (moves && await parentLocksRecord(tenantId, deps, parentLock, next))) {
+      return { ok: false, error: parentLock.lock.message ?? PARENT_LOCK_UPSERT_REFUSED };
+    }
+  }
   const stateGuard: RecordStateGuard | undefined = recordLock && existing && !unlocks && !isRecordLocked(recordLock.lock, existing)
     ? { field: recordLock.lock.spec.field, lockedValues: recordLock.lock.spec.in }
     : undefined;
@@ -717,6 +761,10 @@ export async function runWorkflowRemove(
   if (recordLock && !recordLockUnlockedBy(recordLock.lock, lockWriterOf(context))
     && !recordLockAllowsDelete(recordLock.lock, existing)) {
     return { ok: false, error: recordLockMessage(recordLock.lock, RECORD_LOCK_DELETE_REFUSED) };
+  }
+  const parentLock = resolveParentRecordLock(ctx, collection);
+  if (parentLock && !parentLockUnlockedBy(parentLock, context) && await parentLocksRecord(tenantId, deps, parentLock, existing)) {
+    return { ok: false, error: parentLock.lock.message ?? PARENT_LOCK_REMOVE_REFUSED };
   }
   // As reservas saem no mesmo gesto do registro — e são achadas pelo que o REGISTRO cita, nunca
   // recomputadas: uma reserva feita sob a declaração anterior só existe em `keyRefs`.

@@ -7,6 +7,7 @@ import {
   PERMISSION_SCREENS_MEMBER_VISIBILITY,
   PERMISSION_SCREENS_RECORD_LOCK,
 } from '../../../domain/schema/access/kernelPermissions';
+import { readRecordLock } from '../../../domain/schema/recordLock';
 import {
   EMPTY_RECORD_LOCK_FORM,
   fromRecordLockForm,
@@ -422,6 +423,7 @@ const RECORD_LOCK_ISSUE_KEYS: Record<RecordLockFormIssue, string> = {
   values: 'record-lock.panel.values-required',
   number: 'record-lock.panel.values-number',
   'entered-by': 'record-lock.panel.entered-by-required',
+  parent: 'record-lock.panel.parent-required',
 };
 
 /** Os tipos de campo que guardam um estado que a regra compara sem conversão. */
@@ -575,6 +577,10 @@ export interface ScreenBuilderViewModel {
     writableFieldOptions: Array<{ value: string; label: string }>;
     workflowOptions: Array<{ value: string; label: string; meta?: string }>;
     issue: string | null;
+    /** A tela é filha (`parentEntity` + `parentFieldKey`): só então seguir o pai é oferecido. */
+    hasParent: boolean;
+    /** O aviso de que o pai não trava por estado — e então os filhos nunca travam; `null` quando trava. */
+    parentNotice: string | null;
   };
   updateRecordLockForm: (patch: Partial<RecordLockFormState>) => void;
   toggleListAction: (action: ScreenListAction) => void;
@@ -1782,15 +1788,26 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     const named = [...screenForm.recordLock.unlockedBy, ...screenForm.recordLock.enteredBy]
       .filter((entry, index, all) => !known.has(entry) && all.indexOf(entry) === index)
       .map((entry) => ({ value: entry, label: entry }));
-    const issue = recordLockFormIssue(screenForm.recordLock, recordLockKind);
+    const hasParent = !!recordLockDef?.parentEntity && !!recordLockDef.parentFieldKey;
+    const issue = recordLockFormIssue(screenForm.recordLock, recordLockKind, hasParent);
+    const parentScreen = hasParent && recordLockDef?.parentEntity ? getDefinitionByKey(recordLockDef.parentEntity) : undefined;
+    // Um nível só: o pai que também segue o próprio pai não trava ninguém (`readRecordLock` = `null`).
+    const parentLocks = !!readRecordLock(parentScreen?.lock);
+    const parentNotice = hasParent && screenForm.recordLock.fromParent && !parentLocks
+      ? t('record-lock.panel.parent-unlocked', {
+        parent: parentScreen ? label(parentScreen.titleSingular) || recordLockDef?.parentEntity || '' : recordLockDef?.parentEntity ?? '',
+      })
+      : null;
     return {
       stateFieldOptions,
       valueOptions,
       writableFieldOptions,
       workflowOptions: [...installed, ...named],
       issue: issue ? t(RECORD_LOCK_ISSUE_KEYS[issue]) : null,
+      hasParent,
+      parentNotice,
     };
-  }, [recordLockDef, recordLockStateField, recordLockKind, workflows, screenForm.recordLock, label, t]);
+  }, [recordLockDef, recordLockStateField, recordLockKind, workflows, screenForm.recordLock, getDefinitionByKey, label, t]);
 
   /**
    * As opções da aba "Visibilidade dos registros". Os campos são só os de referência a membro — é o uid

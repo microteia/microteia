@@ -42,6 +42,12 @@ export const RECORD_LOCK_SINCE_KERNEL = '2.164.0';
  */
 export const RECORD_LOCK_ENTERED_BY_SINCE_KERNEL = '2.165.0';
 
+/**
+ * O kernel a partir do qual `lock: { fromParent: true }` é entendido. Um kernel anterior lê a declaração
+ * como trava MALFORMADA — sem `field` nem `in` — e trava todo registro da tela, para sempre.
+ */
+export const RECORD_LOCK_FROM_PARENT_SINCE_KERNEL = '2.166.0';
+
 /** Os valores que um estado pode ter: o que a regra compara com `in`. */
 export type RecordLockValue = string | number | boolean;
 
@@ -78,7 +84,32 @@ export interface RecordLockSpec {
 export const RECORD_LOCK_EXEMPT_FIELDS: readonly string[] = [...EDIT_WINDOW_STAMP_FIELDS, 'tagIds'];
 
 export type RecordLockIssue =
-  | 'shape' | 'field' | 'in' | 'fields' | 'delete' | 'clone' | 'unlocked-by' | 'entered-by' | 'message';
+  | 'shape' | 'field' | 'in' | 'fields' | 'delete' | 'clone' | 'unlocked-by' | 'entered-by' | 'message' | 'from-parent';
+
+/**
+ * A trava que vem do PAI: o filho (a linha da fatura) não tem estado próprio, e fica congelado enquanto
+ * o registro-pai — pelo `parentEntity`/`parentFieldKey` da tela — estiver travado pela trava DELE. Com o
+ * pai travado, ninguém cria filho sob ele, altera o filho (fora `fields`) nem o exclui; a saída é o
+ * `unlockedBy` do pai.
+ *
+ * Exclusiva da forma por estado: `field`, `in`, `delete`, `clone`, `unlockedBy` e `enteredBy` não cabem
+ * aqui — o estado, a saída e a entrada são os do pai, e excluir a linha da fatura lançada é mudar a
+ * fatura.
+ */
+export interface ParentRecordLockSpec {
+  fromParent: true;
+  /** Os campos do filho que continuam graváveis com o pai travado. */
+  fields?: string[];
+  message?: string;
+}
+
+/** As chaves que a forma por estado usa e a do pai não aceita. */
+const STATE_ONLY_KEYS = ['field', 'in', 'delete', 'clone', 'unlockedBy', 'enteredBy'] as const;
+
+/** A declaração é a do pai? É a mesma pergunta de `isParentLock` no `firestore.rules`. */
+export const isParentLockDeclaration = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+  && (value as Record<string, unknown>).fromParent === true;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -96,6 +127,12 @@ const isStringList = (value: unknown): value is string[] => Array.isArray(value)
  */
 export const recordLockIssue = (value: unknown): RecordLockIssue | null => {
   if (!isPlainObject(value)) return 'shape';
+  if (value.fromParent !== undefined) {
+    if (value.fromParent !== true || STATE_ONLY_KEYS.some((key) => value[key] !== undefined)) return 'from-parent';
+    if (value.fields !== undefined && !isStringList(value.fields)) return 'fields';
+    if (value.message !== undefined && !isNonEmptyString(value.message)) return 'message';
+    return null;
+  }
   if (!isNonEmptyString(value.field)) return 'field';
   if (!Array.isArray(value.in) || value.in.length === 0 || !value.in.every(isLockValue)) return 'in';
   if (value.fields !== undefined && !isStringList(value.fields)) return 'fields';
@@ -139,6 +176,8 @@ const enteredByOf = (value: Record<string, unknown>): { enteredBy?: string[] } =
 
 export const readRecordLock = (value: unknown): ReadRecordLock | null => {
   if (value === null || value === undefined) return null;
+  // A do pai é outra conta (`readParentRecordLock`): na regra, o ramo dela é outro.
+  if (isParentLockDeclaration(value)) return null;
   if (!ruleWellFormed(value)) {
     return {
       spec: { field: '', in: [], delete: true, clone: false, ...(isPlainObject(value) ? enteredByOf(value) : {}) },
@@ -262,6 +301,86 @@ export const qualifyRecordLock = (value: unknown, pluginId: string): unknown => 
     ...value,
     ...(isStringList(value.unlockedBy) ? { unlockedBy: qualify(value.unlockedBy) } : {}),
     ...(isStringList(value.enteredBy) ? { enteredBy: qualify(value.enteredBy) } : {}),
+  };
+};
+
+/** A trava que vem do pai, como a REGRA a lê. `malformed` (`fields` que não é lista) trava tudo. */
+export interface ReadParentRecordLock {
+  fields: string[];
+  message?: string;
+  malformed: boolean;
+}
+
+export const readParentRecordLock = (value: unknown): ReadParentRecordLock | null => {
+  if (!isParentLockDeclaration(value)) return null;
+  const declared = value as Record<string, unknown>;
+  return {
+    fields: Array.isArray(declared.fields) ? declared.fields.filter((key): key is string => typeof key === 'string') : [],
+    ...(isNonEmptyString(declared.message) ? { message: declared.message } : {}),
+    malformed: declared.fields !== undefined && !Array.isArray(declared.fields),
+  };
+};
+
+/**
+ * O registro-pai trava os filhos? Pela trava POR ESTADO dele, lida como a regra a lê: sem trava, o pai
+ * que também segue o PRÓPRIO pai (só um nível) e o pai que não existe mais não travam; a trava dele
+ * malformada trava.
+ */
+export const parentRecordLocks = (
+  parentLockDeclaration: unknown,
+  parentStored: Record<string, unknown> | null | undefined,
+): boolean => {
+  const parentLock = readRecordLock(parentLockDeclaration);
+  return !!parentLock && !!parentStored && isRecordLocked(parentLock, parentStored);
+};
+
+/** O id do pai como a regra o lê: texto não vazio no `parentFieldKey`; o resto não aponta pai nenhum. */
+export const parentIdOf = (record: Record<string, unknown> | null | undefined, parentFieldKey: string | null | undefined): string | null => {
+  if (!record || !parentFieldKey) return null;
+  const value = record[parentFieldKey];
+  return typeof value === 'string' && value !== '' ? value : null;
+};
+
+/**
+ * A alteração do filho com o pai travado passa? Só os `fields` da declaração, os de membro, os carimbos e
+ * as etiquetas. O carimbo de quem exclui NÃO passa: excluir a linha da fatura lançada é mudar a fatura.
+ */
+export const parentLockAllowsChange = (lock: ReadParentRecordLock, change: RecordLockChange): boolean => {
+  if (lock.malformed) return false;
+  const writable = new Set([...lock.fields, ...(change.memberWritableFields ?? []), ...RECORD_LOCK_EXEMPT_FIELDS]);
+  return change.changedKeys.every((key) => writable.has(key));
+};
+
+/** De onde o filho lê o pai: o `parentEntity`/`parentFieldKey` do documento da coleção, o que a regra lê. */
+export interface RecordLockParent {
+  collection: string;
+  field: string;
+}
+
+export const recordLockParentOf = (parentEntity: unknown, parentFieldKey: unknown): RecordLockParent | null =>
+  typeof parentEntity === 'string' && parentEntity !== '' && typeof parentFieldKey === 'string' && parentFieldKey !== ''
+    ? { collection: parentEntity, field: parentFieldKey }
+    : null;
+
+export interface ResolvedParentRecordLock {
+  lock: ReadParentRecordLock;
+  /** `null` na tela sem pai declarado: a declaração não trava nada. */
+  parent: RecordLockParent | null;
+  /** A declaração do pai, CRUA, como a regra a lê. */
+  parentLock: unknown;
+  memberWritableFields: readonly string[];
+}
+
+export const resolveParentRecordLock = (ctx: SchemaContext, collection: string): ResolvedParentRecordLock | null => {
+  const screen = ctx.screens.get(collection);
+  const lock = readParentRecordLock(screen?.lock);
+  if (!lock) return null;
+  const parent = screen?.recordLockParent ?? null;
+  return {
+    lock,
+    parent,
+    parentLock: parent ? ctx.screens.get(parent.collection)?.lock ?? null : null,
+    memberWritableFields: screen?.memberWritableFields ?? [],
   };
 };
 

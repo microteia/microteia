@@ -30,8 +30,8 @@ import {
 import { asPortalDeclaration } from '../../domain/schema/portal';
 import { readScreenRollups } from '../../domain/schema/rollupSpec';
 import type { ResolvedEditWindow } from '../../domain/schema/editWindow';
-import { resolveRecordLock } from '../../domain/schema/recordLock';
-import type { RecordLockSpec, ResolvedRecordLock } from '../../domain/schema/recordLock';
+import { recordLockParentOf, resolveParentRecordLock, resolveRecordLock } from '../../domain/schema/recordLock';
+import type { RecordLockSpec, ResolvedParentRecordLock, ResolvedRecordLock } from '../../domain/schema/recordLock';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
 import { applyDerivedFields, collectFieldLogicTargets, formatAndValidateRecord, resolveFieldSpec } from '../../domain/schema/recordRules';
 
@@ -253,6 +253,7 @@ export const toSchemaScreens = (
     fields: FieldDefinition[];
     keys?: RecordKeySpec[] | null;
     parentFieldKey?: string | null;
+    parentEntity?: string | null;
     tagCollection?: string | null;
     dataCollection?: string | null;
     eventPrefix?: string | null;
@@ -285,6 +286,7 @@ export const toSchemaScreens = (
     editWindow: readEditWindow(definition.editWindow),
     // Cru: `readRecordLock` o interpreta na hora, e a declaração malformada TRAVA, como na regra.
     lock: (definition.lock ?? null) as RecordLockSpec | null,
+    recordLockParent: recordLockParentOf(definition.parentEntity, definition.parentFieldKey),
     memberWritableFields: definition.memberWritableFields ?? null,
     memberVisibility: readMemberVisibility(definition.memberVisibility),
     // A autoria de relatórios oferece os rollups como fonte, e os lê pela mesma leitura do servidor.
@@ -402,3 +404,7 @@ export const editWindowFor = (table: string): ResolvedEditWindow | null => resol
 
 /** A trava por estado da coleção, como a gravação a vê. `null` = sem trava. */
 export const recordLockFor = (table: string): ResolvedRecordLock | null => resolveRecordLock(schemaContext, table);
+
+/** A trava que a coleção segue do PAI (`lock: { fromParent: true }`, #124), ou `null`. */
+export const parentRecordLockFor = (table: string): ResolvedParentRecordLock | null =>
+  resolveParentRecordLock(schemaContext, table);

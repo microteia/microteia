@@ -29,7 +29,7 @@ import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, UPSERT_UPDATE_ONLY_SINCE_KERNEL 
 import { DEFAULT_MAX_FK_DEPTH } from '../../../domain/schema/pathResolver';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../../domain/schema/querySpec';
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
-import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../../domain/schema/recordLock';
+import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_FROM_PARENT_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../../domain/schema/recordLock';
 import {
   MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
   MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL,
@@ -2969,9 +2969,32 @@ would treat as locked in every state, deleting included. Requires \`kernel: "^${
 and the records would stay editable. On an update of your extension, what your
 package declares wins; what it does NOT declare removes nothing.
 
-Not yet: child records do not follow their parent's lock (the lines of a posted invoice). Until they
-do, have the workflow that posts the invoice write the same state on its lines, and declare the lock on
-the line screen too.
+**Child records follow their parent with \`fromParent\`.** The total of a posted invoice is an aggregate
+of its lines: if a line could still change, the invoice would change underneath. On the CHILD screen
+(one with \`parentEntity\` and \`parentFieldKey\`), declare:
+
+\`\`\`ts
+{
+  key: 'invoiceLines',
+  parentEntity: 'invoices',
+  parentFieldKey: 'invoiceId',
+  /* ... */
+  lock: { fromParent: true, fields: ['memo'], message: '@com.example.billing/lines.posted' },
+}
+\`\`\`
+
+While the parent record is locked by ITS state lock, no line is created under it, changed (outside
+\`fields\`, member-writable fields and tags) or deleted — through the form, an automation, a script, an
+import, the AI agent, a portal guest or the database directly. Moving a line to another invoice checks
+both invoices. The way out is the parent's: the workflows in the invoice's \`unlockedBy\` also write its
+lines. \`fromParent\` takes only \`fields\` and \`message\`: the state, deleting, Clone and the way out are
+the parent's. It is one level deep — a parent that itself follows its parent locks nothing —, and a line
+whose invoice no longer exists is not locked. A file attached to a line cannot be deleted by a person
+while the screen follows its parent (Storage cannot afford to read the parent); deleting the line
+removes it. \`check\` refuses a child screen without \`parentEntity\`/\`parentFieldKey\`, a parent in your
+package with no state lock, and any key of the state lock beside \`fromParent\`. Requires
+\`kernel: "^${RECORD_LOCK_FROM_PARENT_SINCE_KERNEL}"\`: an older kernel reads the declaration as malformed
+and locks every line.
 
 ### Record visibility — who reads EACH record
 

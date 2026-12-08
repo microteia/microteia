@@ -22,7 +22,7 @@ import { buildFieldRulePresetCatalog } from './fieldRulePresets';
 import { fieldListedOnCard, fieldShownIn } from './fieldVisibility';
 import type { RecordKeySpec, ScopedRecordKeySpec } from './recordKeys';
 import type { EditWindowSpec } from './editWindow';
-import type { RecordLockSpec } from './recordLock';
+import type { ParentRecordLockSpec, RecordLockParent, RecordLockSpec } from './recordLock';
 import type { MemberVisibilitySpec } from './memberVisibility';
 import type { QueryOrderBy } from './querySpec';
 import type { RollupSpec } from './rollupSpec';
@@ -100,7 +100,12 @@ export interface SchemaScreen {
    * A trava por estado dos registros da coleção, COMO ESTÁ gravada: quem a aplica passa por
    * `readRecordLock`, que a lê como a regra lê (#124). Ver `ScreenDefinition.lock`.
    */
-  lock?: RecordLockSpec | null;
+  lock?: RecordLockSpec | ParentRecordLockSpec | null;
+  /**
+   * De onde a trava `fromParent` lê o pai: o `parentEntity` e o `parentFieldKey` do documento da
+   * COLEÇÃO, que é o que a regra lê (#124). `null` sem os dois.
+   */
+  recordLockParent?: RecordLockParent | null;
   /**
    * A visibilidade por registro, já lida como a regra a lê (`readMemberVisibility`). Ver
    * `ScreenDefinition.memberVisibility`.
@@ -283,6 +288,7 @@ const withRuleDeclarations = (merged: SchemaScreen, ruleDocument: SchemaScreen |
       ...merged,
       editWindow: ruleDocument.editWindow ?? null,
       lock: ruleDocument.lock ?? null,
+      recordLockParent: ruleDocument.recordLockParent ?? null,
       memberWritableFields: ruleDocument.memberWritableFields ?? null,
       memberVisibility: ruleDocument.memberVisibility ?? null,
     }

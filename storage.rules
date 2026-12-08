@@ -278,6 +278,10 @@ service firebase.storage {
     // A trava por estado (`lock`, #124) vale para os arquivos como a janela: o registro travado não perde
     // anexo — trocar o arquivo da nota lançada é mudar a prova. A mesma conta do `firestore.rules`
     // (`recordDocumentsUnlocked`); a declaração malformada trava.
+    //
+    // A do filho que segue o pai (`fromParent`) também cai aqui como fechada: conferir o pai seria a
+    // terceira e a quarta leitura (tela do pai, registro do pai), acima do teto de duas do Storage. Então
+    // o arquivo de um registro dessa tela não se apaga pelo cliente; a cascata do servidor apaga.
     function recordLockOpen(lock, record) {
       return lock is map
         && lock.get('field', null) is string

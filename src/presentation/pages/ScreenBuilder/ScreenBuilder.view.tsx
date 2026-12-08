@@ -524,6 +524,8 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               workflowOptions={vm.recordLockPanel.workflowOptions}
               issue={vm.recordLockPanel.issue}
               fromExtension={vm.editWindowFromExtension}
+              hasParent={vm.recordLockPanel.hasParent}
+              parentNotice={vm.recordLockPanel.parentNotice}
               onChange={vm.updateRecordLockForm}
             />
           </S.ModalForm>

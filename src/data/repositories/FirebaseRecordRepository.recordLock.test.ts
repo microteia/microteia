@@ -132,3 +132,80 @@ describe('entrada no estado travado (`enteredBy`) pelo repositório do front', (
     expect(writes).toEqual([]);
   });
 });
+
+describe('trava herdada do pai (`fromParent`) pelo repositório do front', () => {
+  const LINE = (id: string) => `tenants/${TENANT}/linhas/${id}`;
+
+  beforeEach(() => {
+    setRecordRulesScreens([
+      {
+        id: 'faturas',
+        titleSingular: 'Fatura',
+        titleFieldKey: 'numero',
+        fields: [
+          { key: 'numero', label: 'numero', type: 'text', required: false, order: 0, origin: 'plugin' },
+          { key: 'status', label: 'status', type: 'text', required: false, order: 1, origin: 'plugin' },
+        ],
+        lock: { field: 'status', in: ['posted'] },
+      },
+      {
+        id: 'linhas',
+        titleSingular: 'Linha',
+        titleFieldKey: 'descricao',
+        parentFieldKey: 'faturaId',
+        recordLockParent: { collection: 'faturas', field: 'faturaId' },
+        fields: [
+          { key: 'faturaId', label: 'faturaId', type: 'text', required: false, order: 0, origin: 'plugin' },
+          { key: 'descricao', label: 'descricao', type: 'text', required: false, order: 1, origin: 'plugin' },
+          { key: 'valor', label: 'valor', type: 'number', required: false, order: 2, origin: 'plugin' },
+          { key: 'obs', label: 'obs', type: 'text', required: false, order: 3, origin: 'plugin' },
+        ],
+        lock: { fromParent: true, fields: ['obs'] },
+      },
+    ]);
+    store.set(RECORD('aberta'), { numero: '1', status: 'draft' });
+    store.set(RECORD('lancada'), { numero: '2', status: 'posted' });
+  });
+
+  it('não cria linha na fatura lançada; na aberta, cria', async () => {
+    await expect(repo.create(TENANT, 'linhas', { faturaId: 'lancada', descricao: 'x', valor: 1 } as never))
+      .rejects.toMatchObject({ message: '@core.records/record-lock.parent-refused' });
+    expect(writes).toEqual([]);
+    await repo.create(TENANT, 'linhas', { faturaId: 'aberta', descricao: 'x', valor: 1 } as never);
+    expect(writes).toEqual(['create']);
+  });
+
+  it('não altera a linha da fatura lançada — só o campo liberado', async () => {
+    store.set(LINE('l1'), { faturaId: 'lancada', descricao: 'x', valor: 1, obs: '' });
+    await expect(repo.update(TENANT, 'linhas', 'l1', { faturaId: 'lancada', descricao: 'x', valor: 2, obs: '' } as never))
+      .rejects.toBeInstanceOf(RecordLockedError);
+    expect(writes).toEqual([]);
+    await repo.update(TENANT, 'linhas', 'l1', { faturaId: 'lancada', descricao: 'x', valor: 1, obs: 'conferida' } as never);
+    expect(store.get(LINE('l1'))?.obs).toBe('conferida');
+  });
+
+  it('não muda a linha de fatura para uma lançada, nem a tira de uma lançada', async () => {
+    store.set(LINE('l1'), { faturaId: 'aberta', descricao: 'x', valor: 1 });
+    store.set(LINE('l2'), { faturaId: 'lancada', descricao: 'y', valor: 1 });
+    await expect(repo.update(TENANT, 'linhas', 'l1', { faturaId: 'lancada' } as never)).rejects.toBeInstanceOf(RecordLockedError);
+    await expect(repo.update(TENANT, 'linhas', 'l2', { faturaId: 'aberta' } as never)).rejects.toBeInstanceOf(RecordLockedError);
+    expect(writes).toEqual([]);
+  });
+
+  it('não exclui a linha da fatura lançada; a da aberta, exclui', async () => {
+    store.set(LINE('l1'), { faturaId: 'lancada', descricao: 'x' });
+    store.set(LINE('l2'), { faturaId: 'aberta', descricao: 'y' });
+    await expect(repo.delete(TENANT, 'linhas', 'l1', actor)).rejects.toBeInstanceOf(RecordLockedError);
+    expect(writes).toEqual([]);
+    await repo.delete(TENANT, 'linhas', 'l2', actor);
+    expect(writes).toEqual([`stamp ${LINE('l2')}`, `delete ${LINE('l2')}`]);
+  });
+
+  it('a linha órfã (pai apagado ou sem pai) não trava', async () => {
+    store.set(LINE('l1'), { faturaId: 'sumiu', descricao: 'x' });
+    await repo.update(TENANT, 'linhas', 'l1', { faturaId: 'sumiu', descricao: 'z' } as never);
+    expect(store.get(LINE('l1'))?.descricao).toBe('z');
+    await repo.create(TENANT, 'linhas', { descricao: 'sem pai' } as never);
+    expect(writes).toContain('create');
+  });
+});

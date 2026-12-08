@@ -920,6 +920,111 @@ describe('trava por estado na gravação por automação, agente, importação e
   });
 });
 
+describe('trava que vem do pai (`fromParent`) na gravação por automação, agente, importação e portal (#124)', () => {
+  const faturasScreen: SchemaScreen = {
+    id: 'faturas',
+    titleSingular: 'Fatura',
+    titleFieldKey: 'numero',
+    fields: [
+      { key: 'numero', label: 'Número', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'status', label: 'Status', type: 'text', required: false, order: 1, origin: 'plugin' },
+    ],
+    lock: { field: 'status', in: ['posted'], unlockedBy: ['com.acme.billing/wf-reopen'] },
+  };
+  const linhasScreen: SchemaScreen = {
+    id: 'linhas',
+    titleSingular: 'Linha',
+    titleFieldKey: 'descricao',
+    parentFieldKey: 'faturaId',
+    recordLockParent: { collection: 'faturas', field: 'faturaId' },
+    fields: [
+      { key: 'faturaId', label: 'Fatura', type: 'text', required: false, order: 0, origin: 'plugin' },
+      { key: 'descricao', label: 'Descrição', type: 'text', required: false, order: 1, origin: 'plugin' },
+      { key: 'valor', label: 'Valor', type: 'number', required: false, order: 2, origin: 'plugin' },
+      { key: 'obs', label: 'Obs', type: 'text', required: false, order: 3, origin: 'plugin' },
+    ],
+    lock: { fromParent: true, fields: ['obs'] },
+  };
+  const parentDeps = (repo: FakeMutationRepository, line: SchemaScreen = linhasScreen): WorkflowMutationDeps => ({
+    mutationRepository: repo,
+    screenProvider: fakeScreenProvider([faturasScreen, line]),
+  });
+  const seeded = (): FakeMutationRepository => {
+    const repo = new FakeMutationRepository();
+    repo.seed('faturas', 'aberta', { numero: '1', status: 'draft' });
+    repo.seed('faturas', 'lancada', { numero: '2', status: 'posted' });
+    return repo;
+  };
+  const agentContext = (): WorkflowContext => ({ ...context(), execution: { id: 'x1', workflowDefinitionId: '', tenantId: 't1' } });
+  const reopen: WorkflowContext = {
+    ...context(),
+    execution: { id: 'x1', workflowDefinitionId: 'instalada-42', tenantId: 't1', source: { pluginId: 'com.acme.billing', templateId: 'wf-reopen' } },
+  };
+  const UPSERT = '@core.automation/mutation.upsert.parent-locked';
+  const REMOVE = '@core.automation/mutation.remove.parent-locked';
+  const line = (repo: FakeMutationRepository, data: Record<string, unknown>, id?: string, ctx: WorkflowContext = agentContext()) =>
+    runWorkflowUpsert({ table: 'linhas', ...(id ? { id } : {}), data } as UpsertSpec, ctx, parentDeps(repo));
+
+  it('não cria linha na fatura lançada; na aberta, cria', async () => {
+    const repo = seeded();
+    expect(await line(repo, { faturaId: 'lancada', descricao: 'x', valor: 1 })).toEqual({ ok: false, error: UPSERT });
+    expect(repo.createCalls).toHaveLength(0);
+    expect((await line(repo, { faturaId: 'aberta', descricao: 'x', valor: 1 })).ok).toBe(true);
+  });
+
+  it('não altera a linha da fatura lançada, salvo o campo liberado; a da aberta, altera', async () => {
+    const repo = seeded();
+    repo.seed('linhas', 'l1', { faturaId: 'lancada', descricao: 'x', valor: 1 });
+    repo.seed('linhas', 'l2', { faturaId: 'aberta', descricao: 'y', valor: 1 });
+    expect(await line(repo, { valor: 2 }, 'l1')).toEqual({ ok: false, error: UPSERT });
+    expect((await line(repo, { obs: 'conferida' }, 'l1')).ok).toBe(true);
+    expect((await line(repo, { valor: 2 }, 'l2')).ok).toBe(true);
+  });
+
+  it('mudar a linha de fatura pergunta pelas duas', async () => {
+    const repo = seeded();
+    repo.seed('linhas', 'l1', { faturaId: 'aberta', descricao: 'x' });
+    repo.seed('linhas', 'l2', { faturaId: 'lancada', descricao: 'y' });
+    expect(await line(repo, { faturaId: 'lancada' }, 'l1')).toEqual({ ok: false, error: UPSERT });
+    expect(await line(repo, { faturaId: 'aberta' }, 'l2')).toEqual({ ok: false, error: UPSERT });
+  });
+
+  it('não exclui a linha da fatura lançada; a saída da fatura (`unlockedBy` dela) mexe nas linhas', async () => {
+    const repo = seeded();
+    repo.seed('linhas', 'l1', { faturaId: 'lancada', descricao: 'x', valor: 1 });
+    expect(await runWorkflowRemove({ table: 'linhas', id: 'l1' } as RemoveSpec, agentContext(), parentDeps(repo)))
+      .toEqual({ ok: false, error: REMOVE });
+    expect(repo.deleteCalls).toHaveLength(0);
+    expect((await line(repo, { valor: 5 }, 'l1', reopen)).ok).toBe(true);
+    expect((await runWorkflowRemove({ table: 'linhas', id: 'l1' } as RemoveSpec, reopen, parentDeps(repo))).ok).toBe(true);
+  });
+
+  it('a frase declarada pelo filho vence a do kernel', async () => {
+    const repo = seeded();
+    const declared = { ...linhasScreen, lock: { fromParent: true, message: '@com.acme.billing/lines.posted' } } as SchemaScreen;
+    expect(await runWorkflowUpsert({ table: 'linhas', data: { faturaId: 'lancada' } } as UpsertSpec, agentContext(), parentDeps(repo, declared)))
+      .toEqual({ ok: false, error: '@com.acme.billing/lines.posted' });
+  });
+
+  it('a linha órfã não trava; a semente da extensão passa; `fields` malformado trava tudo', async () => {
+    const repo = seeded();
+    expect((await line(repo, { faturaId: 'sumiu', descricao: 'x' })).ok).toBe(true);
+    expect((await line(repo, { descricao: 'sem pai' })).ok).toBe(true);
+    expect((await runWorkflowUpsert(
+      { table: 'linhas', data: { faturaId: 'lancada', descricao: 'x' } } as UpsertSpec, context(), parentDeps(repo), { seed: true })).ok).toBe(true);
+    const broken = { ...linhasScreen, lock: { fromParent: true, fields: 'obs' } } as unknown as SchemaScreen;
+    expect(await runWorkflowUpsert({ table: 'linhas', data: { faturaId: 'aberta' } } as UpsertSpec, agentContext(), parentDeps(repo, broken)))
+      .toEqual({ ok: false, error: UPSERT });
+  });
+
+  it('um nível só: o pai que também segue o próprio pai não trava ninguém', async () => {
+    const repo = seeded();
+    const chained: SchemaScreen = { ...faturasScreen, lock: { fromParent: true } } as SchemaScreen;
+    const deps2: WorkflowMutationDeps = { mutationRepository: repo, screenProvider: fakeScreenProvider([chained, linhasScreen]) };
+    expect((await runWorkflowUpsert({ table: 'linhas', data: { faturaId: 'lancada' } } as UpsertSpec, agentContext(), deps2)).ok).toBe(true);
+  });
+});
+
 describe('visibilidade por registro na gravação', () => {
   /**
    * O agente grava POR uma pessoa, e com o `reader` dela no contexto: o registro que a regra lhe

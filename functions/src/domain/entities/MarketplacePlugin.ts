@@ -16,7 +16,7 @@ import type { Script } from './Script';
 import type { ActionDefinition } from './Action';
 import type { PortalDeclaration } from '../schema/portal';
 import type { EditWindowSpec } from '../schema/editWindow';
-import type { RecordLockSpec } from '../schema/recordLock';
+import type { ParentRecordLockSpec, RecordLockSpec } from '../schema/recordLock';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
 import type { RollupSpec } from '../schema/rollupSpec';
@@ -100,7 +100,7 @@ export interface ScreenModuleTemplate {
    * Trava por estado: o registro num estado declarado só muda pelas automações de `unlockedBy` do
    * pacote (`templateId`s). Ver `ScreenDefinition.lock`.
    */
-  lock?: RecordLockSpec | null;
+  lock?: RecordLockSpec | ParentRecordLockSpec | null;
   /** Quem lê cada registro — nomeando os membros, ou herdando de uma raiz. Ver `ScreenDefinition.memberVisibility`. */
   memberVisibility?: MemberVisibilityDeclaration | null;
   /** O que a tela expõe no portal. Ver `ScreenDefinition.portal`. */

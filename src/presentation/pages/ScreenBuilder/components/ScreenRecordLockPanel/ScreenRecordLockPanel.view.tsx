@@ -25,6 +25,10 @@ export interface ScreenRecordLockPanelProps {
   issue: string | null;
   /** A tela veio de uma extensão: a trava que ela declarar vence na próxima atualização. */
   fromExtension: boolean;
+  /** A tela é filha: seguir a trava do pai é oferecido. */
+  hasParent: boolean;
+  /** O pai não trava por estado, e então seguir o pai não trava nada; `null` quando trava. */
+  parentNotice: string | null;
   onChange: (patch: Partial<RecordLockFormState>) => void;
 }
 
@@ -37,6 +41,8 @@ export const ScreenRecordLockPanel: React.FC<ScreenRecordLockPanelProps> = ({
   workflowOptions,
   issue,
   fromExtension,
+  hasParent,
+  parentNotice,
   onChange,
 }) => {
   const t = useT('core.records');
@@ -49,7 +55,38 @@ export const ScreenRecordLockPanel: React.FC<ScreenRecordLockPanelProps> = ({
         checked={form.enabled}
         onChange={(enabled) => onChange({ enabled })}
       />
-      {form.enabled && (
+      {form.enabled && (hasParent || form.fromParent) && (
+        <>
+          <Checkbox
+            label={t('record-lock.panel.from-parent')}
+            checked={form.fromParent}
+            onChange={(fromParent) => onChange({ fromParent })}
+          />
+          <S.Hint>{t('record-lock.panel.from-parent.hint')}</S.Hint>
+        </>
+      )}
+      {form.enabled && form.fromParent && (
+        <>
+          {parentNotice && <InfoBanner variant="warning" message={parentNotice} />}
+          <InputGroup>
+            <Label>{t('record-lock.panel.writable')}</Label>
+            <MultiSearchSelect
+              options={writableFieldOptions}
+              values={form.writableFields}
+              onChange={(writableFields) => onChange({ writableFields })}
+              placeholder={t('record-lock.panel.writable.placeholder')}
+            />
+            <S.Hint>{t('record-lock.panel.from-parent.writable.hint')}</S.Hint>
+          </InputGroup>
+          <InputGroup>
+            <Label>{t('record-lock.panel.message')}</Label>
+            <Input value={form.message} onChange={(event) => onChange({ message: event.target.value })} />
+            <S.Hint>{t('record-lock.panel.message.hint')}</S.Hint>
+          </InputGroup>
+          {issue && <InfoBanner variant="warning" message={issue} />}
+        </>
+      )}
+      {form.enabled && !form.fromParent && (
         <>
           <InputGroup>
             <Label>{t('record-lock.panel.field')}</Label>

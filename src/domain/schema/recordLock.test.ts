@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isParentLockDeclaration,
   isRecordLocked,
+  parentIdOf,
+  parentLockAllowsChange,
+  parentRecordLocks,
+  readParentRecordLock,
+  recordLockParentOf,
+  resolveParentRecordLock,
   qualifyRecordLock,
   readRecordLock,
   recordLockAllowsClone,
@@ -152,5 +159,74 @@ describe('trava por estado — a forma que o `check` cobra', () => {
     expect(recordLockIssue({ field: 'status', in: ['x'], enteredBy: [] })).toBe('entered-by');
     expect(recordLockIssue({ field: 'status', in: ['x'], enteredBy: ['wf', 1] })).toBe('entered-by');
     expect(recordLockIssue({ field: 'status', in: ['x'], message: '' })).toBe('message');
+  });
+});
+
+describe('trava herdada do pai (`fromParent`)', () => {
+  const posted = { field: 'status', in: ['posted'] };
+
+  it('a declaração do pai não é a por estado — cada uma tem a sua leitura', () => {
+    expect(isParentLockDeclaration({ fromParent: true })).toBe(true);
+    expect(isParentLockDeclaration({ fromParent: false, field: 'status', in: ['x'] })).toBe(false);
+    expect(readRecordLock({ fromParent: true })).toBeNull();
+    expect(readParentRecordLock(posted)).toBeNull();
+    expect(readParentRecordLock({ fromParent: true, fields: ['obs'], message: '@a/b' }))
+      .toEqual({ fields: ['obs'], message: '@a/b', malformed: false });
+  });
+
+  it('`fields` que não é lista trava tudo, como na regra', () => {
+    const lock = readParentRecordLock({ fromParent: true, fields: 'obs' });
+    expect(lock?.malformed).toBe(true);
+    expect(parentLockAllowsChange(lock!, { changedKeys: ['tagIds'] })).toBe(false);
+  });
+
+  it('o pai trava pela trava POR ESTADO dele; sem ela, sem registro ou seguindo o próprio pai, não trava', () => {
+    expect(parentRecordLocks(posted, { status: 'posted' })).toBe(true);
+    expect(parentRecordLocks(posted, { status: 'draft' })).toBe(false);
+    expect(parentRecordLocks(posted, null)).toBe(false);
+    expect(parentRecordLocks(null, { status: 'posted' })).toBe(false);
+    expect(parentRecordLocks({ fromParent: true }, { status: 'posted' })).toBe(false);
+    expect(parentRecordLocks({ field: 'status' }, { status: 'draft' })).toBe(true);
+  });
+
+  it('com o pai travado, passam só os campos liberados, os de membro, os carimbos e as etiquetas — o carimbo de exclusão não', () => {
+    const lock = readParentRecordLock({ fromParent: true, fields: ['obs'] })!;
+    expect(parentLockAllowsChange(lock, { changedKeys: ['obs', 'updatedAt', 'tagIds'] })).toBe(true);
+    expect(parentLockAllowsChange(lock, { changedKeys: ['valor'] })).toBe(false);
+    expect(parentLockAllowsChange(lock, { changedKeys: ['valor'], memberWritableFields: ['valor'] })).toBe(true);
+    expect(parentLockAllowsChange(lock, { changedKeys: ['deletedBy'] })).toBe(false);
+  });
+
+  it('o id do pai é texto não vazio; a lista de um vínculo múltiplo não aponta pai', () => {
+    expect(parentIdOf({ faturaId: 'f1' }, 'faturaId')).toBe('f1');
+    expect(parentIdOf({ faturaId: '' }, 'faturaId')).toBeNull();
+    expect(parentIdOf({ faturaId: ['f1'] }, 'faturaId')).toBeNull();
+    expect(parentIdOf({ faturaId: 'f1' }, null)).toBeNull();
+    expect(recordLockParentOf('faturas', 'faturaId')).toEqual({ collection: 'faturas', field: 'faturaId' });
+    expect(recordLockParentOf('faturas', '')).toBeNull();
+  });
+
+  it('resolve a trava do filho com a declaração crua do pai', () => {
+    const screens = new Map<string, unknown>([
+      ['faturas', { lock: posted }],
+      ['linhas', { lock: { fromParent: true }, recordLockParent: { collection: 'faturas', field: 'faturaId' }, memberWritableFields: ['obs'] }],
+    ]);
+    const ctx = { screens } as unknown as Parameters<typeof resolveParentRecordLock>[0];
+    expect(resolveParentRecordLock(ctx, 'linhas')).toEqual({
+      lock: { fields: [], malformed: false },
+      parent: { collection: 'faturas', field: 'faturaId' },
+      parentLock: posted,
+      memberWritableFields: ['obs'],
+    });
+    expect(resolveParentRecordLock(ctx, 'faturas')).toBeNull();
+  });
+
+  it('a forma que o `check` cobra: nenhuma chave do estado próprio ao lado', () => {
+    expect(recordLockIssue({ fromParent: true, fields: ['obs'], message: '@a/b' })).toBeNull();
+    expect(recordLockIssue({ fromParent: true, field: 'status' })).toBe('from-parent');
+    expect(recordLockIssue({ fromParent: true, unlockedBy: ['wf'] })).toBe('from-parent');
+    expect(recordLockIssue({ fromParent: 'sim' })).toBe('from-parent');
+    expect(recordLockIssue({ fromParent: true, fields: [''] })).toBe('fields');
+    expect(recordLockIssue({ fromParent: true, message: '' })).toBe('message');
   });
 });

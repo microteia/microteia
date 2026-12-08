@@ -189,4 +189,50 @@ describe('ScreenBuilder — trava por estado', () => {
     await act(async () => { await result.current.handleSaveScreen(); });
     expect(savedFor('mensagens')?.lock).toEqual({ field: 'status', in: ['posted'] });
   });
+
+  describe('seguir a trava do pai (`fromParent`)', () => {
+    beforeEach(() => {
+      state.definitions = [
+        screen({ id: 'faturas', lock: { field: 'status', in: ['posted'] } }),
+        screen({ id: 'linhas', titleSingular: 'Linha', parentEntity: 'faturas', parentFieldKey: 'texto' }),
+        screen({ id: 'cadastros', titleSingular: 'Cadastro' }),
+        screen({ id: 'anotacoes', parentEntity: 'cadastros', parentFieldKey: 'texto' }),
+      ];
+    });
+
+    it('só a tela filha oferece seguir o pai', () => {
+      const { result } = renderHook(() => useScreenBuilderViewModel());
+      act(() => result.current.openEditScreen('linhas'));
+      expect(result.current.recordLockPanel.hasParent).toBe(true);
+      act(() => result.current.openEditScreen('faturas'));
+      expect(result.current.recordLockPanel.hasParent).toBe(false);
+    });
+
+    it('grava só `fromParent`, `fields` e `message` — campo e estados não se pedem', async () => {
+      const { result } = renderHook(() => useScreenBuilderViewModel());
+      act(() => result.current.openEditScreen('linhas'));
+      act(() => result.current.updateRecordLockForm({ enabled: true, fromParent: true, writableFields: ['nota'] }));
+      expect(result.current.recordLockPanel.issue).toBeNull();
+      expect(result.current.recordLockPanel.parentNotice).toBeNull();
+      await act(async () => { await result.current.handleSaveScreen(); });
+      expect(savedFor('linhas')?.lock).toEqual({ fromParent: true, fields: ['nota'] });
+    });
+
+    it('avisa quando o pai não trava por estado — seguir não travaria nada', () => {
+      const { result } = renderHook(() => useScreenBuilderViewModel());
+      act(() => result.current.openEditScreen('anotacoes'));
+      act(() => result.current.updateRecordLockForm({ enabled: true, fromParent: true }));
+      expect(result.current.recordLockPanel.parentNotice).toEqual(expect.any(String));
+    });
+
+    it('a declaração gravada numa tela que perdeu o pai não grava de novo', async () => {
+      state.definitions = [screen({ id: 'soltas', lock: { fromParent: true } })];
+      const { result } = renderHook(() => useScreenBuilderViewModel());
+      act(() => result.current.openEditScreen('soltas'));
+      act(() => result.current.updateRecordLockForm({ message: 'x' }));
+      await act(async () => { await result.current.handleSaveScreen(); });
+      expect(saveDefinition).not.toHaveBeenCalled();
+      expect(result.current.screenModalTab).toBe('recordLock');
+    });
+  });
 });

@@ -1186,7 +1186,10 @@ service cloud.firestore {
           || !exists(record)
           || ((spec == null || editWindowOpenSince(spec, get(record).data.get('createdAt', null)))
               && (lock == null
-                  || (recordLockWellFormed(lock) && !(get(record).data.get(lock.field, null) in lock['in']))));
+                  || (isParentLock(lock)
+                      ? lock.get('fields', []) is list
+                        && parentLockOpen(name, get(record).data.get(parentKeyOf(name), null))
+                      : recordLockWellFormed(lock) && !(get(record).data.get(lock.field, null) in lock['in']))));
       }
       // ─── Trava por estado (`lock`, #124) ─────────────────────────────────────
       //
@@ -1232,22 +1235,79 @@ service cloud.firestore {
           || resource.data.get(lock.field, null) in lock['in']
           || !(request.resource.data.get(lock.field, null) in lock['in']);
       }
+      // ─── A trava que vem do PAI (`lock: { fromParent: true }`, #124) ──────────
+      //
+      // A linha da fatura lançada: o filho não tem estado próprio, e é a trava do registro-pai — pelo
+      // `parentEntity`/`parentFieldKey` da tela — que o congela. Com o pai travado, nenhum cliente cria
+      // filho sob ele, altera o filho (fora `fields`, os de membro, carimbos e etiquetas) nem o exclui;
+      // mudar o filho de pai pergunta pelos DOIS. A saída é o `unlockedBy` do pai, no servidor.
+      //
+      // Só um nível: o pai que também segue o PRÓPRIO pai não trava ninguém por esta conta. O pai sem
+      // trava, o filho sem pai e o pai que não existe mais (o órfão) não travam; a declaração do filho
+      // malformada (`fields` que não é lista) trava tudo, e a do pai malformada trava os filhos dele.
+      //
+      // Custa ler a tela do pai e o registro-pai — por isso a alteração que só toca o que a trava deixa
+      // (a etiqueta, o campo liberado) responde antes de ler qualquer um dos dois.
+      function isParentLock(lock) {
+        return lock.get('fromParent', false) == true;
+      }
+      function parentRecordOpen(parentName, parentId) {
+        let parentLock = screenData(parentName).get('lock', null);
+        let record = /databases/$(database)/documents/tenants/$(tenantId)/$(parentName)/$(parentId);
+        return parentLock == null
+          || parentLock.get('fromParent', false) == true
+          || !exists(record)
+          || (recordLockWellFormed(parentLock) && !(get(record).data.get(parentLock.field, null) in parentLock['in']));
+      }
+      function parentLockOpen(name, parentId) {
+        let parentName = screenData(name).get('parentEntity', null);
+        return !(parentName is string) || parentName == ''
+          || !(parentId is string) || parentId == ''
+          || parentRecordOpen(parentName, parentId);
+      }
+      function parentKeyOf(name) {
+        return screenData(name).get('parentFieldKey', '');
+      }
+      function parentLockExemptChange(name, lock) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let exempt = lock.get('fields', []).concat(['updatedAt', 'updatedVia', 'tagIds']);
+        return changed.hasOnly(exempt) || changed.hasOnly(exempt.concat(screenMemberWritableFields(name)));
+      }
+      function parentLockAllowsUpdate(name, lock) {
+        let key = parentKeyOf(name);
+        let stored = resource.data.get(key, null);
+        let next = request.resource.data.get(key, null);
+        return lock.get('fields', []) is list
+          && (parentLockExemptChange(name, lock) || parentLockOpen(name, stored))
+          && (next == stored || parentLockOpen(name, next));
+      }
+
+      // Um ternário, e não dois ramos com `isParentLock` e a negação: quem só etiqueta, numa tela com
+      // campos de membro, já anda perto do teto de 1000 expressões, e a pergunta repetida o estourava.
       function respectsRecordLockOnUpdate(name) {
         let lock = recordLockOf(name);
         return lock == null
-          || (recordLockWellFormed(lock) && recordLockAllowsUpdate(name, lock) && recordLockAllowsEntry(lock));
+          || (lock.get('fromParent', false) == true
+              ? parentLockAllowsUpdate(name, lock)
+              : recordLockWellFormed(lock) && recordLockAllowsUpdate(name, lock) && recordLockAllowsEntry(lock));
       }
       function respectsRecordLockOnCreate(name) {
         let lock = recordLockOf(name);
         return lock == null
-          || lock.get('enteredBy', null) == null
-          || (recordLockWellFormed(lock) && !(request.resource.data.get(lock.field, null) in lock['in']));
+          || (isParentLock(lock)
+              ? lock.get('fields', []) is list
+                && parentLockOpen(name, request.resource.data.get(parentKeyOf(name), null))
+              : lock.get('enteredBy', null) == null
+                || (recordLockWellFormed(lock) && !(request.resource.data.get(lock.field, null) in lock['in'])));
       }
       function respectsRecordLockOnDelete(name) {
         let lock = recordLockOf(name);
         return lock == null
-          || (recordLockWellFormed(lock)
-              && (lock.get('delete', false) != true || !(resource.data.get(lock.field, null) in lock['in'])));
+          || (isParentLock(lock)
+              ? lock.get('fields', []) is list
+                && parentLockOpen(name, resource.data.get(parentKeyOf(name), null))
+              : recordLockWellFormed(lock)
+                && (lock.get('delete', false) != true || !(resource.data.get(lock.field, null) in lock['in'])));
       }
       // ─── Visibilidade por registro (`memberVisibility`) ────────────────────
       //

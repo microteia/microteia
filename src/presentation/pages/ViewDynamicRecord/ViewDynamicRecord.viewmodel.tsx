@@ -42,6 +42,7 @@ import type { EntityDetailExtraTab, EntityDetailTab } from '../../components/lay
 import { useTagAdapter } from '../../shared/entityScreen/useTagAdapter';
 import { useEditWindow } from '../../shared/entityScreen/useEditWindow';
 import { useRecordLock } from '../../shared/entityScreen/useRecordLock';
+import { useParentRecordLock } from '../../shared/entityScreen/useParentRecordLock';
 import type { EditWindowState } from '../../shared/entityScreen/useEditWindow';
 import type { RecordLockState } from '../../shared/entityScreen/useRecordLock';
 import { hiddenParentFieldKey, isBoundScreen, isOwnedByParentScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
@@ -401,7 +402,17 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
   // A trava por estado (#124) soma do mesmo jeito: no estado travado, nenhum cliente grava — a saída é
   // a automação que a tela declara, pelo servidor. Etiquetar continua: é classificar, não alterar.
-  const recordLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
+  const stateLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
+  // O filho que segue o pai (`fromParent`) lê o pai GRAVADO; na criação, o pai da aba de onde veio.
+  const parentLockRecord = useMemo<Record<string, unknown> | null>(() => {
+    if (!detail.isNew) return (sourceRecord as Record<string, unknown> | null | undefined) ?? null;
+    const fieldKey = definition?.parentFieldKey;
+    return parentContext && fieldKey && parentContext.entity === definition?.parentEntity
+      ? { [fieldKey]: parentContext.id }
+      : null;
+  }, [detail.isNew, sourceRecord, definition?.parentFieldKey, definition?.parentEntity, parentContext]);
+  const parentLock = useParentRecordLock(definition, parentLockRecord);
+  const recordLock = stateLock ?? parentLock;
   const isWindowClosed = editWindow !== null && !editWindow.isOpen;
   const isEditLocked = isWindowClosed || (recordLock?.isLocked ?? false);
 

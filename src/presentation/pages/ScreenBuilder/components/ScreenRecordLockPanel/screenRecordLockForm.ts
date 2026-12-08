@@ -1,8 +1,10 @@
-import type { RecordLockSpec, RecordLockValue } from '../../../../../domain/schema/recordLock';
+import type { ParentRecordLockSpec, RecordLockSpec, RecordLockValue } from '../../../../../domain/schema/recordLock';
 
 /** O que a aba "Trava por estado" do Form Design edita — `lock`, desmontado em controles. */
 export interface RecordLockFormState {
   enabled: boolean;
+  /** Segue a trava do registro-pai (`fromParent`) em vez de travar pelo estado próprio. */
+  fromParent: boolean;
   field: string;
   /** Os estados como texto, que é o que o controle devolve; viram o tipo do campo só ao gravar. */
   values: string[];
@@ -17,6 +19,7 @@ export interface RecordLockFormState {
 
 export const EMPTY_RECORD_LOCK_FORM: RecordLockFormState = {
   enabled: false,
+  fromParent: false,
   field: '',
   values: [],
   writableFields: [],
@@ -28,7 +31,7 @@ export const EMPTY_RECORD_LOCK_FORM: RecordLockFormState = {
   message: '',
 };
 
-export type RecordLockFormIssue = 'field' | 'values' | 'number' | 'entered-by';
+export type RecordLockFormIssue = 'field' | 'values' | 'number' | 'entered-by' | 'parent';
 
 /** Como o campo do estado guarda o valor — é o que a regra compara com `in`, sem conversão. */
 export type RecordLockValueKind = 'text' | 'number' | 'boolean';
@@ -44,6 +47,7 @@ export const toRecordLockForm = (stored: unknown): RecordLockFormState => {
   if (!isPlainObject(stored)) return EMPTY_RECORD_LOCK_FORM;
   return {
     enabled: true,
+    fromParent: stored.fromParent === true,
     field: typeof stored.field === 'string' ? stored.field : '',
     values: Array.isArray(stored.in) ? stored.in.map((value) => String(value)) : [],
     writableFields: strings(stored.fields),
@@ -60,9 +64,20 @@ const valueOf = (text: string, kind: RecordLockValueKind): RecordLockValue =>
   kind === 'boolean' ? text === 'true' : kind === 'number' ? Number(text) : text;
 
 /** O que gravar: `null` desliga — e apaga, porque a gravação da tela é um `updateDoc`. */
-export const fromRecordLockForm = (form: RecordLockFormState, kind: RecordLockValueKind): RecordLockSpec | null => {
+export const fromRecordLockForm = (
+  form: RecordLockFormState,
+  kind: RecordLockValueKind,
+): RecordLockSpec | ParentRecordLockSpec | null => {
   if (!form.enabled) return null;
   const message = form.message.trim();
+  // A trava do pai não convive com as chaves do estado próprio: o `check` recusa a mistura.
+  if (form.fromParent) {
+    return {
+      fromParent: true,
+      ...(form.writableFields.length > 0 ? { fields: form.writableFields } : {}),
+      ...(message ? { message } : {}),
+    };
+  }
   return {
     field: form.field,
     in: form.values.map((text) => valueOf(text.trim(), kind)),
@@ -80,8 +95,14 @@ export const fromRecordLockForm = (form: RecordLockFormState, kind: RecordLockVa
  * ou sem estado, a regra travaria TODO registro da tela, e a entrada restrita a ninguém só o servidor
  * atravessaria.
  */
-export const recordLockFormIssue = (form: RecordLockFormState, kind: RecordLockValueKind): RecordLockFormIssue | null => {
+export const recordLockFormIssue = (
+  form: RecordLockFormState,
+  kind: RecordLockValueKind,
+  hasParent: boolean,
+): RecordLockFormIssue | null => {
   if (!form.enabled) return null;
+  // Sem `parentEntity`/`parentFieldKey`, a regra não acha pai nenhum, e a trava nunca travaria.
+  if (form.fromParent) return hasParent ? null : 'parent';
   if (!form.field) return 'field';
   const values = form.values.map((text) => text.trim()).filter((text) => text !== '');
   if (values.length === 0 || values.length !== form.values.length) return 'values';

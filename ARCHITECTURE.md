@@ -18639,11 +18639,53 @@ Storage, a leitura do registro custa a terceira consulta do orçamento de duas, 
 sob trava é recusada em produção mesmo fora do estado travado — o mesmo destino da janela (o cliente
 ignora a recusa: o documento sai, o arquivo fica).
 
+### A trava que vem do pai — `fromParent` (fase 3)
+
+A fatura lançada trava o próprio registro, mas o TOTAL dela é agregado das linhas (#62), recalculado pelo
+Admin SDK sem passar por trava nenhuma: editar uma linha mudava a fatura lançada por baixo. A saída que
+havia — a automação que lança gravar o estado também em cada linha — falhava na linha criada depois,
+duplicava o estado e não era atômica. A tela FILHA agora declara:
+
+```ts
+lock: { fromParent: true, fields: ['memo'], message: '@com.example.billing/lines.posted' }
+```
+
+- **O pai vem da tela**, não da declaração: o `parentEntity`/`parentFieldKey` do documento da coleção —
+  o que a regra lê. É exclusiva com as chaves do estado próprio (`field`, `in`, `delete`, `clone`,
+  `unlockedBy`, `enteredBy`): o `check` recusa a mistura (`issue.record-lock.from-parent`).
+- **Com o pai travado pela trava POR ESTADO dele**, nenhum cliente cria filho sob ele, altera o filho
+  (fora os `fields`, os de membro, os carimbos e as etiquetas) nem o exclui — o carimbo `deletedBy*`
+  também não passa. Mudar o filho de pai pergunta pelos DOIS.
+- **A saída é a do pai**: a automação em `unlockedBy` da fatura mexe também nas linhas
+  (`parentLockUnlockedBy` em `runWorkflowMutation`). A semente da extensão passa, como na entrada.
+- **Não trava:** o filho sem pai (ou com o vínculo `multi`, que é lista), o pai que não existe mais (o
+  órfão), o pai sem trava e o pai que também segue o PRÓPRIO pai — um nível só. **Trava:** o `fields` do
+  filho que não é lista (tudo, mesmo sob pai aberto) e a trava malformada do pai.
+- **Formulário:** `useParentRecordLock` lê o registro-pai (uma vez, não assinado) e a trava da tela dele;
+  na criação, só o pai da aba de onde o formulário veio — o valor digitado no seletor não, porque o
+  formulário ficaria somente leitura sem caminho de volta. Na lista, o cartão não consulta o pai.
+- **Form Design:** a aba "Trava por estado" oferece "Seguir a trava do registro-pai" só na tela filha, e
+  avisa quando o pai não trava por estado (então seguir não trava nada).
+- **Kernel `2.166.0`** (`RECORD_LOCK_FROM_PARENT_SINCE_KERNEL`): o `2.165.0` lê `{ fromParent: true }`
+  como trava malformada e travaria a tela inteira. O `check` recusa também a tela sem pai e, quando o pai
+  vem no pacote, o pai sem trava por estado; o pai de fora é conferido por quem instala.
+
+**O custo na regra.** O ramo do pai lê a tela do pai e o registro-pai (dois acessos a mais; mudar de pai,
+três). A alteração que só toca o que a trava deixa responde antes de ler qualquer um. O caminho de quem
+só etiqueta numa tela com campos de membro já andava perto do teto de 1000 expressões: a pergunta "é a
+do pai?" é um ternário, feita uma vez — dois ramos com a pergunta e a negação estouravam o teto
+(`rules-tests/recordLock.test.ts` pega). **No Storage**, a declaração do pai cai em `recordLockOpen` como
+fechada: conferir o pai seria a terceira e a quarta leitura do orçamento de duas, então o arquivo de um
+registro dessa tela não se apaga pelo cliente.
+
+**A corrida que fica.** A alteração do filho confere o pai ANTES de gravar, sem guarda na transação: a
+linha gravada no mesmo instante em que a fatura é lançada pode passar. A guarda do estado próprio
+(`RecordStateGuard`) é sobre o documento que se grava; a do pai exigiria ler o pai dentro da transação
+do filho, e a regra do cliente já fecha a janela para quem grava pelo banco.
+
 ### O limite, dito com todas as letras
 
 - **Anotações** do registro travado não estão sob a trava: comentar não altera o registro.
-- **Filhos não seguem o pai** (`fromParent`): a linha da fatura lançada continua editável, e o agregado
-  do pai é recalculado. Até lá, a automação que lança grava o estado também nas linhas.
 - **O backend lê a declaração pelo `ScreenDefinitionCache`** (confere a revisão a cada 5 s, #58); a
   regra, na hora.
 - **O teto de 1000 expressões da regra.** A trava custa algumas dezenas de expressões no caminho de toda
@@ -18653,8 +18695,8 @@ ignora a recusa: o documento sai, o arquivo fica).
 
 ### Kernel e pacote
 
-**Kernel `2.164.0`** (`RECORD_LOCK_SINCE_KERNEL`), e `2.165.0` com `enteredBy`
-(`RECORD_LOCK_ENTERED_BY_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e os `fields`
+**Kernel `2.164.0`** (`RECORD_LOCK_SINCE_KERNEL`), `2.165.0` com `enteredBy`
+(`RECORD_LOCK_ENTERED_BY_SINCE_KERNEL`) e `2.166.0` com `fromParent` (`RECORD_LOCK_FROM_PARENT_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e os `fields`
 que a tela não declara (exceto em tela com `dataCollection`, cuja coleção tem campos que o pacote não
 lista), a automação de `unlockedBy`/`enteredBy` que o pacote não traz, o `enteredBy` vazio, e o `kernel`
 que admita versão anterior — recusa de GARANTIA, como a da janela. Na atualização, o que o pacote declara vence; a ausência
@@ -18668,11 +18710,11 @@ ainda não existe (`coverage.ts` a lista como lacuna).
 | `data/repositories/FirebaseRecordRepository.ts` | recusa no update e em `ensureDeletable` (`RecordLockedError`) |
 | `functions/src/infrastructure/workflow/mutation/runWorkflowMutation.ts` | recusa no backend, a saída e a conferência na transação |
 | `functions/src/data/services/FirestoreWorkflowMutationRepository.ts` | `RecordStateGuard` na transação |
-| `presentation/shared/entityScreen/useRecordLock.ts` | o estado do formulário |
+| `presentation/shared/entityScreen/useRecordLock.ts`, `useParentRecordLock.ts` | o estado do formulário (o do pai lê o registro-pai) |
 | `functions/src/infrastructure/agent/describeScreen.ts` | o agente vê a trava (e o `enteredBy`) antes de tentar |
 | `functions/src/domain/engine/WorkflowExecutor.ts`, `ScriptStep.ts` | a origem só com o conteúdo da extensão |
 | `presentation/pages/ScreenBuilder/components/ScreenRecordLockPanel/` | a aba do Form Design |
-| `rules-tests/recordLock.test.ts`, `rules-tests/recordLockProvenance.test.ts` | a regra, contra o emulador |
+| `rules-tests/recordLock.test.ts`, `recordLockProvenance.test.ts`, `recordLockParent.test.ts` | a regra, contra o emulador |
 
 ---
 

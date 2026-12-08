@@ -1,5 +1,5 @@
 import { resolveEditWindow } from '../../domain/schema/editWindow';
-import { resolveRecordLock } from '../../domain/schema/recordLock';
+import { resolveParentRecordLock, resolveRecordLock } from '../../domain/schema/recordLock';
 import { isSequenceField } from '../../domain/schema/recordSequence';
 import { seededDefaultOf } from '../../domain/schema/recordRules';
 import { governingVisibility, readerSeesAll, resolveMemberVisibility, visibilityLookupOf, visibilityRootOf } from '../../domain/schema/memberVisibility';
@@ -88,6 +88,12 @@ export interface AgentScreenDescription {
     unlockedBy: string[];
     enteredBy?: string[];
   };
+  /**
+   * A trava que vem do PAI (#124): enquanto o registro-pai (`parentScreen`, pelo `parentField`) estiver
+   * travado, `create_record`, `update_record` e `delete_record` são recusados nesta tela, fora os
+   * `writableFields`. A saída são as automações do pai.
+   */
+  parentLock?: { parentScreen: string | null; parentField: string | null; writableFields: string[] };
   /**
    * A tela restringe cada registro a quem ele nomeia (`memberVisibility`). `seesAll` diz se ESTE acesso
    * lê todos; sem ele, `search_records`, `get_record` e `run_report` só alcançam os registros em que o
@@ -251,6 +257,7 @@ export const describeScreen = (
   const screen = ctx.screens.get(collection);
   const editWindow = resolveEditWindow(ctx, collection);
   const recordLock = resolveRecordLock(ctx, collection);
+  const parentLock = resolveParentRecordLock(ctx, collection);
   const visibility = resolveMemberVisibility(ctx, collection);
   return {
     collection,
@@ -273,6 +280,15 @@ export const describeScreen = (
           delete: recordLock.lock.spec.delete === true,
           unlockedBy: [...(recordLock.lock.spec.unlockedBy ?? [])],
           ...(recordLock.lock.spec.enteredBy ? { enteredBy: [...recordLock.lock.spec.enteredBy] } : {}),
+        },
+      }
+      : {}),
+    ...(parentLock
+      ? {
+        parentLock: {
+          parentScreen: parentLock.parent?.collection ?? null,
+          parentField: parentLock.parent?.field ?? null,
+          writableFields: [...parentLock.lock.fields],
         },
       }
       : {}),

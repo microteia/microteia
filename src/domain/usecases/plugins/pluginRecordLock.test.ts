@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../schema/recordLock';
+import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_FROM_PARENT_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../schema/recordLock';
 import { packageRecordLockIssues } from './pluginRecordLock';
 import { packageIssues } from './pluginReferences';
 
@@ -70,5 +70,66 @@ describe('lock no pacote (#124)', () => {
 
   it('numa tela sobre outra coleção, o campo não é conferido: a coleção tem campos que o pacote não lista', () => {
     expect(packageRecordLockIssues(pkg({ field: 'state', in: ['posted'] }, undefined, { dataCollection: 'ledger' }))).toEqual([]);
+  });
+});
+
+describe('lock que segue o pai (`fromParent`) no pacote (#124)', () => {
+  const withLines = (
+    lineLock: unknown,
+    invoiceLock: unknown = { field: 'status', in: ['posted'] },
+    kernel = `^${RECORD_LOCK_FROM_PARENT_SINCE_KERNEL}`,
+    line: Record<string, unknown> = { parentEntity: 'invoices', parentFieldKey: 'invoiceId' },
+  ): MarketplacePlugin => {
+    const base = pkg(invoiceLock, kernel);
+    return {
+      ...base,
+      screens: [...(base.screens ?? []), {
+        key: 'lines',
+        titleSingular: 'Line',
+        titlePlural: 'Lines',
+        icon: 'list',
+        titleFieldKey: 'description',
+        fields: [
+          { key: 'invoiceId', label: 'invoiceId', type: 'text', required: true, order: 0 },
+          { key: 'description', label: 'description', type: 'text', required: false, order: 1 },
+          { key: 'memo', label: 'memo', type: 'text', required: false, order: 2 },
+        ],
+        ...line,
+        lock: lineLock,
+      }] as MarketplacePlugin['screens'],
+    };
+  };
+
+  it('a linha que segue a fatura travada por estado passa', () => {
+    expect(packageRecordLockIssues(withLines({ fromParent: true, fields: ['memo'], message: '@com.acme.billing/posted' }))).toEqual([]);
+  });
+
+  it('recusa a mistura com as chaves do estado próprio', () => {
+    expect(packageRecordLockIssues(withLines({ fromParent: true, field: 'status', in: ['x'] }))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.from-parent', messageParams: { screen: 'lines' } },
+    ]);
+  });
+
+  it('recusa a tela sem pai, o pai sem trava por estado e o campo que a tela não declara', () => {
+    expect(packageRecordLockIssues(withLines({ fromParent: true }, undefined, undefined, {}))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.from-parent-no-parent', messageParams: { screen: 'lines' } },
+    ]);
+    expect(packageRecordLockIssues(withLines({ fromParent: true }, null))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.from-parent-unlocked-parent', messageParams: { screen: 'lines', parent: 'invoices' } },
+    ]);
+    expect(packageRecordLockIssues(withLines({ fromParent: true, fields: ['amount'] }))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.unknown-field', messageParams: { screen: 'lines', field: 'amount' } },
+    ]);
+  });
+
+  it('o pai de fora do pacote é conferido por quem instala', () => {
+    expect(packageRecordLockIssues(withLines({ fromParent: true }, undefined, undefined, { parentEntity: 'orders', parentFieldKey: 'orderId' })))
+      .toEqual([]);
+  });
+
+  it('o kernel anterior é recusa: ele leria a declaração como malformada e travaria a tela inteira', () => {
+    expect(packageRecordLockIssues(withLines({ fromParent: true }, undefined, `^${RECORD_LOCK_ENTERED_BY_SINCE_KERNEL}`))).toEqual([
+      { message: '@core.marketplace/issue.record-lock.from-parent-kernel', messageParams: { screen: 'lines', minimum: RECORD_LOCK_FROM_PARENT_SINCE_KERNEL } },
+    ]);
   });
 });
