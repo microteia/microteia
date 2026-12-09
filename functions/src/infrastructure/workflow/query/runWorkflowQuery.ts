@@ -21,7 +21,7 @@ import { deterministicRecordOrder } from '../../../domain/schema/recordOrder';
 import type { ResolvedPredicate as SharedResolvedPredicate } from '../../../domain/schema/predicateMatch';
 import type { RecordReader } from '../../../domain/schema/memberVisibility';
 import { containerCeilingOf, governingVisibility, readerSeesAll, VISIBILITY_ROOT_FIELD, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
-import { readerFetcher, scanReaderRows } from './readerScope';
+import { readerFetcher, scanReaderRows, visibleRowsOf } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
 import { pushableList } from './equalityPushdown';
 import { PARENT_JOIN_MAX_PARENTS, parentJoinOf, rangePushdownOf, readChildrenOfParents } from './parentJoin';
@@ -459,12 +459,20 @@ export async function runRecordQuery(
 
   // O filtro sobre um campo do PAI (`order.company`) escolhe os filhos pelos ids dos pais (#128). A
   // leitura em páginas e por id ficam fora: a primeira segue o cursor por id, a segunda já é direta.
-  const join = !paging && !byId && restriction === null && !options.withoutParentJoin
+  const join = !paging && !byId && !options.withoutParentJoin
     ? parentJoinOf(memoryPredicates, resolutionOf, isDerivedPath)
     : null;
-  const joined = join
+  let joined = join
     ? await readThroughParent(join, ctx, scope, deps, limits, tenantId, resolved.physicalCollection, equalityFilters)
     : null;
+  // Quem a visibilidade restringe: a consulta dos pais já rodou como ele, e dos filhos lidos fica só o que
+  // ele vê — antes de qualquer outra coisa tocá-los. A junção que bateu no teto cede à varredura dele, que
+  // pergunta ao banco só pelo que o nomeia e pode caber onde os filhos de todos não couberam.
+  if (joined && restriction !== null && scope.reader) {
+    joined = joined.complete
+      ? { rows: await visibleRowsOf(deps.fetcher, ctx, scope.reader, tenantId, resolved.physicalCollection, joined.rows), complete: true }
+      : null;
+  }
 
   // A faixa de datas desce SOZINHA (#128): ao lado de qualquer igualdade — inclusive a do container que o
   // próprio kernel acrescenta — pediria índice composto. Com a igualdade, ela fica em memória, como sempre.
@@ -477,7 +485,7 @@ export async function runRecordQuery(
   }
   // Sem o `in` do filtro: a raiz herdada já pergunta `visibilityRoot in [...]`, e os dois juntos
   // passariam do teto de disjunções. Esta varredura confere todo predicado em memória, então nada se perde.
-  const restrictedScan = !byId && restriction !== null && scope.reader
+  const restrictedScan = !byId && !joined && restriction !== null && scope.reader
     ? await scanReaderRows(
       deps.queryRepository,
       tenantId,

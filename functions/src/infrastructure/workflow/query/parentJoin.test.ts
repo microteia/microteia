@@ -60,11 +60,11 @@ const buildData = () => {
     for (let month = 1; month <= 10; month += 1) {
       const orderId = `${company.id}-o${month}`;
       const mm = String(month).padStart(2, '0');
-      orderRows.push({ id: orderId, data: { code: orderId, companyId: company.id, date: day(`2026-${mm}-15`), status: month % 2 === 0 ? 'open' : 'closed' } });
+      orderRows.push({ id: orderId, data: { code: orderId, companyId: company.id, date: day(`2026-${mm}-15`), status: month % 2 === 0 ? 'open' : 'closed', visibilityRoot: company.id } });
       for (let line = 1; line <= 5; line += 1) {
         lineRows.push({
           id: `${orderId}-l${line}`,
-          data: { orderId, product: `p${line}`, amount: line * 10, shippedOn: day(`2026-${mm}-${String(line).padStart(2, '0')}`) },
+          data: { orderId, product: `p${line}`, amount: line * 10, shippedOn: day(`2026-${mm}-${String(line).padStart(2, '0')}`), visibilityRoot: company.id },
         });
       }
     }
@@ -216,16 +216,94 @@ describe('o filtro por um campo do pai escolhe os filhos pelos ids dos pais (#12
     expect(calls.filter((call) => call.collection === 'lines').map((call) => (call.filters[0].value as string[]).length)).toEqual([30, 10]);
   });
 
-  it('quem a visibilidade restringe no filho segue a varredura dele (fase 2)', async () => {
+  it('quem a visibilidade restringe no filho também junta — e dos filhos lidos fica só o que ele vê', async () => {
     const restricted: SchemaScreen = {
       ...lines,
       fields: [...lines.fields, { key: 'owner', label: 'Owner', type: 'reference', refEntity: 'members', required: false, order: 4, origin: 'design' }],
       memberVisibility: { userFields: ['owner'] },
     };
     const data = buildData();
-    data.lines = data.lines.map((row) => ({ ...row, data: { ...row.data, owner: row.id.startsWith('c2-o3') ? 'ana' : 'bia' } }));
-    const { ids } = await run('lines', MARCH, { data, screens: [companies, orders, restricted], reader: { uid: 'ana', permissions: ['lines.read', 'orders.read-all'] } });
+    data.lines = data.lines.map((row) => ({ ...row, data: { ...row.data, owner: row.id.endsWith('-l1') || row.id.endsWith('-l2') ? 'ana' : 'bia' } }));
+    const { ids, calls, result } = await run('lines', MARCH, { data, screens: [companies, orders, restricted], reader: { uid: 'ana', permissions: ['lines.read'] } });
+    expect(ids).toEqual(['c2-o3-l1', 'c2-o3-l2']);
+    expect(result.complete).toBe(true);
+    // Nenhuma consulta pelo leitor: os filhos vêm pelos pais e a visibilidade é conferida em memória.
+    expect(calls.map((call) => call.collection)).toEqual(['orders', 'lines']);
+    expect(calls[1].filters).toEqual([{ path: 'orderId', value: ['c2-o3'], op: 'in' }]);
+  });
+});
+
+describe('a junção pelo pai para quem a visibilidade restringe (#128, fase 2)', () => {
+  // A cadeia da #71: a empresa nomeia os membros e é o container; o pedido herda dela; a linha, do pedido.
+  const companiesC: SchemaScreen = {
+    ...companies,
+    fields: [...companies.fields, { key: 'members', label: 'Members', type: 'reference', refEntity: 'members', multi: true, required: false, order: 1, origin: 'design' }],
+    memberVisibility: { userFields: ['members'], container: true },
+  };
+  const ordersC: SchemaScreen = { ...orders, memberVisibility: { userFields: [], inheritFrom: { field: 'companyId' }, rootField: 'companyId', rootCollection: 'companies' } };
+  const linesC: SchemaScreen = {
+    ...lines,
+    memberVisibility: { userFields: [], inheritFrom: { field: 'orderId' }, rootField: 'orderId', rootCollection: 'companies', viaCollection: 'orders' },
+  };
+  const chain = () => {
+    const data = buildData();
+    data.companies = data.companies.map((row) => ({ ...row, data: { ...row.data, members: row.id === 'c2' ? ['ana'] : ['bia'] } }));
+    return data;
+  };
+  const SCREENS = [companiesC, ordersC, linesC];
+  const ana: RecordReader = { uid: 'ana', permissions: ['companies.read', 'orders.read', 'lines.read'] };
+
+  it('o pai que ele vê: as linhas dele, lidas pelos pedidos', async () => {
+    const { ids, calls, result } = await run('lines', MARCH, { data: chain(), screens: SCREENS, reader: ana });
     expect(ids).toEqual(['c2-o3-l1', 'c2-o3-l2', 'c2-o3-l3', 'c2-o3-l4', 'c2-o3-l5']);
+    expect(result.complete).toBe(true);
+    expect(calls.filter((call) => call.collection === 'lines')).toEqual([
+      { collection: 'lines', filters: [{ path: 'orderId', value: ['c2-o3'], op: 'in' }], limit: 2001 },
+    ]);
+  });
+
+  it('o pai que ele NÃO vê não escolhe filho nenhum — a resposta é vazia, não um erro', async () => {
+    const { ids, calls } = await run('lines', [{ path: 'order.companyId', op: 'eq', value: 'c3' }], { data: chain(), screens: SCREENS, reader: ana });
+    expect(ids).toEqual([]);
+    expect(calls.some((call) => call.collection === 'lines')).toBe(false);
+  });
+
+  it('só o período do pai: os pedidos que ele vê no mês, e as linhas deles', async () => {
+    const { ids } = await run('lines', MARCH.slice(1), { data: chain(), screens: SCREENS, reader: ana });
+    expect(ids).toEqual(['c2-o3-l1', 'c2-o3-l2', 'c2-o3-l3', 'c2-o3-l4', 'c2-o3-l5']);
+  });
+
+  it('o filho de uma raiz que ele não vê, sob um pai que ele vê, fica de fora', async () => {
+    const data = chain();
+    data.lines.push({ id: 'stray', data: { orderId: 'c2-o3', product: 'p9', amount: 1, shippedOn: day('2026-03-09'), visibilityRoot: 'c4' } });
+    const { ids } = await run('lines', MARCH, { data, screens: SCREENS, reader: ana });
+    expect(ids).not.toContain('stray');
+  });
+
+  it('o teto de containers vale também na junção (#74): supervisionando tudo, só a empresa do teto', async () => {
+    const chefe: RecordReader = { uid: 'chefe', permissions: ['companies.read', 'orders.read', 'lines.read', 'companies.read-all'], containers: ['c1', 'c2'] };
+    const { ids } = await run('lines', MARCH.slice(1), { data: chain(), screens: SCREENS, reader: chefe });
+    expect(ids).toEqual(['c1-o3-l1', 'c1-o3-l2', 'c1-o3-l3', 'c1-o3-l4', 'c1-o3-l5', 'c2-o3-l1', 'c2-o3-l2', 'c2-o3-l3', 'c2-o3-l4', 'c2-o3-l5']);
+  });
+
+  it('o supervisor de UM container: a igualdade da raiz vai junto do lote dos pais', async () => {
+    const chefe: RecordReader = { uid: 'chefe', permissions: ['companies.read', 'orders.read', 'lines.read', 'companies.read-all'], containers: ['c2'] };
+    const { ids, calls } = await run('lines', MARCH.slice(1), { data: chain(), screens: SCREENS, reader: chefe });
+    expect(ids).toEqual(['c2-o3-l1', 'c2-o3-l2', 'c2-o3-l3', 'c2-o3-l4', 'c2-o3-l5']);
+    expect(calls.find((call) => call.collection === 'lines')?.filters).toEqual([
+      { path: 'visibilityRoot', value: 'c2' },
+      { path: 'orderId', value: ['c2-o3'], op: 'in' },
+    ]);
+  });
+
+  it('a junção que bateu no teto cede à varredura de quem é restrito — que pergunta só pelo que o nomeia', async () => {
+    const { calls, ids } = await run('lines', [{ path: 'order.status', op: 'eq', value: 'open' }], {
+      data: chain(), screens: SCREENS, reader: ana, limits: { maxScan: 20, maxResults: 20 },
+    });
+    const lineCalls = calls.filter((call) => call.collection === 'lines');
+    expect(lineCalls[0].filters[0]).toMatchObject({ path: 'orderId', op: 'in' });
+    expect(lineCalls[lineCalls.length - 1].filters).toEqual([{ path: 'visibilityRoot', value: ['c2'], op: 'in' }]);
+    expect(ids.every((id) => id.startsWith('c2-'))).toBe(true);
   });
 });
 

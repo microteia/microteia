@@ -33,26 +33,45 @@ export const readerFetcher = (
   reader: RecordReader | null | undefined,
 ): IWorkflowRecordFetcher => {
   if (!reader) return fetcher;
-  const lookup = visibilityLookupOf(ctx);
   return {
     fetchByIds: async (tenantId, collection, ids) => {
       const fetched = await fetcher.fetchByIds(tenantId, collection, ids);
-      if (readerSeesWholeCollection(lookup, collection, reader)) return fetched;
-      // A raiz de quem herda (#66) é lida pelo fetcher CRU: é a pergunta da regra sobre a raiz, não uma
-      // entrega dela a quem lê.
-      const entries = [...fetched].filter((entry): entry is [string, Record<string, unknown>] => entry[1] !== null);
-      const sees = await readerSeesRecords(
-        lookup,
-        collection,
-        reader,
-        entries.map(([, data]) => data),
-        (rootCollection, rootIds) => fetcher.fetchByIds(tenantId, rootCollection, [...rootIds]),
-        entries.map(([id]) => id),
-      );
-      const visible = new Set(entries.filter((_, index) => sees[index]).map(([id]) => id));
+      const entries = [...fetched]
+        .filter((entry): entry is [string, Record<string, unknown>] => entry[1] !== null)
+        .map(([id, data]) => ({ id, data }));
+      const visible = new Set((await visibleRowsOf(fetcher, ctx, reader, tenantId, collection, entries)).map((row) => row.id));
       return new Map([...fetched].map(([id, data]) => [id, data && visible.has(id) ? data : null]));
     },
   };
+};
+
+/**
+ * Dos registros já lidos, só os que o leitor vê — a mesma conferência da leitura por id, para quem leu sem
+ * perguntar ao banco pelo leitor: a junção pelo pai (#128) lê os filhos pelos ids dos pais, e o único `in`
+ * da consulta já é o dos pais.
+ *
+ * A raiz de quem herda (#66) é lida pelo fetcher CRU: é a pergunta da regra sobre a raiz, não uma entrega
+ * dela a quem lê.
+ */
+export const visibleRowsOf = async (
+  fetcher: IWorkflowRecordFetcher,
+  ctx: SchemaContext,
+  reader: RecordReader,
+  tenantId: string,
+  collection: string,
+  rows: readonly WorkflowQueryRow[],
+): Promise<WorkflowQueryRow[]> => {
+  const lookup = visibilityLookupOf(ctx);
+  if (readerSeesWholeCollection(lookup, collection, reader)) return [...rows];
+  const sees = await readerSeesRecords(
+    lookup,
+    collection,
+    reader,
+    rows.map((row) => row.data),
+    (rootCollection, rootIds) => fetcher.fetchByIds(tenantId, rootCollection, [...rootIds]),
+    rows.map((row) => row.id),
+  );
+  return rows.filter((_, index) => sees[index]);
 };
 
 export interface ReaderScan {

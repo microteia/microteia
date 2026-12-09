@@ -12858,6 +12858,12 @@ coleção inteira, e o relatório voltava parcial com o pai escolhido tendo pouc
   Volta à varredura de sempre, com a mesma resposta, quando a consulta dos pais não coube no teto, quando
   são mais de `PARENT_JOIN_MAX_PARENTS` (600 = 20 lotes), na leitura em páginas e na por id. O `in` do
   filho vai para a memória (o dos pais ocupa o único da consulta). Sem `pushdown`: não há consulta única.
+  **Quem a visibilidade restringe** (`memberVisibility`, `inheritFrom`, teto de containers) também junta:
+  a consulta dos pais já rodou como ele, e dos filhos lidos fica só o que ele vê (`visibleRowsOf`, a mesma
+  conferência da leitura por id — `readerFetcher` a usa), antes de qualquer outra coisa tocá-los. A
+  varredura restrita não pode ir junto: o único `in` dela é o das raízes. Se a junção bater no teto, ela
+  cede à varredura restrita de sempre, que pergunta só pelo que o nomeia e pode caber onde os filhos de
+  todos não couberam.
 - **Faixa de datas.** `gte`/`gt`/`lt`/`lte` sobre UM campo de data gravado desce como `>=`/`<` do começo do
   dia em UTC — o mesmo intervalo do comparador em memória (`dayRange`), e a data é gravada ao meio-dia UTC
   —, ou como instante, quando o valor é `Date`. Só SOZINHA na consulta: ao lado de uma igualdade — inclusive
