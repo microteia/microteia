@@ -88,7 +88,11 @@ const lancamentosScreen: SchemaScreen = {
  */
 class FakeQueryRepository implements IWorkflowQueryRepository {
   calls: { collection: string; filters: WorkflowEqualityFilter[]; limit: number }[] = [];
-  constructor(private readonly rows: WorkflowQueryRow[]) {}
+  /** `others`: as coleções APONTADAS, que a junção pelo pai consulta (#128); as demais respondem `rows`. */
+  constructor(
+    private readonly rows: WorkflowQueryRow[],
+    private readonly others: Record<string, WorkflowQueryRow[]> = {},
+  ) {}
   async queryByEquality(
     _tenantId: string,
     collection: string,
@@ -96,16 +100,23 @@ class FakeQueryRepository implements IWorkflowQueryRepository {
     limit: number,
   ): Promise<WorkflowQueryRow[]> {
     this.calls.push({ collection, filters: equalityFilters, limit });
-    return this.rows.filter((row) => equalityFilters.every((filter) => {
+    return (this.others[collection] ?? this.rows).filter((row) => equalityFilters.every((filter) => {
       const value = filter.path.split('.').reduce<unknown>(
         (current, key) => (current as Record<string, unknown> | undefined)?.[key],
         row.data,
       );
-      if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(value);
-      return filter.op === 'array-contains'
-        ? Array.isArray(value) && value.includes(filter.value)
-        : value === filter.value;
-    }));
+      // A faixa como o Firestore a lê: só entre instantes — outro tipo nunca atende.
+      const order = value instanceof Date && filter.value instanceof Date ? value.getTime() - filter.value.getTime() : null;
+      switch (filter.op) {
+        case 'in': return Array.isArray(filter.value) && filter.value.includes(value);
+        case 'array-contains': return Array.isArray(value) && value.includes(filter.value);
+        case '>=': return order !== null && order >= 0;
+        case '>': return order !== null && order > 0;
+        case '<': return order !== null && order < 0;
+        case '<=': return order !== null && order <= 0;
+        default: return value === filter.value;
+      }
+    })).slice(0, limit);
   }
 }
 
@@ -130,7 +141,9 @@ const context = (): WorkflowContext => ({
 });
 
 const deps = (rows: WorkflowQueryRow[], byId: Record<string, Record<string, unknown>> = {}) => ({
-  queryRepository: new FakeQueryRepository(rows),
+  queryRepository: new FakeQueryRepository(rows, {
+    clientes: Object.entries(byId).map(([id, data]) => ({ id, data })),
+  }),
   fetcher: new FakeFetcher(byId),
   screenProvider: fakeScreenProvider([personsScreen, lancamentosScreen, processosScreen]),
 });
@@ -468,7 +481,10 @@ describe('runReportQuery', () => {
         deps: d,
       });
 
-      expect((d.queryRepository as FakeQueryRepository).calls[0].filters).toEqual([]);
+      // O campo do apontado escolhe os pais na coleção DELES (#128); a varredura do relatório não o leva.
+      const calls = (d.queryRepository as FakeQueryRepository).calls;
+      expect(calls[0]).toMatchObject({ collection: 'clientes', filters: [{ path: 'cidade', value: 'Recife' }] });
+      expect(calls.slice(1).every((call) => call.filters.every((filter) => filter.path !== 'cidade'))).toBe(true);
     });
 
     it('a referência de VÁRIOS não desce: ali o documento guarda uma lista', async () => {

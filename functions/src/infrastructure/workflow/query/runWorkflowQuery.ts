@@ -24,6 +24,8 @@ import { containerCeilingOf, governingVisibility, readerSeesAll, VISIBILITY_ROOT
 import { readerFetcher, scanReaderRows } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
 import { pushableList } from './equalityPushdown';
+import { PARENT_JOIN_MAX_PARENTS, parentJoinOf, rangePushdownOf, readChildrenOfParents } from './parentJoin';
+import type { ChildScan, ParentJoin } from './parentJoin';
 
 /**
  * Os tetos da consulta, fornecidos por quem chama.
@@ -126,6 +128,8 @@ export interface RecordQueryOptions {
   deterministicOrder?: boolean;
   /** O valor já resolvido de `spec.page.after`, quando a consulta lê em páginas. */
   pageAfter?: unknown;
+  /** A consulta dos PAIS de uma junção (#128): ela mesma não junta de novo — um salto por consulta. */
+  withoutParentJoin?: boolean;
 }
 
 type PageCursor = { ok: true; after: string | undefined } | { ok: false };
@@ -396,10 +400,13 @@ export async function runRecordQuery(
   }));
 
   const equalityFilters: WorkflowEqualityFilter[] = [];
-  const memoryPredicates: ResolvedPredicate[] = [];
+  let memoryPredicates: ResolvedPredicate[] = [];
   let documentIds: string[] | null = null;
+  const resolutions = new Map<ResolvedPredicate, PathResolution>();
+  const resolutionOf = (predicate: ResolvedPredicate): PathResolution => resolutions.get(predicate) as PathResolution;
   for (const predicate of predicates) {
     const resolution = resolvePath(ctx, resolved.root, parsePath(predicate.path));
+    resolutions.set(predicate, resolution);
     if (isDocumentIdPath(resolution, predicate.path)) {
       const ids = requestedDocumentIds(predicate);
       if (ids !== null) documentIds = intersectIds(documentIds, ids);
@@ -449,6 +456,25 @@ export async function runRecordQuery(
   // são conferidos em memória, sobre os poucos registros pedidos. A varredura de quem é restrito
   // também os confere: metade das consultas dela não os leva.
   const byId = documentIds !== null;
+
+  // O filtro sobre um campo do PAI (`order.company`) escolhe os filhos pelos ids dos pais (#128). A
+  // leitura em páginas e por id ficam fora: a primeira segue o cursor por id, a segunda já é direta.
+  const join = !paging && !byId && restriction === null && !options.withoutParentJoin
+    ? parentJoinOf(memoryPredicates, resolutionOf, isDerivedPath)
+    : null;
+  const joined = join
+    ? await readThroughParent(join, ctx, scope, deps, limits, tenantId, resolved.physicalCollection, equalityFilters)
+    : null;
+
+  // A faixa de datas desce SOZINHA (#128): ao lado de qualquer igualdade — inclusive a do container que o
+  // próprio kernel acrescenta — pediria índice composto. Com a igualdade, ela fica em memória, como sempre.
+  const range = !paging && !byId && !joined && restriction === null && equalityFilters.length === 0
+    ? rangePushdownOf(memoryPredicates, resolutionOf, isDerivedPath)
+    : null;
+  if (range) {
+    equalityFilters.push(...range.filters);
+    memoryPredicates = memoryPredicates.filter((predicate) => !range.predicates.includes(predicate));
+  }
   // Sem o `in` do filtro: a raiz herdada já pergunta `visibilityRoot in [...]`, e os dois juntos
   // passariam do teto de disjunções. Esta varredura confere todo predicado em memória, então nada se perde.
   const restrictedScan = !byId && restriction !== null && scope.reader
@@ -463,7 +489,9 @@ export async function runRecordQuery(
       page,
     )
     : null;
-  if (byId || restrictedScan) {
+  // Na junção, TODO predicado é conferido de novo em memória: o que desceu só poupou leitura, e a resposta
+  // é a mesma da varredura — nunca um registro que ela não traria.
+  if (byId || restrictedScan || joined) {
     memoryPredicates.push(...predicates.filter((predicate) => !memoryPredicates.includes(predicate)));
   }
   // Em páginas, os ids pedidos seguem a mesma ordem da varredura, e só os depois do cursor contam.
@@ -475,11 +503,12 @@ export async function runRecordQuery(
   const requestedIds = pendingIds?.slice(0, limits.maxScan) ?? [];
   const rows = byId
     ? await rowsByDocumentId(requestedIds, tenantId, resolved.physicalCollection, fetcher)
-    : restrictedScan?.rows
+    : joined?.rows
+      ?? restrictedScan?.rows
       ?? await deps.queryRepository.queryByEquality(tenantId, resolved.physicalCollection, equalityFilters, limits.maxScan, page);
   const complete = byId
     ? (pendingIds?.length ?? 0) <= limits.maxScan
-    : restrictedScan?.complete ?? rows.length < limits.maxScan;
+    : joined?.complete ?? restrictedScan?.complete ?? rows.length < limits.maxScan;
 
   const pathsToHydrate = [
     ...new Set([
@@ -539,9 +568,58 @@ export async function runRecordQuery(
       complete,
       hasMore: paging ? nextCursor !== null : truncated || !complete,
       cursor: nextCursor,
-      ...(!paging && !byId && !restrictedScan && memoryPredicates.length === 0
+      ...(!paging && !byId && !restrictedScan && !joined && memoryPredicates.length === 0
         ? { pushdown: { collection: resolved.physicalCollection, filters: equalityFilters } }
         : {}),
     },
   };
 }
+
+/**
+ * A junção pelo pai (#128): os PAIS que atendem, pela mesma consulta — o mesmo leitor, a mesma divisão entre
+ * banco e memória, os mesmos campos derivados —, e depois só os filhos deles, `atPath in [ids]` em lotes.
+ *
+ * `null` devolve a consulta à varredura de sempre: os pais não couberam no teto da consulta deles, ou são
+ * mais que `PARENT_JOIN_MAX_PARENTS` — com tantos, o filtro do pai não separa quase nada, e a varredura
+ * custa menos que os lotes. A resposta não muda; só deixa de ser mais barata.
+ */
+const readThroughParent = async (
+  join: ParentJoin,
+  ctx: SchemaContext,
+  scope: RecordQueryScope,
+  deps: WorkflowQueryDeps,
+  limits: WorkflowQueryLimits,
+  tenantId: string,
+  childCollection: string,
+  childFilters: readonly WorkflowEqualityFilter[],
+): Promise<ChildScan | null> => {
+  if (!resolveQueryTable(join.hop.targetCollection, ctx)) return null;
+  const cap = PARENT_JOIN_MAX_PARENTS;
+  const parents = await runRecordQuery(
+    {
+      table: join.hop.targetCollection,
+      where: join.predicates.map((predicate, index) => ({ path: join.parentPaths[index], op: predicate.op, value: predicate.value })),
+      limit: cap + 1,
+      projections: [],
+    },
+    join.predicates.map((predicate) => predicate.resolvedValue),
+    scope,
+    deps,
+    { maxScan: limits.maxScan, maxResults: cap + 1 },
+    { withoutParentJoin: true },
+  );
+  if (!parents.ok || !parents.value.complete || parents.value.results.length > cap) return null;
+  const parentIds = parents.value.results.map((record) => String(record.id));
+  if (parentIds.length === 0) return { rows: [], complete: true };
+  // O `in` dos pais ocupa o único `in` da consulta; o do filho, e uma igualdade sobre a mesma referência,
+  // voltam para a memória — que confere todo predicado de novo.
+  return readChildrenOfParents(
+    deps.queryRepository,
+    tenantId,
+    childCollection,
+    childFilters.filter((filter) => filter.op !== 'in' && filter.path !== join.hop.atPath),
+    join.hop.atPath,
+    parentIds,
+    limits.maxScan,
+  );
+};

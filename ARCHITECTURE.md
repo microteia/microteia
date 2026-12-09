@@ -12845,6 +12845,26 @@ multiplicam as disjunções, e o Firestore recusa acima de 30 —, e a varredura
 `in` (o lote de raízes já é um; ela confere tudo em memória). Campo de vários continua fora
 (`documentFieldPath`). Com o `in` descido, `pushdown` segue valendo e a contagem exata também.
 
+**O filtro por um campo do PAI e a faixa de datas também descem** (#128). As duas perguntas mais comuns
+sobre linhas — "do pedido da empresa X", "de março" — ficavam em memória sobre os primeiros documentos da
+coleção inteira, e o relatório voltava parcial com o pai escolhido tendo poucas linhas. `parentJoin.ts`:
+
+- **Junção pelo pai.** Os predicados que atravessam UMA referência simples (`order.companyId`,
+  `order.date`) rodam como consulta própria na coleção do pai, pelo mesmo `runRecordQuery` e como o MESMO
+  leitor (visibilidade, derivados e a divisão banco/memória do pai valem ali); os filhos são lidos com
+  `atPath in [ids]` em lotes de 30, um lote por vez, cada um pedindo só o que ainda cabe no teto. Todo
+  predicado é conferido de novo em memória: o que desceu só poupa leitura. Só junta o predicado que é FALSO
+  no filho sem pai (`eq`/`in`/faixa com valor não vazio) — um `neq` escolheria pelos pais e perderia o órfão.
+  Volta à varredura de sempre, com a mesma resposta, quando a consulta dos pais não coube no teto, quando
+  são mais de `PARENT_JOIN_MAX_PARENTS` (600 = 20 lotes), na leitura em páginas e na por id. O `in` do
+  filho vai para a memória (o dos pais ocupa o único da consulta). Sem `pushdown`: não há consulta única.
+- **Faixa de datas.** `gte`/`gt`/`lt`/`lte` sobre UM campo de data gravado desce como `>=`/`<` do começo do
+  dia em UTC — o mesmo intervalo do comparador em memória (`dayRange`), e a data é gravada ao meio-dia UTC
+  —, ou como instante, quando o valor é `Date`. Só SOZINHA na consulta: ao lado de uma igualdade — inclusive
+  o `visibilityRoot ==` que o kernel acrescenta para o supervisor de um container — pediria índice
+  composto, que coleção de tela não tem como declarar. Com a igualdade, ela fica em memória, como antes.
+  Com a faixa descida, `pushdown` vale, e a contagem exata pelo banco também.
+
 **O total pelo banco, quando a varredura não alcança tudo** (`reportExactTotals.ts`). Só então — o
 relatório que cabe no teto continua exatamente como era. `runWorkflowQuery` informa `pushdown` quando
 TODOS os filtros desceram (nenhum em memória, nem leitura por id, nem leitor restrito pela visibilidade

@@ -11,9 +11,10 @@ export interface WorkflowEqualityFilter {
    * e sempre SOZINHO numa consulta: ao lado de outro filtro, pediria um índice composto que uma coleção
    * nascida em tempo de execução não tem. `in` pergunta por um entre vários valores — a raiz da
    * visibilidade herdada (`visibilityRoot in [...]`, #66) e a resposta em lista de um filtro (#86), até 30
-   * por consulta e um `in` só por consulta. Ausente = igualdade.
+   * por consulta e um `in` só por consulta. As faixas (`>=`, `>`, `<`, `<=`) são de um campo de data, e
+   * SOZINHAS na consulta, pelo mesmo motivo do `array-contains` (#128). Ausente = igualdade.
    */
-  op?: '==' | 'array-contains' | 'in';
+  op?: '==' | 'array-contains' | 'in' | '>=' | '>' | '<' | '<=';
 }
 
 /** Uma medida que o banco responde: contagem, soma ou média de um campo do documento. */
