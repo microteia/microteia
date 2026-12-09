@@ -583,6 +583,27 @@ describe('RenderDocumentUseCase', () => {
     });
   });
 
+  describe('total de páginas e rodapé (#129, fase 2)', () => {
+    const paged = template({ body: 'Contains {{__pageCount}} pages. {{name}}', footer: 'Page {{__pageNumber}}' });
+
+    it('DOCX é recusado com o motivo, antes de ler qualquer registro', async () => {
+      const { useCase, ceilings, rendered } = setup([paged]);
+      expect(await useCase.execute(request({ output: 'docx' })))
+        .toMatchObject({ ok: false, error: '@core.documents/render.page-layout-pdf-only' });
+      expect(ceilings).toEqual([]);
+      expect(rendered).toEqual([]);
+    });
+
+    it('a prévia mostra a marca no lugar do total — ela não pagina, e um zero pareceria o valor', async () => {
+      const { useCase } = setup([paged]);
+      const result = await useCase.preview(request());
+      expect(result).toMatchObject({ ok: true });
+      if (!result.ok) return;
+      expect(result.text).toContain('Contains \\{\\{\\_\\_pageCount\\}\\} pages.');
+      expect(result.issues).toEqual([]);
+    });
+  });
+
   it('a lista acima do teto chega com a frase própria, e nada é gerado (#47)', async () => {
     const { useCase, childrenOutcome, rendered, attached } = setup();
     childrenOutcome.next = {

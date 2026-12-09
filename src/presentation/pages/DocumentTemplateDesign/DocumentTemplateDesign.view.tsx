@@ -245,6 +245,19 @@ export const DocumentTemplateDesignView: React.FC<{ tabKey: string }> = ({ tabKe
                     onChange={(documentType) => vm.setForm({ documentType })}
                   />
                 </S.Field>
+                {vm.hasPageFooter && (
+                  <S.Field>
+                    <Label>{t('field.footer')}</Label>
+                    <Input
+                      value={form.footer ?? ''}
+                      disabled={vm.isReadOnly}
+                      placeholder={t('field.footer.placeholder')}
+                      onChange={(e) => vm.setForm({ footer: e.target.value })}
+                    />
+                    <S.Hint>{t('field.footer.hint')}</S.Hint>
+                    <Issues lines={vm.issuesFor('footer')} />
+                  </S.Field>
+                )}
               </S.Section>
 
               {vm.isLayoutText && (

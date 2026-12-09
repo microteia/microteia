@@ -6,7 +6,13 @@
 import type { Contribution, QualifiedContribution } from '../plugin/contribution';
 import type { ExtensionPointDefinition } from '../plugin/extensionPoint';
 import type { TemplateIssue } from './templateGrammar';
-import { GRAMMAR_ISSUES, parseTemplate } from './templateGrammar';
+import {
+  GRAMMAR_ISSUES,
+  TEMPLATE_PAGE_NUMBER,
+  TEMPLATE_PAGE_VARIABLES,
+  parseTemplate,
+  templateMentions,
+} from './templateGrammar';
 import { contentFingerprint } from '../contentFingerprint';
 import type { DocumentDestination } from './documentDownloads';
 import { DOWNLOAD_RETENTION_MAX_DAYS, isDocumentDestination, isRetentionDays } from './documentDownloads';
@@ -141,6 +147,12 @@ export interface DocumentTemplateSpec {
   outputs?: DocumentOutputFormat[];
   /** Nome do arquivo gerado, na mesma gramática (`Procuração - {{name}}`). Sem extensão. */
   fileName?: string;
+  /**
+   * O rodapé de toda página do PDF, na mesma gramática, em texto puro. É ali que
+   * `{{__pageNumber}}` existe; `{{__pageCount}}` vale também no corpo. Só no `markdown`, e o modelo
+   * que o declara produz só PDF — o Word desenha o próprio rodapé, e o texto não tem páginas.
+   */
+  footer?: string;
   /** Chave de `documentTypes` com que o arquivo é anexado. */
   documentType?: string;
   datasets?: DocumentTemplateDataset[];
@@ -264,6 +276,26 @@ export const DOCUMENT_LONG_LIST_SINCE_KERNEL = '2.169.0';
 export const isLongListDataset = (dataset: Pick<DocumentTemplateDataset, 'limit'> | null | undefined): boolean =>
   typeof dataset?.limit === 'number' && dataset.limit > DOCUMENT_DATASET_MAX_ROWS;
 
+/**
+ * O kernel que pagina o PDF com rodapé e total de páginas (#129, fase 2). Um anterior ignora o
+ * `footer` e escreve `{{__pageCount}}` vazio — o termo de encerramento sairia sem o número que o
+ * torna válido —, e por isso o pacote que os usa declara `kernel` a partir desta.
+ */
+export const DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL = '2.170.0';
+
+/** Quais marcas de paginação o CORPO do modelo lê. */
+export const bodyPageMarkers = (spec: Pick<Partial<DocumentTemplateSpec>, 'body'>): Set<string> =>
+  typeof spec.body === 'string' ? templateMentions(spec.body, TEMPLATE_PAGE_VARIABLES) : new Set();
+
+/**
+ * O modelo `markdown` depende da PAGINAÇÃO do PDF: tem rodapé ou conta as próprias páginas no corpo.
+ * O DOCX não sabe quantas páginas terá — quem pagina é o Word, ao abrir —, e por isso o modelo só
+ * produz PDF.
+ */
+export const usesPageLayout = (spec: Pick<Partial<DocumentTemplateSpec>, 'format' | 'body' | 'footer'>): boolean =>
+  spec.format === 'markdown'
+  && ((typeof spec.footer === 'string' && spec.footer.trim() !== '') || bodyPageMarkers(spec).size > 0);
+
 /** O modelo `markdown` tem ao menos uma lista longa — e por isso só produz PDF. */
 export const hasLongList = (spec: Pick<Partial<DocumentTemplateSpec>, 'format' | 'datasets'>): boolean =>
   spec.format === 'markdown' && (spec.datasets ?? []).some(isLongListDataset);
@@ -360,18 +392,24 @@ export const base64DecodedSize = (content: string): number => {
   return Math.floor((content.length * 3) / 4) - padding;
 };
 
+type PdfOnlyShape = Pick<Partial<DocumentTemplateSpec>, 'format' | 'datasets' | 'body' | 'footer'>;
+
+/** O modelo `markdown` que só um PDF comporta: lista longa ou paginação. */
+export const isPdfOnly = (spec: PdfOnlyShape): boolean => hasLongList(spec) || usesPageLayout(spec);
+
 /**
- * O que o modelo SABE produzir. A lista longa tira o DOCX: o Word de milhares de linhas ficou fora
- * da #129, e oferecê-lo seria oferecer um arquivo cortado em 100 ou uma recusa.
+ * O que o modelo SABE produzir. A lista longa e a paginação tiram o DOCX: o Word de milhares de
+ * linhas ficou fora da #129, e o Word não sabe de antemão quantas páginas terá. Oferecê-lo seria
+ * oferecer um arquivo cortado, sem rodapé, ou uma recusa.
  */
-const possibleOutputs = (spec: Pick<Partial<DocumentTemplateSpec>, 'format' | 'datasets'>): readonly DocumentOutputFormat[] => {
+const possibleOutputs = (spec: PdfOnlyShape): readonly DocumentOutputFormat[] => {
   const possible = spec.format ? DOCUMENT_OUTPUTS_BY_FORMAT[spec.format] ?? [] : [];
-  return hasLongList(spec) ? possible.filter((output) => output === 'pdf') : possible;
+  return isPdfOnly(spec) ? possible.filter((output) => output === 'pdf') : possible;
 };
 
 /** O que o modelo produz de fato: o declarado, filtrado pelo que o formato sabe produzir. */
 export const templateOutputs = (
-  spec: Pick<DocumentTemplateSpec, 'format' | 'outputs'> & Pick<Partial<DocumentTemplateSpec>, 'datasets'>,
+  spec: Pick<DocumentTemplateSpec, 'format' | 'outputs'> & Pick<Partial<DocumentTemplateSpec>, 'datasets' | 'body' | 'footer'>,
 ): DocumentOutputFormat[] => {
   const possible = possibleOutputs(spec);
   const declared = spec.outputs && spec.outputs.length > 0 ? spec.outputs : possible;
@@ -464,6 +502,35 @@ const at = (field: string, issues: TemplateIssue[]): DocumentTemplateIssue[] =>
   issues.map((one) => ({ field, ...one }));
 
 /**
+ * O rodapé e as marcas de paginação (#129, fase 2). Tudo é conferido na autoria, porque na geração a
+ * marca fora do lugar não falha: sai vazia, e o termo de encerramento diria "contém  páginas".
+ */
+const pageLayoutIssues = (spec: Partial<DocumentTemplateSpec>, format: DocumentTemplateFormat): DocumentTemplateIssue[] => {
+  const issues: DocumentTemplateIssue[] = [];
+  const footer = typeof spec.footer === 'string' ? spec.footer : undefined;
+  if (spec.footer !== undefined && footer === undefined) {
+    issues.push({ field: 'footer', error: '@core.documents/template.footer.invalid' });
+  }
+  if (footer !== undefined && footer.trim() !== '') {
+    if (format !== 'markdown') {
+      issues.push({ field: 'footer', error: '@core.documents/template.footer.markdown-only', errorParams: { format } });
+    } else {
+      issues.push(...at('footer', parseTemplate(footer).issues));
+    }
+  }
+  const inBody = bodyPageMarkers(spec);
+  if (format === 'text' && inBody.size > 0) {
+    issues.push({ field: 'body', error: '@core.documents/template.page-marker.pdf-only', errorParams: { format } });
+  } else if (inBody.has(TEMPLATE_PAGE_NUMBER)) {
+    issues.push({ field: 'body', error: '@core.documents/template.page-number.footer-only' });
+  }
+  if (usesPageLayout(spec) && (spec.outputs ?? []).length > 0 && !(spec.outputs ?? []).includes('pdf')) {
+    issues.push({ field: 'outputs', error: '@core.documents/template.page-layout.pdf-only' });
+  }
+  return issues;
+};
+
+/**
  * Tudo o que se pode conferir sem o esquema do escritório e sem abrir o `.docx`. NUNCA lança.
  *
  * Os caminhos não são conferidos aqui: a tela pode não existir onde o pacote ainda não foi instalado,
@@ -540,6 +607,8 @@ export const documentTemplateIssues = (spec: Partial<DocumentTemplateSpec>): Doc
       max: String(DOCUMENT_DATASET_MAX_ROWS),
     });
   }
+
+  issues.push(...pageLayoutIssues(spec, format));
 
   if (typeof spec.fileName === 'string' && spec.fileName.trim()) {
     issues.push(...at('fileName', parseTemplate(spec.fileName).issues));

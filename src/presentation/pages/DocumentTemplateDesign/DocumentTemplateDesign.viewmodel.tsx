@@ -101,9 +101,14 @@ export interface DocumentTemplateDesignViewModel {
   isReadOnly: boolean;
   form: DocumentTemplateSpec;
   setForm: (patch: Partial<DocumentTemplateSpec>) => void;
-  /** Trocar o formato tira a codificação e a quebra de linha, que só o arquivo de leiaute (`text`) tem. */
+  /**
+   * Trocar o formato tira a codificação e a quebra de linha, que só o arquivo de leiaute (`text`) tem,
+   * e o rodapé, que só o Markdown pagina.
+   */
   setFormat: (format: string) => void;
   isLayoutText: boolean;
+  /** O modelo é paginado pelo kernel (Markdown → PDF): é o único que tem rodapé. */
+  hasPageFooter: boolean;
   encodingOptions: SearchSelectOption[];
   lineEndingOptions: SearchSelectOption[];
   /** O prefixo do escritório, fixo à frente da chave de um modelo novo; `null` sem prefixo. */
@@ -182,7 +187,7 @@ type TemplateSettingsTab = Exclude<TemplateDesignTab, 'content'>;
 /** Os campos que cada aba de configuração desenha. O que não está em nenhuma é da aba de conteúdo. */
 const TAB_FIELDS: Record<TemplateSettingsTab, readonly string[]> = {
   general: ['title', 'key', 'source', 'collection', 'format'],
-  output: ['encoding', 'lineEnding', 'fileName', 'documentType', 'destination', 'retentionDays'],
+  output: ['encoding', 'lineEnding', 'fileName', 'documentType', 'footer', 'destination', 'retentionDays'],
   data: ['datasets', 'parameters', 'sample'],
 };
 
@@ -197,7 +202,7 @@ const SETTINGS_TABS: readonly TemplateSettingsTab[] = ['general', 'output', 'dat
  */
 const mergedShape = (spec: DocumentTemplateSpec): string => JSON.stringify([
   spec.format, spec.body, spec.content, spec.collection, spec.source, spec.datasets,
-  spec.parameters, spec.sample, spec.fileName, spec.outputs,
+  spec.parameters, spec.sample, spec.fileName, spec.outputs, spec.footer,
 ]);
 
 /** O arquivo lido como base64, sem o prefixo `data:` que o `FileReader` acrescenta. */
@@ -284,6 +289,7 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
         delete next.encoding;
         delete next.lineEnding;
       }
+      if (format !== 'markdown') delete next.footer;
       setDraft(next);
     },
     [form],
@@ -708,6 +714,7 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
     formatOptions,
     setFormat,
     isLayoutText: form.format === 'text',
+    hasPageFooter: form.format === 'markdown',
     encodingOptions,
     lineEndingOptions,
     documentTypeOptions,

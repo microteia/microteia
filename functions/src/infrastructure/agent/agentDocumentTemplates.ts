@@ -171,6 +171,7 @@ const agentSpec = (world: TemplateWorld, spec: DocumentTemplateSpec, catalog: Me
   ...(spec.lineEnding ? { lineEnding: spec.lineEnding } : {}),
   outputs: templateOutputs(spec),
   ...(spec.fileName ? { fileName: spec.fileName } : {}),
+  ...(spec.footer ? { footer: spec.footer } : {}),
   ...(spec.documentType ? { documentType: spec.documentType } : {}),
   ...(spec.datasets && spec.datasets.length > 0
     ? {
@@ -278,7 +279,7 @@ const inspect = (
     ? payloadPathWarnings(spec, paths.root, catalog)
     : collection === null
     ? []
-    : templatePathIssues(schema, collection, physicalDatasets(world, spec.datasets), [text, spec.fileName ?? ''])
+    : templatePathIssues(schema, collection, physicalDatasets(world, spec.datasets), [text, spec.fileName ?? '', spec.footer ?? ''])
       .map((issue) => ({ path: issue.path, scope: issue.scope, ...agentText(catalog, issue.error, issue.errorParams) }));
   return {
     fieldsRead: paths.root,
@@ -435,7 +436,7 @@ const normalizedContent = (value: unknown): string | undefined =>
   (typeof value === 'string' ? value.replace(/^data:[^,]*,/, '').replace(/\s+/g, '') : undefined);
 
 const SPEC_FIELDS = [
-  'title', 'description', 'format', 'body', 'encoding', 'lineEnding', 'outputs', 'fileName', 'documentType',
+  'title', 'description', 'format', 'body', 'encoding', 'lineEnding', 'outputs', 'fileName', 'footer', 'documentType',
   'source', 'parameters', 'sample', 'destination', 'retentionDays',
 ] as const;
 

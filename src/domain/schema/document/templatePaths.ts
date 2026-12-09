@@ -11,7 +11,7 @@ import { SYSTEM_MANAGED_KEYS } from '../mutationSpec';
 import type { SchemaContext } from '../screenEntity';
 import type { DocumentTemplateDataset } from './documentTemplate';
 import type { TemplateNode } from './templateGrammar';
-import { TEMPLATE_LOOP_VARIABLES, parseTemplate } from './templateGrammar';
+import { TEMPLATE_RESERVED_VARIABLES, parseTemplate } from './templateGrammar';
 
 /**
  * Um caminho que o modelo lê e que a tela não tem.
@@ -58,7 +58,7 @@ export const templatePathIssues = (
     if (scopes.includes(null)) return;
     const open = scopes as readonly { name: string; root: PathRoot }[];
     const paths = extractFieldExpressionPaths(expr)
-      .filter((path) => !(TEMPLATE_LOOP_VARIABLES as readonly string[]).includes(path.split('.')[0]))
+      .filter((path) => !TEMPLATE_RESERVED_VARIABLES.includes(path.split('.')[0]))
       .filter((path) => !datasetRoots.has(path.split('.')[0]));
     for (const path of paths) {
       if (SYSTEM_MANAGED_KEYS.has(path.split('.')[0])) continue;

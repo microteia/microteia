@@ -95,6 +95,68 @@ describe('TemplateDocumentRenderer', () => {
     }
   }, 60_000);
 
+  describe('total de páginas e rodapé (#129, fase 2)', () => {
+    const pagesOf = async (data: Buffer): Promise<string[]> => {
+      const pdf = await new PdfjsTextExtractor().open(new Uint8Array(data));
+      try {
+        const pages: string[] = [];
+        for (let page = 1; page <= pdf.pageCount; page += 1) pages.push(pdfPageText(await pdf.pageItems(page)));
+        return pages;
+      } finally {
+        await pdf.close();
+      }
+    };
+    const entries = Array.from({ length: 600 }, (_, index) => ({ number: index + 1 }));
+    const register = (extra: Partial<DocumentTemplateSpec> = {}): DocumentTemplateSpec => ({
+      ...markdown([
+        '# Opening',
+        '',
+        'This register contains {{__pageCount}} numbered pages.',
+        '',
+        '<!-- pagebreak -->',
+        '',
+        '{{#each entries}}Entry {{number}}  ',
+        '{{/each}}',
+        '',
+        '<!-- pagebreak -->',
+        '',
+        'Closed with {{__pageCount}} pages.',
+      ].join('\n')),
+      footer: '{{company}} — page {{__pageNumber}} of {{__pageCount}}',
+      ...extra,
+    });
+
+    it('o total do corpo é o total do arquivo, e o rodapé numera cada página', async () => {
+      const result = await renderer.render({ template: register(), output: 'pdf', scope: { entries, company: 'Acme' }, evaluate });
+      const pages = await pagesOf(result.data);
+      const total = pages.length;
+
+      expect(total).toBeGreaterThan(3);
+      expect(pages[0]).toContain(`contains ${total} numbered pages`);
+      expect(pages[total - 1]).toContain(`Closed with ${total} pages`);
+      pages.forEach((text, index) => expect(text).toContain(`Acme — page ${index + 1} of ${total}`));
+      expect(result.issues).toEqual([]);
+    }, 60_000);
+
+    it('a expressão do rodapé que falha volta uma vez, e não uma por página', async () => {
+      const result = await renderer.render({
+        template: register({ footer: '{{formatMoney(1, 2, 3, 4)}} {{__pageNumber}}' }),
+        output: 'pdf',
+        scope: { entries, company: 'Acme' },
+        evaluate,
+      });
+      expect(result.issues).toHaveLength(1);
+    }, 60_000);
+
+    it('a marca num arquivo de texto é recusada, e o modelo paginado não vira DOCX', async () => {
+      const layout: DocumentTemplateSpec = { ...markdown('|{{__pageCount}}|'), format: 'text' };
+      await expect(renderer.render({ template: layout, output: 'txt', scope: {}, evaluate }))
+        .rejects.toMatchObject({ reference: '@core.documents/template.page-marker.pdf-only' });
+      await expect(renderer.render({ template: register(), output: 'docx', scope: { entries }, evaluate }))
+        .rejects.toMatchObject({ reference: '@core.documents/render.page-layout-pdf-only' });
+    });
+  });
+
   it('Markdown vira DOCX, e o valor entra como texto e não como marcação', async () => {
     const result = await renderer.render({
       template: markdown('Cliente: {{payer}}'),

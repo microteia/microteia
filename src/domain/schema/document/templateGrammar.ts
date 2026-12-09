@@ -48,6 +48,19 @@ export interface ParsedTemplate {
  */
 export const TEMPLATE_LOOP_VARIABLES = ['item', 'index'] as const;
 
+/**
+ * As marcas da PAGINAÇÃO de um PDF (#129): o total de páginas do arquivo e o número da página. Não
+ * vêm do registro — só existem depois do leiaute, e é o renderizador que as põe no escopo. O prefixo
+ * `__` é o que nenhuma chave do kernel usa; um campo do escritório com o mesmo nome perde para a
+ * marca, como perde para `item` e `index` dentro do laço.
+ */
+export const TEMPLATE_PAGE_COUNT = '__pageCount';
+export const TEMPLATE_PAGE_NUMBER = '__pageNumber';
+export const TEMPLATE_PAGE_VARIABLES = [TEMPLATE_PAGE_COUNT, TEMPLATE_PAGE_NUMBER] as const;
+
+/** Os nomes que a gramática põe no escopo — nunca caminhos do registro a hidratar ou a conferir. */
+export const TEMPLATE_RESERVED_VARIABLES: readonly string[] = [...TEMPLATE_LOOP_VARIABLES, ...TEMPLATE_PAGE_VARIABLES];
+
 const TAG = /\{\{\s*([\s\S]*?)\s*\}\}/g;
 const BLOCK_NAMES = TEMPLATE_BLOCKS.join('|');
 const OPEN_BLOCK = new RegExp(`^#(${BLOCK_NAMES})\\s+([\\s\\S]+)$`);
@@ -165,7 +178,7 @@ export const collectTemplatePaths = (nodes: TemplateNode[]): TemplatePaths => {
   const walk = (list: TemplateNode[], loopStack: string[]): void => {
     for (const node of list) {
       if (node.kind === 'text') continue;
-      const paths = without(extractFieldExpressionPaths(node.expr), TEMPLATE_LOOP_VARIABLES);
+      const paths = without(extractFieldExpressionPaths(node.expr), TEMPLATE_RESERVED_VARIABLES);
       const target = loopStack.length === 0 ? root : (loops.get(loopStack[loopStack.length - 1]) as Set<string>);
       paths.forEach((path) => target.add(path));
       if (loopStack.length > 0) paths.forEach((path) => root.add(path));
@@ -183,6 +196,23 @@ export const collectTemplatePaths = (nodes: TemplateNode[]): TemplatePaths => {
     root: [...root],
     loops: new Map([...loops].map(([expr, paths]) => [expr, [...paths]])),
   };
+};
+
+/** Quais de `names` o texto lê, em qualquer expressão — de laço, de condição ou solta. */
+export const templateMentions = (text: string, names: readonly string[]): Set<string> => {
+  const found = new Set<string>();
+  const walk = (list: TemplateNode[]): void => {
+    for (const node of list) {
+      if (node.kind === 'text') continue;
+      for (const path of extractFieldExpressionPaths(node.expr)) {
+        const root = path.split('.')[0];
+        if (names.includes(root)) found.add(root);
+      }
+      if (node.kind === 'each' || node.kind === 'if') walk(node.children);
+    }
+  };
+  walk(parseTemplate(text).nodes);
+  return found;
 };
 
 /** O que a renderização precisa saber avaliar — injetado, para que a gramática não escolha motor. */

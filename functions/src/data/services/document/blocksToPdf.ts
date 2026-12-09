@@ -92,14 +92,32 @@ const content = (blocks: Block[]): Content[] =>
     }
   });
 
-export const blocksToPdf = async (blocks: Block[], title: string): Promise<Buffer> => {
+/** O texto do rodapé de uma página, dado o número dela e o total do arquivo. `null` = sem rodapé. */
+export type PdfFooter = (pageNumber: number, pageCount: number) => string | null;
+
+export interface LaidOutPdf {
+  data: Buffer;
+  /** O total de páginas, como o próprio leiaute o contou — é o que `{{__pageCount}}` tem de dizer. */
+  pageCount: number;
+}
+
+export const blocksToPdf = async (blocks: Block[], title: string, footer?: PdfFooter): Promise<LaidOutPdf> => {
   configure();
+  // O total vem do rodapé, que o `pdfmake` chama em toda página já com ele: contar os objetos do
+  // arquivo depois seria ler de volta o que a biblioteca acabou de saber.
+  let pageCount = 0;
   const pdf = pdfmake.createPdf({
     info: { title },
     pageSize: 'A4',
     pageMargins: [72, 72, 72, 72],
     defaultStyle: { font: 'Times', fontSize: 11, lineHeight: 1.25 },
+    footer: (currentPage: number, total: number) => {
+      pageCount = total;
+      const text = footer?.(currentPage, total);
+      return text ? { text, fontSize: 9, alignment: 'center', margin: [72, 30, 72, 0] } : null;
+    },
     content: content(blocks),
   });
-  return pdf.getBuffer();
+  const data = await pdf.getBuffer();
+  return { data, pageCount };
 };

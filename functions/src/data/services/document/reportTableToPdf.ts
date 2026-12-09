@@ -11,7 +11,7 @@ const spans = (text: string, bold = false): Span[] => [{ text, ...(bold ? { bold
  * por relatório: título, o aviso de parcial (quando há) e a tabela. A coluna em que todo valor é número
  * vai à direita, como numa planilha; o total entra como última linha, em negrito.
  */
-export const reportTableToPdf = (table: ReportCsvTable, title: string): Promise<Buffer> => {
+export const reportTableToPdf = async (table: ReportCsvTable, title: string): Promise<Buffer> => {
   const body = [...table.rows, ...(table.totals && !table.totalsHeader ? [table.totals] : [])];
   const align: CellAlign[] = table.header.map((_, column) =>
     (column > 0 && body.length > 0 && body.every((row) => (row[column] ?? '') === '' || NUMERIC.test(row[column] ?? ''))
@@ -38,5 +38,5 @@ export const reportTableToPdf = (table: ReportCsvTable, title: string): Promise<
         }]
       : []),
   ];
-  return blocksToPdf(blocks, title);
+  return (await blocksToPdf(blocks, title)).data;
 };

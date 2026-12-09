@@ -70,6 +70,7 @@ export const specOf = (template: DocumentTemplateSpec): DocumentTemplateSpec => 
   ...(template.content !== undefined ? { content: template.content } : {}),
   ...(template.outputs ? { outputs: template.outputs } : {}),
   ...(template.fileName ? { fileName: template.fileName } : {}),
+  ...(template.footer ? { footer: template.footer } : {}),
   ...(template.documentType ? { documentType: template.documentType } : {}),
   ...(template.datasets ? { datasets: template.datasets } : {}),
   ...(template.source ? { source: template.source } : {}),

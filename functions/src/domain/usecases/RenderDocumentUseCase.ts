@@ -13,6 +13,7 @@ import {
   hasLongList,
   isLongListDataset,
   isPayloadTemplate,
+  usesPageLayout,
   isSingleRecordParameter,
   templateOutputs,
 } from '../schema/document/documentTemplate';
@@ -24,7 +25,13 @@ import { downloadExpiresAt, resolveRetentionDays } from '../schema/document/docu
 import { grants } from '../schema/access';
 import { attachPermissionId, collectionPermissionId } from '../schema/access/permission';
 import type { RenderIssue, TemplateEvaluator } from '../schema/document/templateGrammar';
-import { collectTemplatePaths, escapeMarkdownValue, parseTemplate, renderTemplate } from '../schema/document/templateGrammar';
+import {
+  TEMPLATE_PAGE_COUNT,
+  collectTemplatePaths,
+  escapeMarkdownValue,
+  parseTemplate,
+  renderTemplate,
+} from '../schema/document/templateGrammar';
 import type { WorkflowParameter } from '../entities/Workflow';
 import type { IScreenDefinitionProvider } from '../repositories/IScreenDefinitionProvider';
 import type { IDocumentRenderer } from '../repositories/IDocumentRenderer';
@@ -282,6 +289,7 @@ const prepare = async (
       max: String(DOCUMENT_DATASET_MAX_ROWS),
     });
   }
+  if (output === 'docx' && usesPageLayout(template)) return failure('@core.documents/render.page-layout-pdf-only');
   if (!output || !outputs.includes(output)) {
     return failure('@core.documents/render.output-unsupported', { format: template.format, output: String(output ?? '') });
   }
@@ -641,9 +649,14 @@ export const makeRenderDocumentUseCase = (deps: RenderDocumentDeps): RenderDocum
     const { template, output, templateText, scope, evaluate } = prepared.value;
     // O texto que o renderizador LÊ — no Word, o remontado —, mesclado pela mesma gramática. O Markdown
     // sai com o valor ESCAPADO, como sai no arquivo: um nome com `*` não vira negrito na prévia.
+    // O total de páginas só existe depois do leiaute, que a prévia não faz: ela mostra a marca no
+    // lugar do número, e não um zero que pareceria o valor.
+    const previewScope = template.format === 'markdown'
+      ? { ...scope, [TEMPLATE_PAGE_COUNT]: `{{${TEMPLATE_PAGE_COUNT}}}` }
+      : scope;
     const merged = renderTemplate(
       parseTemplate(templateText).nodes,
-      scope,
+      previewScope,
       { evaluate, ...(template.format === 'markdown' ? { write: escapeMarkdownValue } : {}) },
     );
     return {

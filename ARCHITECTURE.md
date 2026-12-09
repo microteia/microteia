@@ -13891,6 +13891,29 @@ pede a lista inteira — e é o `limit` que liga, não o formato:
   partir de `DOCUMENT_LONG_LIST_SINCE_KERNEL` (2.169.0), e o `check` cobra
   (`issue.document.long-list.kernel`).
 
+**Total de páginas e rodapé (#129, fase 2).** O termo de encerramento diz quantas páginas o livro tem, e
+esse número só existe depois do leiaute. Duas marcas, `__pageCount` e `__pageNumber`
+(`TEMPLATE_PAGE_VARIABLES`), que o RENDERIZADOR põe no escopo — nunca o registro, e por isso ficam fora
+da hidratação e da conferência de caminhos (`TEMPLATE_RESERVED_VARIABLES`):
+
+- **`{{__pageCount}}` no corpo: paginar de novo.** A primeira paginação mede, a segunda escreve o número;
+  a terceira só existe quando escrever o número mudou uma quebra de página. Mudou outra vez, e é recusa
+  (`render.page-count-unstable`): um termo com o total errado é pior que nenhum. A paginação repetida só
+  acontece quando o corpo usa a marca — e o total vem do rodapé, que o `pdfmake` chama em toda página já
+  com ele, em vez de ler o arquivo de volta.
+- **`footer`** é texto puro na mesma gramática, mesclado POR PÁGINA com as duas marcas. A expressão que
+  falha volta uma vez, não uma por página.
+- **`__pageNumber` só no rodapé** (`template.page-number.footer-only`): um parágrafo não está numa página
+  só. Nos formatos sem página — `text` e Word — as marcas são recusadas pelo nome, na autoria e na geração,
+  em vez de saírem vazias.
+- **Só PDF**, pela mesma derivação da lista longa (`isPdfOnly`): quem pagina o DOCX é o Word, ao abrir.
+  O DOCX com campo `NUMPAGES` é uma capacidade possível, não feita.
+- **Nome com `__`.** O avaliador aceita, e nenhuma chave do kernel começa assim; um campo do escritório
+  de mesmo nome perde para a marca, como perde para `item`/`index` no laço.
+- A **prévia** (texto) mostra a marca no lugar do número — ela não pagina, e um zero pareceria o valor.
+- **Contrato:** `DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL` (2.170.0); o anterior deixa o rodapé de fora e escreve
+  o total vazio (`issue.document.page-layout.kernel`).
+
 **DOCX → PDF não existe**, e a recusa é na AUTORIA (`DOCUMENT_OUTPUTS_BY_FORMAT`): converter Word exige
 um motor de escritório (LibreOffice), que não cabe numa Cloud Function. Oferecer a combinação e falhar
 ao gerar seria pior que não oferecê-la. Se um dia existir, entra como capacidade de conversão — não como

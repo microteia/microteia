@@ -1,15 +1,17 @@
 import type { MarketplacePlugin, TemplateField } from '../../entities/MarketplacePlugin';
 import { AGGREGATION_ORDER_SYSTEM_KEYS } from '../../schema/aggregationSpec';
-import type { DocumentTemplateDataset } from '../../schema/document/documentTemplate';
+import type { DocumentTemplateDataset, DocumentTemplateSpec } from '../../schema/document/documentTemplate';
 import {
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
   DOCUMENT_LONG_LIST_SINCE_KERNEL,
+  DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL,
   DOCUMENT_TEMPLATE_POINT,
   DOCUMENT_TEXT_PAGED_SINCE_KERNEL,
   DOCUMENT_TEXT_SINCE_KERNEL,
   datasetOrder,
   datasetOrderIssues,
   isLongListDataset,
+  usesPageLayout,
   usesDatasetOrderList,
 } from '../../schema/document/documentTemplate';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
@@ -90,7 +92,14 @@ export const packageDocumentTemplateIssues = (pkg: MarketplacePlugin): Localized
       }]
     : [];
 
-  return [...shape, ...unknown, ...kernel, ...longListKernelIssues(pkg, datasets), ...textFormatKernelIssues(pkg)];
+  return [
+    ...shape,
+    ...unknown,
+    ...kernel,
+    ...longListKernelIssues(pkg, datasets),
+    ...pageLayoutKernelIssues(pkg),
+    ...textFormatKernelIssues(pkg),
+  ];
 };
 
 /**
@@ -103,6 +112,22 @@ const longListKernelIssues = (pkg: MarketplacePlugin, datasets: DeclaredDataset[
   return [{
     message: '@core.marketplace/issue.document.long-list.kernel',
     messageParams: { template: long.template, list: String(long.dataset.name ?? ''), minimum: DOCUMENT_LONG_LIST_SINCE_KERNEL },
+  }];
+};
+
+/**
+ * O rodapé e o total de páginas (#129, fase 2) exigem o kernel que pagina o PDF: o anterior deixa o
+ * rodapé de fora e escreve o total vazio, e o termo de encerramento sairia sem o número.
+ */
+const pageLayoutKernelIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => {
+  const paged = (pkg.manifest.contributes ?? [])
+    .filter((contribution) => contribution?.point === DOCUMENT_TEMPLATE_POINT)
+    .map((contribution) => (contribution.metadata ?? {}) as Partial<DocumentTemplateSpec>)
+    .find((metadata) => usesPageLayout(metadata));
+  if (!paged || rangeExcludesBelow(pkg.manifest.kernel ?? '', DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL)) return [];
+  return [{
+    message: '@core.marketplace/issue.document.page-layout.kernel',
+    messageParams: { template: String(paged.key ?? ''), minimum: DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL },
   }];
 };
 

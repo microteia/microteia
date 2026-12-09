@@ -20,7 +20,7 @@ import {
   DOCUMENT_TEXT_DATASET_MAX_ROWS,
 } from '../document/documentTemplate';
 import { DOCUMENT_DESTINATIONS, DOWNLOAD_RETENTION_MAX_DAYS } from '../document/documentDownloads';
-import { TEMPLATE_BLOCKS, TEMPLATE_LOOP_VARIABLES } from '../document/templateGrammar';
+import { TEMPLATE_BLOCKS, TEMPLATE_LOOP_VARIABLES, TEMPLATE_PAGE_COUNT, TEMPLATE_PAGE_NUMBER } from '../document/templateGrammar';
 import { QUERY_OPERATORS } from '../querySpec';
 import { AGENT_DOCUMENT_MAX_MB } from './agentDocument';
 import type { CrudAction } from '../access/permission';
@@ -341,6 +341,9 @@ export const DOCUMENT_TEMPLATE_GRAMMAR = {
     + 'stop the generation. Use preview_document to see them before generating.',
     'Dates, money and numbers are formatted in the language of the OFFICE, not of who generates.',
     'The file name uses the same grammar ("Power of attorney - {{name}}"), without extension.',
+    `In a markdown template made into a PDF, {{${TEMPLATE_PAGE_COUNT}}} is the number of pages of the whole file `
+    + `(the closing page of a register states it), and "footer" is printed at the bottom of every page, where `
+    + `{{${TEMPLATE_PAGE_NUMBER}}} is the page number. A template with a footer or a page count produces only PDF.`,
   ],
   markdown: {
     produces: DOCUMENT_OUTPUTS_BY_FORMAT.markdown,
@@ -933,6 +936,11 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
           description: 'The files it may produce. Omit for everything the format produces.',
         },
         fileName: { type: 'string', description: 'The generated file name, same grammar, no extension — "Contract - {{title}}".' },
+        footer: {
+          type: 'string',
+          description: `Only for format markdown: plain text printed at the bottom of every page of the PDF, same grammar — `
+            + `"Page {{${TEMPLATE_PAGE_NUMBER}}} of {{${TEMPLATE_PAGE_COUNT}}}". With a footer the template produces only PDF.`,
+        },
         documentType: {
           type: 'string',
           description: 'The document type the file is attached with: a key of the list describe_screen shows under "documents".',

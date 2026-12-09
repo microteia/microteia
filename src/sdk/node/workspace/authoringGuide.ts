@@ -183,6 +183,9 @@ import {
   DOCUMENT_TEXT_PAGED_SINCE_KERNEL,
   DOCUMENT_PDF_DATASET_MAX_ROWS,
   DOCUMENT_LONG_LIST_SINCE_KERNEL,
+  DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL,
+  TEMPLATE_PAGE_COUNT,
+  TEMPLATE_PAGE_NUMBER,
   DOCUMENT_TEXT_SINCE_KERNEL,
   DOWNLOAD_RETENTION_MAX_DAYS,
   TEMPLATE_BLOCKS,
@@ -5693,6 +5696,25 @@ refused. A \`limit\` up to ${DOCUMENT_DATASET_MAX_ROWS} keeps the single query �
 which would otherwise read every installment of the contract.
 Requires kernel \`^${DOCUMENT_LONG_LIST_SINCE_KERNEL}\` — an older kernel cuts the list at ${DOCUMENT_DATASET_MAX_ROWS} without
 warning. \`check\` refuses the package otherwise.
+
+### Page count and footer
+
+A PDF made from a \`markdown\` template knows its own pages. \`{{${TEMPLATE_PAGE_COUNT}}}\` is the number of
+pages of the whole file, anywhere in \`body\` — the closing page of a register states it; \`footer\` is
+plain text in the same grammar, printed at the bottom of every page, where \`{{${TEMPLATE_PAGE_NUMBER}}}\` is the
+number of that page:
+
+\`\`\`ts
+body: '# Opening\\n\\nThis register contains {{${TEMPLATE_PAGE_COUNT}}} numbered pages.\\n\\n<!-- pagebreak -->\\n…',
+footer: 'Register {{number}} — page {{${TEMPLATE_PAGE_NUMBER}}} of {{${TEMPLATE_PAGE_COUNT}}}',
+\`\`\`
+
+The count exists only after the layout: the document is laid out again with the number written, and a
+third time if writing it moved a page break. A preview shows the marker in its place. \`{{${TEMPLATE_PAGE_NUMBER}}}\`
+in \`body\` is refused — a paragraph is not on one page —, and so is either marker in a text or Word template,
+which has no pages. A template with a footer or a page count produces only PDF: Word lays out its own pages
+when it opens the file. A field of the screen with the same name loses to the marker.
+Requires kernel \`^${DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL}\` — an older kernel leaves the footer out and writes the count empty.
 
 ### Formats
 
