@@ -3,6 +3,7 @@ import type { MessageCatalog } from '../../domain/schema/i18n/messages';
 import type { AgentResourceUri } from '../../domain/schema/agent/agentOps';
 import { AGENT_RESOURCES, AGENT_TOOLS, agentToolByName } from '../../domain/schema/agent/agentOps';
 import { DOCUMENT_RENDER_TIMEOUT_SECONDS } from '../../domain/schema/document/documentTemplate';
+import { DOCUMENT_RENDER_MEMORY } from '../document/documentRenderOptions';
 import { getDI } from '../di/container';
 import type { AgentAuthRefusal, AgentSession } from '../agent/authenticateAgent';
 import { agentAuthDeps, authenticateAgent } from '../agent/authenticateAgent';
@@ -108,11 +109,10 @@ const readResource = async (
  * sobrevive a uma instância de Cloud Function que morre entre duas chamadas.
  */
 export const agentMcp = onRequest(
-  // 512 MiB e não o padrão: `attach_document` recebe até 20 MB em base64 (~27 MB de texto), e o
-  // corpo, o texto e o arquivo decodificado coexistem na memória durante a gravação.
-  // O teto do `renderDocument`, pela mesma razão: o `render_document` de um arquivo de leiaute lê as
-  // listas inteiras, em páginas.
-  { region: REGION, cors: true, memory: '512MiB', timeoutSeconds: DOCUMENT_RENDER_TIMEOUT_SECONDS },
+  // A memória e o teto do `renderDocument`: o `render_document` pagina a lista longa de um PDF (#129)
+  // inteira, e `attach_document` recebe até 20 MB em base64 (~27 MB de texto), com o corpo, o texto e
+  // o arquivo decodificado na memória ao mesmo tempo.
+  { region: REGION, cors: true, memory: DOCUMENT_RENDER_MEMORY, timeoutSeconds: DOCUMENT_RENDER_TIMEOUT_SECONDS },
   async (request, response): Promise<void> => {
     // Só POST. A spec prevê um GET que abre um fluxo de mensagens iniciadas pelo servidor, e este
     // servidor não inicia nenhuma — dizer 405 é mais honesto que abrir um fluxo que nunca fala.

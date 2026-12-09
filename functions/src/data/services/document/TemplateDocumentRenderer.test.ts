@@ -6,6 +6,8 @@ import { DocumentRenderError } from '../../../domain/repositories/IDocumentRende
 import { TemplateDocumentRenderer } from './TemplateDocumentRenderer';
 import { PizZip } from './documentLibraries';
 import { markdownToBlocks } from './markdownBlocks';
+import { PdfjsTextExtractor } from '../PdfjsTextExtractor';
+import { pdfPageText } from '../../../domain/schema/pdfText';
 
 const evaluate = (expr: string, scope: Record<string, unknown>): unknown =>
   evaluateFieldExpression(expr, { value: null, data: scope });
@@ -52,6 +54,46 @@ describe('TemplateDocumentRenderer', () => {
     expect(result.data.subarray(0, 5).toString()).toBe('%PDF-');
     expect(result.issues).toEqual([]);
   });
+
+  it('a lista longa (#129) sai inteira num PDF só, na ordem, entre o termo de abertura e o de encerramento', async () => {
+    const entries = Array.from({ length: 3_000 }, (_, index) => ({ number: index + 1, amount: (index + 1) * 2 }));
+    const result = await renderer.render({
+      template: markdown([
+        '# Opening',
+        '',
+        'This register lists {{length(entries)}} entries.',
+        '',
+        '<!-- pagebreak -->',
+        '',
+        '| Entry | Amount |',
+        '|---|--:|',
+        '{{#each entries}}| E{{number}}. | {{amount}} |',
+        '{{/each}}',
+        '',
+        '<!-- pagebreak -->',
+        '',
+        '# Closing',
+      ].join('\n')),
+      output: 'pdf',
+      scope: { entries },
+      evaluate,
+    });
+
+    const pdf = await new PdfjsTextExtractor().open(new Uint8Array(result.data));
+    try {
+      const pages: string[] = [];
+      for (let page = 1; page <= pdf.pageCount; page += 1) pages.push(pdfPageText(await pdf.pageItems(page)));
+      const body = pages.slice(1, -1).join(' ');
+      const numbers = [...body.matchAll(/E(\d+)\./g)].map((match) => Number(match[1]));
+
+      expect(pdf.pageCount).toBeGreaterThan(50);
+      expect(pages[0]).toContain('3000 entries');
+      expect(numbers).toEqual(entries.map((entry) => entry.number));
+      expect(pages[pages.length - 1]).toContain('Closing');
+    } finally {
+      await pdf.close();
+    }
+  }, 60_000);
 
   it('Markdown vira DOCX, e o valor entra como texto e não como marcação', async () => {
     const result = await renderer.render({

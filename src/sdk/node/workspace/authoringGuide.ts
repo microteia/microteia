@@ -181,6 +181,8 @@ import {
   DOCUMENT_DATASET_MAX_ROWS,
   DOCUMENT_TEXT_DATASET_MAX_ROWS,
   DOCUMENT_TEXT_PAGED_SINCE_KERNEL,
+  DOCUMENT_PDF_DATASET_MAX_ROWS,
+  DOCUMENT_LONG_LIST_SINCE_KERNEL,
   DOCUMENT_TEXT_SINCE_KERNEL,
   DOWNLOAD_RETENTION_MAX_DAYS,
   TEMPLATE_BLOCKS,
@@ -5653,8 +5655,8 @@ grammar adds only what an expression cannot say: ${DOCUMENT_BLOCKS}.
 
 A loop repeats a list. A list field of the record works as is; records of ANOTHER screen that point
 here come from \`datasets\`, in the vocabulary of an aggregated field: \`from\` (the child screen), \`via\`
-(its reference field to this record), \`orderBy\`, \`limit\` (at most ${DOCUMENT_DATASET_MAX_ROWS} — more than that is a report,
-§11; a fixed-layout text template reads more, see below). Address \`from\` by \`fromSourceId\` for the same reason as the screen.
+(its reference field to this record), \`orderBy\`, \`limit\` (at most ${DOCUMENT_DATASET_MAX_ROWS} by default; a long list
+in a PDF and a fixed-layout text template read more, see below). Address \`from\` by \`fromSourceId\` for the same reason as the screen.
 
 \`orderBy\` is one field with \`direction\` (\`orderBy: 'dueDate', direction: 'desc'\`), or a list of keys in the
 form of an aggregation's \`orderBy\` — the first decides, the next break ties:
@@ -5672,6 +5674,25 @@ key, then the document id. Each key is a field of the \`from\` screen (or \`crea
 and \`validate_plugin\` checks it when that screen comes in your package. \`direction\` does not go
 with the list — each key carries its own \`dir\`.
 The list of keys requires kernel \`^${DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL}\`; an older kernel would read it as a field name.
+
+### Long lists in a PDF
+
+Some documents are a long list between two fixed texts and must be ONE file: a bound register with an
+opening and a closing page, the annual stock count signed at the end, a customer statement of a year.
+In a \`markdown\` template, a \`limit\` above ${DOCUMENT_DATASET_MAX_ROWS} asks for that list in full:
+
+\`\`\`ts
+datasets: [{ name: 'entries', from: 'entry', fromSourceId: ENTRY_SOURCE, via: 'company',
+  orderBy: [{ path: 'date', dir: 'asc' }], limit: ${DOCUMENT_PDF_DATASET_MAX_ROWS} }]
+\`\`\`
+
+The list is read in pages, \`orderBy\` is applied to the whole of it and \`limit\` then keeps the first
+ones. A list with more than ${DOCUMENT_PDF_DATASET_MAX_ROWS} records refuses the document instead of cutting it. A template
+with a long list produces only PDF: DOCX leaves the choice, and declaring \`outputs\` without \`pdf\` is
+refused. A \`limit\` up to ${DOCUMENT_DATASET_MAX_ROWS} keeps the single query — use it for "the last five installments",
+which would otherwise read every installment of the contract.
+Requires kernel \`^${DOCUMENT_LONG_LIST_SINCE_KERNEL}\` — an older kernel cuts the list at ${DOCUMENT_DATASET_MAX_ROWS} without
+warning. \`check\` refuses the package otherwise.
 
 ### Formats
 

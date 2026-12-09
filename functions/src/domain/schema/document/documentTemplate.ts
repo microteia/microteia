@@ -108,6 +108,11 @@ export interface DocumentTemplateDataset {
   orderBy?: string | QueryOrderBy[];
   /** O sentido do `orderBy` em TEXTO. Com a lista, cada chave traz o seu `dir`. */
   direction?: 'asc' | 'desc';
+  /**
+   * Quantos itens a lista traz. Até `DOCUMENT_DATASET_MAX_ROWS`, uma consulta só. Acima disso, num
+   * modelo `markdown`, é a LISTA LONGA (#129): lida por inteiro, em páginas, até
+   * `DOCUMENT_PDF_DATASET_MAX_ROWS`, recusada acima, e o modelo passa a produzir só PDF.
+   */
   limit?: number;
 }
 
@@ -242,9 +247,45 @@ export const DOCUMENT_TEXT_PAGED_SINCE_KERNEL = '2.152.0';
  */
 export const DOCUMENT_RENDER_TIMEOUT_SECONDS = 300;
 
-/** Quantos itens uma lista do modelo pode trazer, pelo formato dele. */
-export const datasetRowCeiling = (spec: Pick<DocumentTemplateSpec, 'format'>): number =>
-  spec.format === 'text' ? DOCUMENT_TEXT_DATASET_MAX_ROWS : DOCUMENT_DATASET_MAX_ROWS;
+/**
+ * O teto da LISTA LONGA de um modelo `markdown` (#129) — o livro com termo de abertura e de
+ * encerramento, o inventário anual. É o mesmo número do leiaute fixo, mas não a mesma decisão: aqui
+ * quem limita é a memória da paginação do PDF (10.000 linhas de tabela chegaram a ~400 MB medidos), e
+ * por isso a geração roda com 1 GiB. Acima dele o documento é recusado, nunca cortado.
+ */
+export const DOCUMENT_PDF_DATASET_MAX_ROWS = 10_000;
+
+/**
+ * O kernel que lê a lista longa de um modelo `markdown`. Um anterior aceita o `limit` acima de 100 e o
+ * corta em 100 sem avisar — o pacote que a usa declara `kernel` a partir desta, e o antigo recusa a
+ * instalação pelo intervalo.
+ */
+export const DOCUMENT_LONG_LIST_SINCE_KERNEL = '2.169.0';
+
+/**
+ * A lista é LONGA quando o `limit` pede mais do que uma consulta traz. É o `limit` que liga a leitura
+ * em páginas, e não o formato: ler inteira toda lista de todo modelo Markdown buscaria todas as
+ * parcelas de um contrato para mostrar as cinco últimas — e recusaria o contrato acima do teto.
+ */
+export const isLongListDataset = (dataset: Pick<DocumentTemplateDataset, 'limit'> | null | undefined): boolean =>
+  typeof dataset?.limit === 'number' && dataset.limit > DOCUMENT_DATASET_MAX_ROWS;
+
+/** O modelo `markdown` tem ao menos uma lista longa — e por isso só produz PDF. */
+export const hasLongList = (spec: Pick<Partial<DocumentTemplateSpec>, 'format' | 'datasets'>): boolean =>
+  spec.format === 'markdown' && (spec.datasets ?? []).some(isLongListDataset);
+
+/**
+ * Quantos itens uma lista do modelo pode trazer, pelo formato dele e, no Markdown, pelo `limit` da
+ * própria lista. Acima de `DOCUMENT_DATASET_MAX_ROWS` a lista é lida em páginas e recusada acima do teto.
+ */
+export const datasetRowCeiling = (
+  spec: Pick<DocumentTemplateSpec, 'format'>,
+  dataset?: Pick<DocumentTemplateDataset, 'limit'>,
+): number => {
+  if (spec.format === 'text') return DOCUMENT_TEXT_DATASET_MAX_ROWS;
+  if (spec.format === 'markdown' && isLongListDataset(dataset)) return DOCUMENT_PDF_DATASET_MAX_ROWS;
+  return DOCUMENT_DATASET_MAX_ROWS;
+};
 
 /** O kernel que entende `source: 'payload'`, `parameters` e `sample`. Um anterior descarta o modelo sem tela. */
 export const DOCUMENT_PAYLOAD_SINCE_KERNEL = '2.48.0';
@@ -325,9 +366,20 @@ export const base64DecodedSize = (content: string): number => {
   return Math.floor((content.length * 3) / 4) - padding;
 };
 
+/**
+ * O que o modelo SABE produzir. A lista longa tira o DOCX: o Word de milhares de linhas ficou fora
+ * da #129, e oferecê-lo seria oferecer um arquivo cortado em 100 ou uma recusa.
+ */
+const possibleOutputs = (spec: Pick<Partial<DocumentTemplateSpec>, 'format' | 'datasets'>): readonly DocumentOutputFormat[] => {
+  const possible = spec.format ? DOCUMENT_OUTPUTS_BY_FORMAT[spec.format] ?? [] : [];
+  return hasLongList(spec) ? possible.filter((output) => output === 'pdf') : possible;
+};
+
 /** O que o modelo produz de fato: o declarado, filtrado pelo que o formato sabe produzir. */
-export const templateOutputs = (spec: Pick<DocumentTemplateSpec, 'format' | 'outputs'>): DocumentOutputFormat[] => {
-  const possible = DOCUMENT_OUTPUTS_BY_FORMAT[spec.format] ?? [];
+export const templateOutputs = (
+  spec: Pick<DocumentTemplateSpec, 'format' | 'outputs'> & Pick<Partial<DocumentTemplateSpec>, 'datasets'>,
+): DocumentOutputFormat[] => {
+  const possible = possibleOutputs(spec);
   const declared = spec.outputs && spec.outputs.length > 0 ? spec.outputs : possible;
   return declared.filter((output) => possible.includes(output));
 };
@@ -484,6 +536,15 @@ export const documentTemplateIssues = (spec: Partial<DocumentTemplateSpec>): Doc
     if (!possible.includes(output)) {
       push('outputs', '@core.documents/template.output.unsupported', { format, output: String(output) });
     }
+  }
+  // Só o modelo que declara SÓ saídas que a lista longa tira: ele não teria o que gerar. Quem declara
+  // `pdf` junto com `docx` continua válido — o DOCX some da escolha, o PDF fica.
+  if (hasLongList(spec) && (spec.outputs ?? []).length > 0 && !(spec.outputs ?? []).includes('pdf')) {
+    const longList = (spec.datasets ?? []).find(isLongListDataset);
+    push('outputs', '@core.documents/template.long-list.pdf-only', {
+      name: String(longList?.name ?? ''),
+      max: String(DOCUMENT_DATASET_MAX_ROWS),
+    });
   }
 
   if (typeof spec.fileName === 'string' && spec.fileName.trim()) {

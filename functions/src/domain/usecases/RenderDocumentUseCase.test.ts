@@ -554,6 +554,35 @@ describe('RenderDocumentUseCase', () => {
     expect(text.ceilings).toEqual([10_000]);
   });
 
+  describe('a lista longa no PDF (#129)', () => {
+    const longList = (overrides: Partial<ResolvedDocumentTemplate> = {}) => template({
+      datasets: [{ name: 'installments', from: 'installments', via: 'contractId', limit: 10_000 }],
+      ...overrides,
+    });
+
+    it('o limit acima de 100 pede a lista inteira, até 10.000; o limit até 100 segue na consulta única', async () => {
+      const long = setup([longList()]);
+      expect(await long.useCase.execute(request())).toMatchObject({ ok: true });
+      expect(long.ceilings).toEqual([10_000]);
+      expect(long.rendered[0]?.output).toBe('pdf');
+
+      const short = setup([template({ datasets: [{ name: 'installments', from: 'installments', via: 'contractId', limit: 5 }] })]);
+      await short.useCase.execute(request());
+      expect(short.ceilings).toEqual([100]);
+    });
+
+    it('DOCX é recusado pelo nome da lista, antes de ler qualquer registro', async () => {
+      const { useCase, ceilings, rendered } = setup([longList()]);
+      expect(await useCase.execute(request({ output: 'docx' }))).toMatchObject({
+        ok: false,
+        error: '@core.documents/render.long-list-pdf-only',
+        errorParams: { name: 'installments', max: '100' },
+      });
+      expect(ceilings).toEqual([]);
+      expect(rendered).toEqual([]);
+    });
+  });
+
   it('a lista acima do teto chega com a frase própria, e nada é gerado (#47)', async () => {
     const { useCase, childrenOutcome, rendered, attached } = setup();
     childrenOutcome.next = {

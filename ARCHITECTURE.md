@@ -13828,7 +13828,8 @@ A gramática acrescenta só o que uma expressão não diz — repetir e incluir 
 **Listas filhas — `datasets`.** `{ name, from, via, orderBy?, direction?, limit? }` é o vocabulário do
 campo agregado (`from`/`via`), porque é a mesma pergunta: os registros de outra tela cujo vínculo aponta
 para este. Teto de `DOCUMENT_DATASET_MAX_ROWS` (100) por lista, o mesmo do passo "Buscar Registros" — mais
-que isso é relatório. A exceção é o modelo `text`, abaixo: `datasetRowCeiling(spec)` decide pelo formato.
+que isso é relatório. As exceções são o modelo `text` e a lista longa do PDF, abaixo:
+`datasetRowCeiling(spec, dataset)` decide pelo formato e, no Markdown, pelo `limit` da lista.
 
 ### Os formatos — e o que NÃO existe
 
@@ -13866,6 +13867,29 @@ por nota do mês —, e o teto passa a `DOCUMENT_TEXT_DATASET_MAX_ROWS` (10.000)
 - **Contrato:** o kernel anterior entende `text`, mas corta a lista em 100 calado; o pacote cujo modelo de
   texto tem `datasets` declara `kernel` a partir de `DOCUMENT_TEXT_PAGED_SINCE_KERNEL` (2.152.0), e o
   `check` cobra (`issue.document.text.datasets.kernel`).
+
+**Listas longas no PDF (#129, fase 1).** Há documentos que são uma lista longa entre dois textos fixos e
+têm de ser UM arquivo: o livro com termo de abertura e de encerramento, o inventário anual assinado no
+fim, o extrato de um ano com capa. Num modelo `markdown`, o `limit` acima de `DOCUMENT_DATASET_MAX_ROWS`
+pede a lista inteira — e é o `limit` que liga, não o formato:
+
+- **Opt-in pelo `limit`** (`isLongListDataset`). Ler inteira toda lista de todo modelo Markdown buscaria
+  todas as parcelas de um contrato para mostrar as cinco últimas, e recusaria o contrato acima do teto.
+  Sem `limit`, ou com até 100, segue a consulta única de sempre, com `orderBy` e `limit` no banco.
+- **A mesma leitura do leiaute fixo**: em páginas, ordem aplicada à lista toda, recusa acima de
+  `DOCUMENT_PDF_DATASET_MAX_ROWS` (10.000). É o mesmo número do `text`, mas outra constante, porque o
+  limite aqui é outro — a memória da paginação do `pdfmake`.
+- **Só PDF.** O DOCX de milhares de linhas ficou fora: `templateOutputs` tira o DOCX do modelo com lista
+  longa, e a geração o recusa pelo nome (`render.long-list-pdf-only`). O validador só reprova o modelo que
+  declara `outputs` SEM `pdf` (`template.long-list.pdf-only`) — ele não teria o que gerar. Exigir
+  `outputs: ['pdf']` de todos descartaria, na leitura (`documentTemplateOf`), o modelo já instalado.
+- **Memória: 1 GiB** (`DOCUMENT_RENDER_MEMORY`) em `renderDocument`, `previewDocument` e `agentMcp`.
+  Medido localmente com tabela de 3 colunas e cabeçalho repetido: 3.000 linhas → 136 páginas, ~1,1 s por
+  paginação, pico de 276 MB; 10.000 → 447 páginas, ~4 s, pico de 409 MB — sem contar os registros
+  hidratados nem o código das functions. Com 512 MiB a instância cairia no meio do arquivo.
+- **Contrato:** o kernel anterior aceita o `limit` e corta em 100 calado; o pacote declara `kernel` a
+  partir de `DOCUMENT_LONG_LIST_SINCE_KERNEL` (2.169.0), e o `check` cobra
+  (`issue.document.long-list.kernel`).
 
 **DOCX → PDF não existe**, e a recusa é na AUTORIA (`DOCUMENT_OUTPUTS_BY_FORMAT`): converter Word exige
 um motor de escritório (LibreOffice), que não cabe numa Cloud Function. Oferecer a combinação e falhar

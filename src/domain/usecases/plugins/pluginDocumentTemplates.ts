@@ -3,11 +3,13 @@ import { AGGREGATION_ORDER_SYSTEM_KEYS } from '../../schema/aggregationSpec';
 import type { DocumentTemplateDataset } from '../../schema/document/documentTemplate';
 import {
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
+  DOCUMENT_LONG_LIST_SINCE_KERNEL,
   DOCUMENT_TEMPLATE_POINT,
   DOCUMENT_TEXT_PAGED_SINCE_KERNEL,
   DOCUMENT_TEXT_SINCE_KERNEL,
   datasetOrder,
   datasetOrderIssues,
+  isLongListDataset,
   usesDatasetOrderList,
 } from '../../schema/document/documentTemplate';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
@@ -15,6 +17,7 @@ import type { LocalizedIssue } from './pluginReferences';
 
 interface DeclaredDataset {
   template: string;
+  format: unknown;
   dataset: DocumentTemplateDataset;
 }
 
@@ -22,12 +25,12 @@ const declaredDatasets = (pkg: MarketplacePlugin): DeclaredDataset[] =>
   (pkg.manifest.contributes ?? [])
     .filter((contribution) => contribution?.point === DOCUMENT_TEMPLATE_POINT)
     .flatMap((contribution) => {
-      const metadata = contribution.metadata as { key?: unknown; datasets?: unknown } | undefined;
+      const metadata = contribution.metadata as { key?: unknown; format?: unknown; datasets?: unknown } | undefined;
       const template = typeof metadata?.key === 'string' ? metadata.key : String(contribution.id ?? '');
       const datasets = Array.isArray(metadata?.datasets) ? metadata.datasets : [];
       return datasets
         .filter((dataset): dataset is DocumentTemplateDataset => typeof dataset === 'object' && dataset !== null)
-        .map((dataset) => ({ template, dataset }));
+        .map((dataset) => ({ template, format: metadata?.format, dataset }));
     });
 
 /** Os campos da tela dos filhos, quando ela vem no PRÓPRIO pacote — pelo `sourceId`, como a instalação a endereça. */
@@ -87,7 +90,20 @@ export const packageDocumentTemplateIssues = (pkg: MarketplacePlugin): Localized
       }]
     : [];
 
-  return [...shape, ...unknown, ...kernel, ...textFormatKernelIssues(pkg)];
+  return [...shape, ...unknown, ...kernel, ...longListKernelIssues(pkg, datasets), ...textFormatKernelIssues(pkg)];
+};
+
+/**
+ * A lista longa de um modelo Markdown (#129) exige o kernel que a lê em páginas: o anterior aceita o
+ * `limit` e entrega o PDF com a lista cortada em 100, que parece completo.
+ */
+const longListKernelIssues = (pkg: MarketplacePlugin, datasets: DeclaredDataset[]): LocalizedIssue[] => {
+  const long = datasets.find(({ format, dataset }) => format === 'markdown' && isLongListDataset(dataset));
+  if (!long || rangeExcludesBelow(pkg.manifest.kernel ?? '', DOCUMENT_LONG_LIST_SINCE_KERNEL)) return [];
+  return [{
+    message: '@core.marketplace/issue.document.long-list.kernel',
+    messageParams: { template: long.template, list: String(long.dataset.name ?? ''), minimum: DOCUMENT_LONG_LIST_SINCE_KERNEL },
+  }];
 };
 
 /**

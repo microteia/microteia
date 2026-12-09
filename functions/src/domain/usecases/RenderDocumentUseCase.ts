@@ -7,8 +7,11 @@ import { resolveQueryTable } from '../schema/querySpec';
 import { agentDocumentName, AGENT_DOCUMENT_MAX_BYTES } from '../schema/agent/agentDocument';
 import type { DocumentOutputFormat, DocumentTemplateSpec, ResolvedDocumentTemplate } from '../schema/document/documentTemplate';
 import {
+  DOCUMENT_DATASET_MAX_ROWS,
   DOCUMENT_PAYLOAD_MAX_BYTES,
   datasetRowCeiling,
+  hasLongList,
+  isLongListDataset,
   isPayloadTemplate,
   isSingleRecordParameter,
   templateOutputs,
@@ -270,6 +273,15 @@ const prepare = async (
 
   const outputs = templateOutputs(template);
   const output = request.output ?? outputs[0];
+  if (output === 'docx' && hasLongList(template)) {
+    // O motivo é a lista, não o formato: "um modelo markdown não produz docx" seria falso para quem o
+    // gerou em Word na semana passada, antes de a lista ficar longa.
+    const longList = (template.datasets ?? []).find(isLongListDataset);
+    return failure('@core.documents/render.long-list-pdf-only', {
+      name: String(longList?.name ?? ''),
+      max: String(DOCUMENT_DATASET_MAX_ROWS),
+    });
+  }
   if (!output || !outputs.includes(output)) {
     return failure('@core.documents/render.output-unsupported', { format: template.format, output: String(output ?? '') });
   }
@@ -350,7 +362,7 @@ const prepareRecord = async (
         timeZone,
         businessCalendars,
         request.reader,
-        datasetRowCeiling(template),
+        datasetRowCeiling(template, dataset),
       );
       if (!children.ok && children.error === DATASET_TOO_LARGE) return failure(children.error, children.errorParams);
       if (!children.ok) {

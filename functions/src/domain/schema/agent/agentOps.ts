@@ -22,6 +22,7 @@ import {
   DOCUMENT_PARAMETER_TYPES,
   DOCUMENT_TEMPLATE_SOURCES,
   DOCUMENT_DATASET_MAX_ROWS,
+  DOCUMENT_PDF_DATASET_MAX_ROWS,
   DOCUMENT_TEXT_DATASET_MAX_ROWS,
 } from '../document/documentTemplate';
 import { DOCUMENT_DESTINATIONS, DOWNLOAD_RETENTION_MAX_DAYS } from '../document/documentDownloads';
@@ -428,10 +429,12 @@ const TEMPLATE_DATASETS = {
       limit: {
         type: 'integer',
         minimum: 1,
-        maximum: DOCUMENT_TEXT_DATASET_MAX_ROWS,
+        maximum: Math.max(DOCUMENT_TEXT_DATASET_MAX_ROWS, DOCUMENT_PDF_DATASET_MAX_ROWS),
         description: `At most ${DOCUMENT_DATASET_MAX_ROWS} items. In a "text" template the list is read in full, up to `
           + `${DOCUMENT_TEXT_DATASET_MAX_ROWS} records — more than that refuses the file instead of cutting it — and `
-          + 'limit only keeps the first ones after orderBy.',
+          + 'limit only keeps the first ones after orderBy. In a "markdown" template a limit above '
+          + `${DOCUMENT_DATASET_MAX_ROWS} asks for a long list: read in full, up to ${DOCUMENT_PDF_DATASET_MAX_ROWS} `
+          + 'records, refused above that, and the template then produces only PDF.',
       },
     },
     ['name', 'from', 'via'],
