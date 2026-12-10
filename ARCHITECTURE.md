@@ -9056,7 +9056,7 @@ A varredura (`FirebaseWorkflowExecutionRepository.purgeExpired`) é uma consulta
 apaga resumo e detalhe no mesmo lote e passa pela execução que começou há muito e ainda espera. Só toca
 documento no lugar do histórico (`tenants/{t}/workflow_executions/{id}`), nunca um homônimo.
 
-Ela pega carona no `runWorkflowClock`, depois das voltas do relógio, uma vez por hora
+Ela pega carona no `runWorkflowClock`, depois das voltas do relógio e das outras varreduras, uma vez por hora
 (`isHistoryPurgeTick`: a passada cujo minuto cai no primeiro intervalo), com 30 s de teto: o que não
 couber fica para a hora seguinte. Um agendador próprio seria mais um job do Cloud Scheduler cobrado em
 cada projeto instalado, para uma tarefa que tolera horas de atraso. Na primeira hora depois da
@@ -10502,6 +10502,17 @@ que ainda não existia. Pelo mesmo caminho, o campo que deixa de ser data simple
 
 O tempo de uma execução do relógio é limitado (`TICK_BUDGET_MS`): o que sobra continua vencido e é da
 execução seguinte, na mesma janela (`page`).
+
+**As voltas vêm antes das caronas (#131).** Cinco varreduras pegam carona na execução do relógio (fila
+HTTP, lembrete e escalonamento de aprovação, execução abandonada, marca de agregado) e, de hora em hora, a
+retenção do histórico. Elas rodavam ANTES das voltas, e o `TICK_BUDGET_MS` só começava a contar depois
+delas: uma varredura pesada atrasava toda automação de horário e de data. Agora `runClockTick`
+(`domain/services/workflowClockTick.ts`) roda as voltas primeiro e, depois, cada varredura só se ainda
+sobrarem `SWEEP_MIN_REMAINING_MS` até `TICK_DEADLINE_MS`; a que não coube fica para a passada seguinte. As
+voltas têm limite próprio (a desistência da ocorrência), e as varreduras só o de itens — por isso o
+relógio vem antes. Cada parte é isolada: a volta que lança não impede as varreduras, e a varredura que
+lança não impede a seguinte. A memória não se isola num processo; o teto de itens de cada varredura é o
+que a limita.
 
 #### O passo `delay` — esperar no meio da execução
 
