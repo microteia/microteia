@@ -40,7 +40,7 @@ export const init = async (args: ParsedArgs): Promise<void> => {
     backend: { functions: null, parameters: null, indexes: null, alerts: null },
     login: { extensions: null },
     brand: EMPTY_BRAND,
-    alerts: { email: null },
+    alerts: { email: null, budget: null },
   };
 
   await writeEnvironment(file, environment);

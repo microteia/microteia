@@ -52,9 +52,9 @@ export interface Environment {
      */
     indexes: string | null;
     /**
-     * Se o `deploy` deixou recursos de alerta no projeto (#137) — `applied` ou nada. É o que faz o
-     * `alerts.email` esvaziado REMOVER o que a Microteia criou, e a instalação que nunca declarou alerta
-     * não fazer chamada nenhuma ao Cloud Monitoring. O que existe é achado pelo rótulo, não por aqui.
+     * O que o `deploy` deixou de alerta (#137): `monitoring` (canais e políticas) e/ou `budget`, separados
+     * por vírgula. É o que faz a chave esvaziada REMOVER o que a Microteia criou, e a instalação que nunca
+     * declarou alerta não fazer chamada nenhuma. O que existe é achado no Google, não por aqui.
      */
     alerts: string | null;
   };
@@ -85,7 +85,7 @@ export interface Environment {
    * Quem é avisado quando o backend da instalação falha (#137) — ver `alerts.ts`. Mora aqui, e não no
    * banco, porque o alerta é do PROJETO, acima de qualquer escritório. Vazio: alerta nenhum.
    */
-  alerts: { email: string | null };
+  alerts: { email: string | null; budget: string | null };
 }
 
 
@@ -169,7 +169,7 @@ export const parseEnvironment = (source: string): Environment => {
     },
     login: { extensions: optional('login', 'extensions') },
     brand: brandFromSections(sections),
-    alerts: { email: optional('alerts', 'email') },
+    alerts: { email: optional('alerts', 'email'), budget: optional('alerts', 'budget') },
   };
 };
 
@@ -216,8 +216,8 @@ backend:
   # "firebase deploy" offer to delete the indexes of every extension. Managed by
   # "microteia provision".
   indexes: ${quote(environment.backend.indexes)}
-  # Whether "microteia deploy" left alerting resources in the Cloud Monitoring of this project. With
-  # alerts.email cleared, the next deploy removes them — only the ones it created — and clears this.
+  # What "microteia deploy" left for the alerts below: "monitoring" (channels and policies) and/or
+  # "budget". With the key cleared, the next deploy removes them — only the ones it created.
   alerts: ${quote(environment.backend.alerts)}
 
 login:
@@ -261,6 +261,11 @@ alerts:
   # project's Cloud Monitoring, labelled microteia-managed; clearing it removes only those. Empty: no
   # alerts. "microteia test-alerts" sends a test through the whole path.
   email: ${quote(environment.alerts.email)}
+  # A monthly budget for this project, in the currency of its billing account (50, or 49.90). The
+  # addresses above are told at 50 %, 90 % and 100 % of it; the billing account's administrators keep
+  # getting Google's own e-mails. Needs alerts.email, and Billing Account Costs Manager on the billing
+  # account. Empty: no budget — and clearing it removes only the one Microteia created.
+  budget: ${quote(environment.alerts.budget)}
 `;
 
 /**

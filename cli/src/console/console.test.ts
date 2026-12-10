@@ -17,7 +17,7 @@ const sample: Environment = {
     functions: 'integracaoSync,integracaoRenew',
     parameters: 'EXAMPLE_CLIENT_ID:0011223344aa',
     indexes: 'auditLogs:tenantId+,createdAt-;records/group:labels*,at-',
-    alerts: 'applied',
+    alerts: 'monitoring,budget',
   },
   login: { extensions: 'extensions/dist/sso-acme.json,extensions/dist/marca.json' },
   brand: {
@@ -29,7 +29,7 @@ const sample: Environment = {
     accent: '#1f6feb',
     url: 'https://prazos.acme.example',
   },
-  alerts: { email: 'ops@acme.example, ti@acme.example' },
+  alerts: { email: 'ops@acme.example, ti@acme.example', budget: '49.90' },
 };
 
 describe('arquivo de ambiente', () => {
@@ -45,7 +45,7 @@ describe('arquivo de ambiente', () => {
       backend: { functions: null, parameters: null, indexes: null, alerts: null },
       login: { extensions: null },
       brand: EMPTY_BRAND,
-      alerts: { email: null },
+      alerts: { email: null, budget: null },
     };
     expect(parseEnvironment(serializeEnvironment(fresh))).toEqual(fresh);
   });

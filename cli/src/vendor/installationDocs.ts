@@ -251,11 +251,20 @@ this project's Cloud Monitoring:
 | a notification channel per address | — |
 | **Microteia — operational signal** | the platform logs a signal: ${signalList(manifest.signals)} |
 | **Microteia — function killed for memory** | any Cloud Function of the project exceeds its memory |
+| a monthly budget, with \`alerts.budget\` | spend reaches 50 %, 90 % and 100 % of it |
 
 Each policy sends at most one e-mail every 5 minutes, and its description in Cloud Monitoring says what
 to do. They are labelled \`microteia-managed\`: a deploy changes or removes only those, never a policy or
 channel you created yourself. Clearing \`alerts.email\` removes them on the next deploy
 (\`microteia deploy --only alerts\` is enough).
+
+\`alerts.budget\` is a monthly amount (\`50\`, \`49.90\`) in the currency of the project's billing account
+— there is no currency key, because any other currency would be refused. The budget covers this project
+only and e-mails the same addresses (Google allows five per budget); the billing account's
+administrators keep getting Google's own e-mails. It lives in the billing account, so it needs
+\`roles/billing.costsManager\` there, which the project's owner often does not have: when that is
+missing, the deploy says so and the other alerts are set up all the same. Microteia recognises its
+budget by its name, \`Microteia — <project>\`, and by covering only this project.
 
 \`microteia test-alerts\` writes a test signal to the log — the e-mail should arrive within minutes. A
 deploy that cannot set them up (the signed-in account needs \`roles/monitoring.editor\`, or the

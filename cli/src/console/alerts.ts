@@ -23,7 +23,6 @@ import { ENVIRONMENT_FILE, readEnvironment } from './environment.js';
 
 export const MANAGED_LABEL = 'microteia-managed';
 export const ALERT_LABEL = 'microteia-alert';
-export const ALERTS_APPLIED = 'applied';
 
 /** O sinal que `test-alerts` escreve. É do Console, e não do kernel: não está em `OPERATIONAL_SIGNALS`. */
 export const TEST_SIGNAL = 'console.alerts.test';
@@ -238,26 +237,35 @@ export const planPolicies = (existing: AlertPolicy[], desired: AlertPolicy[]): P
 
 /**
  * A recusa do Google virando o que fazer. 403 é quase sempre um dos dois: a conta do `gcloud` sem o papel,
- * ou a API desligada no projeto — e cada um tem um comando diferente.
+ * ou a API desligada no projeto — e cada um tem um comando diferente. A API é ligada no PROJETO (é ele que
+ * paga a cota da chamada); o papel pode ser de outro lugar, como o da conta de faturamento.
  */
-export const accessHint = (status: number, body: string, projectId: string, api: string, role: string): string => {
+export const accessHint = (
+  status: number,
+  body: string,
+  projectId: string,
+  api: string,
+  role: string,
+  scope: string = projectId,
+): string => {
   if (/SERVICE_DISABLED|has not been used in project|is disabled/i.test(body)) {
     return `the ${api} API is off in ${projectId}. Enable it with: gcloud services enable ${api} --project ${projectId}`;
   }
   if (status === 403 || status === 401) {
-    return `the signed-in gcloud account lacks ${role} on ${projectId} (or an equivalent, such as Owner).`;
+    return `the signed-in gcloud account lacks ${role} on ${scope}.`;
   }
   return `${api} answered ${status}: ${body.slice(0, 300)}`;
 };
 
 export class AlertsAccessError extends Error {}
 
+interface Access { api: string; role: string; scope?: string }
+
 const call = async (
   projectId: string,
   url: string,
   init: { method: string; body?: unknown },
-  api: string,
-  role: string,
+  access: Access,
 ): Promise<Record<string, unknown>> => {
   const token = await accessToken();
   const response = await fetch(url, {
@@ -270,23 +278,219 @@ const call = async (
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
   const text = await response.text();
-  if (!response.ok) throw new AlertsAccessError(accessHint(response.status, text, projectId, api, role));
+  if (!response.ok) {
+    throw new AlertsAccessError(accessHint(response.status, text, projectId, access.api, access.role, access.scope));
+  }
   return text === '' ? {} : (JSON.parse(text) as Record<string, unknown>);
 };
 
-const monitoring = (projectId: string, path: string, init: { method: string; body?: unknown } = { method: 'GET' }) =>
-  call(projectId, `${MONITORING}/${path}`, init, 'monitoring.googleapis.com', MONITORING_ROLE);
+const MONITORING_ACCESS: Access = { api: 'monitoring.googleapis.com', role: `${MONITORING_ROLE} (or Owner)` };
 
-const listAll = async <T>(projectId: string, collection: string, key: string): Promise<T[]> => {
+const monitoring = (projectId: string, path: string, init: { method: string; body?: unknown } = { method: 'GET' }) =>
+  call(projectId, `${MONITORING}/${path}`, init, MONITORING_ACCESS);
+
+/** Lista paginada de qualquer das APIs daqui: todas seguem `pageToken`/`nextPageToken`. */
+const pages = async <T>(
+  fetchPage: (query: string) => Promise<Record<string, unknown>>,
+  key: string,
+): Promise<T[]> => {
   const items: T[] = [];
   let pageToken: string | undefined;
   do {
-    const query = new URLSearchParams({ pageSize: '200', ...(pageToken === undefined ? {} : { pageToken }) });
-    const page = await monitoring(projectId, `projects/${projectId}/${collection}?${query}`);
+    const query = new URLSearchParams({ pageSize: '100', ...(pageToken === undefined ? {} : { pageToken }) });
+    const page = await fetchPage(query.toString());
     items.push(...((page[key] as T[] | undefined) ?? []));
     pageToken = (page.nextPageToken as string | undefined) || undefined;
   } while (pageToken !== undefined);
   return items;
+};
+
+const listAll = <T>(projectId: string, collection: string): Promise<T[]> =>
+  pages<T>((query) => monitoring(projectId, `projects/${projectId}/${collection}?${query}`), collection);
+
+// ─── Orçamento (#137, fase 3) ──────────────────────────────────────────────────────────────────────────
+
+export const BUDGET_ROLE = 'roles/billing.costsManager';
+export const BUDGET_THRESHOLDS = [0.5, 0.9, 1] as const;
+/** O Billing Budgets aceita até cinco canais por orçamento. */
+export const BUDGET_MAX_CHANNELS = 5;
+
+const BUDGETS = 'https://billingbudgets.googleapis.com/v1';
+const BILLING = 'https://cloudbilling.googleapis.com/v1';
+const RESOURCE_MANAGER = 'https://cloudresourcemanager.googleapis.com/v1';
+
+export interface Budget {
+  name?: string;
+  displayName: string;
+  budgetFilter: { projects: string[]; calendarPeriod?: string };
+  amount: { specifiedAmount: { units: string; nanos?: number; currencyCode?: string } };
+  thresholdRules: Array<{ thresholdPercent: number; spendBasis?: string }>;
+  notificationsRule: { monitoringNotificationChannels: string[]; disableDefaultIamRecipients: boolean };
+}
+
+/**
+ * O valor de `alerts.budget` no formato da API (`units` inteiro em texto, `nanos` para a fração). Não há
+ * chave de moeda, de propósito: o orçamento é sempre na moeda da conta de faturamento, e uma moeda
+ * diferente só faria a API recusar.
+ */
+export const alertBudget = (raw: string | null): { units: string; nanos: number } | null => {
+  if (raw === null || raw.trim() === '') return null;
+  const match = raw.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (match === null || (Number(match[1]) === 0 && Number(match[2] ?? 0) === 0)) {
+    throw new Error(`alerts.budget in ${ENVIRONMENT_FILE} must be a positive amount such as 50 or 49.90, not "${raw}".`);
+  }
+  return { units: String(Number(match[1])), nanos: Number((match[2] ?? '').padEnd(9, '0') || 0) };
+};
+
+/** A declaração inteira, conferida antes de qualquer chamada — o `deploy` a usa para parar cedo. */
+export const alertDeclaration = (alerts: { email: string | null; budget: string | null }) => {
+  const emails = alertEmails(alerts.email);
+  const budget = alertBudget(alerts.budget);
+  if (budget !== null && emails.length === 0) {
+    throw new Error(`alerts.budget in ${ENVIRONMENT_FILE} needs alerts.email: the budget e-mails the same addresses.`);
+  }
+  return { emails, budget };
+};
+
+export const budgetDisplayName = (projectId: string): string => `Microteia — ${projectId}`;
+
+/**
+ * O orçamento é da CONTA de faturamento, que pode pagar vários projetos — e não tem rótulo. É nosso o que
+ * tem o nosso nome E se limita a este projeto; um orçamento do escritório para o mesmo projeto, com outro
+ * nome, é dele.
+ */
+export const isOwnBudget = (budget: Budget, projectId: string, projectNumber: string): boolean => {
+  const projects = budget.budgetFilter?.projects ?? [];
+  return budget.displayName === budgetDisplayName(projectId)
+    && projects.length === 1
+    && (projects[0] === `projects/${projectNumber}` || projects[0] === `projects/${projectId}`);
+};
+
+export const desiredBudget = (
+  projectId: string,
+  projectNumber: string,
+  amount: { units: string; nanos: number },
+  channels: string[],
+): Budget => ({
+  displayName: budgetDisplayName(projectId),
+  budgetFilter: { projects: [`projects/${projectNumber}`], calendarPeriod: 'MONTH' },
+  amount: { specifiedAmount: { units: amount.units, ...(amount.nanos === 0 ? {} : { nanos: amount.nanos }) } },
+  thresholdRules: BUDGET_THRESHOLDS.map((thresholdPercent) => ({ thresholdPercent, spendBasis: 'CURRENT_SPEND' })),
+  // Os administradores da conta continuam recebendo o e-mail do Google: o orçamento SOMA destinatários.
+  notificationsRule: { monitoringNotificationChannels: [...channels].sort().slice(0, BUDGET_MAX_CHANNELS), disableDefaultIamRecipients: false },
+});
+
+/** O canal pelo id: o Billing pode devolver o projeto pelo número onde enviamos pelo id. */
+const channelId = (name: string): string => name.split('/').pop() ?? name;
+
+export const budgetDiffers = (current: Budget, desired: Budget): boolean => {
+  const shape = (value: Budget) => JSON.stringify({
+    units: String(value.amount?.specifiedAmount?.units ?? ''),
+    nanos: value.amount?.specifiedAmount?.nanos ?? 0,
+    thresholds: (value.thresholdRules ?? []).map((rule) => rule.thresholdPercent).sort(),
+    channels: (value.notificationsRule?.monitoringNotificationChannels ?? []).map(channelId).sort(),
+    mute: value.notificationsRule?.disableDefaultIamRecipients === true,
+  });
+  return shape(current) !== shape(desired);
+};
+
+export interface BudgetPlan {
+  create: Budget | null;
+  update: { name: string; budget: Budget } | null;
+  remove: Budget[];
+}
+
+export const planBudget = (
+  existing: Budget[],
+  projectId: string,
+  projectNumber: string,
+  desired: Budget | null,
+): BudgetPlan => {
+  const own = existing.filter((budget) => isOwnBudget(budget, projectId, projectNumber));
+  if (desired === null) return { create: null, update: null, remove: own };
+  const [first, ...rest] = own;
+  return {
+    create: first === undefined ? desired : null,
+    update: first !== undefined && budgetDiffers(first, desired) ? { name: first.name as string, budget: desired } : null,
+    remove: rest,
+  };
+};
+
+const reconcileBudget = async (input: {
+  projectId: string;
+  amount: { units: string; nanos: number } | null;
+  channels: string[];
+}): Promise<void> => {
+  const { projectId } = input;
+  const billingInfo = await call(projectId, `${BILLING}/projects/${projectId}/billingInfo`, { method: 'GET' }, {
+    api: 'cloudbilling.googleapis.com', role: 'Viewer (or Owner)',
+  });
+  const account = billingInfo.billingAccountName as string | undefined;
+  if (account === undefined || account === '') {
+    throw new AlertsAccessError(`${projectId} has no billing account, so there is nothing to budget.`);
+  }
+  const project = await call(projectId, `${RESOURCE_MANAGER}/projects/${projectId}`, { method: 'GET' }, {
+    api: 'cloudresourcemanager.googleapis.com', role: 'Viewer (or Owner)',
+  });
+  const projectNumber = String(project.projectNumber);
+
+  const access: Access = { api: 'billingbudgets.googleapis.com', role: BUDGET_ROLE, scope: `the billing account (${account})` };
+  const budgets = await pages<Budget>(
+    (query) => call(projectId, `${BUDGETS}/${account}/budgets?${query}`, { method: 'GET' }, access),
+    'budgets',
+  );
+  const plan = planBudget(
+    budgets,
+    projectId,
+    projectNumber,
+    input.amount === null ? null : desiredBudget(projectId, projectNumber, input.amount, input.channels),
+  );
+
+  // A moeda vem da resposta: é a da conta, que o Console nunca pergunta.
+  const amountText = (budget: Record<string, unknown> | null): string => {
+    if (input.amount === null) return '';
+    const cents = input.amount.nanos === 0 ? '' : `.${String(input.amount.nanos).padStart(9, '0').slice(0, 2)}`;
+    const currency = (budget?.amount as Budget['amount'] | undefined)?.specifiedAmount?.currencyCode;
+    return [`${input.amount.units}${cents}`, currency].filter(Boolean).join(' ');
+  };
+
+  if (plan.create !== null) {
+    const created = await call(projectId, `${BUDGETS}/${account}/budgets`, { method: 'POST', body: plan.create }, access);
+    success(`monthly budget of ${amountText(created)}, alerting at 50 %, 90 % and 100 %`);
+  }
+  if (plan.update !== null) {
+    const mask = 'displayName,budgetFilter,amount,thresholdRules,notificationsRule';
+    const updated = await call(
+      projectId,
+      `${BUDGETS}/${plan.update.name}?updateMask=${mask}`,
+      { method: 'PATCH', body: plan.update.budget },
+      access,
+    );
+    success(`monthly budget updated to ${amountText(updated)}`);
+  }
+  for (const budget of plan.remove) {
+    await call(projectId, `${BUDGETS}/${budget.name as string}`, { method: 'DELETE' }, access);
+    success(`budget "${budget.displayName}" removed`);
+  }
+  if (input.amount !== null && input.channels.length > BUDGET_MAX_CHANNELS) {
+    warn(`the budget e-mails only the first ${BUDGET_MAX_CHANNELS} addresses — Google's limit per budget.`);
+  }
+  if (input.amount !== null && plan.create === null && plan.update === null) {
+    success(`monthly budget of ${amountText(null)} in place — nothing to change`);
+  }
+};
+
+// ─── O passo inteiro ───────────────────────────────────────────────────────────────────────────────────
+
+export type AlertsPart = 'monitoring' | 'budget';
+
+export const parseAlertsState = (raw: string | null): Set<AlertsPart> =>
+  new Set((raw ?? '').split(',').map((part) => part.trim())
+    .filter((part): part is AlertsPart => part === 'monitoring' || part === 'budget'));
+
+export const serializeAlertsState = (parts: ReadonlySet<AlertsPart>): string | null => {
+  const ordered = (['monitoring', 'budget'] as const).filter((part) => parts.has(part));
+  return ordered.length === 0 ? null : ordered.join(',');
 };
 
 export interface AlertsOutcome {
@@ -296,27 +500,44 @@ export interface AlertsOutcome {
 }
 
 /**
- * Concilia os alertas do projeto com o `alerts.email`. Sem endereço e sem estado, não faz chamada
+ * Concilia os alertas do projeto com o bloco `alerts:`. Sem declaração e sem estado, não faz chamada
  * nenhuma — a instalação que nunca declarou alerta não pode passar a depender do Cloud Monitoring.
+ *
+ * São três etapas que falham CADA UMA por conta própria, porque têm donos diferentes: o Monitoring é do
+ * projeto, o orçamento é da conta de faturamento — quem administra um costuma não administrar o outro.
+ * A remoção de canais vem por último, depois de o orçamento deixar de citá-los.
  */
 export const applyAlerts = async (input: {
   projectId: string;
   email: string | null;
+  budget: string | null;
   state: string | null;
   signals: readonly string[] | undefined;
 }): Promise<AlertsOutcome> => {
-  const emails = alertEmails(input.email);
-  if (emails.length === 0 && input.state === null) {
+  const { emails, budget } = alertDeclaration({ email: input.email, budget: input.budget });
+  const previous = parseAlertsState(input.state);
+  if (emails.length === 0 && previous.size === 0) {
     info('  no alerts.email in microteia.yaml — nothing to set up');
     return { state: null, ok: true };
   }
 
+  const next = new Set<AlertsPart>();
+  let ok = true;
+  const failed = (what: string, error: unknown): void => {
+    if (!(error instanceof AlertsAccessError)) throw error;
+    ok = false;
+    warn(`${what}: ${error.message}`);
+  };
+
+  // 1. Canais e políticas — sem apagar canal ainda.
+  let names: string[] = [];
+  let staleChannels: NotificationChannel[] = [];
+  let monitoringReady = false;
   let touched = false;
   try {
-    const channels = await listAll<NotificationChannel>(input.projectId, 'notificationChannels', 'notificationChannels');
-    const channelPlan = planChannels(channels, emails);
-
-    const names = channelPlan.keep.map((channel) => channel.name as string);
+    const channelPlan = planChannels(await listAll<NotificationChannel>(input.projectId, 'notificationChannels'), emails);
+    names = channelPlan.keep.map((channel) => channel.name as string);
+    staleChannels = channelPlan.remove;
     for (const channel of channelPlan.create) {
       const created = await monitoring(input.projectId, `projects/${input.projectId}/notificationChannels`, {
         method: 'POST',
@@ -327,9 +548,10 @@ export const applyAlerts = async (input: {
       success(`notification channel for ${channel.labels.email_address}`);
     }
 
-    const policies = await listAll<AlertPolicy>(input.projectId, 'alertPolicies', 'alertPolicies');
-    const policyPlan = planPolicies(policies, emails.length === 0 ? [] : desiredPolicies(names, input.signals));
-
+    const policyPlan = planPolicies(
+      await listAll<AlertPolicy>(input.projectId, 'alertPolicies'),
+      emails.length === 0 ? [] : desiredPolicies(names, input.signals),
+    );
     for (const wanted of policyPlan.create) {
       await monitoring(input.projectId, `projects/${input.projectId}/alertPolicies`, { method: 'POST', body: wanted });
       touched = true;
@@ -345,27 +567,51 @@ export const applyAlerts = async (input: {
       await monitoring(input.projectId, item.name as string, { method: 'DELETE' });
       success(`alert policy "${item.displayName}" removed`);
     }
-    // Os canais saem DEPOIS das políticas que os citam; `force` cobre uma política do escritório que
-    // tenha passado a usar um canal nosso — o canal sai dela, e ela continua.
-    for (const channel of channelPlan.remove) {
-      await monitoring(input.projectId, `${channel.name as string}?force=true`, { method: 'DELETE' });
-      success(`notification channel for ${channel.labels.email_address} removed`);
-    }
-
-    if (emails.length === 0) {
-      success('alerts removed — nothing Microteia created is left in Cloud Monitoring');
-      return { state: null, ok: true };
-    }
-    if (policyPlan.create.length === 0 && policyPlan.update.length === 0 && channelPlan.create.length === 0) {
+    monitoringReady = true;
+    if (emails.length > 0 && channelPlan.create.length === 0 && policyPlan.create.length === 0 && policyPlan.update.length === 0) {
       success(`alerts in place for ${emails.join(', ')} — nothing to change`);
     }
-    return { state: ALERTS_APPLIED, ok: true };
   } catch (error) {
-    if (!(error instanceof AlertsAccessError)) throw error;
-    warn(`alerts were not ${emails.length === 0 ? 'removed' : 'set up'}: ${error.message}`);
-    warn('  the rest of the deploy is not affected. Fix it and run: microteia deploy --only alerts');
-    return { state: input.state ?? (touched ? ALERTS_APPLIED : null), ok: false };
+    failed(`alerts were not ${emails.length === 0 ? 'removed' : 'set up'}`, error);
   }
+
+  // 2. O orçamento — precisa dos canais quando é criado; para ser removido, não.
+  if (budget !== null || previous.has('budget')) {
+    if (budget !== null && !monitoringReady) {
+      warn('the budget was left as it is: it e-mails through the channels above, which could not be set up.');
+      if (previous.has('budget')) next.add('budget');
+    } else {
+      try {
+        await reconcileBudget({ projectId: input.projectId, amount: budget, channels: names });
+        if (budget !== null) next.add('budget');
+        else success('budget removed — the one Microteia created');
+      } catch (error) {
+        failed(`the budget was not ${budget === null ? 'removed' : 'set up'}`, error);
+        if (previous.has('budget')) next.add('budget');
+      }
+    }
+  }
+
+  // 3. Os canais que sobraram, depois de nada nosso citá-los. `force` cobre uma política do escritório que
+  // tenha passado a usar um canal nosso — o canal sai dela, e ela continua.
+  if (monitoringReady) {
+    try {
+      for (const channel of staleChannels) {
+        await monitoring(input.projectId, `${channel.name as string}?force=true`, { method: 'DELETE' });
+        success(`notification channel for ${channel.labels.email_address} removed`);
+      }
+      if (emails.length > 0) next.add('monitoring');
+      else success('alerts removed — nothing Microteia created is left in Cloud Monitoring');
+    } catch (error) {
+      failed('an old notification channel was not removed', error);
+      next.add('monitoring');
+    }
+  } else if (previous.has('monitoring') || touched) {
+    next.add('monitoring');
+  }
+
+  if (!ok) warn('  the rest of the deploy is not affected. Fix it and run: microteia deploy --only alerts');
+  return { state: serializeAlertsState(next), ok };
 };
 
 /**
@@ -383,7 +629,7 @@ export const testAlerts = async (args: ParsedArgs): Promise<void> => {
   if (emails.length === 0) {
     throw new Error(`There is no alerts.email in ${ENVIRONMENT_FILE}. Fill it in and run: microteia deploy --only alerts`);
   }
-  if (environment.backend.alerts !== ALERTS_APPLIED) {
+  if (!parseAlertsState(environment.backend.alerts).has('monitoring')) {
     throw new Error('The alerts are not set up in the project yet. Run: microteia deploy --only alerts');
   }
 
@@ -401,9 +647,13 @@ export const testAlerts = async (args: ParsedArgs): Promise<void> => {
         },
       }],
     },
-  }, 'logging.googleapis.com', LOG_WRITER_ROLE);
+  }, { api: 'logging.googleapis.com', role: `${LOG_WRITER_ROLE} (or Owner)` });
 
   success('test signal written to the project log');
+  // Medido no microteia-dev em 10/12/2026: o incidente abriu 10 s depois do teste, mas uma política criada
+  // ou substituída ~1 min antes não abriu nenhum — ela leva alguns minutos para começar a avaliar.
+  info('  if the alerts were set up minutes ago, a policy may not be evaluating yet: wait a few minutes');
+  info('  and run this again.');
   info(`  an e-mail titled "Microteia — operational signal" should reach ${emails.join(', ')} within a few`);
   info('  minutes. If it does not, check the spam folder, then the policy in Cloud Monitoring › Alerting.');
   info('  The incident closes by itself after 30 minutes.');

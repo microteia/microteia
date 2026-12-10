@@ -28,7 +28,13 @@ const {
   SIGNAL_FIELD,
   SIGNALS_FILTER,
   accessHint,
+  alertBudget,
+  alertDeclaration,
   alertEmails,
+  parseAlertsState,
+  planBudget,
+  desiredBudget,
+  serializeAlertsState,
   applyAlerts,
   desiredPolicies,
   planChannels,
@@ -36,6 +42,7 @@ const {
 } = await import('./alerts.js');
 type AlertPolicy = import('./alerts.js').AlertPolicy;
 type NotificationChannel = import('./alerts.js').NotificationChannel;
+type Budget = import('./alerts.js').Budget;
 
 /**
  * Um Cloud Monitoring em memória, que responde como o de verdade: devolve o recurso com `name`,
@@ -48,13 +55,44 @@ const fakeMonitoring = () => {
   const writes: string[] = [];
   let sequence = 0;
   let refuse: { status: number; body: string } | null = null;
+  let refuseBilling: { status: number; body: string } | null = null;
+  const budgets = new Map<string, Budget>();
 
   const handler = async (url: string | URL, init?: RequestInit): Promise<Response> => {
-    if (refuse !== null) return new Response(refuse.body, { status: refuse.status });
-    const path = new URL(String(url)).pathname.replace('/v3/', '');
+    const parsed = new URL(String(url));
     const method = init?.method ?? 'GET';
     const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+
+    // O faturamento é outra API, com outro dono: recusa à parte.
+    if (parsed.host !== 'monitoring.googleapis.com') {
+      // Recusa só a API de orçamentos: ler o `billingInfo` o dono do projeto sempre pode.
+      if (refuseBilling !== null && parsed.host.startsWith('billingbudgets')) {
+        return new Response(refuseBilling.body, { status: refuseBilling.status });
+      }
+      const path = parsed.pathname.replace('/v1/', '');
+      if (method !== 'GET') writes.push(`${method} ${parsed.host.split('.')[0]} ${path}`);
+      if (parsed.host.startsWith('cloudbilling')) return json({ billingAccountName: 'billingAccounts/AAA-BBB' });
+      if (parsed.host.startsWith('cloudresourcemanager')) return json({ projectNumber: '123' });
+      if (path.endsWith('/budgets')) {
+        if (method === 'GET') return json({ budgets: [...budgets.values()] });
+        const name = `${path}/b${(sequence += 1)}`;
+        budgets.set(name, { ...body, name, amount: { specifiedAmount: { ...body.amount.specifiedAmount, currencyCode: 'BRL' } } });
+        return json(budgets.get(name));
+      }
+      if (method === 'PATCH') {
+        budgets.set(path, { ...body, name: path });
+        return json(budgets.get(path));
+      }
+      if (method === 'DELETE') {
+        budgets.delete(path);
+        return json({});
+      }
+      return new Response('unexpected', { status: 500 });
+    }
+
+    if (refuse !== null) return new Response(refuse.body, { status: refuse.status });
+    const path = parsed.pathname.replace('/v3/', '');
 
     if (method !== 'GET') writes.push(`${method} ${path}`);
     if (path.endsWith('/notificationChannels')) {
@@ -92,7 +130,9 @@ const fakeMonitoring = () => {
     policies,
     writes,
     handler,
+    budgets,
     refuseWith: (status: number, body: string) => { refuse = { status, body }; },
+    refuseBillingWith: (status: number, body: string) => { refuseBilling = { status, body }; },
   };
 };
 
@@ -109,8 +149,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const run = (email: string | null, state: string | null, signals: string[] | undefined = ['workflow.clock.given-up']) =>
-  applyAlerts({ projectId: 'acme', email, state, signals });
+const run = (
+  email: string | null,
+  state: string | null,
+  signals: string[] | undefined = ['workflow.clock.given-up'],
+  budget: string | null = null,
+) => applyAlerts({ projectId: 'acme', email, budget, state, signals });
 
 describe('alerts.email', () => {
   it('lê endereços separados por vírgula, sem repetir e sem caixa', () => {
@@ -131,7 +175,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
   });
 
   it('cria um canal por endereço e as duas políticas, apontando para eles', async () => {
-    expect(await run('ops@acme.example, ti@acme.example', null)).toEqual({ state: 'applied', ok: true });
+    expect(await run('ops@acme.example, ti@acme.example', null)).toEqual({ state: 'monitoring', ok: true });
     expect([...monitoring.channels.values()].map((channel) => channel.labels.email_address).sort())
       .toEqual(['ops@acme.example', 'ti@acme.example']);
     const created = [...monitoring.policies.values()];
@@ -146,7 +190,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
   it('rodar de novo não muda nada', async () => {
     await run('ops@acme.example', null);
     monitoring.writes.length = 0;
-    expect(await run('ops@acme.example', 'applied')).toEqual({ state: 'applied', ok: true });
+    expect(await run('ops@acme.example', 'monitoring')).toEqual({ state: 'monitoring', ok: true });
     expect(monitoring.writes).toEqual([]);
   });
 
@@ -154,7 +198,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
     await run('ops@acme.example', null);
     const before = [...monitoring.policies.keys()].sort();
     monitoring.writes.length = 0;
-    await run('noc@acme.example', 'applied');
+    await run('noc@acme.example', 'monitoring');
     expect([...monitoring.channels.values()].map((channel) => channel.labels.email_address)).toEqual(['noc@acme.example']);
     expect([...monitoring.policies.keys()].sort()).toEqual(before);
     expect(monitoring.writes.filter((write) => write.startsWith('PATCH'))).toHaveLength(2);
@@ -163,7 +207,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
   it('um sinal novo num upgrade só reescreve a documentação, sem política nova', async () => {
     await run('ops@acme.example', null);
     monitoring.writes.length = 0;
-    await run('ops@acme.example', 'applied', ['workflow.clock.given-up', 'other.signal']);
+    await run('ops@acme.example', 'monitoring', ['workflow.clock.given-up', 'other.signal']);
     expect(monitoring.writes).toHaveLength(1);
     expect(monitoring.writes[0]).toMatch(/^PATCH /);
     const signals = [...monitoring.policies.values()].find((item) => item.userLabels[ALERT_LABEL] === 'signals');
@@ -179,7 +223,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
     monitoring.policies.set(ownPolicy.name, ownPolicy);
 
     await run('ops@acme.example', null);
-    expect(await run(null, 'applied')).toEqual({ state: null, ok: true });
+    expect(await run(null, 'monitoring')).toEqual({ state: null, ok: true });
     expect([...monitoring.channels.keys()]).toEqual([own.name]);
     expect([...monitoring.policies.keys()]).toEqual([ownPolicy.name]);
   });
@@ -190,7 +234,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
     expect(printed.join('\n')).toMatch(/roles\/monitoring\.editor/);
 
     // O estado anterior fica: o que já existia continua lá até uma volta conseguir conciliar.
-    expect(await run(null, 'applied')).toEqual({ state: 'applied', ok: false });
+    expect(await run(null, 'monitoring')).toEqual({ state: 'monitoring', ok: false });
   });
 });
 
@@ -251,5 +295,80 @@ describe('a recusa do Google', () => {
       .toContain('gcloud services enable monitoring.googleapis.com --project acme');
     expect(accessHint(403, 'PERMISSION_DENIED', 'acme', 'monitoring.googleapis.com', 'roles/monitoring.editor'))
       .toContain('roles/monitoring.editor');
+  });
+});
+
+describe('alerts.budget (#137, fase 3)', () => {
+  it('lê o valor no formato da API, sem moeda', () => {
+    expect(alertBudget(null)).toBeNull();
+    expect(alertBudget('50')).toEqual({ units: '50', nanos: 0 });
+    expect(alertBudget('49.9')).toEqual({ units: '49', nanos: 900_000_000 });
+    expect(alertBudget('49.90')).toEqual({ units: '49', nanos: 900_000_000 });
+  });
+
+  it('recusa valor que não é quantia positiva, e orçamento sem e-mail', () => {
+    for (const raw of ['0', '-5', '50 USD', '1.234', 'abc']) expect(() => alertBudget(raw), raw).toThrow(/alerts\.budget/);
+    expect(() => alertDeclaration({ email: null, budget: '50' })).toThrow(/needs alerts\.email/);
+  });
+
+  it('o estado diz o que foi aplicado, em ordem fixa', () => {
+    expect(serializeAlertsState(parseAlertsState('budget, monitoring'))).toBe('monitoring,budget');
+    expect(serializeAlertsState(parseAlertsState(null))).toBeNull();
+  });
+
+  it('cria o orçamento só deste projeto, avisando os mesmos canais a 50, 90 e 100 %', async () => {
+    expect(await run('ops@acme.example', null, undefined, '50')).toEqual({ state: 'monitoring,budget', ok: true });
+    const [created] = [...monitoring.budgets.values()];
+    expect(created.budgetFilter.projects).toEqual(['projects/123']);
+    expect(created.thresholdRules.map((rule) => rule.thresholdPercent)).toEqual([0.5, 0.9, 1]);
+    expect(created.notificationsRule.monitoringNotificationChannels).toEqual([...monitoring.channels.keys()]);
+    expect(created.notificationsRule.disableDefaultIamRecipients).toBe(false);
+    expect(printed.join('\n')).toMatch(/50 BRL/);
+  });
+
+  it('rodar de novo não muda nada; trocar o valor atualiza no lugar', async () => {
+    await run('ops@acme.example', null, undefined, '50');
+    monitoring.writes.length = 0;
+    await run('ops@acme.example', 'monitoring,budget', undefined, '50');
+    expect(monitoring.writes).toEqual([]);
+
+    await run('ops@acme.example', 'monitoring,budget', undefined, '80');
+    expect(monitoring.writes).toHaveLength(1);
+    expect(monitoring.writes[0]).toMatch(/^PATCH billingbudgets /);
+    expect([...monitoring.budgets.values()][0].amount.specifiedAmount.units).toBe('80');
+  });
+
+  it('tirar o valor remove só o nosso; o do escritório, e o de outro projeto, ficam', async () => {
+    const theirs = { ...desiredBudget('acme', '123', { units: '999', nanos: 0 }, []), displayName: 'Team budget', name: 'billingAccounts/AAA-BBB/budgets/t' };
+    const otherProject = { ...desiredBudget('acme', '456', { units: '10', nanos: 0 }, []), name: 'billingAccounts/AAA-BBB/budgets/o' };
+    monitoring.budgets.set(theirs.name, theirs);
+    monitoring.budgets.set(otherProject.name, otherProject);
+
+    await run('ops@acme.example', null, undefined, '50');
+    expect(await run('ops@acme.example', 'monitoring,budget')).toEqual({ state: 'monitoring', ok: true });
+    expect([...monitoring.budgets.keys()].sort()).toEqual([otherProject.name, theirs.name].sort());
+  });
+
+  it('sem o papel na conta de faturamento, o orçamento avisa e os alertas do Monitoring ficam', async () => {
+    monitoring.refuseBillingWith(403, '{"error":{"status":"PERMISSION_DENIED"}}');
+    expect(await run('ops@acme.example', null, undefined, '50')).toEqual({ state: 'monitoring', ok: false });
+    expect(printed.join('\n')).toMatch(/roles\/billing\.costsManager on the billing account/);
+    expect(monitoring.policies.size).toBe(2);
+  });
+
+  it('o canal trocado só sai depois de o orçamento deixar de citá-lo', async () => {
+    await run('ops@acme.example', null, undefined, '50');
+    const old = [...monitoring.channels.keys()][0];
+    monitoring.writes.length = 0;
+    await run('noc@acme.example', 'monitoring,budget', undefined, '50');
+    const order = monitoring.writes.map((write) => write.split(' ')[0] + (write.includes('budgets') ? ' budget' : write.includes('notificationChannels') ? ' channel' : ' policy'));
+    expect(order.indexOf('PATCH budget')).toBeLessThan(order.indexOf('DELETE channel'));
+    expect(monitoring.channels.has(old)).toBe(false);
+  });
+
+  it('o plano reconhece o nosso pelo nome E pelo projeto', () => {
+    const ours = { ...desiredBudget('acme', '123', { units: '50', nanos: 0 }, ['c']), name: 'b1' };
+    expect(planBudget([ours], 'acme', '123', null).remove).toEqual([ours]);
+    expect(planBudget([ours], 'acme', '999', null).remove).toEqual([]);
   });
 });

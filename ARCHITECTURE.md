@@ -4710,9 +4710,22 @@ monitoring`, que pode não estar instalado:
 | o bloco tem DOIS níveis, sem chave por alerta | o leitor do `microteia.yaml` só entende dois níveis, e uma chave por alerta seria o Console conhecendo nome de sinal de cor |
 | o que é nosso leva `microteia-managed` (e a política, `microteia-alert: signals\|memory`) | é a ÚNICA marca de posse: o que o escritório criou à mão — inclusive um canal para o mesmo e-mail — nunca é alterado nem apagado |
 | política nossa divergente é SUBSTITUÍDA (PATCH sem `updateMask`) | a documentação dela avisa que é gerida; a comparação olha só o que declaramos, para o eco do servidor não fazer toda volta alterar |
-| `backend.alerts: applied` guarda que há o que remover | sem endereço e sem estado, nenhuma chamada — a instalação que nunca quis alerta não passa a depender do Cloud Monitoring; esvaziar o endereço remove o que é nosso e limpa o estado |
+| `backend.alerts` guarda que há o que remover | sem endereço e sem estado, nenhuma chamada — a instalação que nunca quis alerta não passa a depender do Cloud Monitoring; esvaziar o endereço remove o que é nosso e limpa o estado |
 | a falha (403, API desligada) é AVISO, com o papel ou o comando que falta | alerta vigia a instalação, não faz parte dela: não reprova o deploy nem segura o `kernel.deployed` |
 | limite de um e-mail a cada 5 min e fechamento em 30 min | política de log exige o limite, e 5 min é o mínimo; o relógio que desiste a cada tique não inunda a caixa |
+
+**O orçamento — `alerts.budget`.** Um valor mensal, sem chave de moeda: o orçamento é sempre na moeda
+da conta de faturamento, e outra moeda só faria a API recusar — a moeda é lida da resposta para ser
+impressa. Avisa a 50/90/100 % do gasto pelos MESMOS canais (o Billing aceita cinco), sem calar os
+administradores da conta (`disableDefaultIamRecipients: false`): o orçamento SOMA destinatários.
+
+| Decisão | Por quê |
+|---|---|
+| o orçamento falha à parte das políticas | ele é da CONTA de faturamento e exige `roles/billing.costsManager` lá — o dono do projeto costuma não ter; sem ele, os e-mails de falha seguem valendo |
+| nosso = nome `Microteia — <projeto>` E filtro só deste projeto | orçamento não tem rótulo, e a conta paga outros projetos: o do escritório com outro nome, ou o de outro projeto com o mesmo nome, nunca é tocado |
+| o canal trocado sai DEPOIS de o orçamento deixar de citá-lo | a conciliação é em três etapas — canais e políticas, orçamento, canais velhos — e cada uma falha sozinha |
+| `alerts.budget` exige `alerts.email` | o orçamento avisa pelos canais; sem endereço ele avisaria só os administradores da conta, que já recebem o do Google |
+| `backend.alerts` diz O QUE foi aplicado (`monitoring`, `budget`) | sem orçamento declarado nem aplicado, nenhuma chamada ao faturamento |
 
 `microteia test-alerts` escreve pela Logging API um `microteiaSignal: "console.alerts.test"` — o sinal é do
 Console, e não do kernel. É a única prova de que o e-mail chega: um canal criado com sucesso não diz que

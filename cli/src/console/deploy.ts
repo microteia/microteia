@@ -26,7 +26,7 @@ import {
 } from './workspace.js';
 import { STAMP_FILE, buildLoginExtensions, stampPath } from './loginExtensions.js';
 import { BRAND_STAMP_FILE, applyBrandStamp, buildBrandStamp } from './brand.js';
-import { alertEmails, applyAlerts } from './alerts.js';
+import { alertDeclaration, applyAlerts } from './alerts.js';
 
 const COMPONENTS = ['rules', 'indexes', 'functions', 'hosting', 'alerts'] as const;
 type Component = (typeof COMPONENTS)[number];
@@ -63,7 +63,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
   // não no meio do carimbo, com metade do hosting já reescrita.
   const brand = await buildBrandStamp(root, environment.brand, ENVIRONMENT_FILE, `https://${projectId}.web.app`);
   // Pelo mesmo motivo: um endereço malformado para aqui, antes de qualquer publicação.
-  if (components.includes('alerts')) alertEmails(environment.alerts.email);
+  if (components.includes('alerts')) alertDeclaration(environment.alerts);
 
   heading(`Deploying Microteia to ${projectId}`);
 
@@ -359,6 +359,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
       const outcome = await applyAlerts({
         projectId,
         email: environment.alerts.email,
+        budget: environment.alerts.budget,
         state: environment.backend.alerts,
         signals: manifest.signals,
       });
