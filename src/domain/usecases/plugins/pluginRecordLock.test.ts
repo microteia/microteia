@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
-import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_FROM_PARENT_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../schema/recordLock';
+import {
+  RECORD_LOCK_ENTERED_BY_SINCE_KERNEL,
+  RECORD_LOCK_FROM_PARENT_SINCE_KERNEL,
+  RECORD_LOCK_SINCE_KERNEL,
+  RECORD_LOCK_STATUS_SINCE_KERNEL,
+} from '../../schema/recordLock';
 import { packageRecordLockIssues } from './pluginRecordLock';
 import { packageIssues } from './pluginReferences';
 
@@ -131,5 +136,24 @@ describe('lock que segue o pai (`fromParent`) no pacote (#124)', () => {
     expect(packageRecordLockIssues(withLines({ fromParent: true }, undefined, `^${RECORD_LOCK_ENTERED_BY_SINCE_KERNEL}`))).toEqual([
       { message: '@core.marketplace/issue.record-lock.from-parent-kernel', messageParams: { screen: 'lines', minimum: RECORD_LOCK_FROM_PARENT_SINCE_KERNEL } },
     ]);
+  });
+});
+
+describe('`lock` nas expressões das ações do pacote (#130)', () => {
+  const withAction = (action: Record<string, unknown>, kernel: string): MarketplacePlugin => ({
+    ...pkg(undefined, kernel),
+    actions: [{ templateId: 'act-reverse', key: 'reverse', title: 'Reverse', icon: 'apps', workflowId: 'wf-reopen', enabled: true, danger: false, order: 0, ...action }] as unknown as MarketplacePlugin['actions'],
+  });
+  const issue = { message: '@core.marketplace/issue.record-lock.status-kernel', messageParams: { action: 'act-reverse', minimum: RECORD_LOCK_STATUS_SINCE_KERNEL } };
+
+  it('a ação que lê `lock` exige o kernel que o põe no escopo — em qualquer das expressões', () => {
+    expect(packageRecordLockIssues(withAction({ hiddenWhen: '!lock.locked' }, '^2.166.0'))).toEqual([issue]);
+    expect(packageRecordLockIssues(withAction({ disabledWhen: 'lock.by == "window"' }, '^2.166.0'))).toEqual([issue]);
+    expect(packageRecordLockIssues(withAction({ parameterDefaults: { reason: 'lock.by' } }, '^2.166.0'))).toEqual([issue]);
+  });
+
+  it('com o kernel certo passa; e quem só lê `record.lock` ou outro campo não é cobrado', () => {
+    expect(packageRecordLockIssues(withAction({ hiddenWhen: 'lock.locked' }, `^${RECORD_LOCK_STATUS_SINCE_KERNEL}`))).toEqual([]);
+    expect(packageRecordLockIssues(withAction({ hiddenWhen: 'record.lock == "x" or locked' }, '^2.166.0'))).toEqual([]);
   });
 });

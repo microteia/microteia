@@ -8146,6 +8146,10 @@ O escopo das expressões ganhou duas variáveis ortogonais — `surface` diz OND
 | `surface` | `detail`, `list`, `parentTab`, `portal` | cabeçalho do registro, cartão da listagem própria, cartão dentro da aba de outro registro, registro aberto pelo convidado do portal (`portal.actions`) |
 | `relation` | `none`, `owned`, `related` | o registro não está na aba de ninguém, é FILHO do pai, ou é entidade de topo que apenas aponta para ele |
 
+Uma terceira, `lock`, diz se o registro ainda PODE mudar — `lock.locked`, `lock.canDelete`, `lock.canClone`,
+`lock.by` —, pela mesma conta que esconde Excluir e trava o formulário (#130; ver "A trava no cartão e nas
+expressões").
+
 Existem porque a mesma ação é lida de formas diferentes conforme o lugar. O caso que as motivou: na
 aba "Processos" de um contrato, o cartão oferecia **Excluir** — e ali o gesto que o usuário faz é
 "tirar daqui", não "apagar o processo inteiro do escritório".
@@ -18693,7 +18697,7 @@ linguagem; daí o acesso por colchete).
 
 | Ponta | Onde | O que faz |
 |---|---|---|
-| Formulário | `useRecordLock` (`shared/entityScreen/`), nos dois VMs de detalhe e na lista | lê o registro GRAVADO; travado, os campos ficam somente leitura, salvar some, o aviso é a `message` (ou `record-lock.locked`), Excluir some com `delete: true`, Clonar some com `clone: false`. No cartão, os gestos que pedem `update`/`delete` somem |
+| Formulário | `useRecordLockState` (`shared/entityScreen/`), chamado pelo `useEntityDetail`; no cartão, `recordLockParts` | lê o registro GRAVADO; travado, os campos ficam somente leitura, salvar some, o aviso é a `message` (ou `record-lock.locked`), Excluir some com `delete: true`, Clonar some com `clone: false`. No cartão, os gestos que pedem `update`/`delete`/`create` somem pela mesma conta (ver "A trava no cartão e nas expressões") |
 | Caminhos de gravação | `FirebaseRecordRepository` (front, `RecordLockedError`) e `runWorkflowUpsert`/`runWorkflowRemove` (backend) | recusam antes de escrever, com a `message`. O backend é o ponto único da automação, do Script, do agente, da importação e do portal |
 | `firestore.rules` | curinga das telas (`respectsRecordLockOnUpdate`/`OnDelete`) | recusa a alteração e a exclusão do CLIENTE sobre o registro travado — o dono incluído |
 
@@ -18802,7 +18806,8 @@ lock: { fromParent: true, fields: ['memo'], message: '@com.example.billing/lines
   filho que não é lista (tudo, mesmo sob pai aberto) e a trava malformada do pai.
 - **Formulário:** `useParentRecordLock` lê o registro-pai (uma vez, não assinado) e a trava da tela dele;
   na criação, só o pai da aba de onde o formulário veio — o valor digitado no seletor não, porque o
-  formulário ficaria somente leitura sem caminho de volta. Na lista, o cartão não consulta o pai.
+  formulário ficaria somente leitura sem caminho de volta. O cartão também segue o pai desde a #130 (ver
+  "A trava no cartão e nas expressões").
 - **Form Design:** a aba "Trava por estado" oferece "Seguir a trava do registro-pai" só na tela filha, e
   avisa quando o pai não trava por estado (então seguir não trava nada).
 - **Kernel `2.166.0`** (`RECORD_LOCK_FROM_PARENT_SINCE_KERNEL`): o `2.165.0` lê `{ fromParent: true }`
@@ -18821,6 +18826,41 @@ registro dessa tela não se apaga pelo cliente.
 linha gravada no mesmo instante em que a fatura é lançada pode passar. A guarda do estado próprio
 (`RecordStateGuard`) é sobre o documento que se grava; a do pai exigiria ler o pai dentro da transação
 do filho, e a regra do cliente já fecha a janela para quem grava pelo banco.
+
+### A trava no cartão e nas expressões — `lock` (#130)
+
+A fase 3 deixou o cartão de fora: ele tinha conta própria da trava, que via a janela e o estado do
+registro, mas não o pai. Na aba da fatura lançada, a linha oferecia Excluir e Duplicar, e a aba oferecia
+o "novo" — três gestos que o formulário já mostrava travados e que o servidor recusava. E a extensão que
+quisesse esconder a PRÓPRIA ação no registro travado repetia a condição numa expressão
+(`invoiceId.status == "posted"`), mantida à mão junto com o `lock.in`.
+
+**Uma conta, três partes** (`domain/schema/recordLock.ts`, sincronizada): `stateLockPart`,
+`parentLockPart` e `windowLockPart` respondem cada trava; `composeRecordLockStatus` as soma — qualquer uma
+trava, cada gesto passa só se todas deixam — em `RecordLockStatus { locked, canDelete, canClone, by }`,
+com `by` = `state` | `parent` | `window` (a primeira que trava, nesta ordem). `recordLockStatus` monta as
+três a partir da tela, do registro gravado, do pai e do relógio. Na criação, só o pai conta.
+
+| Onde | Como chega |
+|---|---|
+| Formulário e cabeçalho | `useRecordLockState`, dentro do `useEntityDetail`: os dois VMs de detalhe leem `detail.lock` em vez de compor `useEditWindow` + `useRecordLock` + `useParentRecordLock` cada um |
+| Cartão | `getCardActions` corta pelo marcador do gesto: `update` some no travado, `delete` com `!canDelete`, `create` com `!canClone`. Duplicar passou a declarar `requiresRecordPermission: 'create'` — é o que ele pede — e o cabeçalho também cobra `create` para oferecê-lo |
+| "Novo" da aba | `canCreate` soma a trava do registro novo sob o pai da aba (`newRecordParentLink`), e a importação na aba do pai travado deixa de ser oferecida (nem criar nem alterar filho passa ali) |
+| Portal | `loadTarget` (`PortalActionUseCases`) lê o pai de uma tela `fromParent` uma vez e refaz a trava sobre o registro DEPOIS da ação — os botões que voltam seguem o estado novo |
+
+**De onde vem o pai.** Na aba dele, do registro aberto (`RecordListSource.parentRecord`, passado pela
+`ChildRecordList`) — fora de `parent` de propósito: ali entraria na chave da consulta, e cada gravação do pai
+pediria a lista de novo. Fora da aba, por `ensureRecords`, o mesmo lote que resolve o nome de uma referência;
+o pai já carregado na janela vem vivo. O registro aberto vence a cópia conhecida pelo store.
+
+**A variável `lock`.** É reservada no escopo das ações (`ACTION_RESERVED_VARIABLES`): `hiddenWhen:
+'lock.locked'`, `disabledWhen: 'lock.by == "window"'`. Como as outras reservadas, vence um campo de mesmo
+nome — que segue legível por `record.lock`. Ausente (a tela que não informa trava), vale o registro livre.
+Fica fora do escopo dos CAMPOS: o formulário travado já é somente leitura inteiro.
+
+**Kernel `2.171.0`** (`RECORD_LOCK_STATUS_SINCE_KERNEL`): a ação de pacote que lê `lock` em qualquer
+expressão exige esse kernel (`issue.record-lock.status-kernel`) — num anterior, `lock` é procurado como
+campo, vale `null`, e a ação escondida no registro travado aparece nele.
 
 ### O orçamento de expressões das regras de registro (#125)
 
@@ -18872,7 +18912,8 @@ supervisor, deixaram de gravar sem que regra nenhuma estivesse errada.
 ### Kernel e pacote
 
 **Kernel `2.164.0`** (`RECORD_LOCK_SINCE_KERNEL`), `2.165.0` com `enteredBy`
-(`RECORD_LOCK_ENTERED_BY_SINCE_KERNEL`) e `2.166.0` com `fromParent` (`RECORD_LOCK_FROM_PARENT_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e os `fields`
+(`RECORD_LOCK_ENTERED_BY_SINCE_KERNEL`), `2.166.0` com `fromParent` (`RECORD_LOCK_FROM_PARENT_SINCE_KERNEL`)
+e `2.171.0` com `lock` nas expressões de ação (`RECORD_LOCK_STATUS_SINCE_KERNEL`). `packageRecordLockIssues` recusa a forma, o `field` e os `fields`
 que a tela não declara (exceto em tela com `dataCollection`, cuja coleção tem campos que o pacote não
 lista), a automação de `unlockedBy`/`enteredBy` que o pacote não traz, o `enteredBy` vazio, e o `kernel`
 que admita versão anterior — recusa de GARANTIA, como a da janela. Na atualização, o que o pacote declara vence; a ausência
@@ -18887,6 +18928,8 @@ ainda não existe (`coverage.ts` a lista como lacuna).
 | `functions/src/infrastructure/workflow/mutation/runWorkflowMutation.ts` | recusa no backend, a saída e a conferência na transação |
 | `functions/src/data/services/FirestoreWorkflowMutationRepository.ts` | `RecordStateGuard` na transação |
 | `presentation/shared/entityScreen/useRecordLock.ts`, `useParentRecordLock.ts` | o estado do formulário (o do pai lê o registro-pai) |
+| `presentation/shared/entityScreen/useRecordLockState.ts` | as três travas somadas no detalhe — a resposta que o cabeçalho e o escopo `lock` leem (#130) |
+| `functions/src/domain/usecases/PortalActionUseCases.ts` | o `lock` das condições das ações no portal |
 | `functions/src/infrastructure/agent/describeScreen.ts` | o agente vê a trava (e o `enteredBy`) antes de tentar |
 | `functions/src/domain/engine/WorkflowExecutor.ts`, `ScriptStep.ts` | a origem só com o conteúdo da extensão |
 | `presentation/pages/ScreenBuilder/components/ScreenRecordLockPanel/` | a aba do Form Design |

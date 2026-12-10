@@ -10,6 +10,9 @@ import { useRecords } from '../../../stores/useRecords';
 import { useRecordActions } from '../recordActions/useRecordActions';
 import { applyResult, useScreenActions } from './useScreenActions';
 import type { ScreenActions } from './useScreenActions';
+import { useRecordLockState } from './useRecordLockState';
+import type { RecordLockStates } from './useRecordLockState';
+import type { RecordLockScreen } from '../../../domain/schema/recordLock';
 import { setValueByPath } from '../../../domain/services/customFieldValues';
 import type { CustomFieldValue, EntityRecord } from '../../../domain/entities';
 import type { EntityDetailExtraTab, EntityDetailTab } from '../../components/layout/EntityDetailView';
@@ -80,6 +83,13 @@ export interface EntityDetailConfig<TRecord extends { id: string }> {
    * save, e `ensureRecordId` devolve `null`.
    */
   newId?: () => string;
+  /**
+   * O que a tela declara de trava (`lock`, `editWindow`, o pai). Ausente, o registro está sempre livre —
+   * é o caso das telas que não declaram trava nenhuma.
+   */
+  lockScreen?: RecordLockScreen | null;
+  /** Na criação a partir da aba do pai, o vínculo com ele (`{ <campo>: <id> }`): a trava do pai vale já ali. */
+  newRecordParentLink?: Record<string, unknown> | null;
 }
 
 export interface EntityDetail<TRecord extends { id: string }> {
@@ -123,6 +133,8 @@ export interface EntityDetail<TRecord extends { id: string }> {
   childTabs: EntityDetailExtraTab[];
   /** Ações customizadas configuradas para o cabeçalho desta tela. */
   screenActions: ScreenActions;
+  /** As travas do registro — as mesmas que o escopo das ações do cabeçalho lê como `lock`. */
+  lock: RecordLockStates;
 }
 
 export function useEntityDetail<TRecord extends { id: string }>(
@@ -132,7 +144,7 @@ export function useEntityDetail<TRecord extends { id: string }>(
     tabKey, entityKey, configScreenKey, parse, findInStore, getById, recordToValues, resolveTabTitle, resolveTitleFromValues,
     validate, create, update, messages, deepLinkKey, cloneKey, remove, removedMessage,
     removeErrorMessage, notesPort, documentsPort, hasNotes, hasDocuments, newId,
-    afterCreate = 'reopen', returnTabKey,
+    afterCreate = 'reopen', returnTabKey, lockScreen, newRecordParentLink,
   } = config;
 
   const { setTabTitle, closeTab, openTab, activePanelId } = useWorkspace();
@@ -168,6 +180,7 @@ export function useEntityDetail<TRecord extends { id: string }>(
   const sourceRecord = storeRecord ?? fetchedRecord;
   const record = isNew ? null : sourceRecord;
   const recordNotFound = !isNew && !sourceRecord && fetchAttempted;
+  const lock = useRecordLockState(lockScreen, record as Record<string, unknown> | null, isNew, newRecordParentLink);
 
   const [values, setValues] = useState<Values>(() => recordToValues(storeRecord, { clone: isClone }));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -380,9 +393,11 @@ export function useEntityDetail<TRecord extends { id: string }>(
     remove: chrome.requestDelete,
     refresh: refetch,
     close: () => closeTab(tabKey, activePanelId),
+    lock: lock.status,
   });
 
   return {
+    lock,
     isNew,
     isDirty,
     record,

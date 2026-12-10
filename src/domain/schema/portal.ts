@@ -13,6 +13,7 @@
 
 import { evaluateFieldBoolean, extractFieldExpressionPaths, fieldExpressionSyntaxError } from './fieldExpression';
 import { ACTION_RESERVED_VARIABLES, PORTAL_ACTION_SURFACE, actionFieldContext } from './actionScope';
+import type { RecordLockStatus } from './recordLock';
 import { RECORD_CREATED_VIA_FIELD, SYSTEM_MANAGED_KEYS } from './mutationSpec';
 import { isSequenceField } from './recordSequence';
 import { readPortalTemplate, type PortalTemplate } from './ui/portalTemplate';
@@ -292,6 +293,9 @@ export interface PortalScreenLike {
   }>;
   parentEntity?: string | null;
   parentFieldKey?: string | null;
+  /** A trava e a janela de edição como estão gravadas — o `lock` das condições das ações sai delas (#130). */
+  lock?: unknown;
+  editWindow?: unknown;
   /** As ações do cabeçalho do registro no escritório — de onde saem as do portal (`portal.actions`). */
   viewActionIds?: readonly string[] | null;
   portal?: PortalDeclaration | null;
@@ -522,6 +526,11 @@ export interface PortalActionScope {
    */
   actor?: PortalGuestActor;
   timeZone?: string;
+  /**
+   * As travas do registro (#130), como no escritório: a ação que o escritório esconde no registro travado
+   * (`hiddenWhen: 'lock.locked'`) some também para o convidado. Ausente, o registro está livre.
+   */
+  lock?: RecordLockStatus;
 }
 
 /**
@@ -552,6 +561,7 @@ const portalActionCondition = (expression: string | null | undefined, scope: Por
     user: { id: scope.guest.id, name: scope.guest.name, permissions: [] },
     entity: scope.collection,
     ...(scope.timeZone ? { timeZone: scope.timeZone } : {}),
+    ...(scope.lock ? { lock: scope.lock } : {}),
   });
   return evaluateFieldBoolean(expression, context, true);
 };

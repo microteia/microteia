@@ -12,6 +12,8 @@
  * confiança, e a condição do escritório vale para ele —, e precisa do mesmo escopo, sem a navegação.
  */
 
+import { OPEN_RECORD_LOCK_STATUS, type RecordLockStatus } from './recordLock';
+
 /**
  * QUEM ESTÁ OLHANDO, no escopo de uma expressão de UI (`user.id`, `user.name`, `user.permissions`).
  *
@@ -54,7 +56,7 @@ export type ActionRelation = 'none' | 'owned' | 'related';
  * Nomes reservados sobrescrevem campos de mesma chave: um campo chamado `record` não fica acessível na
  * raiz do escopo, mas segue legível por `record.record`.
  */
-export const ACTION_RESERVED_VARIABLES = ['record', 'isNew', 'isDirty', 'permissions', 'surface', 'relation', 'user'] as const;
+export const ACTION_RESERVED_VARIABLES = ['record', 'isNew', 'isDirty', 'permissions', 'surface', 'relation', 'user', 'lock'] as const;
 
 /** O que o escopo de uma expressão de ação lê — ver `ActionExprContext`, que acrescenta a navegação. */
 export interface ActionScopeInput {
@@ -95,6 +97,14 @@ export interface ActionScopeInput {
   /** Quem está olhando. Ausente, vale o usuário vazio — nenhuma expressão sobre ele acerta. */
   user?: ExprViewer;
   /**
+   * O registro pode mudar agora (#130)? A mesma resposta que esconde Excluir e trava o formulário:
+   * `lock.locked`, `lock.canDelete`, `lock.canClone` e `lock.by` (`state`, `parent`, `window`). Existe
+   * para que a ação do escritório siga a trava que a tela declara, em vez de repeti-la numa expressão que
+   * ninguém mantém junto com o `lock.in`. Ausente, o registro está livre — é o que vale onde nenhuma
+   * trava se aplica, como o registro novo fora da aba de um pai.
+   */
+  lock?: RecordLockStatus;
+  /**
    * A COLEÇÃO sobre a qual a ação age. É o que `<entity>` vira em `hasPermission("<entity>.delete")`,
    * e é o que permite a mesma ação servir a qualquer tela em vez de nomear uma.
    */
@@ -113,6 +123,7 @@ export const actionScope = (input: ActionScopeInput): Record<string, unknown> =>
   surface: input.surface ?? 'detail',
   relation: input.relation ?? 'none',
   user: input.user ?? EMPTY_VIEWER,
+  lock: input.lock ?? OPEN_RECORD_LOCK_STATUS,
 });
 
 /** O contexto que o avaliador de expressões de campo recebe. */

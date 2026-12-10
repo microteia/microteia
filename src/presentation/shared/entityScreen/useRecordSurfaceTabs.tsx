@@ -64,6 +64,7 @@ export const useRecordSurfaceTabs = (input: RecordSurfaceTabsInput): EntityDetai
                 parentEntity={collection}
                 parentFieldKey={item.childScreen.parentFieldKey as string}
                 parentId={record.id}
+                parentRecord={recordProps.record}
               />
             ),
           }

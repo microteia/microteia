@@ -17,6 +17,10 @@ import {
   recordLockIssue,
   recordLockMessage,
   recordLockUnlockedBy,
+  OPEN_RECORD_LOCK_STATUS,
+  composeRecordLockStatus,
+  recordLockParentOfScreen,
+  recordLockStatus,
 } from './recordLock';
 import type { ReadRecordLock } from './recordLock';
 
@@ -228,5 +232,52 @@ describe('trava herdada do pai (`fromParent`)', () => {
     expect(recordLockIssue({ fromParent: 'sim' })).toBe('from-parent');
     expect(recordLockIssue({ fromParent: true, fields: [''] })).toBe('fields');
     expect(recordLockIssue({ fromParent: true, message: '' })).toBe('message');
+  });
+});
+
+describe('a resposta composta das travas (#130)', () => {
+  const STATE = { field: 'status', in: ['posted'], delete: true, clone: false };
+  const now = new Date('2026-12-09T12:00:00Z');
+  const old = new Date('2026-12-01T12:00:00Z');
+
+  it('sem trava declarada, o registro está livre', () => {
+    expect(recordLockStatus({ screen: {}, stored: { status: 'posted' }, isNew: false, now })).toEqual(OPEN_RECORD_LOCK_STATUS);
+  });
+
+  it('a trava por estado: travado, sem Excluir nem Clonar, pelo estado', () => {
+    expect(recordLockStatus({ screen: { lock: STATE }, stored: { status: 'posted' }, isNew: false, now }))
+      .toEqual({ locked: true, canDelete: false, canClone: false, by: 'state' });
+    expect(recordLockStatus({ screen: { lock: STATE }, stored: { status: 'draft' }, isNew: false, now })).toEqual(OPEN_RECORD_LOCK_STATUS);
+  });
+
+  it('a do pai trava o filho — e o filho NOVO sob ele —, mas só pelo pai que se conhece', () => {
+    const screen = { lock: { fromParent: true }, parentEntity: 'invoices', parentFieldKey: 'invoiceId' };
+    const parent = { lock: STATE, record: { status: 'posted' } };
+    const locked = { locked: true, canDelete: false, canClone: false, by: 'parent' };
+    expect(recordLockStatus({ screen, stored: { invoiceId: 'i1' }, isNew: false, parent, now })).toEqual(locked);
+    expect(recordLockStatus({ screen, stored: null, isNew: true, parent, now })).toEqual(locked);
+    expect(recordLockStatus({ screen, stored: { invoiceId: 'i1' }, isNew: false, parent: { lock: STATE, record: null }, now }))
+      .toEqual(OPEN_RECORD_LOCK_STATUS);
+    expect(recordLockParentOfScreen(screen)).toEqual({ collection: 'invoices', field: 'invoiceId' });
+    expect(recordLockParentOfScreen({ lock: STATE, parentEntity: 'invoices', parentFieldKey: 'invoiceId' })).toBeNull();
+  });
+
+  it('a janela fechada trava; a cópia continua livre, e o registro novo não tem prazo', () => {
+    const screen = { editWindow: { minutes: 5, delete: true } };
+    expect(recordLockStatus({ screen, stored: { createdAt: old }, isNew: false, now }))
+      .toEqual({ locked: true, canDelete: false, canClone: true, by: 'window' });
+    expect(recordLockStatus({ screen, stored: { createdAt: now }, isNew: false, now })).toEqual(OPEN_RECORD_LOCK_STATUS);
+    expect(recordLockStatus({ screen, stored: null, isNew: true, now })).toEqual(OPEN_RECORD_LOCK_STATUS);
+  });
+
+  it('as travas somam: cada gesto passa só se todas deixam, e `by` é a primeira que trava', () => {
+    expect(composeRecordLockStatus({
+      state: { locked: false, canDelete: true, canClone: false },
+      window: { locked: true, canDelete: false, canClone: true },
+    })).toEqual({ locked: true, canDelete: false, canClone: false, by: 'window' });
+    expect(composeRecordLockStatus({
+      state: { locked: true, canDelete: true, canClone: true },
+      parent: { locked: true, canDelete: false, canClone: false },
+    }).by).toBe('state');
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   parentIdOf,
-  parentRecordLocks,
+  parentLockPart,
   readParentRecordLock,
   recordLockParentOf,
 } from '../../../domain/schema/recordLock';
@@ -66,14 +66,14 @@ export const useParentRecordLock = (
   const parentStored = loaded && loaded.key === key ? loaded.record : null;
 
   return useMemo(() => {
-    if (!lock) return null;
-    const isLocked = lock.malformed || parentRecordLocks(parentDeclaration, parentStored);
+    const part = lock ? parentLockPart(declaration, parentDeclaration, parentStored) : null;
+    if (!lock || !part) return null;
     const fallback = lock.malformed ? t('record-lock.locked') : t('record-lock.parent-locked');
     return {
-      isLocked,
-      canDelete: !isLocked,
-      canClone: !isLocked,
+      isLocked: part.locked,
+      canDelete: part.canDelete,
+      canClone: part.canClone,
       notice: lock.message ? label(lock.message) : fallback,
     };
-  }, [lock, parentDeclaration, parentStored, t, label]);
+  }, [lock, declaration, parentDeclaration, parentStored, t, label]);
 };

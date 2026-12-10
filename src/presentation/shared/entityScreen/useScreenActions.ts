@@ -5,6 +5,7 @@ import { useNotification } from '../../../stores/useNotification';
 import { useAuthorization } from '../../../stores/useAuthorization';
 import { setValueByPath } from '../../../domain/services/customFieldValues';
 import { actionActiveState, isActionDisabled, isActionHidden } from '../../../domain/schema/actionExpression';
+import type { RecordLockStatus } from '../../../domain/schema/recordLock';
 import { useActionParameterPrompt } from './useActionParameterPrompt';
 import type { ActionParameterPromptController } from './useActionParameterPrompt';
 import { useExprViewer } from '../useExprViewer';
@@ -46,6 +47,8 @@ export interface ScreenActionTarget extends ActionCommandTarget {
   recordId: string | null;
   isNew: boolean;
   isDirty: boolean;
+  /** As travas do registro, como as expressões as leem (`lock.locked`…). Ausente, o registro está livre. */
+  lock?: RecordLockStatus;
 }
 
 export interface ScreenActionButton {
@@ -177,7 +180,7 @@ export const dispatchActionOutcome = async (
 
 export const useScreenActions = (target: ScreenActionTarget): ScreenActions => {
   const {
-    screenKey, collection: targetCollection, actionIds, values, record, recordId, isNew, isDirty,
+    screenKey, collection: targetCollection, actionIds, values, record, recordId, isNew, isDirty, lock,
     applyValues, setFieldErrors, save, clone, remove, refresh, close, runRecordCommand,
   } = target;
 
@@ -209,7 +212,8 @@ export const useScreenActions = (target: ScreenActionTarget): ScreenActions => {
     surface: 'detail' as const,
     user: viewer,
     references,
-  }), [values, record, isNew, isDirty, effectivePermissions, targetCollection, screenKey, viewer, references]);
+    lock,
+  }), [values, record, isNew, isDirty, effectivePermissions, targetCollection, screenKey, viewer, references, lock]);
 
   const execute = useCallback(async (
     action: ActionDefinition,

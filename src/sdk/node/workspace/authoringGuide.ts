@@ -29,7 +29,12 @@ import { UPSERT_MATCH_PRIMARY_KEY_SINCE_KERNEL, UPSERT_UPDATE_ONLY_SINCE_KERNEL 
 import { DEFAULT_MAX_FK_DEPTH } from '../../../domain/schema/pathResolver';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../../domain/schema/querySpec';
 import { EDIT_WINDOW_DOCUMENTS_SINCE_KERNEL, EDIT_WINDOW_SINCE_KERNEL } from '../../../domain/schema/editWindow';
-import { RECORD_LOCK_ENTERED_BY_SINCE_KERNEL, RECORD_LOCK_FROM_PARENT_SINCE_KERNEL, RECORD_LOCK_SINCE_KERNEL } from '../../../domain/schema/recordLock';
+import {
+  RECORD_LOCK_ENTERED_BY_SINCE_KERNEL,
+  RECORD_LOCK_FROM_PARENT_SINCE_KERNEL,
+  RECORD_LOCK_SINCE_KERNEL,
+  RECORD_LOCK_STATUS_SINCE_KERNEL,
+} from '../../../domain/schema/recordLock';
 import {
   MEMBER_VISIBILITY_CHAIN_SINCE_KERNEL,
   MEMBER_VISIBILITY_CONTAINER_SINCE_KERNEL,
@@ -3003,6 +3008,23 @@ package with no state lock, and any key of the state lock beside \`fromParent\`.
 \`kernel: "^${RECORD_LOCK_FROM_PARENT_SINCE_KERNEL}"\`: an older kernel reads the declaration as malformed
 and locks every line.
 
+**Your actions read the lock as \`lock\`.** Every action expression (\`hiddenWhen\`, \`disabledWhen\`,
+\`activeWhen\`, \`parameterDefaults\`) has \`lock\` in scope — the same answer that hides Delete and makes
+the form read-only, on the record header, on the card, in a parent's tab and in the portal:
+
+| \`lock.\`… | Means |
+|---|---|
+| \`locked\` | no one changes the record now |
+| \`canDelete\` | the locks let it be deleted (the permission is a separate question) |
+| \`canClone\` | the locks let a copy be made — not under a locked parent, nor with \`clone: false\` |
+| \`by\` | where the lock comes from: \`state\`, \`parent\` or \`window\` (the \`editWindow\` deadline); \`null\` when free |
+
+So an action that only makes sense while the record can still change declares
+\`hiddenWhen: 'lock.locked'\` instead of repeating \`status == "posted"\` — or, on a line,
+\`invoiceId.status == "posted"\` — and keeping it in step with \`lock.in\` by hand. A field called \`lock\`
+stays reachable as \`record.lock\`. Requires \`kernel: "^${RECORD_LOCK_STATUS_SINCE_KERNEL}"\`: an older
+kernel looks for a field called \`lock\`, finds none, and shows the action on a locked record.
+
 ### Record visibility — who reads EACH record
 
 A collection's permission answers per COLLECTION: whoever has \`<collection>.read\` reads every record
@@ -3444,7 +3466,7 @@ no statements, no assignment, no side effects.
 |---|---|
 | \`compute\`, \`validate\`, \`derive\` | the record's fields at the root, plus \`value\` (= \`self\`) — the field's own value. These three run on the client AND on the server, so they must not depend on anything else. All three see the record as it is stored: a declared field the write does not carry is the stored value on an update and \`null\` on a create — and a declared field the stored record never got is \`null\` on read — so \`coalesce(discount, 0)\` and a rule "required when X" hold over the agent, the \`upsert\` step and a script as they do in the form. The \`filter\` of an \`aggregation\` sees each child the same way. A name that is not a declared field is still an error, and the expression is skipped. A \`derive\` also sees the \`compute\` results; the reverse cannot happen, because \`compute\` runs on save and no derived value exists there |
 | \`hiddenWhen\`, \`disabledWhen\`, \`onChange\` of a field | the above, plus \`isNew\`, \`isDirty\` and \`surface\` (\`form\`; \`card\` on the list card, where \`hiddenWhen\` is evaluated only for a field that declares \`visibleIn\`). Client only |
-| an action's expressions | the form's current values at the root, plus \`record\` (as stored, \`{}\` when new), \`isNew\`, \`isDirty\`, \`permissions\`, \`surface\` (\`detail\` / \`list\` / \`parentTab\`), \`relation\` (\`none\` / \`owned\` / \`related\`), \`user\`. A single \`reference\` field is navigable (\`orderId.sellerId\`, \`orderId.customerId.regionId\`) — see below. Client only |
+| an action's expressions | the form's current values at the root, plus \`record\` (as stored, \`{}\` when new), \`isNew\`, \`isDirty\`, \`permissions\`, \`surface\` (\`detail\` / \`list\` / \`parentTab\`), \`relation\` (\`none\` / \`owned\` / \`related\`), \`user\`, \`lock\` (the record's locks — see "Record lock"). A single \`reference\` field is navigable (\`orderId.sellerId\`, \`orderId.customerId.regionId\`) — see below. Client only |
 | \`badge.when\` | each record's fields at the root, plus \`user\` |
 | a report's \`dataset.includeWhen\` | each row's fields at the root, a reference navigated by the name of the record it points at (\`client.city\`), and \`id\`. Every path the expression names exists, and is \`null\` when the record has no value for it — so a field nobody filled in is empty, never an error. Server only, running as the reader: \`hasPermission\` answers for the person who opened the report |
 | a workflow | \`event.*\` (the payload), the outputs of earlier steps, the workflow's variables, and \`actor\` — who triggered the run |

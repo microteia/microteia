@@ -48,6 +48,29 @@ describe('relation — o que o registro é para o pai', () => {
   });
 });
 
+/**
+ * `lock` é a trava do registro AGORA (#130) — a mesma resposta que esconde Excluir e trava o formulário.
+ * A ação do escritório a lê em vez de repetir a condição da trava numa expressão própria.
+ */
+describe('lock — a trava do registro', () => {
+  it('sem trava informada, o registro está livre', () => {
+    expect(isActionHidden('lock.locked', ctx({}))).toBe(false);
+    expect(isActionHidden('lock.canDelete and lock.canClone and lock.by == null', ctx({}))).toBe(true);
+  });
+
+  it('a expressão lê a trava e de onde ela vem', () => {
+    const travado = ctx({}, { lock: { locked: true, canDelete: false, canClone: false, by: 'parent' } });
+    expect(isActionHidden('lock.locked', travado)).toBe(true);
+    expect(isActionDisabled('lock.by == "parent" and !lock.canDelete', travado)).toBe(true);
+  });
+
+  it('a variável reservada vence um campo chamado `lock` — que segue legível por `record.lock`', () => {
+    const comCampo = ctx({ lock: 'manual' });
+    expect(isActionHidden('lock == "manual"', comCampo)).toBe(false);
+    expect(isActionHidden('record.lock == "manual"', comCampo)).toBe(true);
+  });
+});
+
 describe('isActionHidden / isActionDisabled', () => {
   it('sem expressão, a ação aparece e está habilitada', () => {
     expect(isActionHidden(undefined, ctx({}))).toBe(false);

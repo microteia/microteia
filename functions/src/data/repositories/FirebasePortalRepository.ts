@@ -82,6 +82,8 @@ const toScreen = (id: string, data: DocumentData): PortalScreen => ({
   icon: asString(data.icon),
   parentEntity: asString(data.parentEntity) || null,
   parentFieldKey: asString(data.parentFieldKey) || null,
+  ...(data.lock !== undefined && data.lock !== null ? { lock: data.lock } : {}),
+  ...(data.editWindow !== undefined && data.editWindow !== null ? { editWindow: data.editWindow } : {}),
   viewActionIds: asStrings(data.viewActionIds),
   portal: asPortalDeclaration(data.portal),
   ...(Array.isArray(data.listOrder) ? { listOrder: data.listOrder } : {}),

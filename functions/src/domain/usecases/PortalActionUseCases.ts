@@ -11,6 +11,8 @@ import {
   type PortalActionScope,
 } from '../schema/portal';
 import { portalGuestActor } from '../schema/portalRole';
+import { parentIdOf, recordLockParentOfScreen, recordLockStatus } from '../schema/recordLock';
+import type { RecordLockStatus } from '../schema/recordLock';
 import { activeGuest, guestSees } from './PortalAccessUseCases';
 
 /** Um botão do registro aberto no portal, já no idioma do convidado. */
@@ -68,6 +70,8 @@ interface PortalActionTarget {
   record: Record<string, unknown>;
   actions: PortalActionDefinition[];
   scope: PortalActionScope;
+  /** A trava de uma versão do registro — a de depois da ação é outra, e os botões que voltam a seguem. */
+  lockOf: (record: Record<string, unknown>) => RecordLockStatus;
 }
 
 const denied = () => permissionDenied('@core.tenant/portal.action.unavailable');
@@ -95,7 +99,23 @@ const loadTarget = async (repo: IPortalRepository, request: PortalActionRequest)
   if (!record || !isPortalRecordVisible(screen, record, evaluate)) throw denied();
 
   const actions = portalRecordActions(screen, await repo.getActions(tenantId, screen.viewActionIds ?? []));
+
+  // As travas do registro (#130), pela conta do escritório. O pai de uma tela `fromParent` é lido aqui — e
+  // só quando a tela o segue: o pai não muda com a ação do convidado, a trava do próprio registro sim.
+  const lockParent = recordLockParentOfScreen(screen);
+  const parentId = lockParent ? parentIdOf(record, lockParent.field) : null;
+  const parentRecord = lockParent && parentId ? await repo.getRecord(tenantId, lockParent.collection, parentId) : null;
+  const parentLock = lockParent ? screens.find((one) => one.id === lockParent.collection)?.lock : undefined;
+  const lockOf = (current: Record<string, unknown>): RecordLockStatus => recordLockStatus({
+    screen,
+    stored: current,
+    isNew: false,
+    parent: lockParent ? { lock: parentLock, record: parentRecord ?? null } : null,
+    now: new Date(),
+  });
+
   return {
+    lockOf,
     screen,
     recordId: projection.recordId,
     record,
@@ -106,6 +126,7 @@ const loadTarget = async (repo: IPortalRepository, request: PortalActionRequest)
       guest: { id: userId, name: guest.displayName },
       actor: portalGuestActor(guest, projection.subjectKeys),
       ...(timeZone ? { timeZone } : {}),
+      lock: lockOf(record),
     },
   };
 };
@@ -178,7 +199,7 @@ export const makeRunPortalRecordActionUseCase = (
 
     // O fluxo pode ter gravado o registro: os botões são refeitos sobre o que está gravado agora.
     const current = await repo.getRecord(request.tenantId, target.screen.collection, target.recordId);
-    const actions = current ? buttonsOf(target.actions, { ...target.scope, record: current }, request.resolve) : [];
+    const actions = current ? buttonsOf(target.actions, { ...target.scope, record: current, lock: target.lockOf(current) }, request.resolve) : [];
 
     if (!outcome.ok) return { status: { code: 'ERROR', message: '' }, actions };
     const { status } = normalizeActionOutcome(outcome.outputs);

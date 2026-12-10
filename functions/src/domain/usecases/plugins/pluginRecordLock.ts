@@ -9,12 +9,15 @@ import {
   RECORD_LOCK_ENTERED_BY_SINCE_KERNEL,
   RECORD_LOCK_FROM_PARENT_SINCE_KERNEL,
   RECORD_LOCK_SINCE_KERNEL,
+  RECORD_LOCK_STATUS_SINCE_KERNEL,
   isParentLockDeclaration,
   readRecordLock,
   recordLockIssue,
 } from '../../schema/recordLock';
 import type { ParentRecordLockSpec, RecordLockSpec } from '../../schema/recordLock';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
+import { extractFieldExpressionPaths } from '../../schema/fieldExpression';
+import type { ActionModuleTemplate } from '../../entities/MarketplacePlugin';
 import type { LocalizedIssue } from './pluginReferences';
 
 const SHAPE_MESSAGE = {
@@ -100,6 +103,29 @@ const parentLockIssues = (pkg: MarketplacePlugin, screen: ScreenModuleTemplate, 
  * O `kernel` é de GARANTIA, como o de `editWindow`: um kernel anterior descarta a chave ao materializar
  * a tela, e o registro que a extensão promete travar seguiria editável, sem aviso.
  */
+const ACTION_EXPRESSION_KEYS = ['hiddenWhen', 'disabledWhen', 'activeWhen'] as const;
+
+/** A ação lê `lock` em alguma das expressões dela — as três condições ou um `parameterDefaults`. */
+const actionReadsLock = (action: ActionModuleTemplate): boolean => [
+  ...ACTION_EXPRESSION_KEYS.map((key) => action[key]),
+  ...Object.values(action.parameterDefaults ?? {}),
+].some((expression) => typeof expression === 'string'
+  && extractFieldExpressionPaths(expression).some((path) => path.split('.')[0] === 'lock'));
+
+/**
+ * A ação que lê `lock` (#130) exige o kernel que o põe no escopo. Num anterior, `lock` é procurado como
+ * CAMPO, vale `null`, e a ação escondida no registro travado aparece nele — a recusa é de garantia.
+ */
+const lockStatusKernelIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => {
+  const reading = (pkg.actions ?? []).find(actionReadsLock);
+  return reading && !rangeExcludesBelow(pkg.manifest.kernel ?? '', RECORD_LOCK_STATUS_SINCE_KERNEL)
+    ? [{
+      message: '@core.marketplace/issue.record-lock.status-kernel',
+      messageParams: { action: reading.templateId, minimum: RECORD_LOCK_STATUS_SINCE_KERNEL },
+    }]
+    : [];
+};
+
 export const packageRecordLockIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => {
   const declared = (pkg.screens ?? []).filter((screen) => screen.lock !== undefined && screen.lock !== null);
 
@@ -141,5 +167,5 @@ export const packageRecordLockIssues = (pkg: MarketplacePlugin): LocalizedIssue[
     }]
     : [];
 
-  return [...perScreen, ...kernel, ...entryKernel, ...parentKernel];
+  return [...perScreen, ...kernel, ...entryKernel, ...parentKernel, ...lockStatusKernelIssues(pkg)];
 };

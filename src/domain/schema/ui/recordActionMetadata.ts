@@ -19,7 +19,15 @@ import type { UiRecordActionMetadata } from './uiExtensionPoints';
  */
 export const RECORD_ACTION_METADATA: Record<string, UiRecordActionMetadata> = {
   copyLink: { key: 'copyLink', title: '@core.records/action.copy-link', icon: 'link', order: 0 },
-  clone: { key: 'clone', title: '@core.records/action.clone', icon: 'fileCopy', order: 1 },
+  clone: {
+    key: 'clone',
+    title: '@core.records/action.clone',
+    icon: 'fileCopy',
+    order: 1,
+    // Duplicar é CRIAR a partir deste registro: pede `create`, e some onde a trava não deixa a cópia
+    // nascer — sob o pai travado, ou com `clone: false` (#130).
+    requiresRecordPermission: 'create',
+  },
   manageTags: { key: 'manageTags', title: '@core.records/action.manage-tags', icon: 'priceTag3', order: 2, requiresTags: true },
   delete: {
     key: 'delete',

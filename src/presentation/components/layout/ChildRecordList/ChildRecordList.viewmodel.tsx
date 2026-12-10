@@ -8,6 +8,8 @@ export interface ChildRecordListParams {
   parentEntity: string;
   parentFieldKey: string;
   parentId: string;
+  /** O pai como está gravado — a trava de uma tela `fromParent` sai dele (#130). */
+  parentRecord?: Record<string, unknown> | null;
 }
 
 /**
@@ -15,7 +17,7 @@ export interface ChildRecordListParams {
  * (não por registro pai), então a preferência do usuário vale ao abrir qualquer pai.
  */
 export const useChildRecordListViewModel = (params: ChildRecordListParams): RecordListViewModel => {
-  const { screenKey, parentEntity, parentFieldKey, parentId } = params;
+  const { screenKey, parentEntity, parentFieldKey, parentId, parentRecord } = params;
 
   const parent = useMemo(
     () => ({ entityKey: parentEntity, fieldKeys: [parentFieldKey], recordId: parentId }),
@@ -29,5 +31,6 @@ export const useChildRecordListViewModel = (params: ChildRecordListParams): Reco
     // A aba de filhos é a listagem com o vínculo como filtro fixo: cresce com a rolagem e leva ao
     // servidor o filtro que a pessoa escolhe, como a listagem principal.
     paginate: true,
+    parentRecord,
   });
 };

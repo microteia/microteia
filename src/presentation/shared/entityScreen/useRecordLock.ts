@@ -1,10 +1,5 @@
 import { useMemo } from 'react';
-import {
-  isRecordLocked,
-  readRecordLock,
-  recordLockAllowsClone,
-  recordLockAllowsDelete,
-} from '../../../domain/schema/recordLock';
+import { readRecordLock, stateLockPart } from '../../../domain/schema/recordLock';
 import { useLabel, useT } from '../i18n/useT';
 
 export interface RecordLockState {
@@ -34,14 +29,14 @@ export const useRecordLock = (
   const lock = useMemo(() => (isNew ? null : readRecordLock(declaration)), [declaration, isNew]);
 
   return useMemo(() => {
-    if (!lock) return null;
-    const isLocked = isRecordLocked(lock, stored);
+    const part = lock ? stateLockPart(declaration, stored) : null;
+    if (!lock || !part) return null;
     const declared = !lock.malformed ? lock.spec.message : undefined;
     return {
-      isLocked,
-      canDelete: recordLockAllowsDelete(lock, stored),
-      canClone: recordLockAllowsClone(lock, stored),
+      isLocked: part.locked,
+      canDelete: part.canDelete,
+      canClone: part.canClone,
       notice: declared ? label(declared) : t('record-lock.locked'),
     };
-  }, [lock, stored, t, label]);
+  }, [lock, declaration, stored, t, label]);
 };

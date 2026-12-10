@@ -50,8 +50,15 @@ import { useTags } from '../../../stores/useTags';
 
 import { useT, useLabel } from '../i18n/useT';
 import { LocalizedError } from '../../../domain/errors/LocalizedError';
-import { editWindowAllowsDelete, isEditWindowOpen, readEditWindow } from '../../../domain/schema/editWindow';
-import { isRecordLocked, readRecordLock, recordLockAllowsDelete } from '../../../domain/schema/recordLock';
+import { readEditWindow } from '../../../domain/schema/editWindow';
+import {
+  OPEN_RECORD_LOCK_STATUS,
+  composeRecordLockStatus,
+  parentIdOf,
+  recordLockParentOfScreen,
+  recordLockParts,
+} from '../../../domain/schema/recordLock';
+import type { RecordLockParts } from '../../../domain/schema/recordLock';
 import { useEditWindowClock } from './useEditWindow';
 import { useParentRecordImport } from './useParentRecordImport';
 import type { RecordListImport } from './useParentRecordImport';
@@ -115,6 +122,12 @@ export interface RecordListSource {
   ignoreNavigationIntent?: boolean;
   /** A lista pagina, com filtro no servidor. Ver `RecordListFilterInput.paginate`. */
   paginate?: boolean;
+  /**
+   * O registro-pai como está GRAVADO, quando a lista é a aba dele. Fora de `parent` de propósito: ali ele
+   * entraria na chave da consulta, e cada gravação do pai pediria a lista de novo. É dele que sai a trava
+   * de uma tela `fromParent` (#130) sem ler o pai outra vez.
+   */
+  parentRecord?: Record<string, unknown> | null;
 }
 
 export interface RecordListViewModel {
@@ -221,9 +234,14 @@ export interface RecordListViewModel {
  * Com `parent`, a lista é restrita aos filhos daquele registro e o "novo" já nasce vinculado.
  */
 export const useRecordListViewModel = (source: RecordListSource): RecordListViewModel => {
-  const { screenKey, savedFiltersKey, parent, recordTabKeys, defaultFilterTokens, sortRecords, ignoreNavigationIntent, paginate = false } = source;
+  const {
+    screenKey, savedFiltersKey, parent, recordTabKeys, defaultFilterTokens, sortRecords, ignoreNavigationIntent, paginate = false,
+    parentRecord,
+  } = source;
   const { getDefinition, isLoading: definitionsLoading } = useScreenDefinitions();
-  const { recordsByCollection, loadedCollections, updateRecord, deleteRecord } = useRecords();
+  const {
+    recordsByCollection, knownRecordsByCollection, loadedCollections, updateRecord, deleteRecord, ensureRecords,
+  } = useRecords();
   const { openTab } = useWorkspace();
   const { can, effectivePermissions } = useAuthorization();
   const { notify } = useNotification();
@@ -264,7 +282,6 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
   const definition = useMemo(() => screenForDisplay(stored, label), [stored, label]);
   const editWindow = useMemo(() => readEditWindow(stored?.editWindow), [stored]);
   const editWindowNow = useEditWindowClock(editWindow !== null);
-  const recordLock = useMemo(() => readRecordLock(stored?.lock), [stored]);
   const isAvailable = !!definition && definition.origin !== 'builtin' && definition.enabled;
 
   // Onde os registros vivem. Numa tela BOUND é a coleção de outra entidade — daí toda leitura,
@@ -399,6 +416,58 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
     const locked = parent ? all.filter((record) => pointsToParent(record, parent.fieldKeys, parent.recordId)) : all;
     return recordOrder ? [...locked].sort(recordOrder) : locked;
   }, [sourceRecords, parent, recordOrder]);
+
+  // A trava de cada registro (#130), pela MESMA conta do formulário (`recordLockParts`): o cartão tinha a
+  // dele, que não via o pai, e oferecia Excluir na linha da fatura lançada. O pai de uma tela `fromParent`
+  // vem, na aba dele, do registro aberto; fora dela, é lido uma vez por id, como o nome de uma referência.
+  const lockParent = useMemo(() => recordLockParentOfScreen(stored), [stored]);
+  const lockParentCollection = lockParent?.collection ?? null;
+  const tabIsLockParent = !!parent && !!lockParent && parent.entityKey === lockParent.collection;
+  const tabParentRecord = tabIsLockParent ? parentRecord ?? null : null;
+  const lockParentIds = useMemo(() => {
+    if (!lockParent) return [];
+    const ids = new Set<string>();
+    for (const record of records) {
+      const id = parentIdOf(record as unknown as Record<string, unknown>, lockParent.field);
+      if (id) ids.add(id);
+    }
+    if (parent && tabIsLockParent) ids.add(parent.recordId);
+    if (parent && tabParentRecord) ids.delete(parent.recordId);
+    return [...ids].sort();
+  }, [lockParent, records, parent, tabIsLockParent, tabParentRecord]);
+  useEffect(() => {
+    if (lockParentCollection && lockParentIds.length > 0) ensureRecords(lockParentCollection, lockParentIds);
+  }, [ensureRecords, lockParentCollection, lockParentIds]);
+  const lockParentRecords = useMemo(() => {
+    const byId = new Map<string, Record<string, unknown>>();
+    if (!lockParentCollection) return byId;
+    for (const record of knownRecordsByCollection[lockParentCollection] ?? []) {
+      byId.set(record.id, record as unknown as Record<string, unknown>);
+    }
+    if (parent && tabParentRecord) byId.set(parent.recordId, tabParentRecord);
+    return byId;
+  }, [lockParentCollection, knownRecordsByCollection, parent, tabParentRecord]);
+  const parentLockDeclaration = lockParentCollection ? getDefinition(lockParentCollection)?.lock : undefined;
+  // O registro NOVO da aba nasce preso pelo primeiro campo: se é o campo do pai da trava, a trava vale já.
+  const newRecordParentLink = useMemo<Record<string, unknown> | null>(
+    () => (parent && lockParent && tabIsLockParent && parent.fieldKeys[0] === lockParent.field
+      ? { [lockParent.field]: parent.recordId }
+      : null),
+    [parent, lockParent, tabIsLockParent],
+  );
+  /** `null` é o registro novo da aba. */
+  const lockPartsOf = useCallback((record: EntityRecord | null): RecordLockParts => {
+    const asStored = record as unknown as Record<string, unknown> | null;
+    const parentId = lockParent ? parentIdOf(record ? asStored : newRecordParentLink, lockParent.field) : null;
+    return recordLockParts({
+      screen: stored,
+      stored: asStored,
+      isNew: record === null,
+      parent: lockParent ? { lock: parentLockDeclaration, record: parentId ? lockParentRecords.get(parentId) : null } : null,
+      now: editWindowNow,
+    });
+  }, [stored, lockParent, newRecordParentLink, parentLockDeclaration, lockParentRecords, editWindowNow]);
+  const newRecordLock = useMemo(() => composeRecordLockStatus(lockPartsOf(null)), [lockPartsOf]);
 
 
   const tagCollection = useTagCollection(collection, definition?.tagCollection);
@@ -645,7 +714,8 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
     relation: !parent || !definition ? 'none' : parentLockRelation(definition, record, lockFields, parent.recordId),
     user: viewer,
     references,
-  }), [sortedFields, effectivePermissions, collection, parent, definition, lockFields, viewer, references]);
+    lock: composeRecordLockStatus(lockPartsOf(record)),
+  }), [sortedFields, effectivePermissions, collection, parent, definition, lockFields, viewer, references, lockPartsOf]);
 
   const confirmPendingCardAction = useCallback(() => {
     if (!pendingCardAction) return;
@@ -666,32 +736,29 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
     // quem escreveu enxerga a ação sobre o que escreveu. Espelha o `firestore.rules` — a UI não
     // oferece o que o servidor recusaria, nem esconde o que ele aceita.
     const isAuthorOfRecord = !!definition?.authorCanDelete && record.createdBy === viewer.id;
-    // A janela de edição corta por cima da permissão, pelo mesmo marcador: o gesto que pede `update`
-    // ou `delete` some quando o prazo para ele passou — a regra do Firestore o recusaria.
-    const closedByEditWindow = (permission: string | undefined): boolean => {
-      if (!editWindow || (permission !== 'update' && permission !== 'delete')) return false;
-      return permission === 'delete'
-        ? !editWindowAllowsDelete(editWindow, record.createdAt, editWindowNow)
-        : !isEditWindowOpen(editWindow, record.createdAt, editWindowNow);
+    // As travas cortam por cima da permissão, pelo mesmo marcador (#130): o gesto que pede `update` some
+    // no registro travado, o que pede `delete` some quando a trava recusa excluir, e o que pede `create` a
+    // partir DESTE registro — duplicar — some quando a cópia nasceria sob o pai travado ou a trava diz
+    // `clone: false`. É a resposta que a regra do Firestore daria, e a que as expressões leem como `lock`.
+    const lockStatus = exprContext.lock ?? OPEN_RECORD_LOCK_STATUS;
+    const closedByLock = (permission: string | undefined): boolean => {
+      if (permission === 'delete') return !lockStatus.canDelete;
+      if (permission === 'update') return lockStatus.locked;
+      if (permission === 'create') return !lockStatus.canClone;
+      return false;
     };
-    // A trava por estado (#124), pelo mesmo marcador — e sobre o registro como está GRAVADO, que é o
-    // que o cartão mostra. Etiquetar não entra: é classificar, e a trava o deixa passar.
-    const closedByRecordLock = (permission: string | undefined): boolean => {
-      if (!recordLock || (permission !== 'update' && permission !== 'delete')) return false;
-      const asStored = record as unknown as Record<string, unknown>;
-      return permission === 'delete' ? !recordLockAllowsDelete(recordLock, asStored) : isRecordLocked(recordLock, asStored);
-    };
+    // Etiquetar é classificar: a trava por estado e a do pai o deixam passar; a janela fechada, não.
+    const tagsClosedByWindow = lockPartsOf(record).window?.locked ?? false;
     const native = inScreenOrder(recordActions, definition?.listActions ?? [])
       .filter((action) => !action.metadata.requiresRecordPermission
         || can(`${collection}.${action.metadata.requiresRecordPermission}`)
-        || isAuthorOfRecord)
-      .filter((action) => !closedByEditWindow(action.metadata.requiresRecordPermission))
-      .filter((action) => !closedByRecordLock(action.metadata.requiresRecordPermission))
+        || (isAuthorOfRecord && action.metadata.requiresRecordPermission === 'delete'))
+      .filter((action) => !closedByLock(action.metadata.requiresRecordPermission))
       // Etiquetar grava `tagIds` no registro: pede `update` ou `tag` (#37), e a janela fechada o recusa.
       .filter((action) => !action.metadata.requiresTags
         || (!!definition?.hasTags
           && (can(collectionPermissionId(collection, 'update')) || can(tagPermissionId(collection)))
-          && !closedByEditWindow('update')))
+          && !tagsClosedByWindow))
       .filter((action) => !isActionHidden(action.metadata.hiddenWhen, exprContext))
       .map<RecordCardAction>((action) => ({
         key: action.metadata.key,
@@ -723,7 +790,7 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
       }));
 
     return [...native, ...custom];
-  }, [definition, collection, can, cardExprContext, recordActions, buildActionHost, cardActionDefs, viewer, runningActionId, parameterPrompt.loading, askAndRunCardAction, label, editWindow, editWindowNow, recordLock]);
+  }, [definition, collection, can, cardExprContext, recordActions, buildActionHost, cardActionDefs, viewer, runningActionId, parameterPrompt.loading, askAndRunCardAction, label, lockPartsOf]);
 
   const getCardFieldItem = useCallback(
     (record: EntityRecord, fieldKey: string, options?: { badges?: boolean }): CustomFieldCardItem | null => {
@@ -771,7 +838,8 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
     }
   }, [recordToDelete, deleteRecord, collection, notify, t, label]);
 
-  const canCreate = can(collectionPermissionId(collection, 'create'));
+  // O "novo" da aba de um pai travado abriria um formulário somente leitura: a trava do pai vale já ali.
+  const canCreate = can(collectionPermissionId(collection, 'create')) && !newRecordLock.locked;
   const canUpdate = can(collectionPermissionId(collection, 'update'));
   const containerImport = useContainerImportParent(collection);
   const recordImport = useParentRecordImport({
@@ -782,7 +850,8 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
     isAvailable,
     allowImport: definition?.allowImport === true,
     canCreate,
-    canUpdate,
+    // Sob o pai travado, nem criar nem alterar filho passa: a importação na aba dele não é oferecida.
+    canUpdate: canUpdate && !newRecordLock.locked,
   });
 
   return {

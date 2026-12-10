@@ -6,9 +6,18 @@ import { setNavigationIntent } from '../../../infrastructure/navigation/navigati
 import type { EntityRecord, ScreenDefinition } from '../../../domain/entities';
 import { WorkingContainerContext } from '../../../stores/useWorkingContainer';
 
-const state: { definition: ScreenDefinition | null; records: EntityRecord[] } = {
+const state: {
+  definition: ScreenDefinition | null;
+  records: EntityRecord[];
+  /** Outras telas do escritório — a do pai, quando o assunto é a trava dele. */
+  others: ScreenDefinition[];
+  /** Registros já conhecidos de OUTRAS coleções (o pai lido por `ensureRecords`). */
+  known: Record<string, EntityRecord[]>;
+} = {
   definition: null,
   records: [],
+  others: [],
+  known: {},
 };
 
 vi.mock('styled-components', () => ({ useTheme: () => ({ colors: {} }) }));
@@ -16,7 +25,7 @@ vi.mock('../../../stores/useScreenDefinitions', () => ({
   useScreenDefinitions: () => ({
     definitions: state.definition ? [state.definition] : [],
     dynamicScreens: state.definition ? [state.definition] : [],
-    getDefinition: (id: string) => (state.definition?.id === id ? state.definition : undefined),
+    getDefinition: (id: string) => (state.definition?.id === id ? state.definition : state.others.find((one) => one.id === id)),
     isLoading: false,
   }),
 }));
@@ -28,7 +37,7 @@ const searchStub = vi.fn<(collection: string, text: string, limit: number) => Pr
 vi.mock('../../../stores/useRecords', () => ({
   useRecords: () => ({
     recordsByCollection: { deadlines: state.records },
-    knownRecordsByCollection: { deadlines: state.records },
+    knownRecordsByCollection: { ...state.known, deadlines: state.records },
     loadedCollections: loadedStub,
     demand: demandStub,
     watchQuery: watchQueryStub,
@@ -84,7 +93,7 @@ vi.mock('../recordActions/useRecordActions', async () => {
         metadata: { key: 'copyLink', title: 'Copiar link', icon: 'link', order: 0 },
         run: (host: { recordTabKey: string }) => { copiado = host.recordTabKey; },
       },
-      ...(['delete', 'unlink'] as const).map((key) => ({
+      ...(['clone', 'delete', 'unlink'] as const).map((key) => ({
         slot: RECORD_ACTION_METADATA[key].slot ?? key,
         metadata: RECORD_ACTION_METADATA[key],
         run: (host: { parent: unknown; record: unknown }) => { hostDoGesto = host; },
@@ -139,6 +148,9 @@ beforeEach(() => {
   actionStore.actions = [];
   auth.effectivePermissions = [];
   auth.granted = null;
+  state.others = [];
+  state.known = {};
+  ensureRecordsStub.mockClear();
   state.definition = definition();
   state.records = [
     record('a', 'Recurso', 'Pendente', 20),
@@ -874,5 +886,112 @@ describe('useRecordListViewModel — paginação', () => {
     act(() => result.current.setFilterTokens([{ key: 'status', values: ['Pendente'] }]));
     expect(watchQueryStub).toHaveBeenLastCalledWith(expect.objectContaining({ allOf: [{ field: 'status', op: '==', value: 'Pendente' }] }));
     expect(result.current.windowNotice).toBe('core.records/list.filter.window');
+  });
+});
+
+/**
+ * O cartão seguia uma conta própria da trava, que não via o pai: na aba da fatura lançada, a linha
+ * oferecia Excluir e Duplicar, e a aba oferecia o "novo" — três gestos que o servidor recusava (#130).
+ * Agora a conta é a do formulário, e é ela que as expressões leem como `lock`.
+ */
+describe('useRecordListViewModel — a trava no cartão e na aba (#130)', () => {
+  const fatura = (status: string) => ({ id: 'inv1', status } as unknown as EntityRecord);
+  const telaDoPai = (): ScreenDefinition => ({
+    ...definition(),
+    id: 'invoices',
+    dataCollection: null,
+    lock: { field: 'status', in: ['posted'], delete: true, clone: false },
+  }) as ScreenDefinition;
+  const linhas = (extra: Partial<ScreenDefinition> = {}) => {
+    const base = definition();
+    state.definition = {
+      ...base,
+      listActions: ['clone', 'delete'],
+      parentEntity: 'invoices',
+      parentFieldKey: 'invoiceId',
+      parentRelation: 'owned',
+      lock: { fromParent: true },
+      fields: [
+        ...base.fields,
+        { key: 'invoiceId', label: 'Fatura', type: 'reference', refEntity: 'invoices', required: true, order: 2, origin: 'plugin' },
+      ],
+      ...extra,
+    } as ScreenDefinition;
+    state.others = [telaDoPai()];
+    state.records = [{ id: 'l1', type: 'Linha', invoiceId: 'inv1' } as unknown as EntityRecord];
+  };
+  const naAbaDa = (pai: EntityRecord) => listar(source({
+    parent: { entityKey: 'invoices', fieldKeys: ['invoiceId'], recordId: 'inv1' },
+    parentRecord: pai as unknown as Record<string, unknown>,
+  }));
+  const gestos = (result: { current: { getCardActions: (record: EntityRecord) => { key: string }[] } }) =>
+    result.current.getCardActions(state.records[0]).map((action) => action.key);
+
+  it('na aba da fatura lançada, a linha não oferece Excluir nem Duplicar, e a aba não oferece o novo', () => {
+    linhas();
+    const { result } = naAbaDa(fatura('posted'));
+    expect(gestos(result)).not.toContain('delete');
+    expect(gestos(result)).not.toContain('clone');
+    expect(result.current.canCreate).toBe(false);
+  });
+
+  it('na aba da fatura em rascunho, tudo volta', () => {
+    linhas();
+    const { result } = naAbaDa(fatura('draft'));
+    expect(gestos(result)).toEqual(expect.arrayContaining(['clone', 'delete']));
+    expect(result.current.canCreate).toBe(true);
+  });
+
+  it('na aba, vale o pai ABERTO — não a cópia que o store conhecia antes do lançamento', () => {
+    linhas();
+    state.known = { invoices: [fatura('draft')] };
+    expect(gestos(naAbaDa(fatura('posted')).result)).not.toContain('delete');
+  });
+
+  it('fora da aba, o pai é pedido por id — e, conhecido, trava o cartão', () => {
+    linhas();
+    const { result, rerender } = listar(source());
+    expect(ensureRecordsStub).toHaveBeenCalledWith('invoices', ['inv1']);
+    expect(gestos(result)).toContain('delete');
+    state.known = { invoices: [fatura('posted')] };
+    rerender();
+    expect(gestos(result)).not.toContain('delete');
+  });
+
+  it('a ação do escritório lê `lock` — a mesma resposta que esconde os gestos', () => {
+    actionStore.actions = [
+      { id: 'a1', tenantId: 't1', key: 'k1', title: 'só livre', icon: 'apps', workflowId: 'w1', enabled: true, danger: false, order: 0, hiddenWhen: 'lock.locked', disabledWhen: null },
+      { id: 'a2', tenantId: 't1', key: 'k2', title: 'só pelo pai', icon: 'apps', workflowId: 'w1', enabled: true, danger: false, order: 1, hiddenWhen: 'lock.by != "parent"', disabledWhen: null },
+    ];
+    linhas({ cardActionIds: ['a1', 'a2'] });
+    expect(gestos(naAbaDa(fatura('posted')).result)).toEqual(expect.arrayContaining(['a2']));
+    expect(gestos(naAbaDa(fatura('posted')).result)).not.toContain('a1');
+    expect(gestos(naAbaDa(fatura('draft')).result)).toContain('a1');
+    expect(gestos(naAbaDa(fatura('draft')).result)).not.toContain('a2');
+  });
+
+  it('a trava por estado com `clone: false` tira Duplicar do cartão, como do cabeçalho', () => {
+    state.definition = { ...telaDoPai(), id: 'prazos', dataCollection: 'deadlines', listActions: ['clone', 'delete'] } as ScreenDefinition;
+    state.records = [fatura('posted'), fatura('draft')];
+    const { result } = listar(source());
+    expect(result.current.getCardActions(state.records[0]).map((a) => a.key)).toEqual([]);
+    expect(result.current.getCardActions(state.records[1]).map((a) => a.key)).toEqual(['clone', 'delete']);
+  });
+
+  it('Duplicar pede `create`: sem ela, o cartão não o oferece', () => {
+    state.definition = { ...definition(), listActions: ['clone'] } as ScreenDefinition;
+    auth.granted = ['deadlines.read'];
+    const { result } = listar(source());
+    expect(result.current.getCardActions(state.records[0]).map((a) => a.key)).toEqual([]);
+  });
+
+  it('a janela de edição fechada responde `lock.by == "window"`', () => {
+    actionStore.actions = [
+      { id: 'a1', tenantId: 't1', key: 'k1', title: 'prazo vencido', icon: 'apps', workflowId: 'w1', enabled: true, danger: false, order: 0, hiddenWhen: 'lock.by != "window"', disabledWhen: null },
+    ];
+    state.definition = { ...definition(), cardActionIds: ['a1'], editWindow: { minutes: 5 } } as ScreenDefinition;
+    state.records = [{ id: 'velho', type: 'Velho', createdAt: new Date(2020, 0, 1) } as unknown as EntityRecord];
+    const { result } = listar(source());
+    expect(result.current.getCardActions(state.records[0]).map((a) => a.key)).toEqual(['a1']);
   });
 });

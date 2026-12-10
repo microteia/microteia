@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.283.0",
+    "version": "1.284.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -2105,6 +2105,7 @@
             "issue.record-lock.entered-by-kernel": "A tela \"{screen}\" restringe quem põe os registros dela no estado travado (`lock.enteredBy`), que só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest. Um kernel mais antigo o ignora, e qualquer um poria um registro nesse estado.",
             "issue.record-lock.kernel": "A tela \"{screen}\" declara uma trava (`lock`), que só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest. Um kernel mais antigo ignora a trava, e os registros continuariam editáveis em qualquer estado.",
             "issue.record-lock.from-parent-kernel": "A tela \"{screen}\" segue a trava do pai (`lock.fromParent`), que só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest. Um kernel anterior lê a declaração como malformada e trava todos os registros da tela.",
+            "issue.record-lock.status-kernel": "A ação \"{action}\" lê `lock` nas expressões, que só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest. Um kernel anterior procura um campo chamado `lock`, não acha nenhum, e mostra a ação no registro travado.",
             "issue.widget.data-kernel": "A contribuição de widget \"{contribution}\" usa `{feature}`, que liga dados e só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest. Um kernel mais antigo ignora o nó, e uma barra `filters` levaria junto o painel inteiro que está dentro dela.",
             "issue.widget.period-default": "A contribuição de widget \"{contribution}\" começa o filtro de período \"{key}\" em \"{value}\", que não é um dos períodos que ele oferece. O kernel recusa essa resposta em vez de mostrar o painel sem o recorte.",
             "issue.widget.period-option": "A contribuição de widget \"{contribution}\" oferece \"{value}\" no filtro de período \"{key}\", que não é um período. Use um período nomeado ou last-<n>-<unit> / previous-<n>-<unit>, com days, weeks, months, quarters ou years.",

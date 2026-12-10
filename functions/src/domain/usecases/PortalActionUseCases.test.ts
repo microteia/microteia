@@ -137,3 +137,36 @@ describe('ações do escritório no portal — executar', () => {
     expect(outcome.status).toEqual({ code: 'ERROR', message: '' });
   });
 });
+
+/**
+ * O convidado vê as ações pela mesma trava do escritório (#130): a que o escritório esconde no registro
+ * travado (`hiddenWhen: 'lock.locked'`) some do portal também — inclusive quando quem trava é o pai.
+ */
+describe('ações do escritório no portal — a trava do registro (#130)', () => {
+  const withLock = (lock: unknown, extraScreens: PortalScreen[] = [], parent: Partial<PortalScreen> = {}) => async () => {
+    const ctx = await setup();
+    // O fake devolve o MESMO array que recebeu: alterá-lo no lugar é mudar as telas do escritório.
+    const current = await ctx.fake.repo.getScreens(TENANT);
+    const screens = current.map((screen) => (screen.id === 'companies' ? { ...screen, lock, ...parent } : screen));
+    current.splice(0, current.length, ...screens, ...extraScreens);
+    ctx.fake.actions.set('act-contact', definition('act-contact', 'contact', { hiddenWhen: 'lock.locked' }));
+    return ctx;
+  };
+
+  it('o aceite trava a empresa, e a ação escondida no travado some nos botões que voltam', async () => {
+    const { run, list } = await withLock({ field: 'accepted', in: [true] })();
+    expect((await list.execute(OPEN)).map((one) => one.id)).toEqual(['act-accept', 'act-contact']);
+    const outcome = await run.execute({ ...OPEN, actionId: 'act-accept' });
+    expect(outcome.actions.map((one) => one.id)).toEqual([]);
+  });
+
+  it('numa tela que segue o pai, a trava vem do registro-pai', async () => {
+    const groups = { ...CITY_SCREENS[0], id: 'groups', collection: 'groups', portal: null, lock: { field: 'status', in: ['closed'] } } as PortalScreen;
+    const { list, fake } = await withLock({ fromParent: true }, [groups], { parentEntity: 'groups', parentFieldKey: 'groupId' })();
+    fake.records.set('companies/acme', { ...fake.records.get('companies/acme'), groupId: 'g1' });
+    fake.records.set('groups/g1', { status: 'open' });
+    expect((await list.execute(OPEN)).map((one) => one.id)).toEqual(['act-accept', 'act-contact']);
+    fake.records.set('groups/g1', { status: 'closed' });
+    expect((await list.execute(OPEN)).map((one) => one.id)).toEqual(['act-accept']);
+  });
+});

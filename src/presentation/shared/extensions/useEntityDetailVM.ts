@@ -24,9 +24,6 @@ import { useRecordDocumentsPort, useRecordNotesPort } from '../entityScreen/useR
 import type { RecordDetailViewModel } from '../../components/layout/RecordDetailSurface';
 import type { CustomFieldValue, EntityRecord } from '../../../domain/entities';
 import { useTagAdapter } from '../entityScreen/useTagAdapter';
-import { useEditWindow } from '../entityScreen/useEditWindow';
-import { useRecordLock } from '../entityScreen/useRecordLock';
-import { useParentRecordLock } from '../entityScreen/useParentRecordLock';
 import { isBoundScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
 import { screenForDisplay, useEntityFormFields, useResolvedFields } from '../useEntityFormFields';
 
@@ -204,6 +201,8 @@ export const useEntityDetailVM = (
     hasNotes: !!definition?.hasNotes,
     hasDocuments: !!definition?.hasDocuments,
     newId,
+    // O filho que segue o pai (`fromParent`): aqui não há aba do pai, e a criação só é conferida ao gravar.
+    lockScreen: definition,
   });
 
   const fileUpload = useRecordFileUpload(collection, detail.ensureRecordId);
@@ -229,23 +228,18 @@ export const useEntityDetailVM = (
   //
   // A janela de edição soma às permissões, nunca as substitui: depois do prazo, nem quem tem
   // `update` grava — e a regra do Firestore recusaria do mesmo jeito.
-  const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
-  // A trava por estado (#124) soma do mesmo jeito: no estado travado, nenhum cliente grava — a saída é
-  // a automação que a tela declara, pelo servidor. Etiquetar continua: é classificar, não alterar.
-  const stateLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
-  // O filho que segue o pai (`fromParent`): aqui não há aba do pai, e a criação só é conferida ao gravar.
-  const parentLock = useParentRecordLock(definition, detail.isNew ? null : sourceRecord as Record<string, unknown> | null | undefined);
-  const recordLock = stateLock ?? parentLock;
+  // A trava por estado (#124) e a do pai somam do mesmo jeito; a conta é uma só (`detail.lock`), a mesma
+  // que as expressões das ações do cabeçalho leem como `lock` (#130).
+  const { editWindow, recordLock, status: lockStatus } = detail.lock;
   const isWindowClosed = editWindow !== null && !editWindow.isOpen;
-  const isEditLocked = isWindowClosed || (recordLock?.isLocked ?? false);
+  const isEditLocked = lockStatus.locked;
   const canSave = can(`${collection}.${detail.isNew ? 'create' : 'update'}`) && !isEditLocked;
   // Etiquetar é gravar `tagIds` no registro: a janela fechada o recusa como recusa qualquer alteração.
   const canApplyTags = (canUpdateRecords || can(tagPermissionId(collection))) && !isWindowClosed;
 
   const canDelete = (canDeleteRecords
     || (!!definition?.authorCanDelete && !!sourceRecord && sourceRecord.createdBy === user?.id))
-    && (editWindow?.canDelete ?? true)
-    && (recordLock?.canDelete ?? true);
+    && lockStatus.canDelete;
 
   return {
     definition,
@@ -263,7 +257,8 @@ export const useEntityDetailVM = (
     canDelete,
     editWindow,
     recordLock,
-    canClone: recordLock?.canClone ?? true,
+    // Duplicar é criar: pede `create`, como o gesto do cartão.
+    canClone: lockStatus.canClone && can(`${collection}.create`),
     isEditLocked,
     screenKey,
     recordId,

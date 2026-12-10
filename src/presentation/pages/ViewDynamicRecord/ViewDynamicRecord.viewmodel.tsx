@@ -40,9 +40,6 @@ import type {
 import type { TagStoreAdapter } from '../../components/ui/TagManager';
 import type { EntityDetailExtraTab, EntityDetailTab } from '../../components/layout/EntityDetailView';
 import { useTagAdapter } from '../../shared/entityScreen/useTagAdapter';
-import { useEditWindow } from '../../shared/entityScreen/useEditWindow';
-import { useRecordLock } from '../../shared/entityScreen/useRecordLock';
-import { useParentRecordLock } from '../../shared/entityScreen/useParentRecordLock';
 import type { EditWindowState } from '../../shared/entityScreen/useEditWindow';
 import type { RecordLockState } from '../../shared/entityScreen/useRecordLock';
 import { hiddenParentFieldKey, isBoundScreen, isOwnedByParentScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
@@ -85,7 +82,7 @@ export interface ViewDynamicRecordViewModel {
   editWindow: EditWindowState | null;
   /** A trava por estado do registro (#124). `null` = a tela não declara trava, ou o registro é novo. */
   recordLock: RecordLockState | null;
-  /** O cabeçalho oferece Clonar — só some no registro travado de uma tela com `lock.clone: false`. */
+  /** O cabeçalho oferece Clonar: pede `create`, e some onde a trava não deixa a cópia nascer (`clone: false`, pai travado). */
   canClone: boolean;
   /**
    * O registro aberto pertence a outro container que não o de trabalho (#74): o aviso e a troca. As
@@ -159,6 +156,13 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
       ? { entity: info.parentEntity, id: info.parentId, fieldKey: info.parentFieldKey ?? null }
       : null;
   }, [tabKey]);
+  // O filho que segue o pai (`fromParent`) lê o pai GRAVADO; na criação, o pai da aba de onde veio.
+  const newRecordParentLink = useMemo<Record<string, unknown> | null>(() => {
+    const fieldKey = definition?.parentFieldKey;
+    return parentContext && fieldKey && parentContext.entity === definition?.parentEntity
+      ? { [fieldKey]: parentContext.id }
+      : null;
+  }, [definition?.parentFieldKey, definition?.parentEntity, parentContext]);
   const isAvailable = !!definition && definition.origin !== 'builtin';
   const canManageDocumentTypes = can(PERMISSION_DOCUMENT_TYPES_MANAGE);
 
@@ -352,6 +356,8 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     hasDocuments: !!definition?.hasDocuments,
     returnTabKey,
     newId,
+    lockScreen: definition,
+    newRecordParentLink,
   });
 
   const fileUpload = useRecordFileUpload(collection, detail.ensureRecordId);
@@ -399,22 +405,11 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   //
   // A janela de edição soma às permissões, nunca as substitui: depois do prazo, nem quem tem
   // `update` grava — e a regra do Firestore recusaria do mesmo jeito.
-  const editWindow = useEditWindow(definition?.editWindow, sourceRecord?.createdAt, detail.isNew);
-  // A trava por estado (#124) soma do mesmo jeito: no estado travado, nenhum cliente grava — a saída é
-  // a automação que a tela declara, pelo servidor. Etiquetar continua: é classificar, não alterar.
-  const stateLock = useRecordLock(definition?.lock, sourceRecord as Record<string, unknown> | null | undefined, detail.isNew);
-  // O filho que segue o pai (`fromParent`) lê o pai GRAVADO; na criação, o pai da aba de onde veio.
-  const parentLockRecord = useMemo<Record<string, unknown> | null>(() => {
-    if (!detail.isNew) return (sourceRecord as Record<string, unknown> | null | undefined) ?? null;
-    const fieldKey = definition?.parentFieldKey;
-    return parentContext && fieldKey && parentContext.entity === definition?.parentEntity
-      ? { [fieldKey]: parentContext.id }
-      : null;
-  }, [detail.isNew, sourceRecord, definition?.parentFieldKey, definition?.parentEntity, parentContext]);
-  const parentLock = useParentRecordLock(definition, parentLockRecord);
-  const recordLock = stateLock ?? parentLock;
+  // A trava por estado (#124) e a do pai somam do mesmo jeito; a conta é uma só (`detail.lock`), a mesma
+  // que as expressões das ações do cabeçalho leem como `lock` (#130).
+  const { editWindow, recordLock, status: lockStatus } = detail.lock;
   const isWindowClosed = editWindow !== null && !editWindow.isOpen;
-  const isEditLocked = isWindowClosed || (recordLock?.isLocked ?? false);
+  const isEditLocked = lockStatus.locked;
 
   const recordRoot = (sourceRecord as Record<string, unknown> | null | undefined)?.[VISIBILITY_ROOT_FIELD];
   const otherContainer = useMemo(() => {
@@ -435,8 +430,7 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
 
   const canDelete = (canDeleteRecords
     || (!!definition?.authorCanDelete && !!sourceRecord && sourceRecord.createdBy === user?.id))
-    && (editWindow?.canDelete ?? true)
-    && (recordLock?.canDelete ?? true);
+    && lockStatus.canDelete;
 
   return {
     definition,
@@ -455,7 +449,8 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     canDelete,
     editWindow,
     recordLock,
-    canClone: recordLock?.canClone ?? true,
+    // Duplicar é criar: pede `create`, como o gesto do cartão.
+    canClone: lockStatus.canClone && can(`${collection}.create`),
     otherContainer,
     isEditLocked,
     screenKey,

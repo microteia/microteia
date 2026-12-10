@@ -123,10 +123,11 @@ describe('a faixa de abas do detalhe de um registro', () => {
     });
   });
 
-  it('a lista da tela-filha fica presa ao registro aberto', () => {
-    const anexos = tabs().find((tab) => tab.key === 'child:anexos');
+  it('a lista da tela-filha fica presa ao registro aberto — e o recebe, para seguir a trava dele (#130)', () => {
+    const record = { id: 'p1', status: 'fechado' };
+    const anexos = tabs(record).find((tab) => tab.key === 'child:anexos');
     expect((anexos?.content as ReactElement<Record<string, unknown>>).props).toEqual({
-      screenKey: 'anexos', parentEntity: 'processos', parentFieldKey: 'processo', parentId: 'p1',
+      screenKey: 'anexos', parentEntity: 'processos', parentFieldKey: 'processo', parentId: 'p1', parentRecord: record,
     });
   });
 

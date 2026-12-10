@@ -33,7 +33,13 @@
  */
 
 import type { SchemaContext } from './screenEntity';
-import { DELETION_STAMP_FIELDS, EDIT_WINDOW_STAMP_FIELDS } from './editWindow';
+import {
+  DELETION_STAMP_FIELDS,
+  EDIT_WINDOW_STAMP_FIELDS,
+  editWindowAllowsDelete,
+  isEditWindowOpen,
+  readEditWindow,
+} from './editWindow';
 
 /**
  * O kernel a partir do qual `lock` é lido. Um kernel anterior DESCARTA a chave ao materializar a tela,
@@ -53,6 +59,12 @@ export const RECORD_LOCK_ENTERED_BY_SINCE_KERNEL = '2.165.0';
  * como trava MALFORMADA — sem `field` nem `in` — e trava todo registro da tela, para sempre.
  */
 export const RECORD_LOCK_FROM_PARENT_SINCE_KERNEL = '2.166.0';
+
+/**
+ * O kernel a partir do qual as expressões de ação leem `lock` (#130). Um kernel anterior procura um CAMPO
+ * chamado `lock`, acha `null`, e a ação escondida no registro travado aparece nele.
+ */
+export const RECORD_LOCK_STATUS_SINCE_KERNEL = '2.171.0';
 
 /** Os valores que um estado pode ter: o que a regra compara com `in`. */
 export type RecordLockValue = string | number | boolean;
@@ -409,3 +421,121 @@ export const resolveRecordLock = (ctx: SchemaContext, collection: string): Resol
 /** A mensagem da recusa: a que a tela declara, ou a do kernel. */
 export const recordLockMessage = (lock: ReadRecordLock, fallback: string): string =>
   (!lock.malformed && lock.spec.message) || fallback;
+
+/**
+ * De onde vem a trava que o registro tem AGORA: o estado gravado dele, o do registro-pai (`fromParent`) ou
+ * o prazo da `editWindow`. Quando mais de uma trava, vale a primeira nesta ordem.
+ */
+export type RecordLockSource = 'state' | 'parent' | 'window';
+
+/**
+ * O registro pode mudar agora? É a resposta ÚNICA que o formulário, o cabeçalho, o cartão, a aba do pai e
+ * o portal dão (#130) — e o que as expressões de ação leem como `lock`. O cartão tinha conta própria, e
+ * por isso oferecia Excluir na linha da fatura lançada que o formulário já mostrava travada.
+ */
+export interface RecordLockStatus {
+  /** Nenhum cliente altera o registro. */
+  locked: boolean;
+  /** Excluir passa pelas travas (a permissão é outra pergunta). */
+  canDelete: boolean;
+  /** Clonar passa: a cópia não nasce sob um pai travado, nem de um registro cuja trava diz `clone: false`. */
+  canClone: boolean;
+  by: RecordLockSource | null;
+}
+
+export const OPEN_RECORD_LOCK_STATUS: RecordLockStatus = Object.freeze({ locked: false, canDelete: true, canClone: true, by: null });
+
+/** A resposta de UMA trava; `null` quando a tela não a declara. */
+export interface RecordLockPart {
+  locked: boolean;
+  canDelete: boolean;
+  canClone: boolean;
+}
+
+export interface RecordLockParts {
+  state?: RecordLockPart | null;
+  parent?: RecordLockPart | null;
+  window?: RecordLockPart | null;
+}
+
+const LOCK_SOURCES: readonly RecordLockSource[] = ['state', 'parent', 'window'];
+
+/** As travas somam: qualquer uma trava, e cada gesto passa só se TODAS o deixam. */
+export const composeRecordLockStatus = (parts: RecordLockParts): RecordLockStatus => {
+  const declared = LOCK_SOURCES.flatMap((source) => {
+    const part = parts[source];
+    return part ? [{ source, part }] : [];
+  });
+  const by = declared.find(({ part }) => part.locked)?.source ?? null;
+  return {
+    locked: by !== null,
+    canDelete: declared.every(({ part }) => part.canDelete),
+    canClone: declared.every(({ part }) => part.canClone),
+    by,
+  };
+};
+
+/** A trava por estado do registro GRAVADO. */
+export const stateLockPart = (declaration: unknown, stored: Record<string, unknown> | null | undefined): RecordLockPart | null => {
+  const lock = readRecordLock(declaration);
+  if (!lock) return null;
+  return {
+    locked: isRecordLocked(lock, stored),
+    canDelete: recordLockAllowsDelete(lock, stored),
+    canClone: recordLockAllowsClone(lock, stored),
+  };
+};
+
+/**
+ * A trava que vem do pai. `parentStored` ausente é o pai que não existe (o órfão) ou que ainda não foi lido:
+ * não trava — como a regra, que só trava pelo pai que encontra.
+ */
+export const parentLockPart = (
+  declaration: unknown,
+  parentLockDeclaration: unknown,
+  parentStored: Record<string, unknown> | null | undefined,
+): RecordLockPart | null => {
+  const lock = readParentRecordLock(declaration);
+  if (!lock) return null;
+  const locked = lock.malformed || parentRecordLocks(parentLockDeclaration, parentStored);
+  // Clonar a linha cria outra linha sob o MESMO pai — e criar sob o pai travado é recusado.
+  return { locked, canDelete: !locked, canClone: !locked };
+};
+
+/** O prazo da `editWindow`. Fechado, nada muda; a cópia é registro novo, com prazo próprio. */
+export const windowLockPart = (declaration: unknown, createdAt: unknown, now: Date): RecordLockPart | null => {
+  const spec = readEditWindow(declaration);
+  if (!spec) return null;
+  return { locked: !isEditWindowOpen(spec, createdAt, now), canDelete: editWindowAllowsDelete(spec, createdAt, now), canClone: true };
+};
+
+/** O que a tela declara e que decide a trava — `ScreenDefinition` serve, e o `PortalScreen` também. */
+export interface RecordLockScreen {
+  lock?: unknown;
+  editWindow?: unknown;
+  parentEntity?: string | null;
+  parentFieldKey?: string | null;
+}
+
+export interface RecordLockStatusInput {
+  screen: RecordLockScreen | null | undefined;
+  /** O registro GRAVADO. Na criação, o pai é a única trava que conta — e ele vem em `parent`. */
+  stored: Record<string, unknown> | null | undefined;
+  isNew: boolean;
+  /** A trava da tela do pai e o registro-pai gravado — só lidos numa tela `fromParent`. */
+  parent?: { lock: unknown; record: Record<string, unknown> | null | undefined } | null;
+  now: Date;
+}
+
+export const recordLockParts = (input: RecordLockStatusInput): RecordLockParts => ({
+  state: input.isNew ? null : stateLockPart(input.screen?.lock, input.stored),
+  parent: parentLockPart(input.screen?.lock, input.parent?.lock, input.parent?.record),
+  window: input.isNew ? null : windowLockPart(input.screen?.editWindow, input.stored?.createdAt, input.now),
+});
+
+export const recordLockStatus = (input: RecordLockStatusInput): RecordLockStatus =>
+  composeRecordLockStatus(recordLockParts(input));
+
+/** O pai que decide a trava de uma tela `fromParent`: a coleção e o campo do vínculo. `null` nas demais. */
+export const recordLockParentOfScreen = (screen: RecordLockScreen | null | undefined): RecordLockParent | null =>
+  readParentRecordLock(screen?.lock) ? recordLockParentOf(screen?.parentEntity, screen?.parentFieldKey) : null;
