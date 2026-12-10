@@ -17,7 +17,7 @@ const MEMBERS: Record<keyof RecordListViewModel, true> = {
   getFieldText: true, getCardImageUrl: true, getCardActions: true, getCardFieldItem: true,
   getCardAccentColor: true, isCardNodeHidden: true, parameterPrompt: true,
   pendingCardAction: true, confirmPendingCardAction: true, cancelPendingCardAction: true, tagAdapter: true,
-  tagManagerRecord: true, closeTagManager: true, recordToDelete: true, cancelDelete: true,
+  tagManagerRecord: true, closeTagManager: true, recordToDelete: true, deleteTitle: true, cancelDelete: true,
   confirmDelete: true, isDeleting: true, recordImport: true,
 };
 

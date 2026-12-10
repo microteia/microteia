@@ -995,3 +995,32 @@ describe('useRecordListViewModel — a trava no cartão e na aba (#130)', () => 
     expect(result.current.getCardActions(state.records[0]).map((a) => a.key)).toEqual(['a1']);
   });
 });
+
+/**
+ * O modal de exclusão lia `record.title` — um campo que só existe quando a tela o chama assim. Toda tela
+ * cujo campo-título tem outra chave confirmava `excluir ""`, sem a pessoa ver o que apagava (#133).
+ */
+describe('useRecordListViewModel — o nome no modal de exclusão (#133)', () => {
+  const pedirExclusao = (result: ReturnType<typeof listar>['result'], alvo: EntityRecord) => {
+    act(() => result.current.getCardActions(alvo).find((a) => a.key === 'delete')!.onClick());
+    act(() => (hostDoGesto as unknown as { requestDelete: () => void }).requestDelete());
+  };
+
+  it('cita o registro pelo campo-título declarado, como o cartão', () => {
+    state.definition = { ...definition(), listActions: ['delete'] } as ScreenDefinition;
+    const { result } = listar(source());
+    expect(result.current.deleteTitle).toBe('');
+    pedirExclusao(result, state.records[0]);
+    expect(result.current.recordToDelete?.id).toBe('a');
+    expect(result.current.deleteTitle).toBe('Recurso');
+    expect(result.current.deleteTitle).toBe(result.current.getCardTitle(state.records[0]));
+  });
+
+  it('título vazio vira o "Sem título" do catálogo, e não aspas vazias', () => {
+    state.definition = { ...definition(), listActions: ['delete'] } as ScreenDefinition;
+    state.records = [record('z', '', 'Pendente', 1)];
+    const { result } = listar(source());
+    pedirExclusao(result, state.records[0]);
+    expect(result.current.deleteTitle).toMatch(/record\.untitled$/);
+  });
+});

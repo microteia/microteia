@@ -84,6 +84,9 @@ export interface RecordDetailViewModel {
   openTagManager: () => void;
   closeTagManager: () => void;
   recordToDelete: EntityRecord | null;
+  /** O registro a excluir nomeado como o cartão o mostra. Ausente no VM montado à mão por uma extensão
+   *  antiga — aí o modal cita o título do cabeçalho. */
+  deleteTitle?: string;
   requestDelete: () => void;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
@@ -153,7 +156,7 @@ export const RecordDetailSurface: React.FC<RecordDetailSurfaceProps> = ({ vm, re
       <ConfirmModal
         isOpen={vm.recordToDelete !== null}
         title={t('record.delete.title')}
-        message={t('record.delete.message', { title: vm.recordToDelete?.title ?? '' })}
+        message={t('record.delete.message', { title: vm.deleteTitle ?? vm.recordTitle })}
         variant="danger"
         confirmLabel={t('action.delete')}
         loading={vm.isDeleting}

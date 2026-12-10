@@ -90,7 +90,7 @@ export const ViewDynamicRecordView: React.FC<{ tabKey: string }> = ({ tabKey }) 
       <ConfirmModal
         isOpen={vm.recordToDelete !== null}
         title={t('record.delete.title')}
-        message={t('record.delete.message', { title: vm.recordToDelete?.title ?? '' })}
+        message={t('record.delete.message', { title: vm.deleteTitle })}
         variant="danger"
         confirmLabel={t('core.ui/action.delete')}
         loading={vm.isDeleting}

@@ -1283,6 +1283,8 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
     tagManagerRecord: any | null;
     closeTagManager: () => void;
     recordToDelete: any | null;
+    /** The record to delete, named as its card shows it - what the confirmation modal quotes. */
+    deleteTitle: string;
     cancelDelete: () => void;
     confirmDelete: () => Promise<void>;
     isDeleting: boolean;

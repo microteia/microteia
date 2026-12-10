@@ -27,7 +27,7 @@ export const EntityListModals: React.FC<{ vm: RecordListViewModel }> = ({ vm }) 
     <ConfirmModal
       isOpen={vm.recordToDelete !== null}
       title={t('record.delete.title')}
-      message={t('record.delete.message', { title: vm.recordToDelete?.title ?? '' })}
+      message={t('record.delete.message', { title: vm.deleteTitle })}
       variant="danger"
       confirmLabel={t('action.delete')}
       loading={vm.isDeleting}

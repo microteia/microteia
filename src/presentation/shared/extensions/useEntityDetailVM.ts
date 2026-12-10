@@ -211,6 +211,10 @@ export const useEntityDetailVM = (
 
   // Cabeçalho: título e subtítulo do REGISTRO, como nas telas fixas.
   const recordTitle = sourceRecord ? identity.titleOf(sourceRecord) : '';
+  // Pela regra do cartão, e não `record.title`, que é só um campo que se chama assim (#133).
+  const deleteTitle = detail.record
+    ? label(identity.titleOf(detail.record) || resolveRecordTitle(detail.record, titleFieldKey))
+    : '';
   const recordSubtitle = sourceRecord ? identity.subtitleOf(sourceRecord) : '';
   const recordImageUrl = resolveRecordImageUrl(sourceRecord, sortedFields, definition?.imageFieldKey);
 
@@ -288,6 +292,7 @@ export const useEntityDetailVM = (
     openTagManager: detail.openTagManager,
     closeTagManager: detail.closeTagManager,
     recordToDelete: detail.isDeleteOpen ? detail.record : null,
+    deleteTitle,
     requestDelete: detail.requestDelete,
     cancelDelete: detail.cancelDelete,
     confirmDelete: detail.confirmDelete,

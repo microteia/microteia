@@ -217,6 +217,8 @@ export interface RecordListViewModel {
   tagManagerRecord: EntityRecord | null;
   closeTagManager: () => void;
   recordToDelete: EntityRecord | null;
+  /** O registro a excluir nomeado como o cartão o mostra — é o que o modal de confirmação cita. */
+  deleteTitle: string;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
   isDeleting: boolean;
@@ -823,6 +825,12 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
 
   const closeTagManager = useCallback(() => setTagManagerRecord(null), []);
   const cancelDelete = useCallback(() => setRecordToDelete(null), []);
+  // `recordToDelete.title` é só um campo que se chama assim: vinha vazio em toda tela cujo campo-título
+  // tem outra chave, e a pessoa confirmava sem ver o que excluía (#133).
+  const deleteTitle = useMemo(
+    () => (recordToDelete ? getCardTitle(recordToDelete) : ''),
+    [recordToDelete, getCardTitle],
+  );
 
   const confirmDelete = useCallback(async () => {
     if (!recordToDelete) return;
@@ -894,6 +902,7 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
     tagManagerRecord,
     closeTagManager,
     recordToDelete,
+    deleteTitle,
     cancelDelete,
     confirmDelete,
     isDeleting,

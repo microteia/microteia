@@ -106,6 +106,8 @@ export interface ViewDynamicRecordViewModel {
   copyLinkDone: boolean;
   handleCopyDeepLink: () => void;
   recordToDelete: EntityRecord | null;
+  /** O registro a excluir nomeado como o cartão o mostra — é o que o modal de confirmação cita. */
+  deleteTitle: string;
   requestDelete: () => void;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
@@ -388,6 +390,10 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
 
   // Cabeçalho: título e subtítulo do REGISTRO, como nas telas fixas.
   const recordTitle = sourceRecord ? identity.titleOf(sourceRecord) : '';
+  // Pela regra do cartão, e não `record.title`, que é só um campo que se chama assim (#133).
+  const deleteTitle = detail.record
+    ? label(identity.titleOf(detail.record) || resolveRecordTitle(detail.record, titleFieldKey))
+    : '';
   const recordSubtitle = sourceRecord ? identity.subtitleOf(sourceRecord) : '';
   const recordImageUrl = resolveRecordImageUrl(sourceRecord, sortedFields, definition?.imageFieldKey);
 
@@ -468,6 +474,7 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     copyLinkDone: detail.copyLinkDone,
     handleCopyDeepLink: detail.handleCopyDeepLink,
     recordToDelete: detail.isDeleteOpen ? detail.record : null,
+    deleteTitle,
     requestDelete: detail.requestDelete,
     cancelDelete: detail.cancelDelete,
     confirmDelete: detail.confirmDelete,
