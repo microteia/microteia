@@ -17,6 +17,7 @@ import type { AgentParameter, AgentTriggerDescription } from '../../domain/schem
 import type { AgentWorkflowTrigger } from '../../domain/schema/agent/agentOps';
 import { WORKFLOW_CALLED_EVENT } from '../../domain/schema/eventCatalog';
 import type { WorkflowClockLastRun } from '../../domain/schema/workflowClock';
+import { WORKFLOW_CLOCK_MAX_ATTEMPTS } from '../../domain/schema/workflowClock';
 import { stepRegistry } from '../../domain/engine/StepRegistry';
 import { getDI } from '../di/container';
 import { getDb } from '../firebase/initFirebase';
@@ -42,6 +43,7 @@ const describeLastRun = (lastRun: WorkflowClockLastRun): Record<string, unknown>
   ...(lastRun.skipReason ? { skipReason: lastRun.skipReason } : {}),
   ...(lastRun.eventId ? { eventId: lastRun.eventId } : {}),
   ...(lastRun.records === null ? {} : { records: lastRun.records }),
+  ...(lastRun.outcome === 'failed' ? { attempts: lastRun.attempts ?? null, failure: lastRun.failure ?? null } : {}),
 });
 
 /**
@@ -52,10 +54,22 @@ const describeLastRun = (lastRun: WorkflowClockLastRun): Record<string, unknown>
 const describeClock = async (tenantId: string, definitionId: string): Promise<Record<string, unknown>> => {
   const entry = await getDI().getWorkflowClockDeps().repository.find(tenantId, definitionId);
   if (!entry) return { scheduled: false };
+  // Em nova tentativa (#131), `nextRunAt` é a hora da próxima TENTATIVA; a ocorrência vai em `retry`.
+  const attempt = entry.kind !== 'resume' ? entry.attempt : null;
   return {
     scheduled: true,
     nextRunAt: entry.nextRunAt.toISOString(),
     timeZone: entry.timeZone,
+    ...(attempt
+      ? {
+        retry: {
+          scheduledFor: attempt.scheduledFor.toISOString(),
+          attempts: attempt.count,
+          maxAttempts: WORKFLOW_CLOCK_MAX_ATTEMPTS,
+          lastFailure: attempt.lastFailure,
+        },
+      }
+      : {}),
     ...(entry.lastRun ? { lastRun: describeLastRun(entry.lastRun) } : {}),
   };
 };

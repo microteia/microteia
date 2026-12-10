@@ -3,7 +3,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getDI } from '../di/container';
 import { isClockedDefinition, runWorkflowClockRound, syncWorkflowClockEntry } from '../../domain/services/workflowClock';
 import type { ClockedDefinition } from '../../domain/services/workflowClock';
-import { WORKFLOW_CLOCK_TICK_MINUTES } from '../../domain/schema/workflowClock';
+import { WORKFLOW_CLOCK_TICK_MINUTES, WORKFLOW_CLOCK_TIMEOUT_SECONDS } from '../../domain/schema/workflowClock';
 import {
   ABANDONED_RUN_MESSAGE,
   abandonedRunStartedBefore,
@@ -135,7 +135,7 @@ export const versionScript = onDocumentWritten(
  * Onde a extensão não está instalada não há definição, e onde está desativada o motor recusa o evento.
  */
 export const runWorkflowClock = onSchedule(
-  { schedule: `every ${WORKFLOW_CLOCK_TICK_MINUTES} minutes`, region: REGION, timeoutSeconds: 240, memory: WORKFLOW_RUNNER_MEMORY },
+  { schedule: `every ${WORKFLOW_CLOCK_TICK_MINUTES} minutes`, region: REGION, timeoutSeconds: WORKFLOW_CLOCK_TIMEOUT_SECONDS, memory: WORKFLOW_RUNNER_MEMORY },
   async () => {
     // A fila do passo HTTP assíncrono pega carona neste relógio em vez de ter um agendador próprio: é
     // uma consulta e algumas gravações, e o escritório que não usa a fila paga só a consulta vazia.

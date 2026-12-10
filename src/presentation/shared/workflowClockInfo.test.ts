@@ -104,4 +104,101 @@ describe('buildWorkflowClockInfo — o relógio do servidor na tela da automaç�
     const info = buildWorkflowClockInfo(input({ triggerPending: true }));
     expect(info?.lines.at(-1)?.message).toBe('@core.automation/workflow.clock.pending');
   });
+
+  describe('a ocorrência que falha (#131)', () => {
+    const attempt = (count: number, lastFailure: string | null) => ({
+      scheduledFor: at('2026-10-14T20:53:00Z'),
+      count,
+      lastFailure,
+    });
+    const retrying = (count: number, lastFailure: string | null, updatedAt = at('2026-10-14T20:40:00Z')) => input({
+      status: {
+        nextRunAt: at('2026-10-14T21:10:00Z'),
+        timeZone: 'America/Sao_Paulo',
+        updatedAt,
+        lastRun: null,
+        attempt: attempt(count, lastFailure),
+      },
+      expected: { at: at('2026-10-15T20:53:00Z'), timeZone: 'America/Sao_Paulo' },
+    });
+
+    it('em nova tentativa, o aviso diz a ocorrência, as tentativas, a próxima e a falha — e não acusa divergência', () => {
+      const info = buildWorkflowClockInfo(retrying(2, 'boom'));
+      expect(info?.warning).toEqual({
+        message: '@core.automation/workflow.clock.retrying',
+        messageParams: {
+          scheduled: '2026-10-14T20:53:00.000Z',
+          when: '2026-10-14T21:10:00.000Z',
+          attempts: '2',
+          max: '5',
+          failure: 'boom',
+        },
+      });
+      expect(info?.lines.map((line) => line.message)).toEqual(['@core.automation/workflow.clock.never']);
+    });
+
+    it('a falha não capturada (a instância morreu) é dita como tal; a última tentativa avisa que o relógio vai desistir', () => {
+      expect(buildWorkflowClockInfo(retrying(1, null))?.warning?.messageParams?.failure)
+        .toBe('@core.automation/workflow.clock.failure.unknown');
+      expect(buildWorkflowClockInfo(retrying(5, 'boom'))?.warning?.message).toBe('@core.automation/workflow.clock.retrying.last');
+    });
+
+    it('a tentativa recém-reservada e sem falha está rodando: todo disparo passa por ela, e não é alarme', () => {
+      const info = buildWorkflowClockInfo(retrying(1, null, at('2026-10-14T20:58:30Z')));
+      expect(info?.warning).toBeNull();
+      expect(info?.lines[0]).toEqual({
+        message: '@core.automation/workflow.clock.running',
+        messageParams: { scheduled: '2026-10-14T20:53:00.000Z' },
+      });
+    });
+
+    it('a ocorrência desistida é o aviso até a seguinte disparar, com tentativas e falha; na data, diz que a janela não disparou', () => {
+      const failedRun = {
+        scheduledFor: at('2026-10-14T11:00:00Z'),
+        ranAt: at('2026-10-14T16:25:00Z'),
+        outcome: 'failed' as const,
+        skipReason: null,
+        eventId: null,
+        records: null,
+        attempts: 5,
+        failure: null,
+      };
+      const info = buildWorkflowClockInfo(input({ status: { ...input().status!, lastRun: failedRun } }));
+      expect(info?.warning).toEqual({
+        message: '@core.automation/workflow.clock.failed',
+        messageParams: {
+          scheduled: '2026-10-14T11:00:00.000Z',
+          ran: '2026-10-14T16:25:00.000Z',
+          attempts: '5',
+          failure: '@core.automation/workflow.clock.failure.unknown',
+        },
+      });
+      expect(info?.lines.map((line) => line.message)).toEqual(['@core.automation/workflow.clock.next']);
+      expect(info?.lastRunEventId).toBeNull();
+
+      const date = buildWorkflowClockInfo(input({ kind: 'dateReached', status: { ...input().status!, lastRun: { ...failedRun, records: 0 } } }));
+      expect(date?.warning?.message).toBe('@core.automation/workflow.clock.failed.date');
+    });
+
+    it('a divergência continua tendo a vez sobre a desistência, que então vira linha', () => {
+      const info = buildWorkflowClockInfo(input({
+        status: {
+          ...input().status!,
+          lastRun: {
+            scheduledFor: at('2026-10-14T11:00:00Z'),
+            ranAt: at('2026-10-14T16:25:00Z'),
+            outcome: 'failed',
+            skipReason: null,
+            eventId: null,
+            records: null,
+            attempts: 3,
+            failure: 'boom',
+          },
+        },
+        expected: { at: at('2026-10-15T17:53:00Z'), timeZone: 'UTC' },
+      }));
+      expect(info?.warning?.message).toBe('@core.automation/workflow.clock.diverges');
+      expect(info?.lines[1].message).toBe('@core.automation/workflow.clock.failed');
+    });
+  });
 });

@@ -10433,6 +10433,14 @@ continuava mostrando o último sucesso.
   falhas no horário (o cron de 15 min que falha sempre gravaria 96 por dia) e uma por janela na data,
   com os dias que ficaram sem aviso.
 - **A retomada fica fora:** `claim` apaga a continuação antes do trabalho, e ela já roda uma vez só.
+- **A tela diz o que está acontecendo** (`workflowClockInfo`). A nova tentativa é o AVISO do bloco "Relógio
+  do servidor" — a ocorrência, as tentativas de `WORKFLOW_CLOCK_MAX_ATTEMPTS`, a próxima e a última falha
+  —, e com ela a divergência não é acusada (o `nextRunAt` adiado não é divergência). A ocorrência
+  desistida é o aviso até a seguinte disparar; a divergência, quando há, tem a vez, e a desistência vira
+  linha. A falha não capturada aparece como "o servidor parou antes de informar o erro". Todo disparo
+  passa por uma reserva: a tentativa 1, sem falha e reservada há menos de `WORKFLOW_CLOCK_TIMEOUT_SECONDS`,
+  aparece como "rodando", e não como alarme. O `describe_workflow` do MCP traz o mesmo, em `clock.retry` e
+  em `lastRun.attempts`/`lastRun.failure`.
 
 **Atraso e troca de fuso.** A próxima ocorrência é contada a partir do maior entre o previsto e o agora —
 um relógio parado por três dias dispara UMA vez, e não três. Ela é calculada com o fuso de AGORA, e é por

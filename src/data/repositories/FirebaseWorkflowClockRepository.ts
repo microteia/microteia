@@ -2,7 +2,7 @@ import { doc, onSnapshot, Timestamp } from 'firebase/firestore';
 import { db } from '../../infrastructure/firebase/config';
 import type { IWorkflowClockRepository } from '../../domain/repositories/IWorkflowClockRepository';
 import { WORKFLOW_CLOCK_COLLECTION } from '../../domain/schema/workflowClock';
-import type { WorkflowClockLastRun, WorkflowClockStatus } from '../../domain/schema/workflowClock';
+import type { WorkflowClockAttempt, WorkflowClockLastRun, WorkflowClockStatus } from '../../domain/schema/workflowClock';
 
 const toDate = (value: unknown): Date | null => (value instanceof Timestamp ? value.toDate() : null);
 
@@ -11,7 +11,7 @@ const mapLastRun = (value: unknown): WorkflowClockLastRun | null => {
   const run = value as Record<string, unknown>;
   const scheduledFor = toDate(run.scheduledFor);
   const ranAt = toDate(run.ranAt);
-  if (!scheduledFor || !ranAt || (run.outcome !== 'fired' && run.outcome !== 'skipped')) return null;
+  if (!scheduledFor || !ranAt || (run.outcome !== 'fired' && run.outcome !== 'skipped' && run.outcome !== 'failed')) return null;
   return {
     scheduledFor,
     ranAt,
@@ -19,7 +19,17 @@ const mapLastRun = (value: unknown): WorkflowClockLastRun | null => {
     skipReason: run.skipReason === 'owners-deactivated' || run.skipReason === 'date-field-missing' ? run.skipReason : null,
     eventId: typeof run.eventId === 'string' ? run.eventId : null,
     records: typeof run.records === 'number' ? run.records : null,
+    ...(typeof run.attempts === 'number' ? { attempts: run.attempts } : {}),
+    ...(run.outcome === 'failed' ? { failure: typeof run.failure === 'string' ? run.failure : null } : {}),
   };
+};
+
+const mapAttempt = (value: unknown): WorkflowClockAttempt | null => {
+  if (!value || typeof value !== 'object') return null;
+  const attempt = value as Record<string, unknown>;
+  const scheduledFor = toDate(attempt.scheduledFor);
+  if (!scheduledFor || typeof attempt.count !== 'number') return null;
+  return { scheduledFor, count: attempt.count, lastFailure: typeof attempt.lastFailure === 'string' ? attempt.lastFailure : null };
 };
 
 const mapStatus = (data: Record<string, unknown>): WorkflowClockStatus | null => {
@@ -30,6 +40,7 @@ const mapStatus = (data: Record<string, unknown>): WorkflowClockStatus | null =>
     timeZone: typeof data.timeZone === 'string' ? data.timeZone : 'UTC',
     updatedAt: toDate(data.updatedAt),
     lastRun: mapLastRun(data.lastRun),
+    attempt: mapAttempt(data.attempt),
   };
 };
 

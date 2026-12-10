@@ -35,6 +35,12 @@ export const WORKFLOW_CLOCK_COLLECTION = 'workflow_clock';
 export const WORKFLOW_CLOCK_TICK_MINUTES = 5;
 
 /**
+ * O `timeoutSeconds` da execução do relógio. A tela usa o mesmo número: uma tentativa reservada há menos
+ * que isso pode estar rodando agora, e não é acusada como falha.
+ */
+export const WORKFLOW_CLOCK_TIMEOUT_SECONDS = 240;
+
+/**
  * Quantas tentativas uma ocorrência tem antes de o relógio desistir dela (#131). Sem teto, a entrada que
  * sempre falha — ou que derruba a instância — era refeita a cada volta, para sempre: em produção foram
  * 7 dias de avisos parados e 130–190 mil leituras por dia sem ninguém usando o sistema.
