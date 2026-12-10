@@ -16,6 +16,7 @@ import {
   declaredParametersIn,
   exportedFunctionNames,
   parseKernelVersion,
+  parseOperationalHeartbeats,
   parseOperationalSignals,
   parsePreLoginPoints,
 } from '../kernel/manifest.js';
@@ -211,12 +212,17 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
   const preLoginPoints = parsePreLoginPoints(
     await readFile(join(root, 'src/domain/schema/plugin/preLoginPoints.ts'), 'utf8'),
   );
-  const signals = parseOperationalSignals(
-    await readFile(join(root, 'functions/src/domain/services/operationalSignals.ts'), 'utf8'),
-  );
+  const signalsSource = await readFile(join(root, 'functions/src/domain/services/operationalSignals.ts'), 'utf8');
+  const signals = parseOperationalSignals(signalsSource);
+  const heartbeats = parseOperationalHeartbeats(signalsSource);
   const functionNames = exportedFunctionNames(
     await readFile(join(root, 'functions/src/index.ts'), 'utf8'),
   );
+  // Um batimento de function que o pacote não leva seria um alerta disparando para sempre.
+  const unknownHeartbeats = heartbeats.filter((heartbeat) => !functionNames.includes(heartbeat.function));
+  if (unknownHeartbeats.length > 0) {
+    throw new Error(`OPERATIONAL_HEARTBEATS names functions the package does not export: ${unknownHeartbeats.map((heartbeat) => heartbeat.function).join(', ')}`);
+  }
   const scan = await scanBackendSources(join(root, 'functions/src'));
   const backendParameters = scan.parameters;
   // Uma callable que não está exportada no `index.ts` não é deployada, e verificá-la acusaria uma
@@ -384,6 +390,7 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
     callables,
     preLoginPoints,
     signals,
+    heartbeats,
     backendParameters,
     manualPrerequisites: MANUAL_PREREQUISITES,
     sdk,

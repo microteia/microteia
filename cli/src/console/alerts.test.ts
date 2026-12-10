@@ -154,7 +154,8 @@ const run = (
   state: string | null,
   signals: string[] | undefined = ['workflow.clock.given-up'],
   budget: string | null = null,
-) => applyAlerts({ projectId: 'acme', email, budget, state, signals });
+  heartbeats: Array<{ function: string; withinMinutes: number }> = [],
+) => applyAlerts({ projectId: 'acme', email, budget, state, signals, heartbeats });
 
 describe('alerts.email', () => {
   it('lê endereços separados por vírgula, sem repetir e sem caixa', () => {
@@ -183,7 +184,7 @@ describe('conciliação dos alertas com o projeto (#137)', () => {
     for (const item of created) {
       expect(item.userLabels[MANAGED_LABEL]).toBe('true');
       expect(item.notificationChannels).toEqual([...monitoring.channels.keys()].sort());
-      expect(item.alertStrategy.notificationRateLimit.period).toBe('300s');
+      expect(item.alertStrategy.notificationRateLimit?.period).toBe('300s');
     }
   });
 
@@ -370,5 +371,41 @@ describe('alerts.budget (#137, fase 3)', () => {
     const ours = { ...desiredBudget('acme', '123', { units: '50', nanos: 0 }, ['c']), name: 'b1' };
     expect(planBudget([ours], 'acme', '123', null).remove).toEqual([ours]);
     expect(planBudget([ours], 'acme', '999', null).remove).toEqual([]);
+  });
+});
+
+describe('batimento — o silêncio como sinal (#137, fase 4)', () => {
+  const CLOCK = [{ function: 'runWorkflowClock', withinMinutes: 30 }];
+
+  it('cria o limiar sobre as respostas 2xx do serviço: menos de uma na janela, e o silêncio total conta', async () => {
+    await run('ops@acme.example', null, undefined, null, CLOCK);
+    const heartbeat = [...monitoring.policies.values()].find((item) => item.userLabels[ALERT_LABEL] === 'heartbeat');
+    const threshold = heartbeat?.conditions[0].conditionThreshold;
+    expect(threshold?.filter).toContain('resource.labels.service_name="runworkflowclock"');
+    expect(threshold?.filter).toContain('metric.labels.response_code_class="2xx"');
+    expect(threshold).toMatchObject({ comparison: 'COMPARISON_LT', thresholdValue: 1, duration: '60s' });
+    expect(threshold?.aggregations[0].alignmentPeriod).toBe('1800s');
+    // Os zeros que o Cloud Run escreve depois da última requisição não podem segurar o alerta.
+    expect(threshold?.evaluationMissingData).toBe('EVALUATION_MISSING_DATA_ACTIVE');
+    expect(heartbeat?.alertStrategy.notificationRateLimit).toBeUndefined();
+    expect(heartbeat?.documentation.content).toContain('`runWorkflowClock`');
+  });
+
+  it('rodar de novo não muda nada', async () => {
+    await run('ops@acme.example', null, undefined, null, CLOCK);
+    monitoring.writes.length = 0;
+    await run('ops@acme.example', 'monitoring', undefined, null, CLOCK);
+    expect(monitoring.writes).toEqual([]);
+  });
+
+  it('a janela trocada num upgrade atualiza no lugar; um pacote sem batimentos a remove', async () => {
+    await run('ops@acme.example', null, undefined, null, CLOCK);
+    monitoring.writes.length = 0;
+    await run('ops@acme.example', 'monitoring', undefined, null, [{ function: 'runWorkflowClock', withinMinutes: 45 }]);
+    expect(monitoring.writes).toHaveLength(1);
+    expect(monitoring.writes[0]).toMatch(/^PATCH /);
+
+    await run('ops@acme.example', 'monitoring', undefined, null, []);
+    expect([...monitoring.policies.values()].map((item) => item.userLabels[ALERT_LABEL]).sort()).toEqual(['memory', 'signals']);
   });
 });

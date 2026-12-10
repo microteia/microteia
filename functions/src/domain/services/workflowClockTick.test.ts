@@ -76,6 +76,13 @@ describe('runClockTick — a ordem de uma execução do relógio (#131)', () => 
     expect(order).toEqual(['http-dispatch', 'approval-reminders']);
     expect(result.sweeps).toEqual(['http-dispatch', 'approval-reminders']);
     expect(errors).toHaveLength(1);
+    // A volta que falha inteira sai como sinal operacional, uma linha JSON só (#137).
+    expect(JSON.parse(errors[0])).toMatchObject({
+      microteiaSignal: 'workflow.clock.round-failed',
+      severity: 'ERROR',
+      rounds: 0,
+      failure: 'collection group query unavailable',
+    });
   });
 
   it('a varredura que lança não impede a seguinte', async () => {

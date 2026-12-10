@@ -1,4 +1,5 @@
 import type { WorkflowClockRoundResult, WorkflowClockRoundOptions } from './workflowClock';
+import { operationalSignalLine } from './operationalSignals';
 
 /**
  * Quantas voltas uma execução do relógio dá antes de devolver o turno. Uma volta cheia (o lote inteiro
@@ -71,7 +72,14 @@ export const runClockTick = async (deps: ClockTickDeps): Promise<ClockTickResult
       if (!round.saturated) break;
     }
   } catch (error) {
-    deps.logger.error('[workflow-clock] Falha na volta do relógio:', error);
+    // Sinal operacional (#137): o tique segue e responde 2xx, então nem a desistência (que é por entrada)
+    // nem a ausência de sucesso enxergam uma volta que falha INTEIRA — a consulta das vencidas quebrada
+    // pararia toda automação de horário em silêncio. Uma linha só, com a pilha dentro, para o JSON valer.
+    deps.logger.error(operationalSignalLine('workflow.clock.round-failed', '[workflow-clock] Falha na volta do relógio', {
+      rounds: result.rounds,
+      failure: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? (error.stack ?? null) : null,
+    }));
   }
 
   const deadline = startedAt + TICK_DEADLINE_MS;

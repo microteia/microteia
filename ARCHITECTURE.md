@@ -3681,6 +3681,7 @@ posterior; abrir os internos agora amarraria o kernel a ela antes de sabermos qu
 | `requires` | região das functions e versão do Node |
 | `manualPrerequisites` | o que só existe no painel do Google |
 | `signals` | `OPERATIONAL_SIGNALS` de `functions/src/domain/services/operationalSignals.ts` — os ids que o log do kernel pode trazer (#137). Ausente nos pacotes anteriores |
+| `heartbeats` | `OPERATIONAL_HEARTBEATS`, do mesmo arquivo — as functions agendadas que têm de ter sucesso numa janela (#137, fase 4) |
 
 A lista de functions sai da **mesma fonte e do mesmo parse** que `scripts/deployLists.test.ts` já
 guarda, e `cli/src/kernel/manifest.test.ts` prova que as duas enxergam o mesmo conjunto. Uma terceira
@@ -4682,6 +4683,7 @@ passa pelo mesmo `logger.error(string)` que o domínio já recebia: não há log
 | Sinal | Quem emite | Campos |
 |---|---|---|
 | `workflow.clock.given-up` | `giveUp` do relógio, a cada ocorrência desistida | `tenantId`, `definitionId`, `kind`, `scheduledFor`, `attempts`, `failure` |
+| `workflow.clock.round-failed` | `runClockTick`, quando uma volta inteira lança (o tique segue e responde 2xx) | `rounds`, `failure`, `stack` |
 
 **O id é contrato.** O `pack` o lê para `manifest.signals` (`parseOperationalSignals`), de onde o Console
 tira o que vigiar sem saber nome nenhum de cor — a mesma razão de `preLoginPoints`. Retirar ou renomear
@@ -4702,6 +4704,7 @@ monitoring`, que pode não estar instalado:
 | um canal de e-mail por endereço | — |
 | política "operational signal" (`CRITICAL`) | `severity>=ERROR AND jsonPayload.microteiaSignal:*` |
 | política "killed for memory" (`ERROR`) | `textPayload:"Memory limit of"` no log `run.googleapis.com/varlog/system` |
+| política "scheduled function stopped" (`CRITICAL`) | soma de `run.googleapis.com/request_count` 2xx do serviço de cada `manifest.heartbeats` MENOR QUE 1 na janela dele, com dado ausente contando como violação |
 
 | Decisão | Por quê |
 |---|---|
@@ -4713,6 +4716,26 @@ monitoring`, que pode não estar instalado:
 | `backend.alerts` guarda que há o que remover | sem endereço e sem estado, nenhuma chamada — a instalação que nunca quis alerta não passa a depender do Cloud Monitoring; esvaziar o endereço remove o que é nosso e limpa o estado |
 | a falha (403, API desligada) é AVISO, com o papel ou o comando que falta | alerta vigia a instalação, não faz parte dela: não reprova o deploy nem segura o `kernel.deployed` |
 | limite de um e-mail a cada 5 min e fechamento em 30 min | política de log exige o limite, e 5 min é o mínimo; o relógio que desiste a cada tique não inunda a caixa |
+
+**O batimento — a ausência como sinal (fase 4).** Um tique que morre antes de qualquer rodada — memória,
+tempo, erro ao carregar o módulo, o job do Cloud Scheduler pausado — não emite sinal nenhum: o que há é
+silêncio. O kernel declara em `OPERATIONAL_HEARTBEATS` (ao lado dos sinais) as functions agendadas que têm
+de ter sucesso dentro de uma janela — hoje, `runWorkflowClock` em 30 min —, o `pack` as leva a
+`manifest.heartbeats`, e o Console cria uma condição por function.
+
+| Decisão | Por quê |
+|---|---|
+| a prova de vida é a resposta 2xx que o Cloud Run JÁ conta, e não um log novo do tique | nenhuma linha no caminho do tique, nem métrica de log a criar (outro recurso, outro papel); e um tique morto por memória responde 500, que é exatamente o que não conta |
+| LIMIAR (soma < 1 na janela) com `EVALUATION_MISSING_DATA_ACTIVE`, e não condição de AUSÊNCIA | medido no `microteia-dev` em 10/12/2026: o Cloud Run escreve pontos com valor ZERO por ~20 min depois da última requisição, e para a ausência zero é dado presente — com o relógio pausado 30 min e janela de 10, ela não abriu incidente. O limiar conta o zero como zero; o dado ausente (a série que some) conta como violação |
+| somado por serviço (`groupByFields: resource.label.service_name`) | um deploy troca a revisão; por revisão, a série nova começaria sem histórico |
+| a janela é do KERNEL, cobrada em teste: ≥ 3 tiques e dentro de 1 min–25 h, o alinhamento aceito num alerta | uma janela de um tique acusaria todo atraso do agendador; a falha isolada já tem a nova tentativa da ocorrência |
+| sem `notificationRateLimit` | ele só existe na política de log; numa de métrica o incidente é um só enquanto durar o silêncio |
+| o `pack` recusa batimento de function que o pacote não exporta | seria um alerta disparando para sempre numa instalação saudável |
+
+Os erros DENTRO do tique não aparecem aqui — ele responde 2xx mesmo quando uma automação falha, e mesmo
+quando a volta inteira lança (cf2a9518). Esses são os sinais `workflow.clock.given-up` (por entrada) e
+`workflow.clock.round-failed` (a volta toda — a consulta das vencidas quebrada, que antes só deixava um
+`console.error`). Ausência e sinais se completam: um pega o tique que morre, o outro o que vive e falha.
 
 **O orçamento — `alerts.budget`.** Um valor mensal, sem chave de moeda: o orçamento é sempre na moeda
 da conta de faturamento, e outra moeda só faria a API recusar — a moeda é lida da resposta para ser

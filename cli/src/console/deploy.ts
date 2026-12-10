@@ -362,6 +362,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
         budget: environment.alerts.budget,
         state: environment.backend.alerts,
         signals: manifest.signals,
+        heartbeats: manifest.heartbeats,
       });
       alertsState = outcome.state;
       continue;

@@ -110,6 +110,12 @@ const signalList = (signals: readonly string[] | undefined): string =>
     ? '_this platform version emits none yet_'
     : signals.map((signal) => `\`${signal}\``).join(', ');
 
+/** Os batimentos do pacote instalado, também derivados do manifesto. */
+const heartbeatList = (heartbeats: KernelManifest['heartbeats']): string =>
+  heartbeats === undefined || heartbeats.length === 0
+    ? '_this platform version watches none yet_'
+    : heartbeats.map((heartbeat) => `\`${heartbeat.function}\` has no successful run in ${heartbeat.withinMinutes} minutes`).join('; ');
+
 /**
  * O documento técnico. SOBREPOSTO a cada `unpack`, e por isso é onde o detalhe que acompanha a versão
  * pode viver — carimbado com os números do pacote que está instalado, não com uma cópia deles.
@@ -251,6 +257,7 @@ this project's Cloud Monitoring:
 | a notification channel per address | — |
 | **Microteia — operational signal** | the platform logs a signal: ${signalList(manifest.signals)} |
 | **Microteia — function killed for memory** | any Cloud Function of the project exceeds its memory |
+| **Microteia — scheduled function stopped** | ${heartbeatList(manifest.heartbeats)} |
 | a monthly budget, with \`alerts.budget\` | spend reaches 50 %, 90 % and 100 % of it |
 
 Each policy sends at most one e-mail every 5 minutes, and its description in Cloud Monitoring says what

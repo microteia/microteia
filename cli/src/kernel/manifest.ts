@@ -24,6 +24,11 @@ export interface BackendParameter {
   description?: string;
 }
 
+export interface OperationalHeartbeat {
+  function: string;
+  withinMinutes: number;
+}
+
 export interface KernelManifest {
   id: string;
   name: string;
@@ -71,6 +76,11 @@ export interface KernelManifest {
    * parte e não pode conhecê-los de cor. Ausente nos pacotes anteriores aos sinais.
    */
   signals?: string[];
+  /**
+   * As functions agendadas cuja falta de sucesso dispara o alerta de ausência (#137, fase 4), com a
+   * janela em minutos. Derivadas de `OPERATIONAL_HEARTBEATS` pelo `pack`. Ausente nos pacotes anteriores.
+   */
+  heartbeats?: OperationalHeartbeat[];
   backendParameters: BackendParameter[];
   manualPrerequisites: KernelPrerequisite[];
   /**
@@ -403,6 +413,20 @@ export const parseOperationalSignals = (source: string): string[] => {
     throw new Error('OPERATIONAL_SIGNALS is empty in functions/src/domain/services/operationalSignals.ts');
   }
   return signals;
+};
+
+/** Os batimentos, lidos do mesmo arquivo dos sinais. Vazio é recusado pelo mesmo motivo. */
+export const parseOperationalHeartbeats = (source: string): OperationalHeartbeat[] => {
+  const block = source.match(/OPERATIONAL_HEARTBEATS\s*=\s*\[([\s\S]*?)\]\s*as const/);
+  if (block === null) {
+    throw new Error('OPERATIONAL_HEARTBEATS not found in functions/src/domain/services/operationalSignals.ts');
+  }
+  const heartbeats = [...block[1].matchAll(/\{\s*function:\s*'([A-Za-z0-9_]+)',\s*withinMinutes:\s*(\d+),?\s*\}/g)]
+    .map((match) => ({ function: match[1], withinMinutes: Number(match[2]) }));
+  if (heartbeats.length === 0) {
+    throw new Error('OPERATIONAL_HEARTBEATS is empty in functions/src/domain/services/operationalSignals.ts');
+  }
+  return heartbeats;
 };
 
 export const parseKernelVersion = (source: string): string => {

@@ -10,9 +10,23 @@
  *
  * Retirar ou renomear um id quebra o alerta de quem já o configurou: acrescente, não troque.
  */
-export const OPERATIONAL_SIGNALS = ['workflow.clock.given-up'] as const;
+export const OPERATIONAL_SIGNALS = ['workflow.clock.given-up', 'workflow.clock.round-failed'] as const;
 
 export type OperationalSignal = (typeof OPERATIONAL_SIGNALS)[number];
+
+/**
+ * As functions agendadas cuja FALTA de sucesso é o sinal (#137, fase 4). Um tique que morre antes de
+ * qualquer rodada — memória, tempo, erro ao carregar o módulo, o agendador parado — não chega a emitir
+ * sinal nenhum; o que se vê é o silêncio. O alerta da instalação vigia se houve ao menos uma resposta
+ * 2xx do serviço no Cloud Run dentro de `withinMinutes`, sem uma linha de código a mais no caminho do tique.
+ *
+ * `withinMinutes` cobre várias execuções de propósito: uma falha isolada é coberta pela nova tentativa
+ * da ocorrência, e só o silêncio prolongado é notícia. Os limites do Cloud Monitoring (1 min a 25 h)
+ * e a folga sobre o período de cada uma são cobrados em `operationalSignals.test.ts`.
+ */
+export const OPERATIONAL_HEARTBEATS = [
+  { function: 'runWorkflowClock', withinMinutes: 30 },
+] as const;
 
 /** O campo do `jsonPayload` que o filtro do alerta lê. Mudá-lo é mudar o contrato de todos os sinais. */
 export const OPERATIONAL_SIGNAL_FIELD = 'microteiaSignal';

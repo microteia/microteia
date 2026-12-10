@@ -59,12 +59,22 @@ export interface AlertPolicy {
   conditions: Array<{
     name?: string;
     displayName: string;
-    conditionMatchedLog: { filter: string; labelExtractors: Record<string, string> };
+    conditionMatchedLog?: { filter: string; labelExtractors: Record<string, string> };
+    conditionThreshold?: {
+      filter: string;
+      comparison: string;
+      thresholdValue: number;
+      duration: string;
+      aggregations: Array<{ alignmentPeriod: string; perSeriesAligner: string; crossSeriesReducer: string; groupByFields: string[] }>;
+      trigger: { count: number };
+      evaluationMissingData: string;
+    };
   }>;
   combiner: string;
   enabled: boolean;
   severity: string;
-  alertStrategy: { notificationRateLimit: { period: string }; autoClose: string };
+  /** `notificationRateLimit` só existe na política de LOG; na de métrica o Cloud Monitoring não o aplica. */
+  alertStrategy: { notificationRateLimit?: { period: string }; autoClose: string };
   notificationChannels: string[];
 }
 
@@ -104,6 +114,9 @@ const signalsDocumentation = (signals: readonly string[] | undefined): string =>
   '- `workflow.clock.given-up` — the server clock gave up a scheduled or date automation after repeated',
   '  failures. Open the automation (the `definition` label) in the application: its "Server clock" block',
   '  shows the attempts and the last failure. The occurrence did not run.',
+  '- `workflow.clock.round-failed` — a whole round of the server clock failed, so no due automation was',
+  '  looked at in that run. The `failure` field of the log entry says why; while it repeats, no schedule or',
+  '  date automation fires.',
   '',
   `Logs Explorer: \`jsonPayload.${SIGNAL_FIELD}:*\`. Managed by \`microteia deploy\` — changes made here are`,
   'overwritten on the next deploy; clear `alerts.email` in microteia.yaml to remove it.',
@@ -142,7 +155,76 @@ const policy = (
   notificationChannels: [...channels].sort(),
 });
 
-export const desiredPolicies = (channels: string[], signals: readonly string[] | undefined): AlertPolicy[] => [
+export interface Heartbeat { function: string; withinMinutes: number }
+
+/** O serviço do Cloud Run de uma function de 2ª geração: o nome dela em minúsculas. */
+export const heartbeatService = (functionName: string): string => functionName.toLowerCase();
+
+/**
+ * As respostas 2xx do serviço. A condição é um LIMIAR — soma na janela abaixo de 1 —, e não uma condição de
+ * ausência: medido no microteia-dev em 10/12/2026, o Cloud Run segue escrevendo pontos com valor ZERO por
+ * ~20 min depois da última requisição, e para a ausência um zero é dado presente — com o relógio pausado
+ * 30 min, ela não abriu incidente. O silêncio total (a série que some) é coberto por
+ * `EVALUATION_MISSING_DATA_ACTIVE`. Somado por serviço, e não por revisão: um deploy troca a revisão.
+ */
+export const heartbeatFilter = (functionName: string): string =>
+  'resource.type="cloud_run_revision"'
+  + ` AND resource.labels.service_name="${heartbeatService(functionName)}"`
+  + ' AND metric.type="run.googleapis.com/request_count"'
+  + ' AND metric.labels.response_code_class="2xx"';
+
+const heartbeatDocumentation = (heartbeats: readonly Heartbeat[]): string => [
+  'A scheduled Microteia function has **stopped completing its runs**: no successful run within its window.',
+  'Nothing it was meant to do in that time happened — for the server clock, no schedule or date automation fired.',
+  '',
+  ...heartbeats.map((heartbeat) => `- \`${heartbeat.function}\` — expected to succeed at least once every ${heartbeat.withinMinutes} minutes.`),
+  '',
+  'The usual causes: the function is killed for memory or time on every run (see "function killed for memory"),',
+  'its Cloud Scheduler job is paused or deleted, or the last deploy left it broken. Its logs in Logs Explorer:',
+  `\`resource.labels.service_name="${heartbeats.map((heartbeat) => heartbeatService(heartbeat.function)).join('" OR "')}"\`.`,
+  'The incident closes by itself once a run succeeds again.',
+  '',
+  'Managed by `microteia deploy` — changes made here are overwritten on the next deploy; clear `alerts.email`',
+  'in microteia.yaml to remove it.',
+].join('\n');
+
+const heartbeatPolicy = (heartbeats: readonly Heartbeat[], channels: string[]): AlertPolicy => ({
+  displayName: 'Microteia — scheduled function stopped',
+  documentation: { content: heartbeatDocumentation(heartbeats), mimeType: 'text/markdown' },
+  userLabels: { [MANAGED_LABEL]: 'true', [ALERT_LABEL]: 'heartbeat' },
+  conditions: heartbeats.map((heartbeat) => ({
+    displayName: `${heartbeat.function} — no successful run in ${heartbeat.withinMinutes} min`,
+    conditionThreshold: {
+      filter: heartbeatFilter(heartbeat.function),
+      comparison: 'COMPARISON_LT',
+      thresholdValue: 1,
+      // A janela é o alinhamento — no alerta ele é uma janela deslizante. A duração não pode ser zero com
+      // `EVALUATION_MISSING_DATA_ACTIVE` (a API recusa); um minuto é o menor valor, e não muda o que se vê.
+      duration: '60s',
+      aggregations: [{
+        alignmentPeriod: `${heartbeat.withinMinutes * 60}s`,
+        perSeriesAligner: 'ALIGN_SUM',
+        crossSeriesReducer: 'REDUCE_SUM',
+        groupByFields: ['resource.label.service_name'],
+      }],
+      trigger: { count: 1 },
+      evaluationMissingData: 'EVALUATION_MISSING_DATA_ACTIVE',
+    },
+  })),
+  combiner: 'OR',
+  enabled: true,
+  severity: 'CRITICAL',
+  alertStrategy: { autoClose: '1800s' },
+  notificationChannels: [...channels].sort(),
+});
+
+export const desiredPolicies = (
+  channels: string[],
+  signals: readonly string[] | undefined,
+  heartbeats: readonly Heartbeat[] = [],
+): AlertPolicy[] => [
+  // Um pacote anterior aos batimentos não tem o que vigiar por ausência: a política não é criada (e sai).
+  ...(heartbeats.length === 0 ? [] : [heartbeatPolicy(heartbeats, channels)]),
   policy(
     'signals',
     'Microteia — operational signal',
@@ -181,6 +263,18 @@ export const policyDiffers = (current: AlertPolicy, desired: AlertPolicy): boole
       displayName: condition.displayName,
       filter: condition.conditionMatchedLog?.filter ?? null,
       extractors: Object.entries(condition.conditionMatchedLog?.labelExtractors ?? {}).sort(),
+      threshold: condition.conditionThreshold === undefined ? null : {
+        filter: condition.conditionThreshold.filter,
+        comparison: condition.conditionThreshold.comparison,
+        value: condition.conditionThreshold.thresholdValue ?? 0,
+        duration: condition.conditionThreshold.duration ?? '0s',
+        aggregations: (condition.conditionThreshold.aggregations ?? []).map((aggregation) => [
+          aggregation.alignmentPeriod, aggregation.perSeriesAligner, aggregation.crossSeriesReducer,
+          [...(aggregation.groupByFields ?? [])].sort(),
+        ]),
+        trigger: condition.conditionThreshold.trigger?.count ?? 1,
+        missing: condition.conditionThreshold.evaluationMissingData ?? null,
+      },
     })),
     combiner: value.combiner,
     enabled: value.enabled !== false,
@@ -513,6 +607,7 @@ export const applyAlerts = async (input: {
   budget: string | null;
   state: string | null;
   signals: readonly string[] | undefined;
+  heartbeats?: readonly Heartbeat[];
 }): Promise<AlertsOutcome> => {
   const { emails, budget } = alertDeclaration({ email: input.email, budget: input.budget });
   const previous = parseAlertsState(input.state);
@@ -550,7 +645,7 @@ export const applyAlerts = async (input: {
 
     const policyPlan = planPolicies(
       await listAll<AlertPolicy>(input.projectId, 'alertPolicies'),
-      emails.length === 0 ? [] : desiredPolicies(names, input.signals),
+      emails.length === 0 ? [] : desiredPolicies(names, input.signals, input.heartbeats),
     );
     for (const wanted of policyPlan.create) {
       await monitoring(input.projectId, `projects/${input.projectId}/alertPolicies`, { method: 'POST', body: wanted });

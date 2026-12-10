@@ -10,6 +10,7 @@ import {
   declaredParametersIn,
   exportedFunctionNames,
   parseKernelVersion,
+  parseOperationalHeartbeats,
   parseOperationalSignals,
 } from './manifest.js';
 import { repoRoot } from '../shared/paths.js';
@@ -315,6 +316,34 @@ describe('sinais operacionais no manifesto', () => {
         new RegExp(`operationalSignalLine\\(\\s*'${signal.replace(/\./g, '\\.')}'`).test(source));
       expect(emitted, signal).toBe(true);
     }
+  });
+
+  it('lê os batimentos que o compilador do TypeScript lê (#137, fase 4)', () => {
+    const file = ts.createSourceFile('operationalSignals.ts', read(CATALOG), ts.ScriptTarget.ES2022);
+    const literal: Array<{ function: string; withinMinutes: number }> = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'OPERATIONAL_HEARTBEATS') {
+        let initializer = node.initializer;
+        while (initializer !== undefined && ts.isAsExpression(initializer)) initializer = initializer.expression;
+        if (initializer !== undefined && ts.isArrayLiteralExpression(initializer)) {
+          for (const element of initializer.elements) {
+            if (!ts.isObjectLiteralExpression(element)) continue;
+            const value = (key: string) => element.properties
+              .filter(ts.isPropertyAssignment)
+              .find((property) => ts.isIdentifier(property.name) && property.name.text === key)?.initializer;
+            const name = value('function');
+            const minutes = value('withinMinutes');
+            if (name && ts.isStringLiteral(name) && minutes && ts.isNumericLiteral(minutes)) {
+              literal.push({ function: name.text, withinMinutes: Number(minutes.text) });
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    expect(literal.length).toBeGreaterThan(0);
+    expect(parseOperationalHeartbeats(read(CATALOG))).toEqual(literal);
   });
 
   it('recusa catálogo ausente ou vazio em vez de empacotar sem sinais', () => {
