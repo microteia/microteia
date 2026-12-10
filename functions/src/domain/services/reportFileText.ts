@@ -6,7 +6,9 @@ import { reportDimensionValue } from '../schema/report/reportComputedDimension';
 import { REPORT_OTHERS_KEY, isComputedDimension } from '../schema/report/reportSpec';
 import type { ReportDimension, ReportSpec, ReportValueFormat } from '../schema/report/reportSpec';
 import type { ReportGroupKey, ReportResult } from '../schema/report/reportResult';
+import { reportColumnFormat } from '../schema/report/reportTable';
 import type { ReportTableText } from '../schema/report/reportTable';
+import { currencyForLocale, formatMoneyFor } from '../schema/i18n/localeFormat';
 import { recordSearchTitle } from '../schema/recordSearch';
 
 export interface ReportFileTextSources {
@@ -129,6 +131,14 @@ export const reportFileText = async (input: {
   };
 
   const number = new Intl.NumberFormat(input.locale || undefined);
+  // O mesmo texto para o total e para a coluna de número (#135). Antes, `currency` caía no formato de
+  // número, e o PDF de uma automação mostrava o total sem o símbolo que a tela mostra.
+  const numberText = (value: number, format: ReportValueFormat | undefined): string => {
+    if (!input.formatted) return String(value);
+    if (format?.kind === 'currency') return formatMoneyFor(input.locale, value, currencyForLocale(input.locale));
+    const text = new Intl.NumberFormat(input.locale || undefined, numberFormatOf(format)).format(value);
+    return format?.kind === 'percent' ? [text, '%'].join('') : text;
+  };
   return {
     label: translate,
     group: (entry: ReportGroupKey | undefined) => {
@@ -142,15 +152,16 @@ export const reportFileText = async (input: {
       const value = reportDimensionValue(record, dimension);
       if (value === null || value === undefined) return '';
       const field = fieldOf(dimension);
+      // Só o PDF chega formatado: na planilha a célula segue crua, e o XLSX a grava como número.
+      const format = input.formatted ? reportColumnFormat(spec, dimension, field?.type) : undefined;
+      if (format && typeof value === 'number') return numberText(value, format);
       if (Array.isArray(value)) return value.map((item) => (typeof item === 'string' ? valueText(field, item) : idsOf(item).map((id) => valueText(field, id)).join(''))).join(', ');
       if (value && typeof value === 'object') return idsOf(value).map((id) => valueText(field, id)).join(', ');
       return typeof value === 'string' ? valueText(field, value) : String(value);
     },
     number: (value, format) => {
       if (value === null || value === undefined) return '';
-      if (!input.formatted) return String(value);
-      const text = new Intl.NumberFormat(input.locale || undefined, numberFormatOf(format)).format(value);
-      return format?.kind === 'percent' ? [text, '%'].join('') : text;
+      return numberText(value, format);
     },
     total: translate('@core.reports/table.total'),
     partial: (scanned) => resolveLabel(catalog, '@core.reports/csv.partial', { scanned: number.format(scanned) }),

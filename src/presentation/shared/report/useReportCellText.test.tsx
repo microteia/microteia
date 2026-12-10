@@ -27,6 +27,8 @@ const SCREENS: SchemaScreen[] = [
       field({ key: 'activeIds', type: 'reference', refEntity: 'persons', multi: true }),
       field({ key: 'passiveId', type: 'reference', refEntity: 'persons' }),
       field({ key: 'stage', type: 'select', options: [{ key: 'filed', label: 'Ajuizado' }] }),
+      field({ key: 'fee', type: 'currency' }),
+      field({ key: 'year', type: 'number' }),
     ],
   },
   {
@@ -72,13 +74,29 @@ const SPEC: ReportSpec = {
       { key: 'venc_mes', path: 'dueDate', granularity: 'month', timeZone: 'UTC' },
       { key: 'atraso', path: '', expression: 'dateDiff(today(), dueDate)' },
       { key: 'stage', path: 'stage' },
+      { key: 'valor', path: 'fee' },
+      { key: 'ano', path: 'year' },
+      { key: 'ano_moeda', path: 'year' },
+      { key: 'valor_inteiro', path: 'fee' },
+      { key: 'atraso_fmt', path: '', expression: 'dateDiff(today(), dueDate)' },
     ],
   },
   shape: { kind: 'tabular', columns: ['titulo', 'ativo', 'passivo', 'venc', 'venc_mes'] },
+  presentation: {
+    fields: {
+      ano_moeda: { format: { kind: 'currency' } },
+      valor_inteiro: { format: { kind: 'integer' } },
+      atraso_fmt: { format: { kind: 'number', decimals: 1 } },
+    },
+  },
 };
 
-const cellOf = (record: Record<string, unknown>, dimensionKey: string): string => {
-  const { result } = renderHook(() => useReportCellText(SPEC));
+const cellOf = (
+  record: Record<string, unknown>,
+  dimensionKey: string,
+  mode: 'display' | 'raw' = 'display',
+): string => {
+  const { result } = renderHook(() => useReportCellText(SPEC, mode));
   const dimension = (SPEC.dataset.dimensions ?? []).find((one) => one.key === dimensionKey);
   return result.current(record, dimension!);
 };
@@ -156,5 +174,32 @@ describe('useReportCellText', () => {
   // A coluna da calculada saía em branco: lia `path`, que ela não tem (#5).
   it('a dimensão calculada mostra o valor que o servidor calculou', () => {
     expect(cellOf({ id: '1', dueDate: '2026-03-01', [REPORT_DIMENSION_SLOT]: { atraso: 12 } }, 'atraso')).toBe('12');
+  });
+
+  /**
+   * #135: a coluna de moeda saía `1234.56` enquanto o total do mesmo relatório saía formatado. A
+   * célula de lista é a única que vem do registro, e o número caía no `String`.
+   */
+  it('a coluna de um campo de MOEDA sai como dinheiro, no idioma de quem lê', () => {
+    const text = cellOf({ id: '1', fee: 1234.56 }, 'valor');
+
+    expect(text).not.toBe('1234.56');
+    expect(text).toContain('1,234.56');
+  });
+
+  it('o número comum fica cru — ano e código não ganham separador de milhar', () => {
+    expect(cellOf({ id: '1', year: 2026 }, 'ano')).toBe('2026');
+  });
+
+  it('o formato declarado em presentation.fields vence o tipo do campo', () => {
+    expect(cellOf({ id: '1', year: 2026 }, 'ano_moeda')).toContain('2,026.00');
+    expect(cellOf({ id: '1', fee: 1234.56 }, 'valor_inteiro')).toBe('1,235');
+    expect(cellOf({ id: '1', [REPORT_DIMENSION_SLOT]: { atraso_fmt: 12 } }, 'atraso_fmt')).toBe('12.0');
+  });
+
+  // A planilha soma o cru: `R$ 1.234,56` na célula seria texto para o XLSX, e o SOMA da coluna sumiria.
+  it('no modo cru — o da planilha — o número sai como veio, com ou sem formato', () => {
+    expect(cellOf({ id: '1', fee: 1234.56 }, 'valor', 'raw')).toBe('1234.56');
+    expect(cellOf({ id: '1', year: 2026 }, 'ano_moeda', 'raw')).toBe('2026');
   });
 });

@@ -229,6 +229,25 @@ describe('deriveReportRequires', () => {
     expect(reportCapabilitySeverity('presentation.highlight')).toBe('warning');
   });
 
+  // #135: o formato é a única propriedade de `presentation.fields` executada. Um token só para todas
+  // faria o kernel que formata anunciar também a coluna escondida que ele continua mostrando.
+  it('o formato de coluna tem token próprio, executado aqui; o resto de `fields` continua avisando', () => {
+    const formatado: ReportSpec = {
+      ...base,
+      presentation: { fields: { situacao: { format: { kind: 'currency' } } } },
+    };
+    const escondido: ReportSpec = {
+      ...base,
+      presentation: { fields: { situacao: { format: { kind: 'currency' }, hidden: true } } },
+    };
+
+    expect(deriveReportRequires(formatado)).toContain('presentation.fields.format');
+    expect(deriveReportRequires(formatado)).not.toContain('presentation.fields');
+    expect(unsupportedReportCapabilities(formatado)).toEqual([]);
+    expect(unsupportedReportCapabilities(escondido)).toEqual(['presentation.fields']);
+    expect(reportCapabilitySeverity('presentation.fields.format')).toBe('warning');
+  });
+
   it('as colunas do detalhe têm token próprio: executado aqui, aviso num kernel anterior (#5)', () => {
     const comColunas: ReportSpec = { ...base, presentation: { drillDown: { columns: ['situacao'] } } };
     const comOrdem: ReportSpec = {

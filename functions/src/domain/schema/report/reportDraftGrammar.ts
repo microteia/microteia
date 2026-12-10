@@ -95,6 +95,8 @@ export const REPORT_DRAFT_TEACHING: Readonly<Record<string, string | null>> = {
     '"fromContainer": true on a prompt whose path is a reference to the screen marked as the working container starts it at the record chosen in the top bar; with "All of mine" it falls back to its "default". Use it with "required": true for a report that only makes sense for one container ("the statement of an account").',
   'presentation.prompt.required':
     '"required": true on a prompt makes the reader answer before it runs.',
+  'presentation.fields.format':
+    'A tabular column over a currency field already shows money. Any other number is shown as stored; to format one, "presentation.fields": { "<dimension key>": { "format": { "kind": "currency" | "integer" | "percent" | "number", "decimals"?: <n> } } } — only when the request asks for it ("the quantity with two decimals").',
   'presentation.drilldown': null,
   'presentation.drilldown.columns':
     '"presentation.drillDown": { "columns": ["<dimension key>", …], "orderBy": [{ "dimension": "<key>", "dir": "asc" | "desc" }] } — the columns and order of the records listed when the reader clicks a figure, only when the request says what to see there ("show the month and the amount of each invoice"). Dimension keys only: a field shown only there is still declared as a dimension. The list always starts with the record\'s title, so never declare a dimension only to name the record; without `columns`, the title is followed by the other dimensions and the field of each measure.',

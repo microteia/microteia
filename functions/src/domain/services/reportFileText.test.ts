@@ -20,6 +20,8 @@ const faturas: SchemaScreen = {
     },
     { key: 'clienteId', label: 'Cliente', type: 'reference', refEntity: 'clientes', required: false, order: 2, origin: 'design' },
     { key: 'uf', label: 'UF', type: 'select', lookupCollection: 'ufs', required: false, order: 3, origin: 'design' },
+    { key: 'valor', label: 'Valor', type: 'currency', required: false, order: 4, origin: 'design' },
+    { key: 'ano', label: 'Ano', type: 'number', required: false, order: 5, origin: 'design' },
   ],
 };
 const clientes: SchemaScreen = {
@@ -98,5 +100,28 @@ describe('reportFileText — o relatório como o escritório o lê, no servidor'
     const t = await text(false);
     expect(t.cell({ [REPORT_DIMENSION_SLOT]: { atraso: 12 } }, { key: 'atraso', path: '', expression: 'dateDiff(today(), vencimento)' }))
       .toBe('12');
+  });
+
+  // #135: a coluna de moeda chegava ao PDF como `1234.56`, e o total `currency` sem o símbolo.
+  it('no PDF, a coluna de moeda e o total `currency` saem como dinheiro; na planilha, crus', async () => {
+    const columns: ReportSpec = {
+      ...spec,
+      dataset: { ...spec.dataset, dimensions: [{ key: 'valor', path: 'valor' }, { key: 'ano', path: 'ano' }, { key: 'ano_int', path: 'ano' }] },
+      shape: { kind: 'tabular', columns: ['valor', 'ano', 'ano_int'] },
+      presentation: { fields: { ano_int: { format: { kind: 'currency' } } } },
+    };
+    const textOf = (formatted: boolean) => reportFileText({
+      tenantId: 't1', spec: columns, result, schema, catalog, locale: 'pt-BR', formatted,
+      sources: { getRecords: async () => new Map(), getLookupOptions: async () => [] },
+    });
+    const pdf = await textOf(true);
+    const sheet = await textOf(false);
+
+    expect(pdf.cell({ valor: 1234.56 }, { key: 'valor', path: 'valor' })).toBe('R$ 1.234,56');
+    expect(pdf.cell({ ano: 2026 }, { key: 'ano', path: 'ano' })).toBe('2026');
+    expect(pdf.cell({ ano: 2026 }, { key: 'ano_int', path: 'ano' })).toBe('R$ 2.026,00');
+    expect(pdf.number(1234.56, { kind: 'currency' })).toBe('R$ 1.234,56');
+    expect(sheet.cell({ valor: 1234.56 }, { key: 'valor', path: 'valor' })).toBe('1234.56');
+    expect(sheet.number(1234.56, { kind: 'currency' })).toBe('1234.56');
   });
 });

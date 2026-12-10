@@ -13298,6 +13298,23 @@ não ganha salto em `buildHydrationPlan`, e a linha traz o id: o grupo dizia "Ga
 e o detalhe do mesmo grupo listava `cat` e o id cru (#114). Duas palavras para o mesmo dado na mesma
 tela; agora é uma tradução só. O CSV da automação já resolvia o título no servidor (`reportFileText`).
 
+**O número da coluna (#135).** A coluna sobre um campo `currency` saía `1234.56` enquanto o total do
+mesmo relatório saía `R$ 1.234,56`: a célula da lista não tinha ramo para número e caía no `String`. O
+formato vem de `reportColumnFormat` (domínio, a mesma para a tela e para o servidor): o declarado em
+`presentation.fields.<chave>.format` vence; sem ele, só o `currency` se formata pelo tipo — um `number`
+guarda ano e código tanto quanto quantidade, e `2026` não pode virar `2.026` sem o autor pedir. A
+célula tem DOIS modos (`useReportCellText(spec, 'display' | 'raw')`), como o total já tinha: formatada
+na tela, no detalhamento e no PDF; crua no CSV/XLSX, porque o XLSX só grava como número o texto que
+parece número, e `R$ 1.234,56` tiraria a coluna do `SOMA`. No servidor, `reportFileText` formata a
+coluna só quando `formatted` (o PDF), e o total `currency` passou a sair com o símbolo — antes caía no
+formato de número.
+
+O formato é a única propriedade de `presentation.fields` executada, e por isso tem token próprio,
+`presentation.fields.format` (KERNEL_VERSION 2.172.0). `label`, `align`, `width` e `hidden` continuam
+emitindo `presentation.fields` e continuam avisando: um token só faria o kernel que formata anunciar
+também a coluna escondida que ele mostra. Extensão compilada antes guarda `requires:
+['presentation.fields']` e mantém o aviso até ser recompilada; o formato é aplicado de qualquer jeito.
+
 Três defeitos de autoria vinham do mesmo lugar, e valem como regra:
 
 | O que acontecia | Por que | O que passou a valer |
@@ -13387,7 +13404,7 @@ segundo relógio, e o `schedule` do contrato continua reservado só para não se
 discriminante em `dataset.kind`, e este RECUSA. Cada um entra de forma aditiva — e reservar o nome agora
 é o que impede um kernel velho de podar em silêncio o que uma ferramenta nova escreveu.
 
-Ainda previstos e não executados, com aviso: `shape.limit`, `presentation.fields`, um
+Ainda previstos e não executados, com aviso: `shape.limit`, `presentation.fields` (menos o `format`, #135), um
 `prompts[].control` diferente de `'period'` e `sort.by: 'label'` — o
 rótulo de um grupo é resolvido na tela, no idioma de quem lê, e o servidor que corta o nível não o vê.
 

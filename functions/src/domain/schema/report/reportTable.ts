@@ -38,6 +38,21 @@ export const shownMeasures = (spec: ReportSpec): { key: string; label?: string; 
     .map((measure) => ({ key: measure.key, label: measure.label, format: measure.format }));
 };
 
+/**
+ * O formato de uma COLUNA da lista — a dimensão lida do registro (#135).
+ *
+ * O declarado em `presentation.fields` vence; sem ele, só o campo `currency` se formata pelo tipo. Um
+ * `number` comum fica cru de propósito: ele guarda ano e código tanto quanto quantidade, e `2026` não
+ * pode virar `2.026` porque o autor não disse nada. `undefined` = o valor sai como veio.
+ */
+export const reportColumnFormat = (
+  spec: ReportSpec,
+  dimension: ReportDimension,
+  fieldType: string | undefined,
+): ReportValueFormat | undefined =>
+  spec.presentation?.fields?.[dimension.key]?.format
+  ?? (fieldType === 'currency' ? { kind: 'currency' } : undefined);
+
 /** As dimensões que a dobra agrupa nas LINHAS, na ordem dos níveis. */
 export const rowDimensions = (spec: ReportSpec): ReportDimension[] => {
   const declared = spec.dataset.dimensions ?? [];

@@ -5093,6 +5093,11 @@ mean, and treat a refusal as the platform telling you it cannot answer for them.
     "HOW MUCH", and the difference is whether the records survive. Put a dimension in \`groupBy\` and
     leave it OUT of \`columns\` — repeating it on every detail line writes the same value under the
     band that just said it.
+    A column over a \`currency\` field is shown as money, in the reader's language; any other number
+    is shown as stored — a \`number\` field holds a year or a code as often as a quantity. To format a
+    column, declare \`presentation.fields.<dimension key>.format\` (the same \`{ kind, decimals }\` as a
+    measure's): it wins over the field's type. The CSV and XLSX keep the raw number either way, so the
+    spreadsheet can still add the column up.
   - \`summary\`: \`groupBy\` is required and \`values\` is an array of measure keys. The records do
     not appear at all — only one row per group, with its numbers. A \`summary\` with an empty
     \`groupBy\` is refused: there would be nothing to group, and it would render as "no data" over a
@@ -5507,7 +5512,7 @@ and label it with the title of the whole.
 
 These are read and not acted on, and each says so as a warning rather than doing nothing:
 \`schedule\` (the report still runs whenever it is opened — to deliver one on a timer, write a scheduled
-workflow), \`shape.limit\`, \`presentation.fields\`, a
+workflow), \`shape.limit\`, \`presentation.fields\` other than \`format\`, a
 \`prompts[].control\` other than \`'period'\`, and \`dimensions[].sort.by: 'label'\` — a label is
 resolved on screen, in the reader's language, and the server that cuts the level never sees it.
 

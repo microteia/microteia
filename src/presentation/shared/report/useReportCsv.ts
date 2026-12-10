@@ -34,7 +34,7 @@ export const useReportExport = (
 ): ((format: ReportExportFormat) => void) => {
   const label = useLabel();
   const groupLabel = useReportGroupLabels(spec);
-  const cellText = useReportCellText(spec);
+  const cellText = useReportCellText(spec, 'raw');
   const t = useT('core.reports');
 
   return useCallback((format: ReportExportFormat) => {

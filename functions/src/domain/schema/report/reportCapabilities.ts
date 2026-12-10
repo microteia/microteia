@@ -49,6 +49,7 @@ export const REPORT_CAPABILITIES: readonly string[] = [
   'presentation.chart.split',
   'presentation.drilldown',
   'presentation.drilldown.columns',
+  'presentation.fields.format',
   'presentation.highlight',
   'presentation.prompt',
   'presentation.prompt.container',
@@ -80,7 +81,7 @@ const anySubtotal = (levels: ReportGroupLevel[]): boolean =>
  * lhe falta, em vez de somar sem ele e devolver um número diferente com o mesmo rótulo.
  *
  * O mesmo vale para a propriedade que o contrato PREVÊ e este kernel ainda não lê — `shape.limit`,
- * `presentation.fields`, o alvo do detalhamento, um controle de filtro que não seja o de período e a
+ * `presentation.fields` (menos o `format`), o alvo do detalhamento, um controle de filtro que não seja o de período e a
  * ordenação por rótulo. Antes disso elas eram
  * no-ops silenciosos: o autor declarava e nada acontecia, sem uma palavra em lugar nenhum. Emitir o
  * token põe cada uma no MESMO caminho de aviso que já existia, e o dia em que uma delas for
@@ -174,7 +175,13 @@ export const deriveReportRequires = (spec: ReportSpec): string[] => {
   }
 
   if ((spec.presentation?.highlight ?? []).length > 0) required.add('presentation.highlight');
-  if (Object.keys(spec.presentation?.fields ?? {}).length > 0) required.add('presentation.fields');
+  // O FORMATO de uma coluna tem token próprio porque é o único de `presentation.fields` executado (#135).
+  // O resto (`label`, `align`, `width`, `hidden`) continua sob `presentation.fields`, e continua
+  // avisando: um token só faria o kernel que formata anunciar também a coluna escondida que ele mostra.
+  for (const field of Object.values(spec.presentation?.fields ?? {})) {
+    if (field?.format !== undefined) required.add('presentation.fields.format');
+    if (Object.keys(field ?? {}).some((property) => property !== 'format')) required.add('presentation.fields');
+  }
   if (spec.presentation?.drillDown?.enabled === true) required.add('presentation.drilldown');
   // Token PRÓPRIO, e nunca o `presentation.drilldown`: o kernel anterior sabe detalhar e mostraria
   // todas as dimensões, em silêncio. Com ele, o aviso diz pelo nome o que lhe falta.

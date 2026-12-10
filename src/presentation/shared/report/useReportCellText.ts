@@ -7,8 +7,10 @@ import type { SchemaContext, SchemaScreen } from '../../../domain/schema/pathRes
 import { resolveRecordTitle } from '../../../domain/services/customFieldValues';
 import { bucketDateValue } from '../../../domain/schema/report/reportBuckets';
 import { reportDimensionValue } from '../../../domain/schema/report/reportComputedDimension';
-import { reportGranularityOf } from '../../../domain/schema/report/reportSpec';
-import type { ReportDimension, ReportSpec } from '../../../domain/schema/report/reportSpec';
+import { isComputedDimension, reportGranularityOf } from '../../../domain/schema/report/reportSpec';
+import type { ReportDimension, ReportSpec, ReportValueFormat } from '../../../domain/schema/report/reportSpec';
+import { reportColumnFormat } from '../../../domain/schema/report/reportTable';
+import { formatMeasureValue } from './reportFormatting';
 
 /**
  * A tela que descreve a coleção APONTADA.
@@ -44,13 +46,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * hidratou (o caminho que para na própria referência não ganha salto) — sai pelo MESMO rótulo do
  * grupo. Sem isto, o detalhe de "Gato" listava `cat`, e o dono aparecia como o id cru (#114): a tela
  * dizia uma palavra no grupo e outra na linha sobre o mesmo dado.
+ *
+ * O NÚMERO sai pelo formato da coluna (`reportColumnFormat`) em `display` e cru em `raw` (#135). O
+ * modo cru é o da planilha: o XLSX só grava como número o texto que parece número, e `R$ 1.234,56`
+ * na célula tiraria a coluna do `SOMA` — a mesma razão pela qual o total já sai cru no arquivo.
  */
 export const useReportCellText = (
   spec: ReportSpec,
+  mode: 'display' | 'raw' = 'display',
 ): ((record: Record<string, unknown>, dimension: ReportDimension) => string) => {
   const { ctx, table } = useReportSchema(spec);
   const label = useLabel();
-  const { formatDate } = useLocaleFormat();
+  const formatters = useLocaleFormat();
+  const { formatDate } = formatters;
   const groupLabel = useReportGroupLabels(spec);
 
   const titleFieldByDimension = useMemo(() => {
@@ -80,6 +88,17 @@ export const useReportCellText = (
     return keys;
   }, [ctx, spec, table]);
 
+  const numberFormats = useMemo(() => {
+    const byDimension = new Map<string, ReportValueFormat>();
+    if (mode === 'raw') return byDimension;
+    for (const dimension of spec.dataset.dimensions ?? []) {
+      const type = isComputedDimension(dimension) ? undefined : fieldAtPath(ctx, table, dimension.path)?.type;
+      const format = reportColumnFormat(spec, dimension, type);
+      if (format) byDimension.set(dimension.key, format);
+    }
+    return byDimension;
+  }, [ctx, spec, table, mode]);
+
   return useCallback((record, dimension) => {
     const raw = reportDimensionValue(record, dimension);
     if (raw === null || raw === undefined) return '';
@@ -95,8 +114,10 @@ export const useReportCellText = (
     const titleFieldKey = titleFieldByDimension.get(dimension.key);
     const isDate = dateDimensions.has(dimension.key);
     const isKeyed = keyedDimensions.has(dimension.key);
+    const numberFormat = numberFormats.get(dimension.key);
     const textOf = (value: unknown): string => {
       if (value === null || value === undefined || value === '') return '';
+      if (numberFormat && typeof value === 'number') return formatMeasureValue(value, numberFormat, formatters);
       if (titleFieldKey !== undefined && isRecord(value)) return label(resolveRecordTitle(value, titleFieldKey));
       if (isDate) return formatDate(value);
       if (isKeyed && !isRecord(value)) return groupLabel({ dimension: dimension.key, key: String(value) });
@@ -105,5 +126,5 @@ export const useReportCellText = (
 
     if (!Array.isArray(raw)) return textOf(raw);
     return raw.map(textOf).filter((text) => text !== '').join(', ');
-  }, [titleFieldByDimension, dateDimensions, keyedDimensions, label, formatDate, groupLabel]);
+  }, [titleFieldByDimension, dateDimensions, keyedDimensions, numberFormats, label, formatters, formatDate, groupLabel]);
 };
