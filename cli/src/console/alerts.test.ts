@@ -1,0 +1,255 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { repoRoot } from '../shared/paths.js';
+
+const printed: string[] = [];
+
+vi.mock('../shared/ui.js', () => {
+  const record = (line: string): void => { printed.push(line); };
+  return {
+    blank: () => undefined, bullets: () => undefined, heading: record, failure: record, info: record,
+    pending: record, step: record, success: record, warn: record,
+  };
+});
+
+let tokenAsked = 0;
+vi.mock('./firestoreRest.js', () => ({
+  accessToken: async () => {
+    tokenAsked += 1;
+    return 'token';
+  },
+}));
+
+const {
+  ALERT_LABEL,
+  MANAGED_LABEL,
+  MEMORY_FILTER,
+  SIGNAL_FIELD,
+  SIGNALS_FILTER,
+  accessHint,
+  alertEmails,
+  applyAlerts,
+  desiredPolicies,
+  planChannels,
+  planPolicies,
+} = await import('./alerts.js');
+type AlertPolicy = import('./alerts.js').AlertPolicy;
+type NotificationChannel = import('./alerts.js').NotificationChannel;
+
+/**
+ * Um Cloud Monitoring em memória, que responde como o de verdade: devolve o recurso com `name`,
+ * `creationRecord` e nomes de condição que ninguém enviou — é contra isso que a conciliação tem de achar
+ * "nada a mudar".
+ */
+const fakeMonitoring = () => {
+  const channels = new Map<string, NotificationChannel>();
+  const policies = new Map<string, AlertPolicy>();
+  const writes: string[] = [];
+  let sequence = 0;
+  let refuse: { status: number; body: string } | null = null;
+
+  const handler = async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    if (refuse !== null) return new Response(refuse.body, { status: refuse.status });
+    const path = new URL(String(url)).pathname.replace('/v3/', '');
+    const method = init?.method ?? 'GET';
+    const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
+    const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+
+    if (method !== 'GET') writes.push(`${method} ${path}`);
+    if (path.endsWith('/notificationChannels')) {
+      if (method === 'GET') return json({ notificationChannels: [...channels.values()] });
+      const name = `${path}/c${(sequence += 1)}`;
+      channels.set(name, { ...body, name, creationRecord: { mutateTime: 'x' } });
+      return json(channels.get(name));
+    }
+    if (path.endsWith('/alertPolicies')) {
+      if (method === 'GET') return json({ alertPolicies: [...policies.values()] });
+      const name = `${path}/p${(sequence += 1)}`;
+      const echoed = {
+        ...body,
+        name,
+        creationRecord: { mutateTime: 'x' },
+        conditions: body.conditions.map((condition: object, index: number) => ({ ...condition, name: `${name}/conditions/${index}` })),
+      };
+      policies.set(name, echoed);
+      return json(echoed);
+    }
+    if (method === 'PATCH') {
+      policies.set(path, { ...body, name: path });
+      return json(policies.get(path));
+    }
+    if (method === 'DELETE') {
+      channels.delete(path);
+      policies.delete(path);
+      return json({});
+    }
+    return new Response('unexpected', { status: 500 });
+  };
+
+  return {
+    channels,
+    policies,
+    writes,
+    handler,
+    refuseWith: (status: number, body: string) => { refuse = { status, body }; },
+  };
+};
+
+let monitoring = fakeMonitoring();
+
+beforeEach(() => {
+  printed.length = 0;
+  tokenAsked = 0;
+  monitoring = fakeMonitoring();
+  vi.stubGlobal('fetch', vi.fn(monitoring.handler));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const run = (email: string | null, state: string | null, signals: string[] | undefined = ['workflow.clock.given-up']) =>
+  applyAlerts({ projectId: 'acme', email, state, signals });
+
+describe('alerts.email', () => {
+  it('lê endereços separados por vírgula, sem repetir e sem caixa', () => {
+    expect(alertEmails(null)).toEqual([]);
+    expect(alertEmails(' Ops@Acme.example, ti@acme.example ,ops@acme.example ')).toEqual(['ops@acme.example', 'ti@acme.example']);
+  });
+
+  it('recusa o que não é e-mail, nomeando o valor', () => {
+    expect(() => alertEmails('ops@acme.example, ops-acme')).toThrow(/ops-acme/);
+  });
+});
+
+describe('conciliação dos alertas com o projeto (#137)', () => {
+  it('sem endereço e sem estado, não pede token nem chama o Cloud Monitoring', async () => {
+    expect(await run(null, null)).toEqual({ state: null, ok: true });
+    expect(tokenAsked).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('cria um canal por endereço e as duas políticas, apontando para eles', async () => {
+    expect(await run('ops@acme.example, ti@acme.example', null)).toEqual({ state: 'applied', ok: true });
+    expect([...monitoring.channels.values()].map((channel) => channel.labels.email_address).sort())
+      .toEqual(['ops@acme.example', 'ti@acme.example']);
+    const created = [...monitoring.policies.values()];
+    expect(created.map((item) => item.userLabels[ALERT_LABEL]).sort()).toEqual(['memory', 'signals']);
+    for (const item of created) {
+      expect(item.userLabels[MANAGED_LABEL]).toBe('true');
+      expect(item.notificationChannels).toEqual([...monitoring.channels.keys()].sort());
+      expect(item.alertStrategy.notificationRateLimit.period).toBe('300s');
+    }
+  });
+
+  it('rodar de novo não muda nada', async () => {
+    await run('ops@acme.example', null);
+    monitoring.writes.length = 0;
+    expect(await run('ops@acme.example', 'applied')).toEqual({ state: 'applied', ok: true });
+    expect(monitoring.writes).toEqual([]);
+  });
+
+  it('um endereço trocado troca o canal e atualiza as políticas no lugar', async () => {
+    await run('ops@acme.example', null);
+    const before = [...monitoring.policies.keys()].sort();
+    monitoring.writes.length = 0;
+    await run('noc@acme.example', 'applied');
+    expect([...monitoring.channels.values()].map((channel) => channel.labels.email_address)).toEqual(['noc@acme.example']);
+    expect([...monitoring.policies.keys()].sort()).toEqual(before);
+    expect(monitoring.writes.filter((write) => write.startsWith('PATCH'))).toHaveLength(2);
+  });
+
+  it('um sinal novo num upgrade só reescreve a documentação, sem política nova', async () => {
+    await run('ops@acme.example', null);
+    monitoring.writes.length = 0;
+    await run('ops@acme.example', 'applied', ['workflow.clock.given-up', 'other.signal']);
+    expect(monitoring.writes).toHaveLength(1);
+    expect(monitoring.writes[0]).toMatch(/^PATCH /);
+    const signals = [...monitoring.policies.values()].find((item) => item.userLabels[ALERT_LABEL] === 'signals');
+    expect(signals?.documentation.content).toContain('`other.signal`');
+  });
+
+  it('esvaziar o endereço remove só o que a Microteia criou', async () => {
+    const own: NotificationChannel = {
+      name: 'projects/acme/notificationChannels/mine', type: 'email', displayName: 'mine', labels: { email_address: 'ops@acme.example' },
+    };
+    const ownPolicy = { ...desiredPolicies([], undefined)[0], name: 'projects/acme/alertPolicies/mine', userLabels: { team: 'ops' } };
+    monitoring.channels.set(own.name as string, own);
+    monitoring.policies.set(ownPolicy.name, ownPolicy);
+
+    await run('ops@acme.example', null);
+    expect(await run(null, 'applied')).toEqual({ state: null, ok: true });
+    expect([...monitoring.channels.keys()]).toEqual([own.name]);
+    expect([...monitoring.policies.keys()]).toEqual([ownPolicy.name]);
+  });
+
+  it('sem permissão, avisa o papel que falta e não derruba quem chamou', async () => {
+    monitoring.refuseWith(403, '{"error":{"status":"PERMISSION_DENIED"}}');
+    expect(await run('ops@acme.example', null)).toEqual({ state: null, ok: false });
+    expect(printed.join('\n')).toMatch(/roles\/monitoring\.editor/);
+
+    // O estado anterior fica: o que já existia continua lá até uma volta conseguir conciliar.
+    expect(await run(null, 'applied')).toEqual({ state: 'applied', ok: false });
+  });
+});
+
+describe('o plano', () => {
+  it('canal do escritório para o mesmo endereço não é nosso: o nosso é criado ao lado', () => {
+    const theirs: NotificationChannel = { name: 'n1', type: 'email', displayName: 'x', labels: { email_address: 'ops@acme.example' } };
+    const plan = planChannels([theirs], ['ops@acme.example']);
+    expect(plan.create).toHaveLength(1);
+    expect(plan.remove).toEqual([]);
+  });
+
+  it('rótulos e extratores devolvidos noutra ordem não são mudança', () => {
+    const [signals] = desiredPolicies(['c1'], undefined);
+    const reversed = (record: Record<string, string>) => Object.fromEntries(Object.entries(record).reverse());
+    const echoed = {
+      ...signals,
+      name: 'p1',
+      userLabels: reversed(signals.userLabels),
+      conditions: signals.conditions.map((condition) => ({
+        ...condition,
+        conditionMatchedLog: { ...condition.conditionMatchedLog, labelExtractors: reversed(condition.conditionMatchedLog.labelExtractors) },
+      })),
+    };
+    expect(planPolicies([echoed], [signals]).unchanged).toHaveLength(1);
+  });
+
+  it('duas políticas nossas do mesmo tipo: fica uma', () => {
+    const [signals] = desiredPolicies(['c1'], undefined);
+    const plan = planPolicies(
+      [{ ...signals, name: 'p1' }, { ...signals, name: 'p2' }],
+      desiredPolicies(['c1'], undefined),
+    );
+    expect(plan.remove.map((item) => item.name)).toHaveLength(1);
+    expect(plan.unchanged.map((item) => item.name)).toHaveLength(1);
+  });
+});
+
+describe('os filtros', () => {
+  /** O Console é publicado sem `functions/src`, e por isso repete o nome do campo; aqui as duas pontas se encontram. */
+  it('o campo do sinal é o mesmo que o kernel grava', () => {
+    const source = readFileSync(join(repoRoot, 'functions/src/domain/services/operationalSignals.ts'), 'utf8');
+    expect(source).toMatch(new RegExp(`OPERATIONAL_SIGNAL_FIELD\\s*=\\s*'${SIGNAL_FIELD}'`));
+    expect(SIGNALS_FILTER).toContain(`jsonPayload.${SIGNAL_FIELD}:*`);
+  });
+
+  /** A linha que o Cloud Run escreve, copiada dos logs de produção em 10/12/2026. */
+  it('o de memória procura o texto e o log que o Cloud Run usa', () => {
+    const recorded = "'Memory limit of 256 MiB exceeded with 262 MiB used. Consider increasing the memory limit, see https://cloud.google.com/functions/docs/configuring/memory'";
+    const phrase = MEMORY_FILTER.match(/textPayload:"([^"]+)"/)?.[1] as string;
+    expect(recorded).toContain(phrase);
+    expect(MEMORY_FILTER).toContain('log_id("run.googleapis.com/varlog/system")');
+  });
+});
+
+describe('a recusa do Google', () => {
+  it('API desligada vira o comando que a liga; 403 vira o papel', () => {
+    expect(accessHint(403, 'SERVICE_DISABLED', 'acme', 'monitoring.googleapis.com', 'roles/monitoring.editor'))
+      .toContain('gcloud services enable monitoring.googleapis.com --project acme');
+    expect(accessHint(403, 'PERMISSION_DENIED', 'acme', 'monitoring.googleapis.com', 'roles/monitoring.editor'))
+      .toContain('roles/monitoring.editor');
+  });
+});

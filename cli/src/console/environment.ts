@@ -51,6 +51,12 @@ export interface Environment {
      * `firestore.indexes.json` do pacote, que é só a baseline.
      */
     indexes: string | null;
+    /**
+     * Se o `deploy` deixou recursos de alerta no projeto (#137) — `applied` ou nada. É o que faz o
+     * `alerts.email` esvaziado REMOVER o que a Microteia criou, e a instalação que nunca declarou alerta
+     * não fazer chamada nenhuma ao Cloud Monitoring. O que existe é achado pelo rótulo, não por aqui.
+     */
+    alerts: string | null;
   };
   /**
    * As extensões que a instalação carrega ANTES do login — os pacotes compilados que `deploy` carimba
@@ -75,6 +81,11 @@ export interface Environment {
    * nunca em `.microteia/`, que o `unpack` apaga inteiro.
    */
   brand: BrandDeclaration;
+  /**
+   * Quem é avisado quando o backend da instalação falha (#137) — ver `alerts.ts`. Mora aqui, e não no
+   * banco, porque o alerta é do PROJETO, acima de qualquer escritório. Vazio: alerta nenhum.
+   */
+  alerts: { email: string | null };
 }
 
 
@@ -154,9 +165,11 @@ export const parseEnvironment = (source: string): Environment => {
       functions: optional('backend', 'functions'),
       parameters: optional('backend', 'parameters'),
       indexes: optional('backend', 'indexes'),
+      alerts: optional('backend', 'alerts'),
     },
     login: { extensions: optional('login', 'extensions') },
     brand: brandFromSections(sections),
+    alerts: { email: optional('alerts', 'email') },
   };
 };
 
@@ -203,6 +216,9 @@ backend:
   # "firebase deploy" offer to delete the indexes of every extension. Managed by
   # "microteia provision".
   indexes: ${quote(environment.backend.indexes)}
+  # Whether "microteia deploy" left alerting resources in the Cloud Monitoring of this project. With
+  # alerts.email cleared, the next deploy removes them — only the ones it created — and clears this.
+  alerts: ${quote(environment.backend.alerts)}
 
 login:
   # Compiled extension packages (.json) to load BEFORE anyone signs in — this is how a corporate SSO
@@ -237,6 +253,14 @@ brand:
   # The public address, when the installation has its own domain (https://app.example.com). Link
   # previews need the image at a full address. Empty: the project's https://<project>.web.app.
   url: ${quote(environment.brand.url)}
+
+alerts:
+  # Who is told by e-mail when the backend of this installation breaks: a scheduled automation the
+  # server clock gave up on, or a Cloud Function killed for exceeding its memory. Comma-separated
+  # addresses. "microteia deploy" creates the notification channels and the alert policies in this
+  # project's Cloud Monitoring, labelled microteia-managed; clearing it removes only those. Empty: no
+  # alerts. "microteia test-alerts" sends a test through the whole path.
+  email: ${quote(environment.alerts.email)}
 `;
 
 /**

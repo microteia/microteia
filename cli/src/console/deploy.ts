@@ -26,8 +26,9 @@ import {
 } from './workspace.js';
 import { STAMP_FILE, buildLoginExtensions, stampPath } from './loginExtensions.js';
 import { BRAND_STAMP_FILE, applyBrandStamp, buildBrandStamp } from './brand.js';
+import { alertEmails, applyAlerts } from './alerts.js';
 
-const COMPONENTS = ['rules', 'indexes', 'functions', 'hosting'] as const;
+const COMPONENTS = ['rules', 'indexes', 'functions', 'hosting', 'alerts'] as const;
 type Component = (typeof COMPONENTS)[number];
 
 const selectedComponents = (args: ParsedArgs): Component[] => {
@@ -61,6 +62,8 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
   // Lida e conferida ANTES de qualquer escrita: um logo que não existe tem de parar o deploy aqui, e
   // não no meio do carimbo, com metade do hosting já reescrita.
   const brand = await buildBrandStamp(root, environment.brand, ENVIRONMENT_FILE, `https://${projectId}.web.app`);
+  // Pelo mesmo motivo: um endereço malformado para aqui, antes de qualquer publicação.
+  if (components.includes('alerts')) alertEmails(environment.alerts.email);
 
   heading(`Deploying Microteia to ${projectId}`);
 
@@ -150,6 +153,8 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
   let refreshedStamps: Map<string, string> | undefined;
   // O `firebase.json` sem `predeploy`, escrito depois da compilação única do passo de functions.
   let functionsConfig: string | undefined;
+  // O que fica em `backend.alerts`. Só muda se o passo rodar; a falha dele é aviso, nunca falha do deploy.
+  let alertsState = environment.backend.alerts;
 
   for (const component of components) {
     current += 1;
@@ -349,6 +354,18 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
       continue;
     }
 
+    if (component === 'alerts') {
+      step(current, total, 'Alerts');
+      const outcome = await applyAlerts({
+        projectId,
+        email: environment.alerts.email,
+        state: environment.backend.alerts,
+        signals: manifest.signals,
+      });
+      alertsState = outcome.state;
+      continue;
+    }
+
     step(current, total, 'Hosting');
     await run(FIREBASE_BIN, ['deploy', '--only', 'hosting', '--project', projectId], { cwd: install });
 
@@ -386,6 +403,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
     ...environment,
     firebase: { ...environment.firebase, region },
     kernel: { version: manifest.version, deployed: environment.kernel.deployed },
+    backend: { ...environment.backend, alerts: alertsState },
   };
   await writeEnvironment(file, applied);
 

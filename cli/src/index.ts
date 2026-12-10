@@ -15,6 +15,7 @@ import { deploy } from './console/deploy.js';
 import { provision } from './console/provision.js';
 import { exportCatalog } from './console/exportCatalog.js';
 import { grantSigning } from './console/sessionSigning.js';
+import { testAlerts } from './console/alerts.js';
 import { pluginInit } from './console/pluginWorkspace.js';
 import { versionReport } from './console/versions.js';
 import { newerThan } from './console/channel.js';
@@ -51,7 +52,7 @@ const COMMANDS: Command[] = [
   },
   {
     name: 'deploy',
-    usage: 'microteia deploy [--only rules,indexes,functions,hosting] [--batch <n>] [--delay <seconds>] [--prune] [--all]',
+    usage: 'microteia deploy [--only rules,indexes,functions,hosting,alerts] [--batch <n>] [--delay <seconds>] [--prune] [--all]',
     summary: 'Publish the package that is in place to the connected Firebase project.',
     audience: 'office',
     execute: deploy,
@@ -69,6 +70,13 @@ const COMMANDS: Command[] = [
     summary: 'Let the functions sign sessions (portal identity providers, two-step verification).',
     audience: 'office',
     execute: grantSigning,
+  },
+  {
+    name: 'test-alerts',
+    usage: 'microteia test-alerts',
+    summary: 'Send a test through the alerts set up by "alerts.email", from the log to the e-mail.',
+    audience: 'office',
+    execute: testAlerts,
   },
   {
     name: 'export-catalog',

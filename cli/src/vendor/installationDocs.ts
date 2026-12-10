@@ -95,13 +95,20 @@ const commandRows = (): string => [
   '|---|---|',
   '| `microteia unpack --version <latest\\|x.y.z>` | Downloads a platform version, verifies it, and puts it in place. Touches no Firebase — safe any time |',
   '| `microteia unpack --kernel <pkg>.tgz` | The same, from a file you already have — for a machine with no access to the catalog |',
-  '| `microteia deploy [--only …] [--prune] [--all]` | Publishes what is in place: `rules`, `indexes`, `functions`, `hosting`. A Cloud Function the project already runs with this exact code is not deployed again; `--all` deploys every one of them anyway. `--prune` also deletes functions left behind in a region this version no longer uses |',
+  '| `microteia deploy [--only …] [--prune] [--all]` | Publishes what is in place: `rules`, `indexes`, `functions`, `hosting`, `alerts`. A Cloud Function the project already runs with this exact code is not deployed again; `--all` deploys every one of them anyway. `--prune` also deletes functions left behind in a region this version no longer uses |',
+  '| `microteia test-alerts` | Writes a test signal to the project log, so the e-mail of `alerts.email` proves the whole path works. Needs the alerts set up by `deploy` first |',
   '| `microteia provision [--prune] [--all]` | Gives installed extensions the functions and indexes they ask for |',
   '| `microteia connect --project <id>` | Binds this installation to a Firebase project you own |',
   '| `microteia grant-signing [--check] [--yes]` | Lets the functions sign sessions — needed by portal sign-in through an identity provider and by two-step verification. Reads the account the functions run as, shows what it would change, and asks before enabling the IAM Service Account Credentials API and granting the account Service Account Token Creator on itself. `--check` only reads |',
   '| `microteia plugin-init` | Prepares `extensions/` for authoring in TypeScript |',
   '| `microteia export-catalog --tenant <id>` | Writes what an office has — screens, lists, installed extensions — into `extensions/`, so the authoring tools can see it. Reads only; with no `--tenant` it lists the offices. The file is a snapshot and is git-ignored: it carries names the office typed |',
 ].join('\n');
+
+/** Os sinais do pacote instalado, derivados do manifesto — nunca uma lista escrita aqui. */
+const signalList = (signals: readonly string[] | undefined): string =>
+  signals === undefined || signals.length === 0
+    ? '_this platform version emits none yet_'
+    : signals.map((signal) => `\`${signal}\``).join(', ');
 
 /**
  * O documento técnico. SOBREPOSTO a cada `unpack`, e por isso é onde o detalhe que acompanha a versão
@@ -232,6 +239,28 @@ An index of an extension you removed stays declared and is reported on every \`p
 writes on the collection it covers. \`microteia provision --prune\` lets it go: it drops out of this
 installation, and the next \`microteia deploy --only indexes\` offers to delete it from the project —
 deliberately, because you asked.
+
+## 2.1 Alerts — being told when the backend breaks
+
+The application shows a failing automation to whoever opens it. Nobody opens it at night. Fill in
+\`alerts.email\` in \`microteia.yaml\` (comma-separated addresses) and \`microteia deploy\` sets up, in
+this project's Cloud Monitoring:
+
+| What | When it fires |
+|---|---|
+| a notification channel per address | — |
+| **Microteia — operational signal** | the platform logs a signal: ${signalList(manifest.signals)} |
+| **Microteia — function killed for memory** | any Cloud Function of the project exceeds its memory |
+
+Each policy sends at most one e-mail every 5 minutes, and its description in Cloud Monitoring says what
+to do. They are labelled \`microteia-managed\`: a deploy changes or removes only those, never a policy or
+channel you created yourself. Clearing \`alerts.email\` removes them on the next deploy
+(\`microteia deploy --only alerts\` is enough).
+
+\`microteia test-alerts\` writes a test signal to the log — the e-mail should arrive within minutes. A
+deploy that cannot set them up (the signed-in account needs \`roles/monitoring.editor\`, or the
+Monitoring API is off) says why and carries on: alerts watch the installation, they are not part of it.
+Cloud Monitoring may bill alerting policies; see its pricing page.
 
 ## 3. Backend settings
 

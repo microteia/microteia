@@ -4302,7 +4302,8 @@ escrita a todo cliente, e o documento não carrega dado de escritório.
 | `microteia connect --project <id>` | acha ou cria o app web, lê o `apps:sdkconfig`, guarda em `.microteia/` |
 | `microteia unpack --version <latest\|x.y.z>` | baixa a versão do catálogo, confere o `sha256`, põe o pacote em `.microteia/install`, grava `kernel.version` no `microteia.yaml`, devolve ao `firestore.indexes.json` os índices lembrados e escreve no `.env.<projectId>` o que faltar. Não toca no Firebase |
 | `microteia unpack --kernel <tgz>` | o mesmo, a partir de um arquivo que já se tem — o caminho de quem não alcança o catálogo |
-| `microteia deploy [--only ...]` | carimba e aplica rules → índices → functions → hosting do que está no lugar, e provisiona no fim |
+| `microteia deploy [--only ...]` | carimba e aplica rules → índices → functions → hosting → alertas do que está no lugar, e provisiona no fim |
+| `microteia test-alerts` | grava no log do projeto um sinal de teste, que percorre o alerta inteiro até o e-mail (#137) |
 | `microteia provision [--prune]` | dá às extensões instaladas as functions e os índices que elas exigem |
 | `microteia plugin-init` | prepara `extensions/`, para escrever extensão em TypeScript (o `unpack` o mantém em dia) |
 | `microteia --version` | a versão do Console, a do kernel que está no lugar, a que o projeto roda — e, quando o catálogo responde, se há uma mais nova |
@@ -4689,8 +4690,33 @@ prova que o parser lê a lista do compilador e que todo id do catálogo é emiti
 que ninguém emite prometeria um alerta que nunca dispara. Que só ids do catálogo sejam emitidos, o
 próprio tipo (`OperationalSignal`) cobra.
 
-O que o Console faz com eles — o bloco `alerts:` do `microteia.yaml`, o canal e as políticas — é a fase
-seguinte da #137.
+### Alertas da instalação — `alerts.email` (#137)
+
+O Console transforma os sinais em e-mail. `alerts.email` no `microteia.yaml` (endereços separados por
+vírgula) é a declaração inteira, e o componente `alerts` do `deploy` (`cli/src/console/alerts.ts`) a
+concilia no Cloud Monitoring do projeto, pela REST e com o token do `gcloud` — não pelo `gcloud alpha
+monitoring`, que pode não estar instalado:
+
+| Recurso | O que casa |
+|---|---|
+| um canal de e-mail por endereço | — |
+| política "operational signal" (`CRITICAL`) | `severity>=ERROR AND jsonPayload.microteiaSignal:*` |
+| política "killed for memory" (`ERROR`) | `textPayload:"Memory limit of"` no log `run.googleapis.com/varlog/system` |
+
+| Decisão | Por quê |
+|---|---|
+| a política de sinais casa QUALQUER `microteiaSignal`, e não a lista do manifesto | um sinal novo num upgrade fica coberto sem política nova, mesmo num `deploy --only functions`; o `manifest.signals` só escreve a documentação da política |
+| a de memória vale para o projeto inteiro, e não para o relógio | conferido nos logs de produção em 10/12/2026: o mesmo estouro derrubava gatilhos do barramento e da auditoria. O texto é do Cloud Run, não nosso — o teste guarda a linha copiada de lá |
+| o bloco tem DOIS níveis, sem chave por alerta | o leitor do `microteia.yaml` só entende dois níveis, e uma chave por alerta seria o Console conhecendo nome de sinal de cor |
+| o que é nosso leva `microteia-managed` (e a política, `microteia-alert: signals\|memory`) | é a ÚNICA marca de posse: o que o escritório criou à mão — inclusive um canal para o mesmo e-mail — nunca é alterado nem apagado |
+| política nossa divergente é SUBSTITUÍDA (PATCH sem `updateMask`) | a documentação dela avisa que é gerida; a comparação olha só o que declaramos, para o eco do servidor não fazer toda volta alterar |
+| `backend.alerts: applied` guarda que há o que remover | sem endereço e sem estado, nenhuma chamada — a instalação que nunca quis alerta não passa a depender do Cloud Monitoring; esvaziar o endereço remove o que é nosso e limpa o estado |
+| a falha (403, API desligada) é AVISO, com o papel ou o comando que falta | alerta vigia a instalação, não faz parte dela: não reprova o deploy nem segura o `kernel.deployed` |
+| limite de um e-mail a cada 5 min e fechamento em 30 min | política de log exige o limite, e 5 min é o mínimo; o relógio que desiste a cada tique não inunda a caixa |
+
+`microteia test-alerts` escreve pela Logging API um `microteiaSignal: "console.alerts.test"` — o sinal é do
+Console, e não do kernel. É a única prova de que o e-mail chega: um canal criado com sucesso não diz que
+a mensagem não cai no spam.
 
 ### O Console fora do repositório
 

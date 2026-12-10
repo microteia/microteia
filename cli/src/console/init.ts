@@ -37,9 +37,10 @@ export const init = async (args: ParsedArgs): Promise<void> => {
     environment: { id, name },
     firebase: { projectId: null, region: DEFAULT_FUNCTIONS_REGION },
     kernel: { version: null, deployed: null },
-    backend: { functions: null, parameters: null, indexes: null },
+    backend: { functions: null, parameters: null, indexes: null, alerts: null },
     login: { extensions: null },
     brand: EMPTY_BRAND,
+    alerts: { email: null },
   };
 
   await writeEnvironment(file, environment);

@@ -1309,6 +1309,7 @@ const recordBackendState = async (
   await writeEnvironment(options.environmentFile, {
     ...options.environment,
     backend: {
+      ...options.environment.backend,
       functions: serializeAppliedFunctions(applied),
       parameters: serializeParameterState(parameters),
       indexes: state.value,

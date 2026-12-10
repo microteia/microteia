@@ -19,9 +19,10 @@ const environment: Environment = {
   environment: { id: 'acao-cia', name: 'Produção' },
   firebase: { projectId: 'acme-microteia', region: 'southamerica-east1' },
   kernel: { version: '7.47.0', deployed: '7.46.0' },
-  backend: { functions: null, parameters: null, indexes: null },
+  backend: { functions: null, parameters: null, indexes: null, alerts: null },
   login: { extensions: null },
   brand: EMPTY_BRAND,
+  alerts: { email: null },
 };
 
 let root = '';

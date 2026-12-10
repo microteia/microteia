@@ -151,7 +151,8 @@ npx microteia --help         # or: node cli/lib/index.js --help
 | `microteia connect --project <projectId> [--no-create-web-app]` | office | links the installation to their Firebase |
 | `microteia unpack --version <latest\|x.y.z>` | office | downloads the version from the catalog, verifies its `sha256` and puts it in place, without publishing anything |
 | `microteia unpack --kernel <package.tgz>` | office | the same, from a local file — for those who cannot reach the catalog |
-| `microteia deploy [--only rules,indexes,functions,hosting] [--delay <s>] [--prune] [--all]` | office | publishes the package that is in place |
+| `microteia deploy [--only rules,indexes,functions,hosting,alerts] [--delay <s>] [--prune] [--all]` | office | publishes the package that is in place; `alerts` sets up the e-mail alerts of `alerts.email` in the project's Cloud Monitoring |
+| `microteia test-alerts` | office | sends a test signal through those alerts, from the log to the e-mail |
 | `microteia provision [--prune] [--delay <s>] [--all]` | office | gives installed extensions the functions and indexes they require |
 | `microteia export-catalog --tenant <tenantId> [--output <path>]` | office | writes what an office has — screens, lists, extensions — for the authoring tools to read |
 | `microteia plugin-init --namespace <com.acme> [--publisher <name>] [--prefix <acme>] [--dir <path>] [--force]` | office | prepares `extensions/`, for writing extensions in TypeScript, under the office's namespace, publisher and prefix (asked, with a suggestion, when not given) |
