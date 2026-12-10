@@ -410,6 +410,12 @@ const fireDateReached = async (entry: DateReachedClockEntry, deps: WorkflowClock
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/**
+ * A falha como a tentativa a guarda. Sem o ponto final: a tela, a auditoria e o MCP a citam dentro de
+ * uma frase que já termina em ponto, e a mensagem do Firestore traz o dela — saía "bytes.." (#131).
+ */
+const attemptFailureText = (error: unknown): string => errorText(error).trim().replace(/\.+$/, '');
+
 /** O instante no fuso do escritório, em `AAAA-MM-DD HH:mm` — legível em qualquer idioma da auditoria. */
 const wallClock = (instant: Date, timeZone: string): string => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -540,7 +546,7 @@ const attemptEntry = async (entry: ScheduleClockEntry | DateReachedClockEntry, d
   try {
     return await (leased.kind === 'schedule' ? fireSchedule(leased, deps) : fireDateReached(leased, deps));
   } catch (error) {
-    const failure = errorText(error);
+    const failure = attemptFailureText(error);
     try {
       if (count >= WORKFLOW_CLOCK_MAX_ATTEMPTS) await giveUp({ ...leased, attempt: { ...attempt, lastFailure: failure } }, count, failure, deps);
       else await deps.repository.recordFailure(leased, failure);

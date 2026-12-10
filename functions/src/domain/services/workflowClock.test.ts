@@ -501,7 +501,8 @@ describe('runWorkflowClockRound — a ocorrência que sempre falha (#131)', () =
     let reads = 0;
     deps.repository.recordsInRange = async () => {
       reads += 1;
-      throw new Error('boom');
+      // O ponto final da mensagem não é guardado: a frase que a cita já termina em ponto.
+      throw new Error('boom.');
     };
 
     clock.now = new Date('2026-10-13T11:01:00Z');
