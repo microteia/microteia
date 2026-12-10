@@ -10386,7 +10386,7 @@ escrever; a coleção está em `RESERVED_COLLECTIONS`.
 
 **O relógio se explica na tela da automação — sem log.** Cada passada grava `lastRun` na própria
 entrada, NA MESMA escrita que move `nextRunAt` (custo zero): `scheduledFor`, `ranAt`, `outcome`
-(`fired`/`skipped`), `skipReason` (`owners-deactivated`, `date-field-missing`), o `eventId` do disparo de
+(`fired`/`skipped`/`failed`), `skipReason` (`owners-deactivated`, `date-field-missing`), o `eventId` do disparo de
 horário (`clockOccurrenceEventId`, compartilhado — é dele que a execução nasce) e, na data, quantos
 registros a janela acordou (somados entre as páginas). Recalcular o horário preserva o `lastRun`.
 
@@ -10405,6 +10405,34 @@ todas vazias, e um interruptor ligado para depurar fica ligado para sempre. O ca
 **Disparo exatamente uma vez.** `fire` roda numa transação: relê a entrada, confere que `nextRunAt` é o
 mesmo que a consulta viu, cria o evento com id DETERMINÍSTICO (`clock_<definição>_<instante previsto>`) e
 move `nextRunAt` para a próxima ocorrência. Duas voltas simultâneas: uma dispara, a outra vê `stale`.
+
+**A ocorrência que falha tem tentativas contadas, espera crescente e desistência (#131).** Antes, a falha
+só ia para o log e a entrada continuava vencida: a volta seguinte refazia o mesmo trabalho a cada 5
+minutos, para sempre. Em produção, um relógio que estourava a memória deixou 24 avisos de data parados
+por 7 dias e fez 130–190 mil leituras por dia sem ninguém usando o sistema — e a tela da automação
+continuava mostrando o último sucesso.
+
+- **A tentativa é contada ANTES do trabalho** (`lease`, numa transação conferida pelo `nextRunAt` gravado,
+  como `advance`). A instância que a plataforma derruba por memória ou tempo não roda `catch` nenhum; só
+  a reserva feita antes faz a pane contar.
+- **A ocorrência sai do `nextRunAt`.** Na nova tentativa, `attempt: { scheduledFor, count, lastFailure }`
+  guarda a ocorrência, e `nextRunAt` vira a hora da próxima tentativa (5 min, 15 min, 1 h, 4 h —
+  `WORKFLOW_CLOCK_RETRY_DELAYS_MINUTES`). A consulta continua sobre UM campo, a entrada que espera não
+  ocupa o lote das vencidas, e o evento do horário continua com o id da ocorrência
+  (`clockOccurrence`). `fire` e `advance` encerram a tentativa; a página de data tratada é progresso e
+  também a encerra.
+- **A que já falhou roda sozinha**, depois das outras e uma a uma, reservada só na sua vez. Sem isso, as
+  dez de uma fatia morreriam juntas a cada pane, e a inocente seria desistida com a culpada.
+- **A desistência é da OCORRÊNCIA, não da automação.** Na 5ª tentativa (`WORKFLOW_CLOCK_MAX_ATTEMPTS`) —
+  ou, no horário, quando a ocorrência seguinte já chegou —, o relógio grava `lastRun.outcome: 'failed'`
+  (com `attempts` e `failure`) e passa para a ocorrência seguinte, com o fuso gravado na entrada e sem
+  leitura externa nenhuma: a desistência não pode falhar pela mesma causa. Na data, a janela fica para
+  trás (`cursorDay` avança): reabri-la deixaria um registro que sempre falha segurar os avisos dos dias
+  seguintes por até `DATE_REACHED_CATCH_UP_DAYS`.
+- **A desistência deixa rastro:** uma auditoria `CRITICAL` (`entity: 'Workflow'`), uma por sequência de
+  falhas no horário (o cron de 15 min que falha sempre gravaria 96 por dia) e uma por janela na data,
+  com os dias que ficaram sem aviso.
+- **A retomada fica fora:** `claim` apaga a continuação antes do trabalho, e ela já roda uma vez só.
 
 **Atraso e troca de fuso.** A próxima ocorrência é contada a partir do maior entre o previsto e o agora —
 um relógio parado por três dias dispara UMA vez, e não três. Ela é calculada com o fuso de AGORA, e é por

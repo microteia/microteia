@@ -7,9 +7,17 @@ import type {
   WorkflowClockEntry,
 } from '../repositories/IWorkflowClockRepository';
 import type { WorkflowDefinition, WorkflowEvent } from '../entities/Workflow';
-import type { WorkflowClockLastRun, WorkflowClockSkipReason, WorkflowDateReached, WorkflowSchedule } from '../schema/workflowClock';
+import type {
+  WorkflowClockAttempt,
+  WorkflowClockLastRun,
+  WorkflowClockSkipReason,
+  WorkflowDateReached,
+  WorkflowSchedule,
+} from '../schema/workflowClock';
 import {
   DATE_REACHED_CATCH_UP_DAYS,
+  WORKFLOW_CLOCK_MAX_ATTEMPTS,
+  workflowClockRetryDelayMs,
   DATE_REACHED_MARK_TTL_DAYS,
   DEFAULT_DATE_REACHED_AT,
   WORKFLOW_SCHEDULE_EVENT,
@@ -47,6 +55,24 @@ export interface WorkflowClockDeps {
   resume?(entry: ResumeClockEntry): Promise<'fired' | 'stale'>;
   /** O escritório está suspenso (#121). Ausente: nenhum está. */
   organizationSuspended?(tenantId: string): Promise<boolean>;
+  /**
+   * O relógio desistiu de uma ocorrência (#131) — a infraestrutura grava a auditoria. Nunca deve lançar:
+   * a desistência já foi gravada na entrada, e é ela que a tela mostra.
+   */
+  reportGivenUp?(report: WorkflowClockGiveUp): Promise<void>;
+}
+
+/** O que a auditoria diz da ocorrência desistida. */
+export interface WorkflowClockGiveUp {
+  tenantId: string;
+  definitionId: string;
+  kind: 'schedule' | 'dateReached';
+  scheduledFor: Date;
+  timeZone: string;
+  attempts: number;
+  failure: string | null;
+  /** Na data: os dias de data da janela que ficaram sem aviso. */
+  days: { from: string; to: string } | null;
 }
 
 /**
@@ -222,6 +248,13 @@ const WORKFLOW_CLOCK_CONCURRENCY = 10;
 export const DATE_REACHED_PAGE_SIZE = 200;
 const DATE_REACHED_CLAIM_CONCURRENCY = 20;
 
+/**
+ * A ocorrência que a entrada está tratando. Numa nova tentativa (#131), `nextRunAt` é a hora da
+ * tentativa, e a ocorrência fica em `attempt.scheduledFor` — é ela que o evento leva e que dá o id dele.
+ */
+export const clockOccurrence = (entry: WorkflowClockEntry): Date =>
+  (entry.kind !== 'resume' && entry.attempt ? entry.attempt.scheduledFor : entry.nextRunAt);
+
 const isSwitchedOff = async (entry: WorkflowClockEntry, deps: WorkflowClockDeps): Promise<boolean> => {
   if (entry.ownerPluginIds.length === 0) return false;
   const deactivated = await deps.deactivatedPluginIds(entry.tenantId);
@@ -245,12 +278,13 @@ const followingOccurrence = async (
     ? scheduleTimeZone({ cron, timeZone: entry.declaredTimeZone }, entry.timeZone)
     : await deps.officeTimeZone(entry.tenantId);
   const parsed = parseCron(cron);
-  const from = entry.nextRunAt.getTime() > now.getTime() ? entry.nextRunAt : now;
+  const occurrence = clockOccurrence(entry);
+  const from = occurrence.getTime() > now.getTime() ? occurrence : now;
   return { next: parsed ? nextCronOccurrence(parsed, from, timeZone) : null, timeZone };
 };
 
 const skippedRun = (entry: WorkflowClockEntry, now: Date, skipReason: WorkflowClockSkipReason): WorkflowClockLastRun => ({
-  scheduledFor: entry.nextRunAt,
+  scheduledFor: clockOccurrence(entry),
   ranAt: now,
   outcome: 'skipped',
   skipReason,
@@ -265,15 +299,16 @@ const fireSchedule = async (entry: ScheduleClockEntry, deps: WorkflowClockDeps):
     if (!next) return 'stale';
     return deps.repository.advance(entry, { nextRunAt: next, timeZone, lastRun: skippedRun(entry, now, 'owners-deactivated') });
   }
+  const scheduledFor = clockOccurrence(entry);
   const lastRun: WorkflowClockLastRun = {
-    scheduledFor: entry.nextRunAt,
+    scheduledFor,
     ranAt: now,
     outcome: 'fired',
     skipReason: null,
-    eventId: clockOccurrenceEventId(entry.definitionId, entry.nextRunAt),
+    eventId: clockOccurrenceEventId(entry.definitionId, scheduledFor),
     records: null,
   };
-  return deps.repository.fire({ ...entry, timeZone }, { scheduledFor: entry.nextRunAt, firedAt: now }, next, lastRun);
+  return deps.repository.fire({ ...entry, timeZone }, { scheduledFor, firedAt: now }, next, lastRun);
 };
 
 const markExpiry = (now: Date): Date => new Date(now.getTime() + DATE_REACHED_MARK_TTL_DAYS * 86_400_000);
@@ -303,6 +338,16 @@ const claimRecords = async (
   return claimed;
 };
 
+/** Os registros que a janela da data já acordou, quando ela continua de uma volta anterior (página). */
+const sameWindowRecords = (entry: DateReachedClockEntry): number =>
+  entry.page && entry.lastRun?.scheduledFor.getTime() === clockOccurrence(entry).getTime() ? entry.lastRun.records ?? 0 : 0;
+
+/** Os dias de data que a volta olha: a página em curso, ou do dia seguinte ao cursor até o alvo de hoje. */
+const dateReachedWindow = (entry: DateReachedClockEntry, lastTarget: string): { fromDay: string; toDay: string } => ({
+  fromDay: entry.page?.fromDay ?? [addDays(entry.cursorDay, 1), addDays(lastTarget, 1 - DATE_REACHED_CATCH_UP_DAYS)].sort()[1],
+  toDay: entry.page?.toDay ?? lastTarget,
+});
+
 /**
  * Uma volta de uma automação de DATA: os registros cuja data cai nos dias que chegaram desde a última
  * volta — no máximo `DATE_REACHED_CATCH_UP_DAYS` para trás —, um evento por registro, com a marca que
@@ -315,16 +360,13 @@ const fireDateReached = async (entry: DateReachedClockEntry, deps: WorkflowClock
   const lastTarget = dateReachedTargetDay(today, entry.offsetDays);
   const settle = (cursorDay: string, lastRun: WorkflowClockLastRun): Promise<'fired' | 'stale'> =>
     next ? deps.repository.advance(entry, { nextRunAt: next, timeZone, cursorDay, page: null, lastRun }) : Promise.resolve('stale');
-  const sameWindowRecords = entry.page && entry.lastRun?.scheduledFor.getTime() === entry.nextRunAt.getTime()
-    ? entry.lastRun.records ?? 0
-    : 0;
   const firedRun = (records: number): WorkflowClockLastRun => ({
-    scheduledFor: entry.nextRunAt,
+    scheduledFor: clockOccurrence(entry),
     ranAt: now,
     outcome: 'fired',
     skipReason: null,
     eventId: null,
-    records: sameWindowRecords + records,
+    records: sameWindowRecords(entry) + records,
   });
 
   if (await isSwitchedOff(entry, deps)) return settle(lastTarget, skippedRun(entry, now, 'owners-deactivated'));
@@ -337,8 +379,7 @@ const fireDateReached = async (entry: DateReachedClockEntry, deps: WorkflowClock
     return settle(lastTarget, skippedRun(entry, now, 'date-field-missing'));
   }
 
-  const fromDay = entry.page?.fromDay ?? [addDays(entry.cursorDay, 1), addDays(lastTarget, 1 - DATE_REACHED_CATCH_UP_DAYS)].sort()[1];
-  const toDay = entry.page?.toDay ?? lastTarget;
+  const { fromDay, toDay } = dateReachedWindow(entry, lastTarget);
   if (fromDay > toDay) return settle(toDay, firedRun(0));
 
   const midnight = { hour: 0, minute: 0 };
@@ -355,8 +396,10 @@ const fireDateReached = async (entry: DateReachedClockEntry, deps: WorkflowClock
 
   if (records.length === DATE_REACHED_PAGE_SIZE) {
     const last = records[records.length - 1];
+    // A página tratada é progresso: a tentativa se encerra, e a página seguinte continua vencida, na
+    // MESMA ocorrência — a volta seguinte a pega.
     return deps.repository.advance(entry, {
-      nextRunAt: entry.nextRunAt,
+      nextRunAt: clockOccurrence(entry),
       timeZone,
       page: { fromDay, toDay, afterValue: last.value, afterId: last.id },
       lastRun: firedRun(claimed),
@@ -365,14 +408,160 @@ const fireDateReached = async (entry: DateReachedClockEntry, deps: WorkflowClock
   return settle(toDay, firedRun(claimed));
 };
 
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** O instante no fuso do escritório, em `AAAA-MM-DD HH:mm` — legível em qualquer idioma da auditoria. */
+const wallClock = (instant: Date, timeZone: string): string => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+};
+
+/**
+ * O texto da auditoria da ocorrência desistida. A falha que não chegou a ser capturada (a instância
+ * morreu por memória ou tempo) é dita como tal, e não como texto vazio.
+ */
+export const workflowClockGiveUpText = (report: WorkflowClockGiveUp): { message: string; messageParams: Record<string, string> } => {
+  const messageParams: Record<string, string> = {
+    scheduled: `${wallClock(report.scheduledFor, report.timeZone)} (${report.timeZone})`,
+    attempts: String(report.attempts),
+    failure: report.failure ?? '@core.automation/workflow.clock.failure.unknown',
+  };
+  if (report.kind === 'dateReached' && report.days) {
+    return {
+      message: '@core.automation/workflow.clock.audit.given-up.date',
+      messageParams: { ...messageParams, from: report.days.from, to: report.days.to },
+    };
+  }
+  return { message: '@core.automation/workflow.clock.audit.given-up.text', messageParams };
+};
+
+/**
+ * Desiste da ocorrência (#131): grava `outcome: 'failed'` e passa para a ocorrência SEGUINTE à que
+ * falhou, sem leitura externa nenhuma — o fuso é o gravado na entrada, para a desistência não falhar
+ * pela mesma causa que a trouxe aqui. Na data, a janela fica para trás: reabri-la deixaria um registro
+ * que sempre falha segurar também os avisos dos dias seguintes, por até `DATE_REACHED_CATCH_UP_DAYS`.
+ *
+ * A seguinte pode já ter passado (o horário frequente, o relógio atrasado): ela fica vencida e dispara
+ * uma vez, como a ocorrência atrasada de um relógio parado.
+ */
+const giveUp = async (
+  entry: ScheduleClockEntry | DateReachedClockEntry,
+  attempts: number,
+  failure: string | null,
+  deps: WorkflowClockDeps,
+): Promise<'fired' | 'stale'> => {
+  const now = deps.now();
+  const scheduledFor = clockOccurrence(entry);
+  const parsed = parseCron(entry.kind === 'schedule' ? entry.cron : dateReachedCron(entry));
+  const next = parsed ? nextCronOccurrence(parsed, scheduledFor, entry.timeZone) : null;
+  const lastRun: WorkflowClockLastRun = {
+    scheduledFor,
+    ranAt: now,
+    outcome: 'failed',
+    skipReason: null,
+    eventId: null,
+    records: entry.kind === 'dateReached' ? sameWindowRecords(entry) : null,
+    attempts,
+    failure,
+  };
+  const days = entry.kind === 'dateReached'
+    ? dateReachedWindow(entry, dateReachedTargetDay(dayInTimeZone(now, entry.timeZone), entry.offsetDays))
+    : null;
+
+  if (!next) {
+    await deps.repository.remove(entry.tenantId, entry.definitionId);
+  } else {
+    const settled = await deps.repository.advance(entry, {
+      nextRunAt: next,
+      timeZone: entry.timeZone,
+      ...(entry.kind === 'dateReached' && days
+        ? { cursorDay: days.toDay < entry.cursorDay ? entry.cursorDay : days.toDay, page: null }
+        : {}),
+      lastRun,
+    });
+    if (settled === 'stale') return 'stale';
+  }
+
+  deps.logger.error(
+    `[workflow-clock] ${entry.tenantId}/${entry.definitionId}: ocorrência de ${scheduledFor.toISOString()} desistida depois de ${attempts} tentativa(s)${failure ? `: ${failure}` : ''}`,
+  );
+  // Uma auditoria por SEQUÊNCIA de falhas no horário: o cron de 15 min que falha sempre gravaria 96 por
+  // dia. Na data, cada desistência é uma janela de dias sem aviso, e cada uma é contada.
+  if (entry.kind === 'dateReached' || entry.lastRun?.outcome !== 'failed') {
+    try {
+      await deps.reportGivenUp?.({
+        tenantId: entry.tenantId,
+        definitionId: entry.definitionId,
+        kind: entry.kind,
+        scheduledFor,
+        timeZone: entry.timeZone,
+        attempts,
+        failure,
+        days: days && days.fromDay <= days.toDay ? { from: days.fromDay, to: days.toDay } : null,
+      });
+    } catch (error) {
+      deps.logger.error(`[workflow-clock] Falha ao auditar a desistência de ${entry.tenantId}/${entry.definitionId}: ${errorText(error)}`);
+    }
+  }
+  return 'fired';
+};
+
+/**
+ * No horário, a ocorrência em nova tentativa foi ULTRAPASSADA quando a seguinte já chegou: insistir nela
+ * seguraria as próximas. Ela é desistida, e a seguinte ganha as tentativas dela.
+ */
+const isSuperseded = (entry: ScheduleClockEntry | DateReachedClockEntry, now: Date): boolean => {
+  if (entry.kind !== 'schedule' || !entry.attempt) return false;
+  const parsed = parseCron(entry.cron);
+  const following = parsed ? nextCronOccurrence(parsed, entry.attempt.scheduledFor, entry.timeZone) : null;
+  return !!following && following.getTime() <= now.getTime();
+};
+
+/**
+ * Uma tentativa de uma entrada de horário ou de data (#131). A tentativa é CONTADA antes do trabalho
+ * (`lease`): a instância que a plataforma derruba por memória ou tempo não roda `catch` nenhum, e era por
+ * isso que uma pane se repetia a cada volta, para sempre. A reserva empurra `nextRunAt` pela espera da
+ * tentativa — a entrada sai das vencidas até lá, sem ocupar o lote.
+ */
+const attemptEntry = async (entry: ScheduleClockEntry | DateReachedClockEntry, deps: WorkflowClockDeps): Promise<'fired' | 'stale'> => {
+  const now = deps.now();
+  const previous = entry.attempt?.count ?? 0;
+  const lastFailure = entry.attempt?.lastFailure ?? null;
+  if (previous >= WORKFLOW_CLOCK_MAX_ATTEMPTS || isSuperseded(entry, now)) return giveUp(entry, previous, lastFailure, deps);
+
+  const count = previous + 1;
+  const attempt: WorkflowClockAttempt = { scheduledFor: clockOccurrence(entry), count, lastFailure };
+  const until = new Date(now.getTime() + workflowClockRetryDelayMs(count));
+  if ((await deps.repository.lease(entry, until, attempt)) === 'stale') return 'stale';
+  const leased = { ...entry, nextRunAt: until, attempt };
+
+  try {
+    return await (leased.kind === 'schedule' ? fireSchedule(leased, deps) : fireDateReached(leased, deps));
+  } catch (error) {
+    const failure = errorText(error);
+    try {
+      if (count >= WORKFLOW_CLOCK_MAX_ATTEMPTS) await giveUp({ ...leased, attempt: { ...attempt, lastFailure: failure } }, count, failure, deps);
+      else await deps.repository.recordFailure(leased, failure);
+    } catch (settleError) {
+      // A reserva já contou a tentativa: a volta seguinte decide com o que ficou gravado.
+      deps.logger.error(`[workflow-clock] Falha ao registrar a falha de ${entry.tenantId}/${entry.definitionId}: ${errorText(settleError)}`);
+    }
+    throw error;
+  }
+};
+
 /**
  * Os gatilhos de hora marcada do escritório suspenso seguem andando: eles só publicam o evento, e é o
  * barramento que o descarta (`onWorkflowEventCreated`). A retomada não passa pelo barramento, e por isso
  * é adiada aqui.
+ *
+ * A retomada não passa pela reserva: `claim` apaga a continuação ANTES do trabalho, e ela já roda no
+ * máximo uma vez.
  */
 const fireEntry = async (entry: WorkflowClockEntry, deps: WorkflowClockDeps): Promise<'fired' | 'stale'> => {
-  if (entry.kind === 'schedule') return fireSchedule(entry, deps);
-  if (entry.kind === 'dateReached') return fireDateReached(entry, deps);
+  if (entry.kind !== 'resume') return attemptEntry(entry, deps);
   if (await deps.organizationSuspended?.(entry.tenantId)) {
     await deps.repository.save({ ...entry, nextRunAt: new Date(deps.now().getTime() + SUSPENDED_RESUME_POSTPONE_MS) });
     return 'stale';
@@ -380,31 +569,54 @@ const fireEntry = async (entry: WorkflowClockEntry, deps: WorkflowClockDeps): Pr
   return deps.resume ? deps.resume(entry) : 'stale';
 };
 
+/** A entrada já falhou nesta ocorrência: ela roda sozinha, para uma pane dela não cobrar das outras. */
+const isRetrying = (entry: WorkflowClockEntry): boolean => entry.kind !== 'resume' && !!entry.attempt;
+
+export interface WorkflowClockRoundOptions {
+  /** Depois deste instante a volta não começa outra nova tentativa — elas rodam uma a uma. */
+  deadline?: Date;
+}
+
 /**
  * Uma volta do relógio: dispara as automações vencidas em todos os escritórios.
  *
  * O relógio só ACORDA — publica o evento com o alvo e deixa a execução com `onWorkflowEventCreated`,
  * como qualquer outro gatilho. Assim a automação temporal passa pelo mesmo interruptor de extensão
  * desativada, pela mesma hidratação e grava o mesmo histórico de execução.
+ *
+ * As entradas em nova tentativa rodam DEPOIS das outras, uma a uma, e cada uma só é reservada na sua
+ * vez (#131): a instância que morre cobra a tentativa só de quem estava rodando. Sem isso, as dez de uma
+ * fatia morreriam juntas a cada pane, e a inocente seria desistida com a culpada.
  */
-export const runWorkflowClockRound = async (deps: WorkflowClockDeps): Promise<WorkflowClockRoundResult> => {
+export const runWorkflowClockRound = async (
+  deps: WorkflowClockDeps,
+  options: WorkflowClockRoundOptions = {},
+): Promise<WorkflowClockRoundResult> => {
   const due = await deps.repository.due(deps.now(), WORKFLOW_CLOCK_BATCH);
   const result: WorkflowClockRoundResult = { fired: 0, stale: 0, failed: 0, saturated: due.length >= WORKFLOW_CLOCK_BATCH };
+  const tally = (entry: WorkflowClockEntry, outcome: PromiseSettledResult<'fired' | 'stale'>): void => {
+    if (outcome.status === 'fulfilled') {
+      result[outcome.value] += 1;
+      return;
+    }
+    result.failed += 1;
+    deps.logger.error(`[workflow-clock] Falha ao disparar ${entry.tenantId}/${entry.definitionId}: ${errorText(outcome.reason)}`);
+  };
 
-  for (let start = 0; start < due.length; start += WORKFLOW_CLOCK_CONCURRENCY) {
-    const slice = due.slice(start, start + WORKFLOW_CLOCK_CONCURRENCY);
+  const first = due.filter((entry) => !isRetrying(entry));
+  for (let start = 0; start < first.length; start += WORKFLOW_CLOCK_CONCURRENCY) {
+    const slice = first.slice(start, start + WORKFLOW_CLOCK_CONCURRENCY);
     const outcomes = await Promise.allSettled(slice.map((entry) => fireEntry(entry, deps)));
-    outcomes.forEach((outcome, index) => {
-      if (outcome.status === 'fulfilled') {
-        result[outcome.value] += 1;
-        return;
-      }
-      result.failed += 1;
-      const entry = slice[index];
-      deps.logger.error(
-        `[workflow-clock] Falha ao disparar ${entry.tenantId}/${entry.definitionId}: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`,
-      );
-    });
+    outcomes.forEach((outcome, index) => tally(slice[index], outcome));
+  }
+
+  for (const entry of due.filter(isRetrying)) {
+    if (options.deadline && deps.now().getTime() >= options.deadline.getTime()) {
+      result.saturated = false;
+      break;
+    }
+    const [outcome] = await Promise.allSettled([fireEntry(entry, deps)]);
+    tally(entry, outcome);
   }
   return result;
 };

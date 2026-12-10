@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { DATE_REACHED_PAGE_SIZE, SUSPENDED_RESUME_POSTPONE_MS, dateReachedOnSave, runWorkflowClockRound, syncWorkflowClockEntry } from './workflowClock';
-import type { WorkflowClockDeps } from './workflowClock';
+import {
+  DATE_REACHED_PAGE_SIZE,
+  SUSPENDED_RESUME_POSTPONE_MS,
+  dateReachedOnSave,
+  runWorkflowClockRound,
+  syncWorkflowClockEntry,
+  workflowClockGiveUpText,
+} from './workflowClock';
+import type { WorkflowClockDeps, WorkflowClockGiveUp } from './workflowClock';
 import type {
   ClaimedEvent,
   DateReachedClockEntry,
@@ -9,6 +16,8 @@ import type {
   WorkflowClockEntry,
 } from '../repositories/IWorkflowClockRepository';
 import type { WorkflowDefinition, WorkflowEvent } from '../entities/Workflow';
+import type { WorkflowClockAttempt } from '../schema/workflowClock';
+import { clockOccurrenceEventId } from '../schema/workflowClock';
 
 const key = (tenantId: string, definitionId: string): string => `${tenantId}/${definitionId}`;
 
@@ -25,6 +34,7 @@ const makeDeps = (now: string, officeTimeZone = 'America/Sao_Paulo') => {
   const published: ClaimedEvent[] = [];
   const records: FakeRecord[] = [];
   const deactivated = new Set<string>();
+  const leases: { definitionId: string; until: Date; attempt: WorkflowClockAttempt }[] = [];
   const clock = { now: new Date(now) };
   const dateFields = new Map<string, { collection: string; fields: string[] }>([
     ['prazo', { collection: 'prazos', fields: ['dueDate'] }],
@@ -44,12 +54,12 @@ const makeDeps = (now: string, officeTimeZone = 'America/Sao_Paulo') => {
         .sort((a, b) => a.nextRunAt.getTime() - b.nextRunAt.getTime())
         .slice(0, limit),
     fire: async (entry, payload, next, lastRun) => {
-      const occurrence = `${entry.definitionId}@${entry.nextRunAt.getTime()}`;
+      const occurrence = `${entry.definitionId}@${lastRun.scheduledFor.getTime()}`;
       const stored = entries.get(key(entry.tenantId, entry.definitionId));
       if (!stored || stored.nextRunAt.getTime() !== entry.nextRunAt.getTime() || firedOccurrences.has(occurrence)) return 'stale';
       firedOccurrences.add(occurrence);
       fired.push({ entry, payload, next });
-      if (next) entries.set(key(entry.tenantId, entry.definitionId), { ...stored, nextRunAt: next, timeZone: entry.timeZone, lastRun });
+      if (next) entries.set(key(entry.tenantId, entry.definitionId), { ...stored, nextRunAt: next, timeZone: entry.timeZone, lastRun, attempt: null });
       else entries.delete(key(entry.tenantId, entry.definitionId));
       return 'fired';
     },
@@ -81,6 +91,7 @@ const makeDeps = (now: string, officeTimeZone = 'America/Sao_Paulo') => {
         nextRunAt: patch.nextRunAt,
         timeZone: patch.timeZone,
         ...(patch.lastRun !== undefined ? { lastRun: patch.lastRun } : {}),
+        attempt: null,
       } as WorkflowClockEntry;
       if (next.kind === 'dateReached') {
         if (patch.cursorDay !== undefined) next.cursorDay = patch.cursorDay;
@@ -88,6 +99,18 @@ const makeDeps = (now: string, officeTimeZone = 'America/Sao_Paulo') => {
       }
       entries.set(key(entry.tenantId, entry.definitionId), next);
       return 'fired';
+    },
+    lease: async (entry, until, attempt) => {
+      leases.push({ definitionId: entry.definitionId, until, attempt });
+      const stored = entries.get(key(entry.tenantId, entry.definitionId));
+      if (!stored || stored.nextRunAt.getTime() !== entry.nextRunAt.getTime()) return 'stale';
+      entries.set(key(entry.tenantId, entry.definitionId), { ...stored, nextRunAt: until, attempt } as WorkflowClockEntry);
+      return 'fired';
+    },
+    recordFailure: async (entry, failure) => {
+      const stored = entries.get(key(entry.tenantId, entry.definitionId));
+      if (!stored || stored.kind === 'resume' || !stored.attempt || stored.nextRunAt.getTime() !== entry.nextRunAt.getTime()) return;
+      entries.set(key(entry.tenantId, entry.definitionId), { ...stored, attempt: { ...stored.attempt, lastFailure: failure } });
     },
     recordsInRange: async (_tenantId, _collection, _field, from, to, after, limit) =>
       records
@@ -117,7 +140,7 @@ const makeDeps = (now: string, officeTimeZone = 'America/Sao_Paulo') => {
     now: () => clock.now,
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   };
-  return { deps, entries, fired, clock, marks, published, records, deactivated };
+  return { deps, entries, fired, clock, marks, published, records, deactivated, leases };
 };
 
 const scheduled = (cron: string, extra: Record<string, unknown> = {}) => ({
@@ -456,5 +479,244 @@ describe('runWorkflowClockRound — escritório suspenso (#121)', () => {
     clock.now = new Date(clock.now.getTime() + SUSPENDED_RESUME_POSTPONE_MS);
     await runWorkflowClockRound(deps);
     expect(resumed).toHaveLength(1);
+  });
+});
+
+/** Deixa correr tudo o que a volta consegue fazer antes de parar num trabalho que não termina. */
+const flush = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+/** Um trabalho que nunca termina — é como a volta fica para quem olha a entrada quando a instância morre. */
+const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+const minutes = (from: Date, to: Date): number => (to.getTime() - from.getTime()) / 60_000;
+
+describe('runWorkflowClockRound — a ocorrência que sempre falha (#131)', () => {
+  it('espera cada vez mais entre as tentativas, e desiste na 5ª: grava a falha, audita, e a data passa para o dia seguinte', async () => {
+    const { deps, entries, clock, records, published } = makeDeps('2026-10-12T12:00:00Z');
+    records.push({ id: 'a', dueDate: day('2026-10-13') }, { id: 'b', dueDate: day('2026-10-14') });
+    await syncWorkflowClockEntry('t1', 'wf', dated('0d'), deps);
+    const reports: WorkflowClockGiveUp[] = [];
+    deps.reportGivenUp = async (report) => { reports.push(report); };
+    const realRecords = deps.repository.recordsInRange;
+    let reads = 0;
+    deps.repository.recordsInRange = async () => {
+      reads += 1;
+      throw new Error('boom');
+    };
+
+    clock.now = new Date('2026-10-13T11:01:00Z');
+    const waits: number[] = [];
+    for (let visit = 0; visit < 10; visit += 1) {
+      const result = await runWorkflowClockRound(deps);
+      expect(result.failed).toBe(1);
+      const entry = entries.get('t1/wf') as DateReachedClockEntry;
+      if (entry.lastRun?.outcome === 'failed') break;
+      expect(entry.attempt).toMatchObject({ count: visit + 1, lastFailure: 'boom' });
+      expect(entry.attempt?.scheduledFor.toISOString()).toBe('2026-10-13T11:00:00.000Z');
+      waits.push(minutes(clock.now, entry.nextRunAt));
+      clock.now = entry.nextRunAt;
+    }
+
+    expect(waits).toEqual([5, 15, 60, 240]);
+    expect(reads).toBe(5);
+    const settled = entries.get('t1/wf') as DateReachedClockEntry;
+    expect(settled.attempt ?? null).toBeNull();
+    expect(settled.lastRun).toMatchObject({ outcome: 'failed', attempts: 5, failure: 'boom', records: 0 });
+    expect(settled.lastRun?.scheduledFor.toISOString()).toBe('2026-10-13T11:00:00.000Z');
+    expect(settled.cursorDay).toBe('2026-10-13');
+    expect(settled.nextRunAt.toISOString()).toBe('2026-10-14T11:00:00.000Z');
+    expect(reports).toEqual([expect.objectContaining({
+      tenantId: 't1',
+      definitionId: 'wf',
+      kind: 'dateReached',
+      attempts: 5,
+      failure: 'boom',
+      days: { from: '2026-10-13', to: '2026-10-13' },
+    })]);
+
+    // O dia seguinte não fica preso ao que falhou: a janela desistida ficou para trás.
+    deps.repository.recordsInRange = realRecords;
+    clock.now = new Date('2026-10-14T11:01:00Z');
+    await runWorkflowClockRound(deps);
+    expect(published.map((event) => event.payload.id)).toEqual(['b']);
+    expect((entries.get('t1/wf') as DateReachedClockEntry).lastRun).toMatchObject({ outcome: 'fired', records: 1 });
+  });
+
+  it('a instância que morre no meio do trabalho também conta a tentativa — a pane não se repete para sempre', async () => {
+    const { deps, entries, clock } = makeDeps('2026-10-12T12:00:00Z');
+    await syncWorkflowClockEntry('t1', 'wf', dated('0d'), deps);
+    const reports: WorkflowClockGiveUp[] = [];
+    deps.reportGivenUp = async (report) => { reports.push(report); };
+    let reads = 0;
+    deps.repository.recordsInRange = () => {
+      reads += 1;
+      return never();
+    };
+
+    clock.now = new Date('2026-10-13T11:01:00Z');
+    for (let visit = 1; visit <= 5; visit += 1) {
+      void runWorkflowClockRound(deps);
+      await flush();
+      const entry = entries.get('t1/wf') as DateReachedClockEntry;
+      expect(entry.attempt).toMatchObject({ count: visit, lastFailure: null });
+      clock.now = entry.nextRunAt;
+    }
+
+    await runWorkflowClockRound(deps);
+    expect(reads).toBe(5);
+    const settled = entries.get('t1/wf') as DateReachedClockEntry;
+    expect(settled.lastRun).toMatchObject({ outcome: 'failed', attempts: 5, failure: null });
+    expect(settled.nextRunAt.toISOString()).toBe('2026-10-14T11:00:00.000Z');
+    expect(reports).toHaveLength(1);
+    expect(workflowClockGiveUpText(reports[0]).messageParams.failure).toBe('@core.automation/workflow.clock.failure.unknown');
+  });
+
+  it('a pane de uma entrada não cobra a vizinha: a que já falhou roda sozinha, e a inocente dispara', async () => {
+    const { deps, entries, clock, records, published } = makeDeps('2026-10-12T12:00:00Z');
+    records.push({ id: 'a', dueDate: day('2026-10-13') });
+    await syncWorkflowClockEntry('t1', 'bad', dated('0d'), deps);
+    await syncWorkflowClockEntry('t2', 'good', dated('0d'), deps);
+    const reports: WorkflowClockGiveUp[] = [];
+    deps.reportGivenUp = async (report) => { reports.push(report); };
+    const realRecords = deps.repository.recordsInRange;
+    let killEverything = true;
+    deps.repository.recordsInRange = (tenantId, ...rest) =>
+      (killEverything || tenantId === 't1' ? never() : realRecords(tenantId, ...rest));
+
+    clock.now = new Date('2026-10-13T11:01:00Z');
+    // A primeira pane derruba as duas, que rodavam juntas.
+    void runWorkflowClockRound(deps);
+    await flush();
+    expect(entries.get('t1/bad')?.attempt?.count).toBe(1);
+    expect(entries.get('t2/good')?.attempt?.count).toBe(1);
+    killEverything = false;
+
+    // Daqui em diante, uma volta a cada 5 minutos por 8 horas.
+    for (let tick = 1; tick <= 96; tick += 1) {
+      clock.now = new Date(new Date('2026-10-13T11:01:00Z').getTime() + tick * 5 * 60_000);
+      void runWorkflowClockRound(deps);
+      await flush();
+    }
+
+    expect(entries.get('t2/good')?.lastRun).toMatchObject({ outcome: 'fired', records: 1 });
+    expect(entries.get('t2/good')?.lastRun?.scheduledFor.toISOString()).toBe('2026-10-13T11:00:00.000Z');
+    expect(published).toHaveLength(1);
+    expect(entries.get('t1/bad')?.lastRun).toMatchObject({ outcome: 'failed', attempts: 5 });
+    expect(reports.map((report) => report.definitionId)).toEqual(['bad']);
+  });
+
+  it('a tentativa que dá certo dispara a ocorrência ORIGINAL — o mesmo evento e o mesmo horário — e encerra a tentativa', async () => {
+    const { deps, entries, clock, fired } = makeDeps('2026-10-12T12:00:00Z');
+    await syncWorkflowClockEntry('t1', 'wf', scheduled('0 8 * * *'), deps);
+    const realFire = deps.repository.fire;
+    let failures = 1;
+    deps.repository.fire = async (...args) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error('transient');
+      }
+      return realFire(...args);
+    };
+
+    clock.now = new Date('2026-10-13T11:00:00Z');
+    expect(await runWorkflowClockRound(deps)).toMatchObject({ failed: 1 });
+    clock.now = entries.get('t1/wf')?.nextRunAt as Date;
+    expect(await runWorkflowClockRound(deps)).toMatchObject({ fired: 1 });
+
+    const occurrence = new Date('2026-10-13T11:00:00Z');
+    expect(fired[0].payload.scheduledFor).toEqual(occurrence);
+    const settled = entries.get('t1/wf');
+    expect(settled?.attempt ?? null).toBeNull();
+    expect(settled?.lastRun).toMatchObject({ outcome: 'fired', eventId: clockOccurrenceEventId('wf', occurrence) });
+    expect(settled?.nextRunAt.toISOString()).toBe('2026-10-14T11:00:00.000Z');
+  });
+
+  it('no horário, a ocorrência é desistida quando a seguinte chega — e a sequência de falhas audita uma vez só', async () => {
+    const { deps, entries, clock } = makeDeps('2026-10-12T11:30:00Z');
+    await syncWorkflowClockEntry('t1', 'wf', scheduled('0 * * * *'), deps);
+    const reports: WorkflowClockGiveUp[] = [];
+    deps.reportGivenUp = async (report) => { reports.push(report); };
+    deps.repository.fire = async () => { throw new Error('boom'); };
+
+    clock.now = new Date('2026-10-12T12:00:00Z');
+    const visit = async (): Promise<void> => {
+      await runWorkflowClockRound(deps);
+      const next = (entries.get('t1/wf') as WorkflowClockEntry).nextRunAt;
+      if (next.getTime() > clock.now.getTime()) clock.now = next;
+    };
+    for (let count = 0; count < 4; count += 1) await visit();
+
+    const first = entries.get('t1/wf');
+    expect(first?.lastRun).toMatchObject({ outcome: 'failed', attempts: 3 });
+    expect(first?.lastRun?.scheduledFor.toISOString()).toBe('2026-10-12T12:00:00.000Z');
+    expect(first?.nextRunAt.toISOString()).toBe('2026-10-12T13:00:00.000Z');
+    expect(reports).toHaveLength(1);
+
+    for (let count = 0; count < 4; count += 1) await visit();
+    const second = entries.get('t1/wf');
+    expect(second?.lastRun).toMatchObject({ outcome: 'failed', attempts: 3 });
+    expect(second?.lastRun?.scheduledFor.toISOString()).toBe('2026-10-12T13:00:00.000Z');
+    expect(reports).toHaveLength(1);
+  });
+
+  it('a retomada não passa pela reserva: ela já roda uma vez só', async () => {
+    const { deps, clock, leases } = makeDeps('2026-10-12T12:00:00Z');
+    const resumed: string[] = [];
+    deps.resume = async (entry) => {
+      resumed.push(entry.executionId);
+      return 'fired';
+    };
+    await deps.repository.save({
+      tenantId: 't1',
+      definitionId: 'wf',
+      kind: 'resume',
+      executionId: 'ex1',
+      afterStepId: 's1',
+      lastStepId: null,
+      event: { id: 'e1', name: 'x.saved', payload: {}, timestamp: clock.now },
+      outputs: {},
+      variables: {},
+      actor: null,
+      declaredTimeZone: null,
+      timeZone: 'UTC',
+      nextRunAt: clock.now,
+      ownerPluginIds: [],
+    });
+    await runWorkflowClockRound(deps);
+    expect(resumed).toEqual(['ex1']);
+    expect(leases).toEqual([]);
+  });
+});
+
+describe('workflowClockGiveUpText (#131)', () => {
+  const base: WorkflowClockGiveUp = {
+    tenantId: 't1',
+    definitionId: 'wf',
+    kind: 'schedule',
+    scheduledFor: new Date('2026-10-13T11:00:00Z'),
+    timeZone: 'America/Sao_Paulo',
+    attempts: 5,
+    failure: 'boom',
+    days: null,
+  };
+
+  it('diz a ocorrência no fuso do escritório, as tentativas e a falha', () => {
+    expect(workflowClockGiveUpText(base)).toEqual({
+      message: '@core.automation/workflow.clock.audit.given-up.text',
+      messageParams: { scheduled: '2026-10-13 08:00 (America/Sao_Paulo)', attempts: '5', failure: 'boom' },
+    });
+  });
+
+  it('na data, diz os dias que ficaram sem aviso', () => {
+    expect(workflowClockGiveUpText({ ...base, kind: 'dateReached', days: { from: '2026-10-12', to: '2026-10-13' } })).toEqual({
+      message: '@core.automation/workflow.clock.audit.given-up.date',
+      messageParams: {
+        scheduled: '2026-10-13 08:00 (America/Sao_Paulo)',
+        attempts: '5',
+        failure: 'boom',
+        from: '2026-10-12',
+        to: '2026-10-13',
+      },
+    });
   });
 });

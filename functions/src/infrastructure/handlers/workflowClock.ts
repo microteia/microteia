@@ -203,7 +203,8 @@ export const runWorkflowClock = onSchedule(
     const deps = getDI().getWorkflowClockDeps();
     const startedAt = Date.now();
     for (let round = 0; round < MAX_ROUNDS_PER_TICK && Date.now() - startedAt < TICK_BUDGET_MS; round += 1) {
-      const result = await runWorkflowClockRound(deps);
+      // As novas tentativas rodam uma a uma (#131): o prazo impede que uma fila delas estoure o timeout.
+      const result = await runWorkflowClockRound(deps, { deadline: new Date(startedAt + TICK_BUDGET_MS) });
       if (result.fired + result.failed > 0) {
         console.log(`[workflow-clock] volta ${round + 1}: ${result.fired} tratada(s), ${result.stale} já tratada(s), ${result.failed} falha(s)`);
       }

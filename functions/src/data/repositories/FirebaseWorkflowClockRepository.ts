@@ -1,4 +1,4 @@
-import { FieldPath, Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData, DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import type {
   ClaimedEvent,
@@ -12,7 +12,7 @@ import type {
   WorkflowClockFireResult,
 } from '../../domain/repositories/IWorkflowClockRepository';
 import { normalizeFirestoreValue } from '../../domain/services/normalizeFirestoreValue';
-import type { WorkflowClockLastRun } from '../../domain/schema/workflowClock';
+import type { WorkflowClockAttempt, WorkflowClockLastRun } from '../../domain/schema/workflowClock';
 import { workflowWaitKey } from '../../domain/schema/workflowWait';
 import type { WorkflowWait } from '../../domain/schema/workflowWait';
 import type { PagedLoopState } from '../../domain/schema/workflowLoopQuery';
@@ -70,7 +70,7 @@ const mapLastRun = (value: unknown): WorkflowClockLastRun | null => {
   const run = value as Record<string, unknown>;
   const scheduledFor = toDate(run.scheduledFor);
   const ranAt = toDate(run.ranAt);
-  if (!scheduledFor || !ranAt || (run.outcome !== 'fired' && run.outcome !== 'skipped')) return null;
+  if (!scheduledFor || !ranAt || (run.outcome !== 'fired' && run.outcome !== 'skipped' && run.outcome !== 'failed')) return null;
   return {
     scheduledFor,
     ranAt,
@@ -80,8 +80,26 @@ const mapLastRun = (value: unknown): WorkflowClockLastRun | null => {
       : null,
     eventId: typeof run.eventId === 'string' ? run.eventId : null,
     records: typeof run.records === 'number' ? run.records : null,
+    ...(typeof run.attempts === 'number' ? { attempts: run.attempts } : {}),
+    ...(run.outcome === 'failed' ? { failure: typeof run.failure === 'string' ? run.failure : null } : {}),
   };
 };
+
+const mapAttempt = (value: unknown): WorkflowClockAttempt | null => {
+  if (!value || typeof value !== 'object') return null;
+  const attempt = value as Record<string, unknown>;
+  const scheduledFor = toDate(attempt.scheduledFor);
+  if (!scheduledFor || typeof attempt.count !== 'number') return null;
+  return { scheduledFor, count: attempt.count, lastFailure: typeof attempt.lastFailure === 'string' ? attempt.lastFailure : null };
+};
+
+const attemptDocument = (attempt: WorkflowClockAttempt): DocumentData => ({
+  ...attempt,
+  scheduledFor: Timestamp.fromDate(attempt.scheduledFor),
+});
+
+/** O texto da falha guardado na entrada: o bastante para a tela e a auditoria, sem inflar o documento. */
+const FAILURE_TEXT_MAX = 500;
 
 const lastRunDocument = (run: WorkflowClockLastRun | null | undefined): DocumentData | null =>
   run ? { ...run, scheduledFor: Timestamp.fromDate(run.scheduledFor), ranAt: Timestamp.fromDate(run.ranAt) } : null;
@@ -135,6 +153,7 @@ const mapEntry = (tenantId: string, definitionId: string, data: DocumentData): W
     }
     return {
       ...base,
+      attempt: mapAttempt(data.attempt),
       kind: 'dateReached',
       eventName: data.eventName,
       field: data.field,
@@ -144,7 +163,7 @@ const mapEntry = (tenantId: string, definitionId: string, data: DocumentData): W
       page: mapPage(data.page),
     };
   }
-  return typeof data.cron === 'string' ? { ...base, kind: 'schedule', cron: data.cron } : null;
+  return typeof data.cron === 'string' ? { ...base, attempt: mapAttempt(data.attempt), kind: 'schedule', cron: data.cron } : null;
 };
 
 const fromSnapshot = (snapshot: DocumentSnapshot): WorkflowClockEntry | null => {
@@ -166,7 +185,8 @@ const entryDocument = (entry: WorkflowClockEntry): DocumentData => {
     lastRun: lastRunDocument(entry.lastRun),
     updatedAt: Timestamp.now(),
   };
-  if (entry.kind === 'schedule') return { ...base, cron: entry.cron };
+  const attempt = entry.kind !== 'resume' && entry.attempt ? { attempt: attemptDocument(entry.attempt) } : {};
+  if (entry.kind === 'schedule') return { ...base, ...attempt, cron: entry.cron };
   if (entry.kind === 'resume') {
     return {
       ...base,
@@ -191,6 +211,7 @@ const entryDocument = (entry: WorkflowClockEntry): DocumentData => {
   }
   return {
     ...base,
+    ...attempt,
     eventName: entry.eventName,
     field: entry.field,
     offsetDays: entry.offsetDays,
@@ -250,7 +271,8 @@ export class FirebaseWorkflowClockRepository implements IWorkflowClockRepository
     lastRun: WorkflowClockLastRun,
   ): Promise<WorkflowClockFireResult> {
     const entryRef = this.entryRef(entry.tenantId, entry.definitionId);
-    const eventRef = workflowEventsRef(this.db, entry.tenantId).doc(clockOccurrenceEventId(entry.definitionId, entry.nextRunAt));
+    // A ocorrência é a do `lastRun`, e não `nextRunAt`: numa nova tentativa, `nextRunAt` é a reserva (#131).
+    const eventRef = workflowEventsRef(this.db, entry.tenantId).doc(clockOccurrenceEventId(entry.definitionId, lastRun.scheduledFor));
 
     return this.db.runTransaction(async (tx) => {
       const [current, existingEvent] = await Promise.all([tx.get(entryRef), tx.get(eventRef)]);
@@ -263,6 +285,7 @@ export class FirebaseWorkflowClockRepository implements IWorkflowClockRepository
           nextRunAt: Timestamp.fromDate(next),
           timeZone: entry.timeZone,
           lastRun: lastRunDocument(lastRun),
+          attempt: FieldValue.delete(),
           updatedAt: Timestamp.now(),
         });
       } else {
@@ -322,9 +345,37 @@ export class FirebaseWorkflowClockRepository implements IWorkflowClockRepository
         ...(patch.cursorDay !== undefined ? { cursorDay: patch.cursorDay } : {}),
         ...(patch.page !== undefined ? { page: pageDocument(patch.page) } : {}),
         ...(patch.lastRun !== undefined ? { lastRun: lastRunDocument(patch.lastRun) } : {}),
+        attempt: FieldValue.delete(),
         updatedAt: Timestamp.now(),
       });
       return 'fired';
+    });
+  }
+
+  async lease(entry: WorkflowClockEntry, until: Date, attempt: WorkflowClockAttempt): Promise<WorkflowClockFireResult> {
+    const entryRef = this.refOf(entry);
+    const expectedPage = entry.kind === 'dateReached' && entry.page ? `${entry.page.fromDay}|${entry.page.afterId}` : null;
+
+    return this.db.runTransaction(async (tx) => {
+      const current = await tx.get(entryRef);
+      const stored = current.exists ? toDate(current.get('nextRunAt')) : null;
+      if (!stored || stored.getTime() !== entry.nextRunAt.getTime() || pageKey(current.data()) !== expectedPage) return 'stale';
+      tx.update(entryRef, {
+        nextRunAt: Timestamp.fromDate(until),
+        attempt: attemptDocument({ ...attempt, lastFailure: attempt.lastFailure?.slice(0, FAILURE_TEXT_MAX) ?? null }),
+        updatedAt: Timestamp.now(),
+      });
+      return 'fired';
+    });
+  }
+
+  async recordFailure(entry: WorkflowClockEntry, failure: string): Promise<void> {
+    const entryRef = this.refOf(entry);
+    await this.db.runTransaction(async (tx) => {
+      const current = await tx.get(entryRef);
+      const stored = current.exists ? toDate(current.get('nextRunAt')) : null;
+      if (!stored || stored.getTime() !== entry.nextRunAt.getTime() || !mapAttempt(current.get('attempt'))) return;
+      tx.update(entryRef, { 'attempt.lastFailure': failure.slice(0, FAILURE_TEXT_MAX), updatedAt: Timestamp.now() });
     });
   }
 

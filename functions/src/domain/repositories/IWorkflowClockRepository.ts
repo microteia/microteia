@@ -1,5 +1,5 @@
 import type { PublishedActor } from '../engine/workflowActor';
-import type { WorkflowClockLastRun } from '../schema/workflowClock';
+import type { WorkflowClockAttempt, WorkflowClockLastRun } from '../schema/workflowClock';
 import type { WorkflowWait } from '../schema/workflowWait';
 import type { PagedLoopState } from '../schema/workflowLoopQuery';
 
@@ -15,6 +15,11 @@ interface WorkflowClockEntryBase {
   ownerPluginIds: string[];
   /** A última passada do relógio — o que a tela da automação mostra como "último disparo". */
   lastRun?: WorkflowClockLastRun | null;
+  /**
+   * A ocorrência em nova tentativa (#131): `nextRunAt` é a hora da próxima tentativa, e a ocorrência é
+   * `attempt.scheduledFor`. Só nos gatilhos de horário e de data — a retomada já roda uma vez só.
+   */
+  attempt?: WorkflowClockAttempt | null;
 }
 
 /**
@@ -114,8 +119,8 @@ export interface IWorkflowClockRepository {
   /** As entradas vencidas de TODOS os escritórios, as mais atrasadas primeiro. */
   due(now: Date, limit: number): Promise<WorkflowClockEntry[]>;
   /**
-   * Publica o evento `lastRun.eventId` da ocorrência `entry.nextRunAt` e move a entrada para `next` (ou a
-   * apaga, quando não há próxima) NUMA transação, gravando `lastRun` junto. `stale` quando outra passada já
+   * Publica o evento `lastRun.eventId` da ocorrência `lastRun.scheduledFor` e move a entrada para `next`
+   * (ou a apaga, quando não há próxima) NUMA transação, gravando `lastRun` junto e encerrando `attempt`. `stale` quando outra passada já
    * o fez — a entrada mudou, ou o evento daquela ocorrência já existe. É o que faz duas passadas simultâneas
    * dispararem uma vez só.
    */
@@ -145,8 +150,19 @@ export interface IWorkflowClockRepository {
    * (`workflowWaitKey`). Uma consulta de UM campo: o índice automático a atende.
    */
   waitingFor(tenantId: string, eventName: string, recordId: string, limit: number): Promise<ResumeClockEntry[]>;
-  /** Move a entrada sem publicar nada. `stale` quando outra passada já a moveu. */
+  /**
+   * Move a entrada sem publicar nada, e encerra a tentativa em curso (`attempt`): avançar é a ocorrência
+   * resolvida — disparada, pulada, desistida, ou uma página a menos. `stale` quando outra passada já a moveu.
+   */
   advance(entry: WorkflowClockEntry, patch: ClockAdvance): Promise<WorkflowClockFireResult>;
+  /**
+   * Reserva a entrada para uma tentativa ANTES do trabalho (#131): grava `attempt` e empurra `nextRunAt`
+   * para `until`, conferindo, como `advance`, que a entrada é a vista na consulta. A instância que a
+   * plataforma derruba no meio já contou a tentativa. `stale` quando outra passada a tomou.
+   */
+  lease(entry: WorkflowClockEntry, until: Date, attempt: WorkflowClockAttempt): Promise<WorkflowClockFireResult>;
+  /** Grava o texto da falha na tentativa em curso, se a entrada ainda é a reservada. */
+  recordFailure(entry: WorkflowClockEntry, failure: string): Promise<void>;
   /**
    * Os registros da coleção com `field` em `[from, to)`, na ordem da data e depois do id, a partir de
    * `after`. É uma faixa sobre UM campo: o índice automático do Firestore a atende, sem índice composto.

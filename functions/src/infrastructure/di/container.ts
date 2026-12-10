@@ -163,7 +163,7 @@ import type { IUserRepository } from '../../domain/repositories/IUserRepository'
 import { FirebaseWorkflowDefinitionRepository } from '../../data/repositories/FirebaseWorkflowDefinitionRepository';
 import { FirebaseWorkflowClockRepository } from '../../data/repositories/FirebaseWorkflowClockRepository';
 import type { WorkflowClockDeps } from '../../domain/services/workflowClock';
-import { dateReachedOnSave } from '../../domain/services/workflowClock';
+import { dateReachedOnSave, workflowClockGiveUpText } from '../../domain/services/workflowClock';
 import { resumeWorkflowExecution } from '../../domain/services/workflowSuspension';
 import { FirestoreWorkflowTaskRepository } from '../../data/repositories/FirestoreWorkflowTaskRepository';
 import { FirestoreReportDefinitionReader } from '../../data/repositories/FirestoreReportDefinitionReader';
@@ -1134,6 +1134,26 @@ class DIContainer {
         now: () => new Date(),
         logger: console,
         organizationSuspended: (tenantId) => isOrganizationSuspended(tenantId),
+        reportGivenUp: async (report) => {
+          // O nome ajuda quem lê a auditoria; sem ele, o id da automação continua na entrada.
+          const definition = await this.getWorkflowDefinitionRepository().findById(report.tenantId, report.definitionId).catch(() => null);
+          const text = workflowClockGiveUpText(report);
+          await this.getCreateAuditLogUseCase().execute({
+            tenantId: report.tenantId,
+            title: '@core.automation/workflow.clock.audit.given-up.title',
+            titleParams: { workflow: definition?.name || report.definitionId },
+            userId: 'system',
+            userName: SYSTEM_ACTOR_NAME,
+            photoURL: '',
+            action: 'SYSTEM',
+            severity: 'CRITICAL',
+            type: 'ERROR',
+            entity: 'Workflow',
+            entityId: report.definitionId,
+            text: text.message,
+            textParams: text.messageParams,
+          });
+        },
         resume: async (entry) => {
           await this.ensureWorkflowStepsRegistered();
           return resumeWorkflowExecution(entry, {

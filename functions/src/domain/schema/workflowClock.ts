@@ -35,6 +35,41 @@ export const WORKFLOW_CLOCK_COLLECTION = 'workflow_clock';
 export const WORKFLOW_CLOCK_TICK_MINUTES = 5;
 
 /**
+ * Quantas tentativas uma ocorrência tem antes de o relógio desistir dela (#131). Sem teto, a entrada que
+ * sempre falha — ou que derruba a instância — era refeita a cada volta, para sempre: em produção foram
+ * 7 dias de avisos parados e 130–190 mil leituras por dia sem ninguém usando o sistema.
+ */
+export const WORKFLOW_CLOCK_MAX_ATTEMPTS = 5;
+
+/**
+ * A espera depois de cada tentativa, em minutos: a 1ª tentativa reserva a entrada por 5 min, a 2ª por 15…
+ * A última tentativa reserva só uma volta — o bastante para saber se a instância morreu com ela.
+ */
+export const WORKFLOW_CLOCK_RETRY_DELAYS_MINUTES: readonly number[] = [5, 15, 60, 240];
+
+/**
+ * Quanto a tentativa `attempt` (a partir de 1) reserva a entrada. A reserva tem de passar do
+ * `timeoutSeconds` do relógio (240 s): a volta seguinte não pode pegar a entrada que a anterior ainda trata.
+ */
+export const workflowClockRetryDelayMs = (attempt: number): number =>
+  (attempt >= WORKFLOW_CLOCK_MAX_ATTEMPTS
+    ? WORKFLOW_CLOCK_TICK_MINUTES
+    : WORKFLOW_CLOCK_RETRY_DELAYS_MINUTES[Math.min(attempt, WORKFLOW_CLOCK_RETRY_DELAYS_MINUTES.length) - 1]) * 60_000;
+
+/**
+ * A ocorrência em nova tentativa (#131). Enquanto ela existe, `nextRunAt` é a hora da PRÓXIMA TENTATIVA,
+ * e a ocorrência (o que o evento leva e o que decide o id dele) é `scheduledFor` — é o que deixa a consulta
+ * do relógio sobre um campo só, e a entrada que espera fora do lote das vencidas.
+ */
+export interface WorkflowClockAttempt {
+  scheduledFor: Date;
+  /** Tentativas já começadas — contadas ANTES do trabalho, para a instância derrubada contar também. */
+  count: number;
+  /** O texto técnico da última falha que chegou a ser capturada. `null` quando a instância morreu. */
+  lastFailure: string | null;
+}
+
+/**
  * O menor intervalo entre dois disparos que uma expressão pode pedir. Abaixo disso o gatilho deixa de
  * ser "um horário" e vira laço — e cada volta é uma execução gravada, em todo escritório que instalou.
  */
@@ -370,12 +405,17 @@ export interface WorkflowClockLastRun {
   scheduledFor: Date;
   /** Quando o relógio a tratou — até `WORKFLOW_CLOCK_TICK_MINUTES` depois. */
   ranAt: Date;
-  outcome: 'fired' | 'skipped';
+  /** `failed`: o relógio desistiu da ocorrência depois de `WORKFLOW_CLOCK_MAX_ATTEMPTS` tentativas (#131). */
+  outcome: 'fired' | 'skipped' | 'failed';
   skipReason: WorkflowClockSkipReason | null;
   /** O evento publicado, no horário; a execução nasce com ele. `null` na data, que publica um por registro. */
   eventId: string | null;
   /** Quantos registros a data acordou nesta janela. `null` no horário. */
   records: number | null;
+  /** Na ocorrência que falhou: quantas tentativas ela teve. */
+  attempts?: number;
+  /** Na ocorrência que falhou: o texto técnico da última falha capturada, ou `null` se a instância morreu. */
+  failure?: string | null;
 }
 
 /** O que o editor lê de `workflow_clock/{definitionId}`: o que o SERVIDOR vai fazer, não a prévia. */
@@ -384,6 +424,8 @@ export interface WorkflowClockStatus {
   timeZone: string;
   updatedAt: Date | null;
   lastRun: WorkflowClockLastRun | null;
+  /** A ocorrência em nova tentativa — `nextRunAt` é então a hora da próxima tentativa, não a ocorrência. */
+  attempt?: WorkflowClockAttempt | null;
 }
 
 /**
