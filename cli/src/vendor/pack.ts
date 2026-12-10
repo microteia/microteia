@@ -16,6 +16,7 @@ import {
   declaredParametersIn,
   exportedFunctionNames,
   parseKernelVersion,
+  parseOperationalSignals,
   parsePreLoginPoints,
 } from '../kernel/manifest.js';
 import type { BackendParameter, KernelManifest, KernelSdk, KernelSource } from '../kernel/manifest.js';
@@ -210,6 +211,9 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
   const preLoginPoints = parsePreLoginPoints(
     await readFile(join(root, 'src/domain/schema/plugin/preLoginPoints.ts'), 'utf8'),
   );
+  const signals = parseOperationalSignals(
+    await readFile(join(root, 'functions/src/domain/services/operationalSignals.ts'), 'utf8'),
+  );
   const functionNames = exportedFunctionNames(
     await readFile(join(root, 'functions/src/index.ts'), 'utf8'),
   );
@@ -379,6 +383,7 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
     baselineIndexes,
     callables,
     preLoginPoints,
+    signals,
     backendParameters,
     manualPrerequisites: MANUAL_PREREQUISITES,
     sdk,

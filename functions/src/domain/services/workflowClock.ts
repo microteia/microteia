@@ -38,6 +38,7 @@ import {
   zonedInstant,
 } from '../schema/workflowClock';
 import { dayInTimeZone } from '../schema/i18n/timeZone';
+import { operationalSignalLine } from './operationalSignals';
 
 export interface WorkflowClockDeps {
   repository: IWorkflowClockRepository;
@@ -490,9 +491,19 @@ const giveUp = async (
     if (settled === 'stale') return 'stale';
   }
 
-  deps.logger.error(
+  // Sinal operacional (#137): é esta linha que o alerta da instalação vigia, pelo id e não pela frase.
+  deps.logger.error(operationalSignalLine(
+    'workflow.clock.given-up',
     `[workflow-clock] ${entry.tenantId}/${entry.definitionId}: ocorrência de ${scheduledFor.toISOString()} desistida depois de ${attempts} tentativa(s)${failure ? `: ${failure}` : ''}`,
-  );
+    {
+      tenantId: entry.tenantId,
+      definitionId: entry.definitionId,
+      kind: entry.kind,
+      scheduledFor: scheduledFor.toISOString(),
+      attempts,
+      failure,
+    },
+  ));
   // Uma auditoria por SEQUÊNCIA de falhas no horário: o cron de 15 min que falha sempre gravaria 96 por
   // dia. Na data, cada desistência é uma janela de dias sem aviso, e cada uma é contada.
   if (entry.kind === 'dateReached' || entry.lastRun?.outcome !== 'failed') {

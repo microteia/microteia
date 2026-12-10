@@ -18,6 +18,7 @@ import type {
 import type { WorkflowDefinition, WorkflowEvent } from '../entities/Workflow';
 import type { WorkflowClockAttempt } from '../schema/workflowClock';
 import { clockOccurrenceEventId } from '../schema/workflowClock';
+import { OPERATIONAL_SIGNAL_FIELD } from './operationalSignals';
 
 const key = (tenantId: string, definitionId: string): string => `${tenantId}/${definitionId}`;
 
@@ -658,6 +659,39 @@ describe('runWorkflowClockRound — a ocorrência que sempre falha (#131)', () =
     expect(second?.lastRun).toMatchObject({ outcome: 'failed', attempts: 3 });
     expect(second?.lastRun?.scheduledFor.toISOString()).toBe('2026-10-12T13:00:00.000Z');
     expect(reports).toHaveLength(1);
+  });
+
+  it('cada desistência sai como sinal operacional — uma linha JSON com o id, que o alerta da instalação vigia (#137)', async () => {
+    const { deps, entries, clock } = makeDeps('2026-10-12T11:30:00Z');
+    await syncWorkflowClockEntry('t1', 'wf', scheduled('0 * * * *'), deps);
+    const errors: string[] = [];
+    deps.logger = { ...deps.logger, error: (message) => { errors.push(message); } };
+    deps.repository.fire = async () => { throw new Error('boom'); };
+
+    clock.now = new Date('2026-10-12T12:00:00Z');
+    for (let count = 0; count < 8; count += 1) {
+      await runWorkflowClockRound(deps);
+      const next = (entries.get('t1/wf') as WorkflowClockEntry).nextRunAt;
+      if (next.getTime() > clock.now.getTime()) clock.now = next;
+    }
+
+    // Ao contrário da auditoria, o sinal não é deduplicado: a política do alerta é que limita o envio.
+    const signals = errors
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(signals).toHaveLength(2);
+    expect(errors.filter((line) => line.startsWith('{')).every((line) => !line.includes('\n'))).toBe(true);
+    expect(signals[0]).toMatchObject({
+      [OPERATIONAL_SIGNAL_FIELD]: 'workflow.clock.given-up',
+      severity: 'ERROR',
+      tenantId: 't1',
+      definitionId: 'wf',
+      kind: 'schedule',
+      scheduledFor: '2026-10-12T12:00:00.000Z',
+      attempts: 3,
+      failure: 'boom',
+    });
+    expect(signals[0].message).toContain('t1/wf');
   });
 
   it('a retomada não passa pela reserva: ela já roda uma vez só', async () => {

@@ -10,6 +10,7 @@ import {
   declaredParametersIn,
   exportedFunctionNames,
   parseKernelVersion,
+  parseOperationalSignals,
 } from './manifest.js';
 import { repoRoot } from '../shared/paths.js';
 import type { BackendParameter } from './manifest.js';
@@ -260,5 +261,64 @@ describe('comparação de versão do Console', () => {
   it('trata componente ausente como zero', () => {
     expect(compareVersions('1', '1.0.0')).toBe(0);
     expect(compareVersions('1.1', '1.0.9')).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * O sinal operacional é o contrato do alerta da instalação (#137): o Console vigia o id que o manifesto
+ * declara. Um id no catálogo que nenhum código emite prometeria um alerta que nunca dispara; um parser que
+ * leia outra lista que não a do compilador mandaria para o Console ids que o kernel não conhece.
+ */
+describe('sinais operacionais no manifesto', () => {
+  const CATALOG = 'functions/src/domain/services/operationalSignals.ts';
+
+  const fromCompiler = (): string[] => {
+    const file = ts.createSourceFile('operationalSignals.ts', read(CATALOG), ts.ScriptTarget.ES2022);
+    for (const statement of file.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(declaration.name) || declaration.name.text !== 'OPERATIONAL_SIGNALS') continue;
+        let initializer = declaration.initializer;
+        while (initializer !== undefined && ts.isAsExpression(initializer)) initializer = initializer.expression;
+        if (initializer !== undefined && ts.isArrayLiteralExpression(initializer)) {
+          return initializer.elements.filter(ts.isStringLiteral).map((element) => element.text);
+        }
+      }
+    }
+    return [];
+  };
+
+  const emitters = (): string[] => {
+    const found: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') && !path.endsWith(CATALOG)) {
+          found.push(readFileSync(path, 'utf8'));
+        }
+      }
+    };
+    walk(join(repoRoot, 'functions/src'));
+    return found;
+  };
+
+  it('lê a mesma lista que o compilador do TypeScript', () => {
+    expect(fromCompiler().length).toBeGreaterThan(0);
+    expect(parseOperationalSignals(read(CATALOG))).toEqual(fromCompiler());
+  });
+
+  it('todo sinal do catálogo é emitido por algum código do backend', () => {
+    const sources = emitters();
+    for (const signal of parseOperationalSignals(read(CATALOG))) {
+      const emitted = sources.some((source) =>
+        new RegExp(`operationalSignalLine\\(\\s*'${signal.replace(/\./g, '\\.')}'`).test(source));
+      expect(emitted, signal).toBe(true);
+    }
+  });
+
+  it('recusa catálogo ausente ou vazio em vez de empacotar sem sinais', () => {
+    expect(() => parseOperationalSignals('export const OTHER = [];')).toThrow(/not found/);
+    expect(() => parseOperationalSignals('export const OPERATIONAL_SIGNALS = [] as const;')).toThrow(/empty/);
   });
 });

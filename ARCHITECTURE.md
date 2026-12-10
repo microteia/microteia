@@ -3680,6 +3680,7 @@ posterior; abrir os internos agora amarraria o kernel a ela antes de sabermos qu
 | `baselineIndexes` | os índices compostos do kernel, sem os que as extensões reivindicam |
 | `requires` | região das functions e versão do Node |
 | `manualPrerequisites` | o que só existe no painel do Google |
+| `signals` | `OPERATIONAL_SIGNALS` de `functions/src/domain/services/operationalSignals.ts` — os ids que o log do kernel pode trazer (#137). Ausente nos pacotes anteriores |
 
 A lista de functions sai da **mesma fonte e do mesmo parse** que `scripts/deployLists.test.ts` já
 guarda, e `cli/src/kernel/manifest.test.ts` prova que as duas enxergam o mesmo conjunto. Uma terceira
@@ -4663,6 +4664,33 @@ A verificação **não** reprova o deploy — o que foi publicado foi publicado 
 ao final, depois da URL, porque é a última coisa que quem instala precisa ler antes de entrar na
 aplicação. `connect` antecipa o assunto quando a região não é a padrão do Google, e o pré-requisito
 `functions-invoker` do manifesto carrega o comando.
+
+### Sinais operacionais — o que um alerta da instalação vigia (#137)
+
+A tela, o `describe_workflow` e a auditoria dizem quando o backend falhou — mas só a quem os abre. Para
+que a instalação possa AVISAR o operador (e-mail de uma política do Cloud Monitoring), o evento tem de
+ser algo que um filtro do Cloud Logging case para sempre, e uma frase de log não serve: a primeira
+revisão do texto desliga o alerta em silêncio.
+
+Por isso o kernel declara um catálogo, `OPERATIONAL_SIGNALS` (`functions/src/domain/services/operationalSignals.ts`),
+e emite cada sinal por `operationalSignalLine(id, mensagem, campos)`: UMA linha JSON, com
+`severity: "ERROR"`, `message` e o id em `microteiaSignal`. O Cloud Run transforma a linha em
+`jsonPayload`, e o filtro é `jsonPayload.microteiaSignal="<id>"` — sem idioma e sem texto livre. A linha
+passa pelo mesmo `logger.error(string)` que o domínio já recebia: não há logger novo nem dependência.
+
+| Sinal | Quem emite | Campos |
+|---|---|---|
+| `workflow.clock.given-up` | `giveUp` do relógio, a cada ocorrência desistida | `tenantId`, `definitionId`, `kind`, `scheduledFor`, `attempts`, `failure` |
+
+**O id é contrato.** O `pack` o lê para `manifest.signals` (`parseOperationalSignals`), de onde o Console
+tira o que vigiar sem saber nome nenhum de cor — a mesma razão de `preLoginPoints`. Retirar ou renomear
+um id quebra o alerta de quem já o configurou: acrescenta-se, não se troca. `cli/src/kernel/manifest.test.ts`
+prova que o parser lê a lista do compilador e que todo id do catálogo é emitido por algum código — um id
+que ninguém emite prometeria um alerta que nunca dispara. Que só ids do catálogo sejam emitidos, o
+próprio tipo (`OperationalSignal`) cobra.
+
+O que o Console faz com eles — o bloco `alerts:` do `microteia.yaml`, o canal e as políticas — é a fase
+seguinte da #137.
 
 ### O Console fora do repositório
 
@@ -10431,7 +10459,9 @@ continuava mostrando o último sucesso.
   seguintes por até `DATE_REACHED_CATCH_UP_DAYS`.
 - **A desistência deixa rastro:** uma auditoria `CRITICAL` (`entity: 'Workflow'`), uma por sequência de
   falhas no horário (o cron de 15 min que falha sempre gravaria 96 por dia) e uma por janela na data,
-  com os dias que ficaram sem aviso.
+  com os dias que ficaram sem aviso. E, a CADA desistência, o sinal operacional `workflow.clock.given-up`
+  no log (ver "Sinais operacionais" em "Distribuição") — sem deduplicação, porque quem limita o envio é a
+  política do alerta, e não o kernel.
 - **A retomada fica fora:** `claim` apaga a continuação antes do trabalho, e ela já roda uma vez só.
 - **A tela diz o que está acontecendo** (`workflowClockInfo`). A nova tentativa é o AVISO do bloco "Relógio
   do servidor" — a ocorrência, as tentativas de `WORKFLOW_CLOCK_MAX_ATTEMPTS`, a próxima e a última falha

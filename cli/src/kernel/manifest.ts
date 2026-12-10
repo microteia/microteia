@@ -64,6 +64,13 @@ export interface KernelManifest {
    * versão em silêncio. Ausente nos pacotes anteriores às extensões carimbadas.
    */
   preLoginPoints?: string[];
+  /**
+   * Os sinais operacionais que o kernel deste pacote emite (#137) — ids estáveis gravados no
+   * `jsonPayload.microteiaSignal` do log, e o que um alerta da instalação pode vigiar. DERIVADOS de
+   * `OPERATIONAL_SIGNALS` pelo `pack`, pela mesma razão de `preLoginPoints`: o Console é versionado à
+   * parte e não pode conhecê-los de cor. Ausente nos pacotes anteriores aos sinais.
+   */
+  signals?: string[];
   backendParameters: BackendParameter[];
   manualPrerequisites: KernelPrerequisite[];
   /**
@@ -379,6 +386,23 @@ export const parsePreLoginPoints = (source: string): string[] => {
     throw new Error('PRE_LOGIN_POINTS is empty in domain/schema/plugin/preLoginPoints.ts');
   }
   return points;
+};
+
+/**
+ * Os sinais operacionais, lidos de `functions/src/domain/services/operationalSignals.ts`. Lista vazia é
+ * recusada pelo mesmo motivo de `parsePreLoginPoints`: o parser que não acha nada não pode virar um
+ * pacote que anuncia não emitir sinal nenhum.
+ */
+export const parseOperationalSignals = (source: string): string[] => {
+  const block = source.match(/OPERATIONAL_SIGNALS\s*=\s*\[([^\]]*)\]/);
+  if (block === null) {
+    throw new Error('OPERATIONAL_SIGNALS not found in functions/src/domain/services/operationalSignals.ts');
+  }
+  const signals = [...block[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  if (signals.length === 0) {
+    throw new Error('OPERATIONAL_SIGNALS is empty in functions/src/domain/services/operationalSignals.ts');
+  }
+  return signals;
 };
 
 export const parseKernelVersion = (source: string): string => {
