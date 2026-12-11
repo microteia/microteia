@@ -16,6 +16,7 @@ import { reportDrillEnabled } from '../../../../domain/schema/report/reportSpec'
 import type { ReportDrillTarget } from '../../../../domain/schema/report/aggregateRows';
 import { useOpenRecord } from '../../../shared/useOpenRecord';
 import { useReportGroupLabels } from '../../../shared/report/useReportGroupLabels';
+import { useEnsureReportReferences } from '../../../shared/report/useEnsureReportReferences';
 import { useReportExport } from '../../../shared/report/useReportCsv';
 import { useAuthorization } from '../../../../stores/useAuthorization';
 import { PERMISSION_AUTOMATION_MANAGE } from '../../../../domain/schema/access/kernelPermissions';
@@ -461,6 +462,7 @@ export const useReportViewViewModel = (
   );
 
   const groupLabel = useReportGroupLabels(spec ?? EMPTY_SPEC);
+  useEnsureReportReferences(spec, result);
 
   const drill = useCallback(async (target: ReportDrillTarget) => {
     if (!report) return;

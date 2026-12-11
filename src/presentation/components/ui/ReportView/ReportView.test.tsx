@@ -63,6 +63,7 @@ vi.mock('../../../shared/report/useReportSchema', async () => {
   return { useReportSchema: () => ({ ctx, table: 'orders' }) };
 });
 vi.mock('../../../shared/report/useReportGroupLabels', () => ({ useReportGroupLabels: () => () => '' }));
+vi.mock('../../../shared/report/useEnsureReportReferences', () => ({ useEnsureReportReferences: () => {} }));
 vi.mock('../../../shared/report/useReportCsv', () => ({ useReportExport: () => () => {} }));
 vi.mock('../ReportTable', () => ({ ReportTable: () => <span>standard-table</span> }));
 vi.mock('../ReportChart', () => ({ ReportChart: () => <span>standard-chart</span> }));

@@ -41,6 +41,9 @@ vi.mock('../../../shared/report/useReportGroupLabels', () => ({
   useReportGroupLabels: () => (entry: { key: string } | undefined) => entry?.key ?? '',
 }));
 
+// Trazer os registros apontados é do store de registros; o que se confere aqui é a célula.
+vi.mock('../../../shared/report/useEnsureReportReferences', () => ({ useEnsureReportReferences: () => {} }));
+
 const { ReportDrill } = await import('./ReportDrill.view');
 
 /** O cenário da issue #5: um resumo de UM nível, por unidade, com o consumo e o valor somados. */

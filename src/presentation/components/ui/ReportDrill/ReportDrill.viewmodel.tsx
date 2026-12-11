@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
 import { useReportCellText } from '../../../shared/report/useReportCellText';
+import { useEnsureReportReferences } from '../../../shared/report/useEnsureReportReferences';
 import { useReportSchema } from '../../../shared/report/useReportSchema';
 import { fieldAtPath } from '../../../shared/report/reportFilterFields';
 import { columnLabel, formatMeasureValue } from '../../../shared/report/reportFormatting';
@@ -57,6 +58,7 @@ export const useReportDrillViewModel = (
   );
   const cellSpec = useMemo(() => withTitleDimension(spec, columns), [spec, columns]);
   const cellText = useReportCellText(cellSpec);
+  useEnsureReportReferences(cellSpec, null, records);
 
   return useMemo(() => {
     // A coluna de MEDIDA leva o nome do CAMPO, não o da medida: a linha mostra o valor de um

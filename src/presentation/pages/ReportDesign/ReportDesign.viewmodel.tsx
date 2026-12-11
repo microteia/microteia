@@ -12,6 +12,7 @@ import { useLabel, useT } from '../../shared/i18n/useT';
 import { useReportPathOptions } from '../../shared/report/useReportPathOptions';
 import type { ReportPathOption } from '../../shared/report/useReportPathOptions';
 import { useReportValueLabel } from '../../shared/report/useReportValueLabel';
+import { useEnsureReportReferences } from '../../shared/report/useEnsureReportReferences';
 import { reportExpressionVariables } from '../../shared/report/reportExpressionVariables';
 import {
   filterLiteralOf,
@@ -1768,6 +1769,7 @@ export const useReportDesignViewModel = (tabKey: string): ReportDesignViewModel 
       ...(original?.schedule ? { schedule: original.schedule } : {}),
     };
   }, [draft, editing, seriesSource, visibility]);
+  useEnsureReportReferences(spec, preview);
 
   /**
    * O AVAL, conferido antes de salvar (#33): quem abre o relatório a outras pessoas precisa ler tudo o que
