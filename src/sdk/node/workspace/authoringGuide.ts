@@ -2290,7 +2290,8 @@ they already asked. So the model has a \`behavior\` block, and it goes through t
 
 **${A_STATE_IS_A_KEY}** A state machine is a \`select\` served by a list, and the option keys are what the
 package SEEDS on install (once — from then on the options are the office's data, which is exactly why a
-renamed label must never break a transition). Every \`from\` and \`to\` names a key. \`initial\` says where a record
+renamed label must never break a transition). Every \`from\` and \`to\` names a key — \`from\` may be a list of
+them, when one gesture leaves several states. \`initial\` says where a record
 is born; \`terminal\` says where it ends, because "this is the end" and "I forgot the way out" are written the
 same way.
 
@@ -2497,6 +2498,16 @@ gives ONE action with \`activeWhen\` (on in the \`to\` of the one that turns it 
 only when neither passage can happen, and \`switchOf\` with a branch per transition for its single workflow. A
 switch flips; it does not confirm or ask. Any other shared key is refused — it used to install one of the two
 buttons and lose the other.
+
+**One gesture from several states is ONE transition.** "Cancel" while the task is still open, "Done" whether or
+not someone pressed "Start": \`from: ["todo", "doing"]\`, \`to: "done"\`. A list is one passage — one record
+action whose \`disabledWhen\` holds only when the state is in none of the origins, one workflow whose condition
+accepts any of them (\`(status == "todo" or status == "doing")\`), and on a schedule one \`in\` filter of the
+query. A timeout over a list counts from entering the set: moving between two of its states does not restart
+the wait. The keys are distinct and none is the destination (staying put is a self-loop of its own), and a
+\`decision\` keeps one origin — it is the outcome of the approval of ONE state. Never split such a gesture into one
+transition per origin: two transitions on one key are a switch or an error, and one key per origin describes
+buttons the package does not have.
 
 **Inviting to the portal is a passage; the portal itself is not.** \`{ kind: "portal-invite", field, role? }\`
 invites the guest whose address is in \`field\` — a plain text field of the record of the transition — to that

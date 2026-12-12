@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildDomainCatalog } from './catalog';
 import type { BehaviorInvariant, BehaviorModel, BehaviorTransition } from './behaviorModel';
-import { BEHAVIOR_MECHANISMS, SCHEDULE_TRIGGER_SUPPORTED } from './behaviorMapping';
+import { BEHAVIOR_MECHANISMS, SCHEDULE_TRIGGER_SUPPORTED, followUpOf, mapTransition } from './behaviorMapping';
+import { buildArtifactPlan } from './artifactPlan';
 import { CONTROL_STEP_TYPES, CORE_STEP_DEFINITION_IDS } from '../../domain/schema/workflowStepCatalog';
 import type { DomainEntity, DomainIssue, DomainModel } from './domainModel';
 import { parseDomainModel } from './domainModel';
@@ -1454,5 +1455,109 @@ describe('a leitura tolerante — o comportamento chega torto', () => {
     });
     expect(parsed.ok).toBe(true);
     expect(parsed.ok && parsed.model.behavior).toBeUndefined();
+  });
+});
+
+describe('um gesto de vários estados — from como lista (#139)', () => {
+  /** "Cancelar" vale no rascunho e no confirmado: uma transição, um botão, um fluxo. */
+  const cancelOpen = (patch: Partial<BehaviorTransition> = {}) => withBehavior((behavior) =>
+    replaceTransition(behavior, 'cancel-draft', { from: ['draft', 'confirmed'], ...patch }));
+  const originIssues = (model: DomainModel) => check(model).issues.filter((one) => one.code === 'behavior.transition.origins-invalid');
+
+  it('aceita a lista e rende UMA passagem que confere qualquer uma das origens', () => {
+    const result = check(cancelOpen());
+    expect(errors(result.issues)).toEqual([]);
+    const mapped = result.transitions.filter((one) => one.transition.name === 'cancel-draft');
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0].fromCheck?.expression).toBe('(record.status == "draft" or record.status == "confirmed")');
+    expect(mapped[0].workflowCondition).toBe('(event.recordId.status == "draft" or event.recordId.status == "confirmed")');
+  });
+
+  it('o plano dá UMA ação, desabilitada só fora de todas as origens', () => {
+    const actions = buildArtifactPlan(cancelOpen(), EMPTY).screenPlan.screens
+      .flatMap((screen) => screen.actions).filter((one) => one.key === 'cancel-sale');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].disabledWhen).toBe('!((record.status == "draft" or record.status == "confirmed"))');
+  });
+
+  it('a lista de um é a chave — e a chave sozinha rende o mesmo texto de sempre', () => {
+    const parsed = parseDomainModel({ ...salesBehaviorModel(), behavior: replaceTransition(salesBehavior(), 'confirm', { from: ['draft'] }) });
+    expect(parsed.ok && parsed.model.behavior?.transitions.find((one) => one.name === 'confirm')?.from).toBe('draft');
+    expect(check(salesBehaviorModel()).transitions.find((one) => one.transition.name === 'confirm')?.workflowCondition)
+      .toBe('event.recordId.status == "draft"');
+  });
+
+  it('recusa a lista vazia ou com algo que não é chave, na leitura', () => {
+    for (const from of [[], [''], ['draft', 3]]) {
+      const parsed = parseDomainModel({
+        ...salesBehaviorModel(),
+        behavior: { ...salesBehavior(), transitions: [{ ...salesBehavior().transitions[0], from }] },
+      });
+      expect(codes(parsed.issues), JSON.stringify(from)).toContain('behavior.model.malformed');
+      expect(parsed.ok && parsed.model.behavior?.transitions, JSON.stringify(from)).toEqual([]);
+    }
+  });
+
+  it('recusa a chave repetida, o destino entre as origens e a decisão com várias', () => {
+    expect(originIssues(cancelOpen({ from: ['draft', 'draft', 'confirmed'] }))[0]?.message).toContain('"draft" more than once');
+    expect(originIssues(cancelOpen({ from: ['draft', 'cancelled'] }))[0]?.message).toContain('both an origin and the destination');
+    expect(originIssues(cancelOpen({ trigger: { kind: 'decision', outcome: 'rejected' } }))[0]?.message).toContain('ONE state');
+    expect(originIssues(cancelOpen())).toEqual([]);
+  });
+
+  it('confere cada origem: chave desconhecida, rótulo no lugar da chave', () => {
+    const issues = check(cancelOpen({ from: ['draft', 'Confirmed', 'archived'] })).issues;
+    expect(issues.find((one) => one.code === 'behavior.transition.compares-label')?.message).toContain('"Confirmed"');
+    expect(issues.find((one) => one.code === 'behavior.transition.unknown-state')?.message).toContain('"archived"');
+  });
+
+  it('um estado que só a lista deixa tem saída', () => {
+    // `invoiced` só sai pela segunda origem da lista.
+    const model = withBehavior((behavior) => replaceTransition(behavior, 'cancel-invoiced', { from: ['confirmed', 'invoiced'] }));
+    expect(codes(check(model).issues)).not.toContain('behavior.state.dead-end');
+  });
+
+  it('o caminho de volta parte de qualquer origem, e a mensagem diz a que ela volta', () => {
+    const model = withBehavior((behavior) => ({
+      ...replaceTransition(behavior, 'cancel-draft', { from: ['draft', 'confirmed'], irreversible: true, confirm: 'Cancel?' }),
+      transitions: [
+        ...replaceTransition(behavior, 'cancel-draft', { from: ['draft', 'confirmed'], irreversible: true, confirm: 'Cancel?' }).transitions,
+        { name: 'restore', description: 'restores', entity: 'Sale', from: 'cancelled', to: 'confirmed',
+          trigger: { kind: 'user-action', action: 'restore-sale' }, effects: [] },
+      ],
+    }));
+    const issue = check(model).issues.find((one) => one.code === 'behavior.transition.irreversible-with-way-back');
+    expect(issue?.message).toContain('"restore"');
+    expect(issue?.message).toContain('back to "confirmed"');
+  });
+
+  it('o interruptor continua sendo um par de dois estados — a lista não divide chave', () => {
+    const model = withBehavior((behavior) => ({
+      ...behavior,
+      transitions: [
+        ...behavior.transitions.filter((one) => one.name !== 'confirm'),
+        { name: 'confirm', description: 'confirms', entity: 'Sale', from: ['draft', 'invoiced'], to: 'confirmed',
+          trigger: { kind: 'user-action', action: 'toggle', turnsOn: true }, effects: [] },
+        { name: 'unconfirm', description: 'back to draft', entity: 'Sale', from: 'confirmed', to: 'draft',
+          trigger: { kind: 'user-action', action: 'toggle' }, effects: [] },
+      ],
+    }));
+    expect(check(model).issues.find((one) => one.code === 'behavior.transition.action-shared')?.message)
+      .toContain('leaves from several');
+  });
+
+  it('nas gravações, na espera e no relógio, a origem é qualquer uma da lista', () => {
+    const base = { ...salesBehavior().transitions[2], from: ['draft', 'confirmed'] } as BehaviorTransition;
+    const saved = mapTransition({ ...base, trigger: { kind: 'entity-event', event: 'saved' } }, 'status', 'sales');
+    expect(saved.workflowCondition).toBe('(event.status == "draft" or event.status == "confirmed")');
+    const timeout = mapTransition({ ...base, trigger: { kind: 'timeout', after: '15d' } }, 'status', 'sales');
+    expect(timeout.workflowCondition).toBe('(event.status == "draft" or event.status == "confirmed") and '
+      + '(event.changeType == "created" or (event.old.status != "draft" and event.old.status != "confirmed"))');
+    expect(timeout.timeoutWait?.until).toBe('event.status != "draft" and event.status != "confirmed"');
+    const clock = mapTransition({ ...base, trigger: { kind: 'schedule', when: '0 5 * * *' } }, 'status', 'sales');
+    expect(clock.fromCheck?.expression).toBe('status in ["draft", "confirmed"]');
+    const fanOut = { ...base, effects: [{ kind: 'update-record' as const, entity: 'SaleItem', via: 'saleId', field: 'state', value: '"void"' }] };
+    expect(followUpOf(fanOut, 0, 'status', 'sales', 'saleItems').workflowCondition)
+      .toBe('event.status == "cancelled" and (event.old.status == "draft" or event.old.status == "confirmed")');
   });
 });

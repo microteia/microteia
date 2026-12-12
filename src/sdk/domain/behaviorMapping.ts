@@ -6,7 +6,8 @@ import { ACTION_RECORD_PARAMETER, ACTION_RETURN_KEYS } from '../../domain/entiti
 import type { BehaviorApproval, BehaviorEffect, BehaviorTransition, EffectKind } from './behaviorModel';
 import { WORKFLOW_APPROVAL_SINCE_KERNEL } from '../../domain/schema/workflowTask';
 import { MAX_WAIT_DAYS, WAIT_FOR_STEP_ID, WORKFLOW_WAIT_FOR_SINCE_KERNEL } from '../../domain/schema/workflowWait';
-import { effectEntity, isFanOut, isSelfLoop, writesThroughReference } from './behaviorModel';
+import { effectEntity, isFanOut, isSelfLoop, originsOf, writesThroughReference } from './behaviorModel';
+import { allOf, anyOf } from '../../domain/schema/expressionSyntax';
 import { DEFAULT_MAX_FK_DEPTH } from '../../domain/schema/pathResolver';
 import { UPSERT_UPDATE_ONLY_SINCE_KERNEL } from '../../domain/schema/mutationSpec';
 import { PAGED_LOOP_DEFAULT_PAGE_SIZE, WORKFLOW_PAGED_LOOP_SINCE_KERNEL } from '../../domain/schema/workflowLoopQuery';
@@ -474,6 +475,27 @@ export const enteringState = (stateField: string, state: string): string =>
   `${WORKFLOW_EVENT_ROOT}.${stateField} == "${state}" and (${WORKFLOW_EVENT_ROOT}.changeType == "created" or `
   + `${WORKFLOW_EVENT_ROOT}.old.${stateField} != "${state}")`;
 
+/**
+ * O valor está em UMA das origens. Uma origem só sai como sempre saiu (`a == "x"`); várias saem entre
+ * parênteses, porque a expressão é somada a outras com `and` e o `or` solto mudaria o que ela diz.
+ */
+export const stateIs = (ref: string, origins: readonly string[]): string =>
+  (origins.length === 1 ? `${ref} == "${origins[0]}"` : `(${anyOf(origins.map((one) => `${ref} == "${one}"`))})`);
+
+/** O valor não está em nenhuma das origens. */
+const stateIsNot = (ref: string, origins: readonly string[]): string =>
+  allOf(origins.map((one) => `${ref} != "${one}"`));
+
+/**
+ * ENTROU no conjunto das origens. Passar de uma origem a outra não é entrar: a espera que começou na
+ * primeira continua contando — "aberto há 15 dias" é o que a lista diz.
+ */
+const enteringOrigins = (stateField: string, origins: readonly string[]): string =>
+  (origins.length === 1
+    ? enteringState(stateField, origins[0])
+    : `${stateIs(`${WORKFLOW_EVENT_ROOT}.${stateField}`, origins)} and (${WORKFLOW_EVENT_ROOT}.changeType == "created" or `
+      + `(${stateIsNot(`${WORKFLOW_EVENT_ROOT}.old.${stateField}`, origins)}))`);
+
 /** Os passos de UMA passagem já decidida: a gravação do estado e os efeitos, sem a guarda. */
 const passageSteps = (transition: BehaviorTransition): string[] => [
   ...referenceWriteSteps(transition),
@@ -606,6 +628,7 @@ export const followUpOf = (
   targetCollection: string,
 ): FollowUpWorkflow => {
   const effect = transition.effects[effectIndex];
+  const origins = originsOf(transition);
   const removes = effect.kind === 'delete-record';
   const onDelete = transition.trigger.kind === 'entity-event' && transition.trigger.event === 'deleted';
   return {
@@ -614,9 +637,9 @@ export const followUpOf = (
     kind: removes ? 'delete' : 'update',
     eventName: `${collection}.${ENTITY_EVENT_ACTIONS[onDelete ? 1 : 0]}`,
     workflowCondition: onDelete
-      ? `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.from}"`
+      ? stateIs(`${WORKFLOW_EVENT_ROOT}.${stateField}`, origins)
       : `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.to}" and `
-        + `${WORKFLOW_EVENT_ROOT}.old.${stateField} == "${transition.from}"`,
+        + stateIs(`${WORKFLOW_EVENT_ROOT}.old.${stateField}`, origins),
     loop: {
       table: targetCollection,
       where: [
@@ -829,7 +852,8 @@ export const mapTransition = (
   const stateSteps = isSelfLoop(transition) || deletes ? [] : ['upsert'];
   const permission = transition.permission === undefined ? {} : { permission: transition.permission };
   const steps = [...guardSteps, ...referenceWriteSteps(transition), ...stateSteps, ...effectSteps];
-  const fromInEvent = `${WORKFLOW_EVENT_ROOT}.${stateField} == "${transition.from}"`;
+  const origins = originsOf(transition);
+  const fromInEvent = stateIs(`${WORKFLOW_EVENT_ROOT}.${stateField}`, origins);
 
   if (trigger.kind === 'user-action') {
     // `workflow.called` não carrega o registro: o `from` que PARA a passagem é o da ação, e o do
@@ -841,13 +865,13 @@ export const mapTransition = (
       eventName: WORKFLOW_CALLED_EVENT,
       describable: DESCRIPTION_REQUIRED_EVENTS.includes(WORKFLOW_CALLED_EVENT),
       actionKey: trigger.action,
-      workflowCondition: `${WORKFLOW_EVENT_ROOT}.${parameter}.${stateField} == "${transition.from}"`,
+      workflowCondition: stateIs(`${WORKFLOW_EVENT_ROOT}.${parameter}.${stateField}`, origins),
       steps: [...steps, ACTION_RETURN_PLAN.step],
       recordParameter: { key: parameter, type: 'EntityReference', entityType: collection },
       returns: ACTION_RETURN_PLAN,
       fromCheck: {
         where: 'action-visibility',
-        expression: `record.${stateField} == "${transition.from}"`,
+        expression: stateIs(`record.${stateField}`, origins),
         requiresParameter: parameter,
       },
       supported: true,
@@ -884,24 +908,26 @@ export const mapTransition = (
 
   if (trigger.kind === 'decision') {
     // Não é um fluxo: é o ramo de um desfecho no fluxo da aprovação do `from` (`approvalWorkflowOf`).
+    // A decisão é de UMA aprovação, e o validador recusa a lista aqui (`origins-invalid`).
+    const [approvalState] = origins;
     return {
       transition,
       ...permission,
       eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
       describable: false,
-      workflowCondition: enteringState(stateField, transition.from),
-      conditionNote: `A branch of the approval workflow of "${transition.from}" (see approvals), where `
+      workflowCondition: enteringState(stateField, approvalState),
+      conditionNote: `A branch of the approval workflow of "${approvalState}" (see approvals), where `
         + `output.${APPROVAL_STEP_NAME}.outcome == "${trigger.outcome}" — not a workflow of its own.`,
       steps: passageSteps(transition),
-      approvalOf: transition.from,
-      fromCheck: { where: 'workflow-condition', expression: enteringState(stateField, transition.from) },
+      approvalOf: approvalState,
+      fromCheck: { where: 'workflow-condition', expression: enteringState(stateField, approvalState) },
       supported: true,
     };
   }
 
   if (trigger.kind === 'timeout') {
     // A espera para no NÍVEL PRINCIPAL; a passagem vai num ramo, só quando o prazo venceu.
-    const entering = enteringState(stateField, transition.from);
+    const entering = enteringOrigins(stateField, origins);
     return {
       transition,
       ...permission,
@@ -915,7 +941,7 @@ export const mapTransition = (
         stepName: TIMEOUT_STEP_NAME,
         eventName: `${collection}.${ENTITY_EVENT_ACTIONS[0]}`,
         recordId: `${WORKFLOW_EVENT_ROOT}.id`,
-        until: `${WORKFLOW_EVENT_ROOT}.${stateField} != "${transition.from}"`,
+        until: stateIsNot(`${WORKFLOW_EVENT_ROOT}.${stateField}`, origins),
         timeoutInDays: timeoutDays(trigger.after) ?? 0,
         passesWhen: `output.${TIMEOUT_STEP_NAME}.timedOut == true`,
         requiresKernel: WORKFLOW_WAIT_FOR_SINCE_KERNEL,
@@ -953,14 +979,20 @@ export const mapTransition = (
     workflowCondition: '',
     conditionNote: 'A schedule carries no record: the `from` filters the query, and the loop runs the passage per record.',
     steps: ['query', CONTROL_STEP_TYPES[1], ...steps],
-    fromCheck: { where: 'query-filter', expression: `${stateField} == "${transition.from}"` },
+    // Várias origens são UM filtro `in` da consulta, não várias consultas.
+    fromCheck: {
+      where: 'query-filter',
+      expression: origins.length === 1
+        ? `${stateField} == "${origins[0]}"`
+        : `${stateField} in [${origins.map((one) => `"${one}"`).join(', ')}]`,
+    },
     supported: SCHEDULE_TRIGGER_SUPPORTED,
   };
 };
 
 /** Uma linha por transição, para quem lê o plano ou a resposta da tool. */
 export const transitionSummary = (mapped: MappedTransition): string =>
-  `${mapped.transition.entity}: ${mapped.transition.from} -> ${mapped.transition.to}`
+  `${mapped.transition.entity}: ${originsOf(mapped.transition).join(' | ')} -> ${mapped.transition.to}`
   + ` on ${mapped.eventName || 'nothing'}`
   + (mapped.actionKey === undefined ? '' : ` (action "${mapped.actionKey}")`)
   + (mapped.permission === undefined ? '' : ` requiring ${mapped.permission}`);

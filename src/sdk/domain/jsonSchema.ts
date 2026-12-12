@@ -315,7 +315,15 @@ export const domainModelJsonSchema = (): Record<string, unknown> => ({
       properties: {
         name: { type: 'string', description: 'How an invariant and another transition cite this one.' },
         entity: { type: 'string' },
-        from: { type: 'string', description: 'The origin state, by KEY.' },
+        from: {
+          oneOf: [
+            { type: 'string' },
+            { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true },
+          ],
+          description: 'The origin state, by KEY — or a list of keys when the SAME gesture leaves any of several states into '
+            + 'one destination ("cancel" from "todo" or "doing"). A list is one passage: one record action, one workflow, '
+            + 'and the from check accepts any of them. Not with a decision trigger, and never with the destination in it.',
+        },
         to: { type: 'string', description: 'The destination state, by KEY. Equal to "from" means "on save, do this and stay".' },
         trigger: {
           type: 'object',

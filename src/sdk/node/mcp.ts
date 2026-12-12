@@ -1188,6 +1188,11 @@ const TOOLS: ToolDefinition[] = [
                 + 'branch, each holding the steps validate_domain_model gives its transition, and the answer to the button '
                 + 'on every path. The two transitions are never two workflows or two actions.']
               : []),
+            ...((parsed.model.behavior?.transitions ?? []).some((one) => Array.isArray(one.from))
+              ? ['A transition whose `from` is a list is ONE passage: one record action and one workflow, whose condition and '
+                + 'disabledWhen already accept any of the origins, as the plan gives them. Never one action or one workflow '
+                + 'per origin.']
+              : []),
             ...((parsed.model.behavior?.transitions ?? []).some((one) => (one.asks ?? []).length > 0)
               ? ['An action with `promptParameters` opens the form of its workflow\'s parameters before firing: declare each '
                 + 'entry of its `parameters` in the workflow BESIDE recordId, and `parameterDefaults` on the action as given. '

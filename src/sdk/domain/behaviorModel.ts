@@ -270,8 +270,14 @@ export interface BehaviorTransition {
    */
   description?: string;
   entity: string;
-  /** A `key` de origem. */
-  from: string;
+  /**
+   * A `key` de origem — ou as várias de onde o MESMO gesto parte ("concluir" de `todo` ou de `doing`).
+   * Uma lista é UMA passagem: uma ação, um fluxo, e a comparação com a origem vira "qualquer uma
+   * destas". Antes da #139 o modelo dizia isso com duas transições na mesma chave de ação, e a #98
+   * passou a recusar a chave dividida que não é interruptor — com razão, porque o plano emitia duas
+   * ações com a mesma `key`. Leia sempre por `originsOf`.
+   */
+  from: string | string[];
   /** A `key` de destino. Igual a `from` = "ao gravar, faça isto e continue onde estava". */
   to: string;
   trigger: BehaviorTrigger;
@@ -357,8 +363,22 @@ export const stateOfEntity = (
 export const effectEntity = (effect: BehaviorEffect, transition: BehaviorTransition): string =>
   effect.entity?.trim() || transition.entity;
 
-/** Um laço declarado de propósito — "ao gravar, faça isto e continue onde estava". */
-export const isSelfLoop = (transition: BehaviorTransition): boolean => transition.from === transition.to;
+/** As origens da transição, sem repetição — a forma de ler `from`, seja ele uma chave ou uma lista. */
+export const originsOf = (transition: Pick<BehaviorTransition, 'from'>): string[] =>
+  [...new Set(typeof transition.from === 'string' ? [transition.from] : transition.from)];
+
+/** As origens como as mensagens as citam: `"todo"`, ou `"todo" or "doing"`. */
+export const originsText = (transition: Pick<BehaviorTransition, 'from'>): string =>
+  originsOf(transition).map((one) => `"${one}"`).join(' or ');
+
+/**
+ * Um laço declarado de propósito — "ao gravar, faça isto e continue onde estava". Só com UMA origem: a
+ * lista que contém o destino misturaria um laço com uma passagem, e o validador a recusa.
+ */
+export const isSelfLoop = (transition: BehaviorTransition): boolean => {
+  const origins = originsOf(transition);
+  return origins.length === 1 && origins[0] === transition.to;
+};
 
 // ─── Leitura tolerante ────────────────────────────────────────────────────────
 
@@ -550,8 +570,18 @@ const readTransition = (raw: unknown, issues: DomainIssue[]): BehaviorTransition
   }
   const name = str(raw.name);
   const entity = str(raw.entity);
-  const from = str(raw.from);
   const to = str(raw.to);
+  if (Array.isArray(raw.from) && (raw.from.length === 0 || strList(raw.from).filter((one) => one !== '').length !== raw.from.length)) {
+    issues.push(bad(
+      `The "from" list of "${name ?? '?'}" is empty or holds something that is not a state key.`,
+      `"from" is one key, or a non-empty list of keys when the same gesture leaves several states. ${A_STATE_IS_A_KEY}`,
+      entity,
+    ));
+    return null;
+  }
+  // Uma lista de um é a chave: o resto do SDK não precisa distinguir `["todo"]` de `"todo"`.
+  const origins = Array.isArray(raw.from) ? strList(raw.from) : undefined;
+  const from = origins === undefined ? str(raw.from) : origins.length === 1 ? origins[0] : origins;
   if (name === undefined || entity === undefined || from === undefined || to === undefined) {
     issues.push(bad(
       `A transition is missing name, entity, from or to (${name ?? '?'}).`,

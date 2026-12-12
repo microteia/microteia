@@ -72,6 +72,7 @@ export {
   effectEntity,
   enforcementOfScope,
   isSelfLoop,
+  originsOf,
   parseBehaviorModel,
   stateOfEntity,
 } from './behaviorModel';

@@ -8,7 +8,7 @@ import type {
   BehaviorState,
   BehaviorTransition,
 } from './behaviorModel';
-import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop, writesThroughReference } from './behaviorModel';
+import { A_STATE_IS_A_KEY, effectEntity, enforcementOfScope, isFanOut, isSelfLoop, originsOf, originsText, writesThroughReference } from './behaviorModel';
 import type { ApprovalWorkflow, MappedTransition } from './behaviorMapping';
 import {
   DESCRIPTION_REQUIRED_BECAUSE,
@@ -363,7 +363,7 @@ const reachabilityIssues = (behavior: BehaviorModel): DomainIssue[] => {
           + 'computed write does reach, and one wrong accusation is how a report stops being read.',
       }));
     }
-    const outbound = new Set([...moving.map((one) => one.from), ...leftByEffect]);
+    const outbound = new Set([...moving.flatMap(originsOf), ...leftByEffect]);
     const terminal = new Set(state.terminal ?? []);
 
     for (const key of keys) {
@@ -502,7 +502,7 @@ const stateKeyIssues = (
     return [make('behavior.transition.unknown-state', 'error', {
       entity: transition.entity,
       field: transition.name,
-      message: `"${transition.name}" moves "${transition.entity}" from "${transition.from}" to "${transition.to}", and no `
+      message: `"${transition.name}" moves "${transition.entity}" from ${originsText(transition)} to "${transition.to}", and no `
         + 'state machine is declared for that entity.',
       suggestion: 'Declare it in behavior.states: { entity, field, options } — the field that holds the state and the '
         + 'options it admits, by key.',
@@ -514,7 +514,8 @@ const stateKeyIssues = (
   const keys = new Set(state.options.map((one) => one.key));
   const byLabel = new Map(state.options.map((one) => [one.label.toLowerCase(), one.key]));
 
-  for (const [side, value] of [['from', transition.from], ['to', transition.to]] as const) {
+  const sides = [...originsOf(transition).map((one) => ['from', one] as const), ['to', transition.to] as const];
+  for (const [side, value] of sides) {
     if (keys.has(value)) continue;
     const asLabel = byLabel.get(value.toLowerCase());
     if (asLabel !== undefined) {
@@ -541,6 +542,36 @@ const stateKeyIssues = (
   }
 
   return issues;
+};
+
+/**
+ * A LISTA de origens (#139) é uma passagem só: um botão, um fluxo, um destino. Três formas a desmentem —
+ * a chave repetida (alguém quis dizer outra coisa), o destino entre as origens (um laço misturado a uma
+ * passagem: o fluxo gravaria o estado em que o registro já está, e o laço tem freio próprio, que a
+ * lista não teria) e a decisão, que é o desfecho da aprovação de UM estado.
+ */
+const originIssues = (transition: BehaviorTransition): DomainIssue[] => {
+  const listed = transition.from;
+  if (typeof listed === 'string') return [];
+  const origins = originsOf(transition);
+  const problems: string[] = [];
+  const repeated = [...new Set(listed.filter((one, index) => listed.indexOf(one) !== index))];
+  if (repeated.length > 0) problems.push(`it names ${repeated.map((one) => `"${one}"`).join(', ')} more than once`);
+  if (origins.length > 1 && origins.includes(transition.to)) {
+    problems.push(`"${transition.to}" is both an origin and the destination — staying put is a self-loop of its own (from equal to to)`);
+  }
+  if (origins.length > 1 && transition.trigger.kind === 'decision') {
+    problems.push('a decision follows the approval of ONE state — one transition per approval');
+  }
+  if (problems.length === 0) return [];
+  return [make('behavior.transition.origins-invalid', 'error', {
+    entity: transition.entity,
+    field: transition.name,
+    message: `The "from" list of "${transition.name}" is one passage, and ${problems.join('; ')}.`,
+    suggestion: 'from: ["todo", "doing"] — distinct keys, none of them the destination: the same gesture, the same '
+      + 'destination, leaving any of them.',
+    howToDeclareException: 'None.',
+  })];
 };
 
 /**
@@ -697,30 +728,33 @@ const documentIssues = (transition: BehaviorTransition): DomainIssue[] => transi
  * O caminho de volta: as transições da entidade que levam de `to` de novo a `from`, em ordem, para a
  * mensagem dizer qual desfaz a passagem. Vazio = não há. Laço declarado não leva a lugar nenhum.
  */
-const wayBack = (behavior: BehaviorModel, transition: BehaviorTransition): string[] => {
+const wayBack = (behavior: BehaviorModel, transition: BehaviorTransition): { path: string[]; reaches: string } => {
   const moves = behavior.transitions.filter((one) => one.entity === transition.entity && !isSelfLoop(one));
-  const previous = new Map<string, BehaviorTransition>();
+  const targets = new Set(originsOf(transition));
+  // Por estado alcançado, a transição que chegou nele e o estado de onde ela partiu — com várias
+  // origens, a transição sozinha não diz de qual delas veio.
+  const previous = new Map<string, { move: BehaviorTransition; leftFrom: string }>();
   const queue = [transition.to];
   const seen = new Set([transition.to]);
   while (queue.length > 0) {
     const from = queue.shift() as string;
-    for (const move of moves.filter((one) => one.from === from && !seen.has(one.to))) {
+    for (const move of moves.filter((one) => originsOf(one).includes(from) && !seen.has(one.to))) {
       seen.add(move.to);
-      previous.set(move.to, move);
-      if (move.to === transition.from) {
+      previous.set(move.to, { move, leftFrom: from });
+      if (targets.has(move.to)) {
         const path: string[] = [];
         for (let at: string | undefined = move.to; at !== undefined && at !== transition.to;) {
           const step = previous.get(at);
           if (step === undefined) break;
-          path.unshift(step.name);
-          at = step.from;
+          path.unshift(step.move.name);
+          at = step.leftFrom;
         }
-        return path;
+        return { path, reaches: move.to };
       }
       queue.push(move.to);
     }
   }
-  return [];
+  return { path: [], reaches: '' };
 };
 
 /**
@@ -756,12 +790,14 @@ const irreversibleIssues = (behavior: BehaviorModel, transition: BehaviorTransit
     }));
   }
   // Um laço declarado não muda o estado, e o que ele faz pode não ter volta mesmo assim (um envio).
-  const path = transition.irreversible === true && !isSelfLoop(transition) ? wayBack(behavior, transition) : [];
+  const { path, reaches } = transition.irreversible === true && !isSelfLoop(transition)
+    ? wayBack(behavior, transition)
+    : { path: [], reaches: '' };
   if (path.length > 0) {
     issues.push(make('behavior.transition.irreversible-with-way-back', 'error', {
       ...at,
       message: `"${transition.name}" is declared irreversible, and ${path.map((one) => `"${one}"`).join(' then ')} `
-        + `leads "${transition.entity}" from "${transition.to}" back to "${transition.from}".`,
+        + `leads "${transition.entity}" from "${transition.to}" back to "${reaches}".`,
       suggestion: 'Either the passage can be undone — drop `irreversible` and keep `confirm` if it should still ask — or '
         + 'the way back is wrong and the transition that offers it goes.',
       howToDeclareException: 'None. A passage with a way back is not irreversible, and the button would say otherwise.',
@@ -1243,6 +1279,7 @@ const transitionIssues = (
     }
 
     const state = byEntity.get(transition.entity);
+    issues.push(...originIssues(transition));
     issues.push(...stateKeyIssues(transition, state));
     issues.push(...permissionIssues(transition, knownPermissions));
     issues.push(...guardIssues(transition, handles, vocabulary));
@@ -1560,7 +1597,7 @@ const approvalIssues = (
   for (const approval of approvals) {
     const state = behavior.states.find((one) => one.entity === approval.entity);
     const decisions = behavior.transitions.filter((one) =>
-      one.entity === approval.entity && one.from === approval.state && one.trigger.kind === 'decision');
+      one.entity === approval.entity && originsOf(one).includes(approval.state) && one.trigger.kind === 'decision');
     const problems: string[] = [];
     const id = `${approval.entity}\u0000${approval.state}`;
     if (state === undefined) problems.push(`"${approval.entity}" has no state`);
@@ -1619,22 +1656,24 @@ const approvalIssues = (
       issues.push(make('behavior.transition.timeout-invalid', 'error', {
         entity: transition.entity,
         field: transition.name,
-        message: `"${transition.name}" happens after "${trigger.after}" in "${transition.from}", which is not a whole number `
+        message: `"${transition.name}" happens after "${trigger.after}" in ${originsText(transition)}, which is not a whole number `
           + `of days from 1 to ${MAX_WAIT_DAYS} — the wait counts days.`,
         suggestion: '{ kind: "timeout", after: "15d" } — fifteen days after the record entered the state, if it is still there.',
         howToDeclareException: 'None.',
       }));
     }
-    if (trigger.kind !== 'decision') continue;
-    const approval = (behavior.approvals ?? []).find((one) => one.entity === transition.entity && one.state === transition.from);
+    // A decisão com várias origens já foi recusada em `originIssues`: ela é de uma aprovação só.
+    if (trigger.kind !== 'decision' || originsOf(transition).length > 1) continue;
+    const [origin] = originsOf(transition);
+    const approval = (behavior.approvals ?? []).find((one) => one.entity === transition.entity && one.state === origin);
     const problems: string[] = [];
-    if (approval === undefined) problems.push(`"${transition.from}" has no approval to decide`);
+    if (approval === undefined) problems.push(`"${origin}" has no approval to decide`);
     if (!(APPROVAL_OUTCOMES as readonly string[]).includes(trigger.outcome)) {
       problems.push(`"${trigger.outcome}" is not an outcome (${APPROVAL_OUTCOMES.join(', ')})`);
     } else if (trigger.outcome === APPROVAL_EXPIRED_OUTCOME && approval !== undefined && approval.dueInDays === undefined) {
       problems.push('it follows "expired", and the approval has no dueInDays to expire');
     }
-    const key = `${transition.entity}\u0000${transition.from}\u0000${trigger.outcome}`;
+    const key = `${transition.entity}\u0000${origin}\u0000${trigger.outcome}`;
     const before = outcomes.get(key);
     if (before !== undefined) problems.push(`"${before}" already follows "${trigger.outcome}"`);
     outcomes.set(key, transition.name);
@@ -1643,7 +1682,7 @@ const approvalIssues = (
       entity: transition.entity,
       field: transition.name,
       message: `"${transition.name}" follows a decision, and ${problems.join('; ')}.`,
-      suggestion: `Declare the approval of "${transition.from}" in approvals, and one transition out of it per outcome: `
+      suggestion: `Declare the approval of "${origin}" in approvals, and one transition out of it per outcome: `
         + `${APPROVAL_OUTCOMES.map((one) => `"${one}"`).join(', ')} (expired only with dueInDays).`,
       howToDeclareException: 'None. The outcomes are the kernel\'s own, already translated for every office.',
     }));
@@ -1675,8 +1714,10 @@ const sharedActionIssues = (behavior: BehaviorModel): DomainIssue[] => {
       if (group.length > 2) problems.push(`${group.length} transitions share it (${group.map((one) => `"${one.name}"`).join(', ')}), and a switch has two`);
       else if (first.entity !== second.entity) problems.push('they belong to two entities');
       else if (isSelfLoop(first) || isSelfLoop(second)) problems.push('one of them does not move the state');
-      else if (first.from !== second.to || first.to !== second.from) {
-        problems.push(`"${first.name}" (${first.from} -> ${first.to}) and "${second.name}" (${second.from} -> ${second.to}) are not inverse`);
+      else if (originsOf(first).length > 1 || originsOf(second).length > 1) {
+        problems.push('a switch flips between two states, and one of them leaves from several — that is one passage with a list in `from`, on its own key');
+      } else if (originsOf(first)[0] !== second.to || first.to !== originsOf(second)[0]) {
+        problems.push(`"${first.name}" (${originsOf(first)[0]} -> ${first.to}) and "${second.name}" (${originsOf(second)[0]} -> ${second.to}) are not inverse`);
       }
       if (turning.length !== 1) problems.push(`${turning.length === 0 ? 'neither' : 'both'} says turnsOn — exactly one turns the switch on`);
       if ((first.permission ?? '') !== (second?.permission ?? '')) problems.push('they ask different permissions of one button');
@@ -1687,7 +1728,8 @@ const sharedActionIssues = (behavior: BehaviorModel): DomainIssue[] => {
       entity: group[0].entity,
       field: group[0].name,
       message: `The action "${action}" ${problems.join('; ')}.`,
-      suggestion: 'Give each passage its own action key — or, for a pair of states a person flips back and forth, two inverse '
+      suggestion: 'One gesture valid from several states is ONE transition with a list: from: ["todo", "doing"]. Otherwise '
+        + 'give each passage its own action key — or, for a pair of states a person flips back and forth, two inverse '
         + 'transitions on one key, the one that turns it on with { kind: "user-action", action, turnsOn: true }.',
       howToDeclareException: 'None. One key is one button on the screen.',
     }));
@@ -1704,7 +1746,7 @@ const approvalWorkflows = (
   const state = behavior.states.find((one) => one.entity === approval.entity);
   if (handle === undefined || state === undefined) return [];
   const decisions = behavior.transitions.filter((one) =>
-    one.entity === approval.entity && one.from === approval.state && one.trigger.kind === 'decision');
+    one.entity === approval.entity && originsOf(one).includes(approval.state) && one.trigger.kind === 'decision');
   return decisions.length === 0 ? [] : [approvalWorkflowOf(approval, decisions, state.field, handle.collection)];
 });
 
