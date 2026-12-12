@@ -360,6 +360,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
         projectId,
         email: environment.alerts.email,
         budget: environment.alerts.budget,
+        reads: environment.alerts.reads,
         state: environment.backend.alerts,
         signals: manifest.signals,
         heartbeats: manifest.heartbeats,

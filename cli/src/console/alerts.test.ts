@@ -27,8 +27,10 @@ const {
   MEMORY_FILTER,
   SIGNAL_FIELD,
   SIGNALS_FILTER,
+  READS_FILTER,
   accessHint,
   alertBudget,
+  alertReads,
   alertDeclaration,
   alertEmails,
   parseAlertsState,
@@ -407,5 +409,73 @@ describe('batimento — o silêncio como sinal (#137, fase 4)', () => {
 
     await run('ops@acme.example', 'monitoring', undefined, null, []);
     expect([...monitoring.policies.values()].map((item) => item.userLabels[ALERT_LABEL]).sort()).toEqual(['memory', 'signals']);
+  });
+});
+
+describe('alerts.reads — leituras do Firestore no dia (#132)', () => {
+  const runReads = (reads: string | null, state: string | null = null, email: string | null = 'ops@acme.example') =>
+    applyAlerts({ projectId: 'acme', email, budget: null, reads, state, signals: ['workflow.clock.given-up'] });
+  const readsPolicy = () => [...monitoring.policies.values()].find((item) => item.userLabels[ALERT_LABEL] === 'reads');
+
+  it('lê um inteiro positivo; recusa separador, sufixo, zero e limite sem e-mail', () => {
+    expect(alertReads(null)).toBeNull();
+    expect(alertReads('  ')).toBeNull();
+    expect(alertReads(' 150000 ')).toBe(150000);
+    for (const bad of ['150.000', '150k', '0', '-5', '1e6']) {
+      expect(() => alertReads(bad)).toThrow(`not "${bad}"`);
+    }
+    expect(() => alertDeclaration({ email: null, budget: null, reads: '150000' })).toThrow('needs alerts.email');
+  });
+
+  it('sem alerts.reads, nenhuma política de leituras', async () => {
+    await runReads(null);
+    expect(readsPolicy()).toBeUndefined();
+  });
+
+  it('cria o limite sobre a soma das leituras de todos os bancos em 24 h, apontando para os canais', async () => {
+    await runReads('150000');
+    const policy = readsPolicy();
+    const threshold = policy?.conditions[0].conditionThreshold;
+    expect(threshold?.filter).toBe(READS_FILTER);
+    expect(threshold).toMatchObject({ comparison: 'COMPARISON_GT', thresholdValue: 150000, duration: '0s' });
+    expect(threshold?.aggregations).toEqual([
+      { alignmentPeriod: '86400s', perSeriesAligner: 'ALIGN_SUM', crossSeriesReducer: 'REDUCE_SUM', groupByFields: [] },
+    ]);
+    expect(threshold?.evaluationMissingData).toBeUndefined();
+    expect(policy).toMatchObject({ severity: 'WARNING', alertStrategy: { autoClose: '86400s' } });
+    expect(policy?.notificationChannels).toEqual([...monitoring.channels.keys()]);
+    expect(policy?.documentation.content).toContain('150,000 documents in 24 hours');
+  });
+
+  it('rodar de novo não muda nada; trocar o limite atualiza no lugar; esvaziar remove só ela', async () => {
+    await runReads('150000');
+    monitoring.writes.length = 0;
+    await runReads('150000', 'monitoring');
+    expect(monitoring.writes).toEqual([]);
+
+    await runReads('300000', 'monitoring');
+    expect(monitoring.writes).toHaveLength(1);
+    expect(monitoring.writes[0]).toMatch(/^PATCH /);
+    expect(readsPolicy()?.conditions[0].conditionThreshold?.thresholdValue).toBe(300000);
+
+    monitoring.writes.length = 0;
+    const outcome = await runReads(null, 'monitoring');
+    expect(monitoring.writes).toHaveLength(1);
+    expect(monitoring.writes[0]).toMatch(/^DELETE /);
+    expect([...monitoring.policies.values()].map((item) => item.userLabels[ALERT_LABEL]).sort()).toEqual(['memory', 'signals']);
+    expect(outcome.state).toBe('monitoring');
+  });
+
+  it('a política de leituras feita à mão pelo escritório não é tocada', async () => {
+    const own: AlertPolicy = {
+      ...desiredPolicies([], undefined, [], 150000).find((item) => item.userLabels[ALERT_LABEL] === 'reads') as AlertPolicy,
+      name: 'projects/acme/alertPolicies/mine',
+      displayName: 'Leituras do Firestore acima de 150 mil em 24 h',
+      userLabels: {},
+    };
+    monitoring.policies.set(own.name as string, own);
+    await runReads('200000');
+    expect(monitoring.policies.get('projects/acme/alertPolicies/mine')).toEqual(own);
+    expect(readsPolicy()?.conditions[0].conditionThreshold?.thresholdValue).toBe(200000);
   });
 });

@@ -85,7 +85,7 @@ export interface Environment {
    * Quem é avisado quando o backend da instalação falha (#137) — ver `alerts.ts`. Mora aqui, e não no
    * banco, porque o alerta é do PROJETO, acima de qualquer escritório. Vazio: alerta nenhum.
    */
-  alerts: { email: string | null; budget: string | null };
+  alerts: { email: string | null; budget: string | null; reads: string | null };
 }
 
 
@@ -169,7 +169,11 @@ export const parseEnvironment = (source: string): Environment => {
     },
     login: { extensions: optional('login', 'extensions') },
     brand: brandFromSections(sections),
-    alerts: { email: optional('alerts', 'email'), budget: optional('alerts', 'budget') },
+    alerts: {
+      email: optional('alerts', 'email'),
+      budget: optional('alerts', 'budget'),
+      reads: optional('alerts', 'reads'),
+    },
   };
 };
 
@@ -266,6 +270,11 @@ alerts:
   # getting Google's own e-mails. Needs alerts.email, and Billing Account Costs Manager on the billing
   # account. Empty: no budget — and clearing it removes only the one Microteia created.
   budget: ${quote(environment.alerts.budget)}
+  # Firestore document reads in any 24 hours above which the addresses above are told (150000). Reads
+  # are what the Firestore bill grows with, and a function failing and being retried shows here first,
+  # with nobody using the application. Pick a number well above a normal day. Needs alerts.email.
+  # Empty: no such alert.
+  reads: ${quote(environment.alerts.reads)}
 `;
 
 /**

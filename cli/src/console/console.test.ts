@@ -29,7 +29,7 @@ const sample: Environment = {
     accent: '#1f6feb',
     url: 'https://prazos.acme.example',
   },
-  alerts: { email: 'ops@acme.example, ti@acme.example', budget: '49.90' },
+  alerts: { email: 'ops@acme.example, ti@acme.example', budget: '49.90', reads: '150000' },
 };
 
 describe('arquivo de ambiente', () => {
@@ -45,7 +45,7 @@ describe('arquivo de ambiente', () => {
       backend: { functions: null, parameters: null, indexes: null, alerts: null },
       login: { extensions: null },
       brand: EMPTY_BRAND,
-      alerts: { email: null, budget: null },
+      alerts: { email: null, budget: null, reads: null },
     };
     expect(parseEnvironment(serializeEnvironment(fresh))).toEqual(fresh);
   });

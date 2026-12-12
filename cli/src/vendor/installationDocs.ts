@@ -258,12 +258,18 @@ this project's Cloud Monitoring:
 | **Microteia — operational signal** | the platform logs a signal: ${signalList(manifest.signals)} |
 | **Microteia — function killed for memory** | any Cloud Function of the project exceeds its memory |
 | **Microteia — scheduled function stopped** | ${heartbeatList(manifest.heartbeats)} |
+| **Microteia — Firestore reads above the daily limit**, with \`alerts.reads\` | the project's databases read more documents in any 24 hours than the limit |
 | a monthly budget, with \`alerts.budget\` | spend reaches 50 %, 90 % and 100 % of it |
 
 Each policy sends at most one e-mail every 5 minutes, and its description in Cloud Monitoring says what
 to do. They are labelled \`microteia-managed\`: a deploy changes or removes only those, never a policy or
 channel you created yourself. Clearing \`alerts.email\` removes them on the next deploy
 (\`microteia deploy --only alerts\` is enough).
+
+\`alerts.reads\` is a number of document reads (\`150000\`, no separators). Reads are what the Firestore
+bill grows with, and a function failing and being retried shows there first, with nobody using the
+application — so pick a number well above a normal day, which only you know: there is no default.
+Clearing it removes only that policy.
 
 \`alerts.budget\` is a monthly amount (\`50\`, \`49.90\`) in the currency of the project's billing account
 — there is no currency key, because any other currency would be refused. The budget covers this project

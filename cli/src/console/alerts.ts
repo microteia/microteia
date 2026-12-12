@@ -16,6 +16,9 @@ import { ENVIRONMENT_FILE, readEnvironment } from './environment.js';
  * nos logs de produção em 10/12/2026, em functions que não eram só o relógio, e por isso vale para o
  * projeto inteiro.
  *
+ * O limite de leituras do Firestore (#132) é o único que depende de um número do escritório, e por isso
+ * só existe quando `alerts.reads` é declarado: o que é muito para uma instalação é o dia normal de outra.
+ *
  * O que a Microteia cria leva `microteia-managed`; o que o escritório criou à mão nunca é lido como
  * nosso, e por isso nunca é alterado nem apagado. A falha (permissão, API desligada) vira aviso com o
  * papel que falta e não derruba o deploy: alerta é vigilância, e a instalação funciona sem ele.
@@ -67,7 +70,7 @@ export interface AlertPolicy {
       duration: string;
       aggregations: Array<{ alignmentPeriod: string; perSeriesAligner: string; crossSeriesReducer: string; groupByFields: string[] }>;
       trigger: { count: number };
-      evaluationMissingData: string;
+      evaluationMissingData?: string;
     };
   }>;
   combiner: string;
@@ -218,13 +221,81 @@ const heartbeatPolicy = (heartbeats: readonly Heartbeat[], channels: string[]): 
   notificationChannels: [...channels].sort(),
 });
 
+/**
+ * As leituras de documento de todos os bancos do projeto. É a métrica que a conta do Firestore acompanha,
+ * e a que subiu 20 vezes com o relógio falhando a cada tique sem ninguém usar a aplicação (#131).
+ */
+export const READS_FILTER = 'resource.type="firestore.googleapis.com/Database"'
+  + ' AND metric.type="firestore.googleapis.com/document/read_ops_count"';
+
+/** A janela do limite: o dia, que é como a cota gratuita e a fatura contam leituras. */
+export const READS_WINDOW_SECONDS = 86_400;
+
+/** O valor de `alerts.reads`: um inteiro positivo, sem separador — `150000`, e não `150.000` nem `150k`. */
+export const alertReads = (raw: string | null): number | null => {
+  if (raw === null || raw.trim() === '') return null;
+  const text = raw.trim();
+  if (!/^\d+$/.test(text) || Number(text) === 0 || !Number.isSafeInteger(Number(text))) {
+    throw new Error(`alerts.reads in ${ENVIRONMENT_FILE} must be a whole number of reads such as 150000, not "${raw}".`);
+  }
+  return Number(text);
+};
+
+const readsLimitText = (perDay: number): string => perDay.toLocaleString('en-US');
+
+const readsDocumentation = (perDay: number): string => [
+  `The Firestore databases of this project **read more than ${readsLimitText(perDay)} documents in 24 hours** —`,
+  'the limit set in `alerts.reads`.',
+  '',
+  'Reads are what the Firestore bill grows with. A climb that nobody\'s use of the application explains',
+  'usually means a function failing and being retried, or running far more often than it should: look at',
+  'the Cloud Functions with the most invocations and errors in the same hours, and at the other Microteia',
+  'alerts. If the installation simply grew, raise the limit.',
+  '',
+  'The window slides: the incident closes once the last 24 hours fall back under the limit.',
+  '',
+  'Managed by `microteia deploy` — changes made here are overwritten on the next deploy; clear `alerts.reads`',
+  'in microteia.yaml to remove it.',
+].join('\n');
+
+const readsPolicy = (perDay: number, channels: string[]): AlertPolicy => ({
+  displayName: 'Microteia — Firestore reads above the daily limit',
+  documentation: { content: readsDocumentation(perDay), mimeType: 'text/markdown' },
+  userLabels: { [MANAGED_LABEL]: 'true', [ALERT_LABEL]: 'reads' },
+  conditions: [{
+    displayName: `Firestore reads above ${readsLimitText(perDay)} in 24 h`,
+    conditionThreshold: {
+      filter: READS_FILTER,
+      comparison: 'COMPARISON_GT',
+      thresholdValue: perDay,
+      // Sem duração: a soma do dia já é a janela, e esperar mais seria pagar mais um dia de leituras.
+      duration: '0s',
+      aggregations: [{
+        alignmentPeriod: `${READS_WINDOW_SECONDS}s`,
+        perSeriesAligner: 'ALIGN_SUM',
+        crossSeriesReducer: 'REDUCE_SUM',
+        groupByFields: [],
+      }],
+      trigger: { count: 1 },
+    },
+  }],
+  combiner: 'OR',
+  enabled: true,
+  // Leitura alta é custo, não serviço parado: os outros alertas são os que dizem que algo quebrou.
+  severity: 'WARNING',
+  alertStrategy: { autoClose: `${READS_WINDOW_SECONDS}s` },
+  notificationChannels: [...channels].sort(),
+});
+
 export const desiredPolicies = (
   channels: string[],
   signals: readonly string[] | undefined,
   heartbeats: readonly Heartbeat[] = [],
+  reads: number | null = null,
 ): AlertPolicy[] => [
   // Um pacote anterior aos batimentos não tem o que vigiar por ausência: a política não é criada (e sai).
   ...(heartbeats.length === 0 ? [] : [heartbeatPolicy(heartbeats, channels)]),
+  ...(reads === null ? [] : [readsPolicy(reads, channels)]),
   policy(
     'signals',
     'Microteia — operational signal',
@@ -437,13 +508,17 @@ export const alertBudget = (raw: string | null): { units: string; nanos: number 
 };
 
 /** A declaração inteira, conferida antes de qualquer chamada — o `deploy` a usa para parar cedo. */
-export const alertDeclaration = (alerts: { email: string | null; budget: string | null }) => {
+export const alertDeclaration = (alerts: { email: string | null; budget: string | null; reads?: string | null }) => {
   const emails = alertEmails(alerts.email);
   const budget = alertBudget(alerts.budget);
+  const reads = alertReads(alerts.reads ?? null);
   if (budget !== null && emails.length === 0) {
     throw new Error(`alerts.budget in ${ENVIRONMENT_FILE} needs alerts.email: the budget e-mails the same addresses.`);
   }
-  return { emails, budget };
+  if (reads !== null && emails.length === 0) {
+    throw new Error(`alerts.reads in ${ENVIRONMENT_FILE} needs alerts.email: the limit e-mails those addresses.`);
+  }
+  return { emails, budget, reads };
 };
 
 export const budgetDisplayName = (projectId: string): string => `Microteia — ${projectId}`;
@@ -605,11 +680,12 @@ export const applyAlerts = async (input: {
   projectId: string;
   email: string | null;
   budget: string | null;
+  reads?: string | null;
   state: string | null;
   signals: readonly string[] | undefined;
   heartbeats?: readonly Heartbeat[];
 }): Promise<AlertsOutcome> => {
-  const { emails, budget } = alertDeclaration({ email: input.email, budget: input.budget });
+  const { emails, budget, reads } = alertDeclaration({ email: input.email, budget: input.budget, reads: input.reads });
   const previous = parseAlertsState(input.state);
   if (emails.length === 0 && previous.size === 0) {
     info('  no alerts.email in microteia.yaml — nothing to set up');
@@ -645,7 +721,7 @@ export const applyAlerts = async (input: {
 
     const policyPlan = planPolicies(
       await listAll<AlertPolicy>(input.projectId, 'alertPolicies'),
-      emails.length === 0 ? [] : desiredPolicies(names, input.signals, input.heartbeats),
+      emails.length === 0 ? [] : desiredPolicies(names, input.signals, input.heartbeats, reads),
     );
     for (const wanted of policyPlan.create) {
       await monitoring(input.projectId, `projects/${input.projectId}/alertPolicies`, { method: 'POST', body: wanted });

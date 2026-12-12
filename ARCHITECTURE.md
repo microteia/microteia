@@ -4705,6 +4705,7 @@ monitoring`, que pode não estar instalado:
 | política "operational signal" (`CRITICAL`) | `severity>=ERROR AND jsonPayload.microteiaSignal:*` |
 | política "killed for memory" (`ERROR`) | `textPayload:"Memory limit of"` no log `run.googleapis.com/varlog/system` |
 | política "scheduled function stopped" (`CRITICAL`) | soma de `run.googleapis.com/request_count` 2xx do serviço de cada `manifest.heartbeats` MENOR QUE 1 na janela dele, com dado ausente contando como violação |
+| política "Firestore reads above the daily limit" (`WARNING`), só com `alerts.reads` (#132) | soma de `firestore.googleapis.com/document/read_ops_count` de todos os bancos em 24 h MAIOR QUE o limite |
 
 | Decisão | Por quê |
 |---|---|
@@ -4736,6 +4737,19 @@ Os erros DENTRO do tique não aparecem aqui — ele responde 2xx mesmo quando um
 quando a volta inteira lança (cf2a9518). Esses são os sinais `workflow.clock.given-up` (por entrada) e
 `workflow.clock.round-failed` (a volta toda — a consulta das vencidas quebrada, que antes só deixava um
 `console.error`). Ausência e sinais se completam: um pega o tique que morre, o outro o que vive e falha.
+
+**As leituras do dia — `alerts.reads` (#132).** O incidente da #131 levou duas semanas para ser visto:
+o relógio falhava a cada tique, as leituras foram de ~250 para 5–8 mil por hora sem ninguém usando, e
+quem achou foi alguém abrindo "Uso e faturamento" por acaso. O sinal e o batimento cobrem a falha; este
+limite cobre o CUSTO, inclusive o de um defeito que nenhum sinal conhece.
+
+| Decisão | Por quê |
+|---|---|
+| sem valor padrão: a política só existe com `alerts.reads` | o que é muito para uma instalação é o dia normal de outra — um padrão nosso ou dispara todo dia, ou não dispara nunca, e em ambos os casos ensina a ignorar o e-mail |
+| exige `alerts.email` | avisa pelos mesmos canais |
+| janela de 24 h deslizante, duração 0, fechamento em 24 h | é como a cota e a fatura contam; copiada da política feita à mão no `microteia-dev` depois da #131 |
+| `WARNING`, e não `CRITICAL` | leitura alta é custo, não serviço parado; o que diz que algo quebrou são os outros três |
+| soma de todos os bancos do projeto, sem agrupar | a fatura é do projeto; um banco a mais não pode dividir o limite em dois |
 
 **O orçamento — `alerts.budget`.** Um valor mensal, sem chave de moeda: o orçamento é sempre na moeda
 da conta de faturamento, e outra moeda só faria a API recusar — a moeda é lida da resposta para ser

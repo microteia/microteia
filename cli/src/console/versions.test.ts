@@ -22,7 +22,7 @@ const environment: Environment = {
   backend: { functions: null, parameters: null, indexes: null, alerts: null },
   login: { extensions: null },
   brand: EMPTY_BRAND,
-  alerts: { email: null, budget: null },
+  alerts: { email: null, budget: null, reads: null },
 };
 
 let root = '';
