@@ -248,3 +248,52 @@ describe('isTemplateCopyOutdated', () => {
     expect(resolved[0]).not.toHaveProperty('basedOn');
   });
 });
+
+describe('condições de um dataset — forma e âncora (#134)', () => {
+  const errors = (dataset: Record<string, unknown>) =>
+    documentTemplateIssues(spec({ datasets: [{ name: 'lines', from: 'lines', ...dataset } as never] }))
+      .map((issue) => [issue.error, issue.errorParams?.position ?? null]);
+
+  it('o via é âncora; uma igualdade sobre campo da própria lista também, sem via', () => {
+    expect(errors({ via: 'payment' })).toEqual([]);
+    expect(errors({ where: [
+      { path: 'company', op: 'eq', value: { field: 'company' } },
+      { path: 'date', op: 'gte', value: { field: 'start' } },
+      { path: 'status', op: 'in', value: { literal: ['posted', 'reversed'] } },
+      { path: 'note', op: 'exists' },
+    ] })).toEqual([]);
+    expect(errors({ where: [{ path: 'status', op: 'eq', value: { literal: 'posted' } }] })).toEqual([]);
+  });
+
+  it('sem âncora a lista leria a tela inteira: recusa — inclusive a igualdade através de uma referência', () => {
+    expect(errors({})).toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
+    expect(errors({ where: [{ path: 'date', op: 'gte', value: { field: 'start' } }] }))
+      .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
+    expect(errors({ where: [{ path: 'entry.company', op: 'eq', value: { field: 'company' } }] }))
+      .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
+    expect(errors({ where: [{ path: 'status', op: 'eq', value: { literal: ['a', 'b'] } }] }))
+      .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
+  });
+
+  it('a condição malformada é apontada pela posição', () => {
+    const bad = [
+      { path: '', op: 'eq', value: { literal: 'x' } },
+      { path: 'status', op: 'like', value: { literal: 'x' } },
+      { path: 'status', op: 'gte' },
+      { path: 'status', op: 'exists', value: { literal: 'x' } },
+      { path: 'status', op: 'in', value: { literal: 'x' } },
+      { path: 'status', op: 'eq', value: { field: '' } },
+      { path: 'status', op: 'eq', value: { field: 'a', literal: 'b' } },
+      { path: 'status', op: 'eq', value: { literal: [] } },
+    ];
+    expect(errors({ via: 'payment', where: bad }))
+      .toEqual(bad.map((_, index) => ['@core.documents/template.dataset.where.invalid', String(index + 1)]));
+    expect(errors({ via: 'payment', where: 'status = 1' }))
+      .toEqual([['@core.documents/template.dataset.where.invalid', '1']]);
+  });
+
+  it('sem a tela da lista, a frase de antes', () => {
+    expect(documentTemplateIssues(spec({ datasets: [{ name: 'lines', from: '', via: 'payment' }] })).map((issue) => issue.error))
+      .toEqual(['@core.documents/template.dataset.source.missing']);
+  });
+});

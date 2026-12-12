@@ -2,11 +2,16 @@ import type { IWorkflowRecordFetcher } from '../../domain/repositories/IWorkflow
 import type { IScreenDefinitionProvider } from '../../domain/repositories/IScreenDefinitionProvider';
 import type { IWorkflowQueryRepository } from '../../domain/repositories/IWorkflowQueryRepository';
 import type {
+  DatasetLink,
   IDocumentRecordReader,
   RecordReadOutcome,
 } from '../../domain/repositories/IDocumentGenerationPorts';
 import type { DocumentTemplateDataset } from '../../domain/schema/document/documentTemplate';
-import { DOCUMENT_DATASET_MAX_ROWS, datasetOrder } from '../../domain/schema/document/documentTemplate';
+import {
+  DOCUMENT_DATASET_MAX_ROWS,
+  DOCUMENT_DATASET_MAX_SCAN,
+  datasetOrder,
+} from '../../domain/schema/document/documentTemplate';
 import type { QueryOrderBy, QuerySpec } from '../../domain/schema/querySpec';
 import { resolveQueryTable } from '../../domain/schema/querySpec';
 import { parsePath, resolvePath } from '../../domain/schema/pathResolver';
@@ -93,13 +98,14 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
   async children(
     tenantId: string,
     dataset: DocumentTemplateDataset,
-    parentId: string,
+    link: DatasetLink,
     paths: readonly string[],
     timeZone: string,
     businessCalendars?: BusinessCalendarSet | null,
     reader?: RecordReader | null,
     ceiling: number = DOCUMENT_DATASET_MAX_ROWS,
   ): Promise<RecordReadOutcome<Record<string, unknown>[]>> {
+    const parentId = link.recordId;
     const ctx = await this.screens.getSchemaContext(tenantId);
     const table = resolveQueryTable(dataset.from, ctx);
     if (!table) return { ok: false, error: '@core.automation/mutation.table.unknown', errorParams: { table: dataset.from } };
@@ -107,10 +113,36 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
     const orderBy = datasetOrder(dataset);
     const limit = Math.min(Math.max(dataset.limit ?? ceiling, 1), ceiling);
     const projections = reachable(ctx, table.root, paths);
-    const where: QuerySpec['where'] = [{ path: dataset.via, op: 'eq', value: { kind: 'Literal', value: parentId } }];
     const scope: RecordQueryScope = { tenantId, timeZone, reader, ...(businessCalendars !== undefined ? { businessCalendars } : {}) };
     const deps: WorkflowQueryDeps = { queryRepository: this.queryRepository, fetcher: this.fetcher, screenProvider: this.screens };
 
+    // Com condições (#134), a lista é lida INTEIRA, em páginas, e só então ordenada e cortada: o teto de
+    // uma consulta conta o que ela varre, e com parte dos filtros em memória ele cortaria a lista sem
+    // dizer. A lista curta fica com os primeiros `limit`; a longa, acima do teto, é recusada.
+    if (link.conditions) {
+      const conditions = link.conditions;
+      const where: QuerySpec['where'] = conditions.map((condition) => ({
+        path: condition.path,
+        op: condition.op,
+        ...(condition.value === undefined ? {} : { value: { kind: 'Literal' as const, value: condition.value } }),
+      }));
+      const all = await this.everyChild(
+        dataset,
+        where,
+        conditions.map((condition) => condition.value),
+        orderBy,
+        projections,
+        scope,
+        deps,
+        ceiling > DOCUMENT_DATASET_MAX_ROWS ? ceiling : null,
+      );
+      if (!all.ok) return all;
+      const ordered = orderBy.length > 0 ? applyDeterministicOrdering(all.value, orderBy) : all.value;
+      return { ok: true, value: ordered.slice(0, limit) };
+    }
+
+    const via = dataset.via ?? '';
+    const where: QuerySpec['where'] = [{ path: via, op: 'eq', value: { kind: 'Literal', value: parentId } }];
     if (ceiling <= DOCUMENT_DATASET_MAX_ROWS) {
       const outcome = await runRecordQuery(
         { table: dataset.from, where, ...(orderBy.length > 0 ? { orderBy } : {}), limit, projections },
@@ -124,7 +156,7 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       return { ok: true, value: outcome.value.results };
     }
 
-    const all = await this.everyChild(dataset, where, orderBy, projections, parentId, scope, deps, ceiling);
+    const all = await this.everyChild(dataset, where, [parentId], orderBy, projections, scope, deps, ceiling);
     if (!all.ok) return all;
     const ordered = orderBy.length > 0 ? applyDeterministicOrdering(all.value, orderBy) : all.value;
     return { ok: true, value: ordered.slice(0, limit) };
@@ -134,16 +166,20 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
    * TODOS os filhos, página a página. A ordem declarada só pode ser aplicada sobre a lista inteira —
    * a página segue o id, e o `limit` com ordem decide QUAIS entram —, e por isso o teto vale para o
    * que existe, não para o que o modelo pede: passar dele é recusa, não um arquivo pela metade.
+   * `ceiling` nulo é a lista curta com condições: lida inteira, e cortada por quem chamou.
+   *
+   * O que a leitura VARRE tem o seu próprio teto (#134): com condições em memória, varrer muito para
+   * achar pouco é o custo que cresce com o histórico, e ele não pode crescer sem limite nem aviso.
    */
   private async everyChild(
     dataset: DocumentTemplateDataset,
     where: QuerySpec['where'],
+    values: unknown[],
     orderBy: QueryOrderBy[],
     projections: string[],
-    parentId: string,
     scope: RecordQueryScope,
     deps: WorkflowQueryDeps,
-    ceiling: number,
+    ceiling: number | null,
   ): Promise<RecordReadOutcome<Record<string, unknown>[]>> {
     const spec: QuerySpec = {
       table: dataset.from,
@@ -153,11 +189,12 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       page: {},
     };
     const rows: Record<string, unknown>[] = [];
+    let scanned = 0;
     let after: string | null = null;
     do {
       const page = await runRecordQuery(
         spec,
-        [parentId],
+        values,
         scope,
         deps,
         { maxScan: PAGE_SIZE, maxResults: PAGE_SIZE },
@@ -165,7 +202,15 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       );
       if (!page.ok) return page;
       rows.push(...page.value.results);
-      if (rows.length > ceiling) {
+      scanned += page.value.scanned;
+      if (scanned > DOCUMENT_DATASET_MAX_SCAN) {
+        return {
+          ok: false,
+          error: '@core.documents/render.dataset-scan-too-large',
+          errorParams: { name: dataset.name, max: String(DOCUMENT_DATASET_MAX_SCAN) },
+        };
+      }
+      if (ceiling !== null && rows.length > ceiling) {
         return {
           ok: false,
           error: '@core.documents/render.dataset-too-large',

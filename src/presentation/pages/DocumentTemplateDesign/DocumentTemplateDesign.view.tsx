@@ -396,14 +396,14 @@ export const DocumentTemplateDesignView: React.FC<{ tabKey: string }> = ({ tabKe
                           options={vm.childScreenOptions}
                           value={dataset.from}
                           disabled={vm.isReadOnly}
-                          onChange={(from) => vm.updateDataset(index, { from, via: '', orderBy: undefined, direction: undefined })}
+                          onChange={(from) => vm.updateDataset(index, { from, via: '', where: undefined, orderBy: undefined, direction: undefined })}
                         />
                       </S.Field>
                       <S.Field>
                         <Label>{t('dataset.via')}</Label>
                         <SearchSelect
                           options={vm.datasetOptions[index]?.via ?? []}
-                          value={dataset.via}
+                          value={vm.datasetOptions[index]?.selectedVia ?? ''}
                           disabled={vm.isReadOnly}
                           onChange={(via) => vm.updateDataset(index, { via })}
                         />

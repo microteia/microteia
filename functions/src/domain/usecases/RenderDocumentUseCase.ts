@@ -13,11 +13,14 @@ import {
   hasLongList,
   isLongListDataset,
   isPayloadTemplate,
+  usesDatasetWhere,
   usesPageLayout,
   isSingleRecordParameter,
   templateOutputs,
 } from '../schema/document/documentTemplate';
 import type { TemplatePaths } from '../schema/document/templateGrammar';
+import { datasetRecordPaths, resolveDatasetConditions } from '../schema/document/datasetConditions';
+import type { ResolvedDatasetCondition } from '../schema/document/datasetConditions';
 import { collectRequiredIssues, formatAndValidateParameters } from '../schema/parameterRules';
 import { PERMISSION_DOCUMENTS_GENERATE } from '../schema/access';
 import type { DocumentDestination, DownloadOrigin, DownloadPolicy, DownloadVisibility } from '../schema/document/documentDownloads';
@@ -150,6 +153,8 @@ type Failure = { ok: false; error: string; errorParams?: Record<string, string> 
 
 /** A lista que passou do teto do formato: a frase própria chega a quem gerou, sem virar "lista inválida". */
 const DATASET_TOO_LARGE = '@core.documents/render.dataset-too-large';
+/** A lista que leu demais para achar os seus itens (#134): também tem frase própria. */
+const DATASET_SCAN_TOO_LARGE = '@core.documents/render.dataset-scan-too-large';
 
 const failure = (error: string, errorParams?: Record<string, string>): Failure =>
   errorParams ? { ok: false, error, errorParams } : { ok: false, error };
@@ -346,7 +351,10 @@ const prepareRecord = async (
     ]);
 
     const datasetNames = new Set((template.datasets ?? []).map((dataset) => dataset.name));
-    const recordPaths = paths.root.filter((path) => !datasetNames.has(path.split('.')[0]));
+    const recordPaths = [...new Set([
+      ...paths.root.filter((path) => !datasetNames.has(path.split('.')[0])),
+      ...datasetRecordPaths(template.datasets),
+    ])];
     const read = await deps.records.record(
       request.tenantId,
       collection,
@@ -362,17 +370,31 @@ const prepareRecord = async (
     const scope: Record<string, unknown> = { ...read.value };
     for (const dataset of template.datasets ?? []) {
       const loopPaths = paths.loops.get(dataset.name) ?? [];
+      let conditions: ResolvedDatasetCondition[] | undefined;
+      if (usesDatasetWhere(dataset)) {
+        const resolved = resolveDatasetConditions(schema, dataset, collection, request.recordId, read.value);
+        if (resolved.kind === 'invalid') {
+          return failure('@core.documents/render.dataset-condition-invalid', { name: dataset.name, path: resolved.path });
+        }
+        if (resolved.kind === 'empty') {
+          scope[dataset.name] = [];
+          continue;
+        }
+        conditions = resolved.conditions;
+      }
       const children = await deps.records.children(
         request.tenantId,
         dataset,
-        request.recordId,
+        { recordId: request.recordId, ...(conditions ? { conditions } : {}) },
         loopPaths,
         timeZone,
         businessCalendars,
         request.reader,
         datasetRowCeiling(template, dataset),
       );
-      if (!children.ok && children.error === DATASET_TOO_LARGE) return failure(children.error, children.errorParams);
+      if (!children.ok && (children.error === DATASET_TOO_LARGE || children.error === DATASET_SCAN_TOO_LARGE)) {
+        return failure(children.error, children.errorParams);
+      }
       if (!children.ok) {
         return failure('@core.documents/render.dataset-invalid', {
           name: dataset.name,

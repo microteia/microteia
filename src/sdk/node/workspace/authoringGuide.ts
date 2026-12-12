@@ -178,6 +178,8 @@ import {
   DOCUMENT_TEMPLATE_MAX_BYTES,
   DOCUMENT_BELONGS_TO_SINCE_KERNEL,
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
+  DOCUMENT_DATASET_MAX_SCAN,
+  DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   DOCUMENT_DESTINATION_SINCE_KERNEL,
   DOCUMENT_PARAMETER_TYPES,
   DOCUMENT_PAYLOAD_MAX_BYTES,
@@ -5721,6 +5723,47 @@ key, then the document id. Each key is a field of the \`from\` screen (or \`crea
 and \`validate_plugin\` checks it when that screen comes in your package. \`direction\` does not go
 with the list — each key carries its own \`dir\`.
 The list of keys requires kernel \`^${DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL}\`; an older kernel would read it as a field name.
+
+### Conditions — \`where\`
+
+A list is rarely "every child of all time": a register is the entries of ONE period, a statement the
+invoices of one year. \`where\` narrows the list; every condition must hold. Each one is
+\`{ path, op, value }\` — \`path\` a field of the \`from\` screen, or a field one single reference away
+(\`entry.status\`); \`op\` one of eq, neq, lt, lte, gt, gte, in, contains, exists; \`value\` either
+\`{ field: '<field of the record of the document>' }\` or \`{ literal: … }\` (a list for \`in\`, none for
+\`exists\`), as in \`optionsFilter\`:
+
+\`\`\`ts
+// On a "register" screen with company, start and end: the posted entries of the period.
+datasets: [{ name: 'entries', from: 'entry', fromSourceId: ENTRY_SOURCE,
+  where: [
+    { path: 'company', op: 'eq', value: { field: 'company' } },
+    { path: 'status', op: 'in', value: { literal: ['posted', 'reversed'] } },
+    { path: 'date', op: 'gte', value: { field: 'start' } },
+    { path: 'date', op: 'lte', value: { field: 'end' } },
+  ],
+  orderBy: [{ path: 'date', dir: 'asc' }, { path: 'number', dir: 'asc' }], limit: ${DOCUMENT_PDF_DATASET_MAX_ROWS} }]
+\`\`\`
+
+- **The anchor.** At least one \`eq\` on a field of the list ITSELF (no reference in the path), with a
+  \`field\` or a single \`literal\`. It is what the database filters by; without one the list would read
+  the whole screen, and the template is refused. \`via: 'x'\` is shorthand for
+  \`{ path: 'x', op: 'eq', value: { field: 'id' } }\` and is optional once \`where\` has an anchor.
+- **Days are whole.** A \`{ field }\` of type date compared with a date of the list is that day, so
+  \`gte start\` / \`lte end\` include both the first and the last day. A reference compares by its id.
+- **An empty field empties the list.** A register whose \`end\` is blank lists nothing — it never drops
+  the condition and lists every period.
+- **The list is read in full**, page by page, then ordered and cut to \`limit\`; the row ceiling counts the
+  records that MATCH. Only equalities reach the database — a date range next to them would need a
+  composite index, which a screen cannot declare —, so the reading grows with the history of the anchor,
+  not with the period: the March register of a company reads every entry of that company. Above
+  ${DOCUMENT_DATASET_MAX_SCAN} records read, the document is refused and the message names the list. Anchor on the narrowest
+  field you have; a company with years of daily entries reaches that ceiling.
+- A path or a \`{ field }\` that does not exist refuses the document, naming it; \`validate_plugin\` checks
+  both when the screens come in your package.
+
+Requires kernel \`^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}\` — an older kernel ignores \`where\` and lists every record. \`check\`
+refuses the package otherwise.
 
 ### Long lists in a PDF
 

@@ -179,6 +179,7 @@ const agentSpec = (world: TemplateWorld, spec: DocumentTemplateSpec, catalog: Me
         name: dataset.name,
         from: dataset.from,
         via: dataset.via,
+        where: dataset.where,
         orderBy: dataset.orderBy,
         direction: dataset.direction,
         limit: dataset.limit,
@@ -465,7 +466,8 @@ const datasetsFromAgent = (screens: readonly SchemaScreen[], value: unknown): Da
     datasets.push(withoutUndefined({
       name: asText(item.name),
       from,
-      via: asText(item.via),
+      via: asText(item.via) || undefined,
+      where: Array.isArray(item.where) ? item.where : undefined,
       orderBy: orderByFromAgent(item.orderBy),
       direction: item.direction === 'desc' || item.direction === 'asc' ? item.direction : undefined,
       limit: typeof item.limit === 'number' ? item.limit : undefined,

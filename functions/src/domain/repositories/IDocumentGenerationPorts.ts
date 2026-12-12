@@ -5,6 +5,17 @@ import type {
   DocumentTemplateSpec,
   ResolvedDocumentTemplate,
 } from '../schema/document/documentTemplate';
+import type { ResolvedDatasetCondition } from '../schema/document/datasetConditions';
+
+/**
+ * A que registro a lista pertence. `conditions` ausente é o dataset de sempre — os filhos cujo `via`
+ * aponta para `recordId`, pela leitura de antes. Presente (#134), são as condições inteiras, com os
+ * valores já tirados do registro, e a lista é lida por elas.
+ */
+export interface DatasetLink {
+  recordId: string;
+  conditions?: ResolvedDatasetCondition[];
+}
 
 /** Os modelos que VALEM no escritório: os do pacote, sobrepostos pelos dele. */
 export interface IDocumentTemplateSource {
@@ -44,7 +55,7 @@ export interface IDocumentRecordReader {
   children(
     tenantId: string,
     dataset: DocumentTemplateDataset,
-    parentId: string,
+    link: DatasetLink,
     paths: readonly string[],
     timeZone: string,
     businessCalendars?: BusinessCalendarSet | null,

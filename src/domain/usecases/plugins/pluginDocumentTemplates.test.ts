@@ -3,6 +3,7 @@ import type { MarketplacePlugin, TemplateField } from '../../entities/Marketplac
 import type { DocumentTemplateDataset } from '../../schema/document/documentTemplate';
 import {
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
+  DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   documentTemplateContribution,
 } from '../../schema/document/documentTemplate';
 import { packageDocumentTemplateIssues } from './pluginDocumentTemplates';
@@ -97,5 +98,46 @@ describe('packageDocumentTemplateIssues', () => {
     const plugin = pkg({ orderBy: [{ path: 'date', dir: 'desc' }], direction: 'desc' });
     expect(messages(plugin)).toEqual(['@core.marketplace/issue.document.order.invalid']);
     expect(packageIssues(plugin).map((issue) => issue.message)).toContain('@core.marketplace/issue.document.order.invalid');
+  });
+});
+
+describe('packageDocumentTemplateIssues — condições (#134)', () => {
+  const MARCH = [
+    { path: 'processo', op: 'eq' as const, value: { field: 'id' } },
+    { path: 'date', op: 'gte' as const, value: { field: 'abertura' } },
+  ];
+  const withOpening = (plugin: MarketplacePlugin): MarketplacePlugin => ({
+    ...plugin,
+    screens: (plugin.screens ?? []).map((screen) =>
+      screen.key === 'processos' ? { ...screen, fields: [...screen.fields, field('abertura', 'date')] } : screen),
+  });
+
+  it('com o kernel que as lê e campos que existem, nada a dizer', () => {
+    expect(messages(withOpening(pkg({ via: undefined, where: MARCH }, `^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}`)))).toEqual([]);
+  });
+
+  it('exige o kernel que lê as condições — e o que aceita a lista sem via', () => {
+    const conditioned = packageDocumentTemplateIssues(withOpening(pkg({ where: MARCH })));
+    expect(conditioned.map((issue) => issue.message)).toEqual(['@core.marketplace/issue.document.where.kernel']);
+    expect(conditioned[0].messageParams).toMatchObject({ list: 'movimentacoes', minimum: DOCUMENT_DATASET_WHERE_SINCE_KERNEL });
+    expect(messages(withOpening(pkg({ via: undefined, where: [MARCH[0]] }))))
+      .toEqual(['@core.marketplace/issue.document.where.kernel']);
+  });
+
+  it('a lista só com via continua valendo em qualquer kernel', () => {
+    expect(messages(pkg({}))).toEqual([]);
+  });
+
+  it('aponta o campo que não é da tela da lista, e o do registro que não é da tela do modelo', () => {
+    const issues = packageDocumentTemplateIssues(pkg({
+      where: [
+        { path: 'situacao', op: 'eq', value: { literal: 'x' } },
+        { path: 'processo.numero', op: 'eq', value: { field: 'abertura' } },
+      ],
+    }, `^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}`));
+    expect(issues.map((issue) => [issue.message, issue.messageParams?.path ?? issue.messageParams?.field])).toEqual([
+      ['@core.marketplace/issue.document.where.unknown', 'situacao'],
+      ['@core.marketplace/issue.document.where.field-unknown', 'abertura'],
+    ]);
   });
 });

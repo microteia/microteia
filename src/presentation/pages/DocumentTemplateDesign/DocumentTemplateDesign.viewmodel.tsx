@@ -71,6 +71,8 @@ export interface TemplateDesignTabItem {
 
 export interface DatasetRowOptions {
   via: SearchSelectOption[];
+  /** O `via` escolhido. Vazio numa lista ancorada só pelas condições (`where`, #134). */
+  selectedVia: string;
   orderBy: SearchSelectOption[];
   /** As chaves de ordem da lista, já como lista — a forma em texto vira uma chave. */
   order: QueryOrderBy[];
@@ -456,6 +458,7 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
         via: fields
           .filter((field) => field.type === 'reference' && field.refEntity === form.collection)
           .map((field) => ({ value: field.key, label: label(field.label), meta: field.key })),
+        selectedVia: dataset.via ?? '',
         orderBy: fields.map((field) => ({ value: field.key, label: label(field.label), meta: field.key })),
         order: datasetOrder(dataset),
       };

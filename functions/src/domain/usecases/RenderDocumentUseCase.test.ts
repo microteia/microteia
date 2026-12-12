@@ -6,7 +6,7 @@ import type { SchemaScreen } from '../schema/pathResolver';
 import type { ResolvedDocumentTemplate } from '../schema/document/documentTemplate';
 import type { DocumentRenderInput, IDocumentRenderer } from '../repositories/IDocumentRenderer';
 import { DocumentRenderError } from '../repositories/IDocumentRenderer';
-import type { IDocumentRecordReader } from '../repositories/IDocumentGenerationPorts';
+import type { DatasetLink, IDocumentRecordReader } from '../repositories/IDocumentGenerationPorts';
 import type { IRecordDocumentWriter, RecordDocumentFile } from '../repositories/IRecordDocumentWriter';
 import type { DownloadFileInput, IDownloadWriter } from '../repositories/IDownloadWriter';
 import type { DownloadPolicy } from '../schema/document/documentDownloads';
@@ -29,6 +29,7 @@ const SCREENS: SchemaScreen[] = [
     fields: [
       { key: 'name', label: 'Name', type: 'text', required: true, order: 0, origin: 'custom' },
       { key: 'fee', label: 'Fee', type: 'number', required: false, order: 1, origin: 'custom' },
+      { key: 'until', label: 'Until', type: 'date', required: false, order: 2, origin: 'custom' },
     ],
   },
   {
@@ -38,6 +39,7 @@ const SCREENS: SchemaScreen[] = [
     fields: [
       { key: 'amount', label: 'Amount', type: 'number', required: false, order: 0, origin: 'custom' },
       { key: 'contractId', label: 'Contract', type: 'reference', refEntity: 'contracts', required: false, order: 1, origin: 'custom' },
+      { key: 'dueDate', label: 'Due', type: 'date', required: false, order: 2, origin: 'custom' },
     ],
   },
   {
@@ -71,6 +73,9 @@ const setup = (
   const saved: DownloadFileInput[] = [];
   const downloads = fakeDownloads(saved);
   const childrenPaths: string[][] = [];
+  const links: DatasetLink[] = [];
+  const recordPaths: string[][] = [];
+  const recordValue: { next: Record<string, unknown> } = { next: { id: 'c1', name: 'Ana/Bia', fee: 1500 } };
   const ceilings: (number | undefined)[] = [];
   const childrenOutcome: { next: Awaited<ReturnType<IDocumentRecordReader['children']>> | null } = { next: null };
 
@@ -82,9 +87,12 @@ const setup = (
     },
   };
   const records: IDocumentRecordReader = {
-    record: async (_tenantId, _collection, recordId) =>
-      ({ ok: true, value: recordId === 'c1' ? { id: 'c1', name: 'Ana/Bia', fee: 1500 } : null }),
-    children: async (_tenantId, _dataset, _parentId, paths, _timeZone, _calendars, _reader, ceiling) => {
+    record: async (_tenantId, _collection, recordId, paths) => {
+      recordPaths.push([...paths]);
+      return { ok: true, value: recordId === 'c1' ? recordValue.next : null };
+    },
+    children: async (_tenantId, _dataset, link, paths, _timeZone, _calendars, _reader, ceiling) => {
+      links.push(link);
       childrenPaths.push([...paths]);
       ceilings.push(ceiling);
       return childrenOutcome.next ?? { ok: true, value: [{ id: 'i1', amount: 10 }] };
@@ -109,7 +117,7 @@ const setup = (
     timeZoneOf: async () => 'America/Sao_Paulo',
     portalShowsDocuments,
   };
-  return { useCase: makeRenderDocumentUseCase(deps), rendered, attached, childrenPaths, ceilings, childrenOutcome, writer, saved, downloads };
+  return { useCase: makeRenderDocumentUseCase(deps), rendered, attached, childrenPaths, links, recordPaths, recordValue, ceilings, childrenOutcome, writer, saved, downloads };
 };
 
 const request = (overrides: Partial<RenderDocumentRequest> = {}): RenderDocumentRequest => ({
@@ -619,5 +627,76 @@ describe('RenderDocumentUseCase', () => {
     });
     expect(rendered).toEqual([]);
     expect(attached).toEqual([]);
+  });
+});
+
+describe('RenderDocumentUseCase — condições da lista (#134)', () => {
+  const conditioned = template({
+    datasets: [{
+      name: 'installments',
+      from: 'installments',
+      where: [
+        { path: 'contractId', op: 'eq', value: { field: 'id' } },
+        { path: 'dueDate', op: 'lte', value: { field: 'until' } },
+      ],
+    }],
+  });
+
+  it('as condições vão ao leitor com os valores do registro, e o campo lido entra nos caminhos do registro', async () => {
+    const { useCase, links, recordPaths, recordValue } = setup([conditioned]);
+    recordValue.next = { id: 'c1', name: 'Ana', fee: 1, until: new Date('2026-11-30T12:00:00.000Z') };
+
+    const result = await useCase.execute(request());
+
+    expect(result.ok).toBe(true);
+    expect(recordPaths[0]).toContain('until');
+    expect(links[0]).toEqual({
+      recordId: 'c1',
+      conditions: [
+        { path: 'contractId', op: 'eq', value: 'c1' },
+        { path: 'dueDate', op: 'lte', value: '2026-11-30' },
+      ],
+    });
+  });
+
+  it('o dataset só com via segue pela leitura de antes, sem condições', async () => {
+    const { useCase, links } = setup();
+    await useCase.execute(request());
+    expect(links[0]).toEqual({ recordId: 'c1' });
+  });
+
+  it('o campo vazio no registro gera a lista vazia, sem ler os filhos', async () => {
+    const { useCase, links, rendered, recordValue } = setup([conditioned]);
+    recordValue.next = { id: 'c1', name: 'Ana', fee: 1, until: null };
+
+    const result = await useCase.execute(request());
+
+    expect(result.ok).toBe(true);
+    expect(links).toEqual([]);
+    expect(rendered[0].scope).toMatchObject({ installments: [] });
+  });
+
+  it('a condição sobre campo que não existe recusa, nomeando a lista e o caminho', async () => {
+    const { useCase } = setup([template({
+      datasets: [{ name: 'installments', from: 'installments', where: [{ path: 'missing', op: 'eq', value: { field: 'id' } }] }],
+    })]);
+
+    expect(await useCase.execute(request())).toEqual({
+      ok: false,
+      error: '@core.documents/render.dataset-condition-invalid',
+      errorParams: { name: 'installments', path: 'missing' },
+    });
+  });
+
+  it('o teto de leitura chega a quem gerou com a frase própria', async () => {
+    const { useCase, childrenOutcome, recordValue } = setup([conditioned]);
+    recordValue.next = { id: 'c1', name: 'Ana', fee: 1, until: new Date('2026-11-30T12:00:00.000Z') };
+    childrenOutcome.next = { ok: false, error: '@core.documents/render.dataset-scan-too-large', errorParams: { name: 'installments', max: '50000' } };
+
+    expect(await useCase.execute(request())).toEqual({
+      ok: false,
+      error: '@core.documents/render.dataset-scan-too-large',
+      errorParams: { name: 'installments', max: '50000' },
+    });
   });
 });

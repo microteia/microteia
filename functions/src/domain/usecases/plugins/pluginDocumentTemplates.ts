@@ -9,6 +9,7 @@ import { AGGREGATION_ORDER_SYSTEM_KEYS } from '../../schema/aggregationSpec';
 import type { DocumentTemplateDataset, DocumentTemplateSpec } from '../../schema/document/documentTemplate';
 import {
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
+  DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   DOCUMENT_LONG_LIST_SINCE_KERNEL,
   DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL,
   DOCUMENT_TEMPLATE_POINT,
@@ -19,6 +20,7 @@ import {
   isLongListDataset,
   usesPageLayout,
   usesDatasetOrderList,
+  usesDatasetWhere,
 } from '../../schema/document/documentTemplate';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import type { LocalizedIssue } from './pluginReferences';
@@ -27,31 +29,85 @@ interface DeclaredDataset {
   template: string;
   format: unknown;
   dataset: DocumentTemplateDataset;
+  /** A tela do modelo, como o pacote a endereça — é dela que `{ field }` lê. */
+  screen: { key: unknown; sourceId: unknown };
 }
 
 const declaredDatasets = (pkg: MarketplacePlugin): DeclaredDataset[] =>
   (pkg.manifest.contributes ?? [])
     .filter((contribution) => contribution?.point === DOCUMENT_TEMPLATE_POINT)
     .flatMap((contribution) => {
-      const metadata = contribution.metadata as { key?: unknown; format?: unknown; datasets?: unknown } | undefined;
+      const metadata = contribution.metadata as
+        | { key?: unknown; format?: unknown; datasets?: unknown; collection?: unknown; screenSourceId?: unknown }
+        | undefined;
       const template = typeof metadata?.key === 'string' ? metadata.key : String(contribution.id ?? '');
       const datasets = Array.isArray(metadata?.datasets) ? metadata.datasets : [];
+      const screen = { key: metadata?.collection, sourceId: metadata?.screenSourceId };
       return datasets
         .filter((dataset): dataset is DocumentTemplateDataset => typeof dataset === 'object' && dataset !== null)
-        .map((dataset) => ({ template, format: metadata?.format, dataset }));
+        .map((dataset) => ({ template, format: metadata?.format, dataset, screen }));
     });
 
-/** Os campos da tela dos filhos, quando ela vem no PRÓPRIO pacote — pelo `sourceId`, como a instalação a endereça. */
-const packagedFields = (pkg: MarketplacePlugin, dataset: DocumentTemplateDataset): TemplateField[] | null => {
+/** Os campos de uma tela, quando ela vem no PRÓPRIO pacote — pelo `sourceId`, como a instalação a endereça. */
+const packagedScreenFields = (pkg: MarketplacePlugin, key: unknown, sourceId: unknown): TemplateField[] | null => {
   const screens = pkg.screens ?? [];
-  const screen = dataset.fromSourceId
-    ? screens.find((one) => one.sourceId === dataset.fromSourceId)
-    : screens.find((one) => one.key === dataset.from);
+  const screen = typeof sourceId === 'string' && sourceId !== ''
+    ? screens.find((one) => one.sourceId === sourceId)
+    : screens.find((one) => one.key === key);
   if (!screen) return null;
   const patched = (pkg.screenPatches ?? [])
     .filter((patch) => patch.target === screen.key || (screen.sourceId !== undefined && patch.target === screen.sourceId))
     .flatMap((patch) => patch.fields);
   return [...screen.fields, ...patched];
+};
+
+const packagedFields = (pkg: MarketplacePlugin, dataset: DocumentTemplateDataset): TemplateField[] | null =>
+  packagedScreenFields(pkg, dataset.from, dataset.fromSourceId);
+
+/**
+ * As condições dos datasets (#134): o campo comparado da tela dos filhos e o `{ field }` da tela do
+ * modelo, quando cada tela vem no pacote. O caminho que atravessa uma referência é conferido só no
+ * primeiro passo — o resto mora na tela apontada, que pode não estar aqui.
+ */
+const datasetWhereFieldIssues = (pkg: MarketplacePlugin, datasets: DeclaredDataset[]): LocalizedIssue[] =>
+  datasets.flatMap(({ template, dataset, screen }) => {
+    const where = Array.isArray(dataset.where) ? dataset.where : [];
+    if (where.length === 0) return [];
+    const list = String(dataset.name ?? '');
+    const keysOf = (fields: TemplateField[] | null): Set<string> | null =>
+      fields ? new Set([...fields.map((field) => field.key), ...AGGREGATION_ORDER_SYSTEM_KEYS, 'id']) : null;
+    const own = keysOf(packagedFields(pkg, dataset));
+    const record = keysOf(packagedScreenFields(pkg, screen.key, screen.sourceId));
+    return where.flatMap((predicate): LocalizedIssue[] => {
+      const path = typeof predicate?.path === 'string' ? predicate.path.trim() : '';
+      const value = predicate?.value as { field?: unknown } | undefined;
+      const field = typeof value?.field === 'string' ? value.field.trim() : '';
+      return [
+        ...(own && path !== '' && !own.has(path.split('.')[0])
+          ? [{ message: '@core.marketplace/issue.document.where.unknown', messageParams: { template, list, path } }]
+          : []),
+        ...(record && field !== '' && !record.has(field.split('.')[0])
+          ? [{ message: '@core.marketplace/issue.document.where.field-unknown', messageParams: { template, list, field } }]
+          : []),
+      ];
+    });
+  });
+
+/**
+ * As condições — ou o dataset sem `via` — exigem o kernel que as lê: um anterior ignoraria `where` e
+ * poria no documento todos os registros da tela, que parece uma lista certa.
+ */
+const datasetWhereKernelIssues = (pkg: MarketplacePlugin, datasets: DeclaredDataset[]): LocalizedIssue[] => {
+  const conditioned = datasets.find(({ dataset }) => usesDatasetWhere(dataset));
+  if (!conditioned || rangeExcludesBelow(pkg.manifest.kernel ?? '', DOCUMENT_DATASET_WHERE_SINCE_KERNEL)) return [];
+  return [{
+    message: '@core.marketplace/issue.document.where.kernel',
+    messageParams: {
+      template: conditioned.template,
+      list: String(conditioned.dataset.name ?? ''),
+      minimum: DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
+    },
+  }];
 };
 
 /**
@@ -102,6 +158,8 @@ export const packageDocumentTemplateIssues = (pkg: MarketplacePlugin): Localized
     ...shape,
     ...unknown,
     ...kernel,
+    ...datasetWhereFieldIssues(pkg, datasets),
+    ...datasetWhereKernelIssues(pkg, datasets),
     ...longListKernelIssues(pkg, datasets),
     ...pageLayoutKernelIssues(pkg),
     ...textFormatKernelIssues(pkg),

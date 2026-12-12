@@ -22,6 +22,7 @@ import {
   DOCUMENT_PARAMETER_TYPES,
   DOCUMENT_TEMPLATE_SOURCES,
   DOCUMENT_DATASET_MAX_ROWS,
+  DOCUMENT_DATASET_MAX_SCAN,
   DOCUMENT_PDF_DATASET_MAX_ROWS,
   DOCUMENT_TEXT_DATASET_MAX_ROWS,
 } from '../document/documentTemplate';
@@ -421,7 +422,23 @@ const TEMPLATE_DATASETS = {
     {
       name: { type: 'string', description: 'How the template reads the list: {{#each <name>}}. Letters, digits and _.' },
       from: { type: 'string', description: 'The collection of the child records, as list_screens returns it.' },
-      via: { type: 'string', description: 'The reference field, in the child, that points to the record of the document.' },
+      via: {
+        type: 'string',
+        description: 'The reference field, in the child, that points to the record of the document. Optional when '
+          + '"where" has an "eq" on a field of the child itself.',
+      },
+      where: {
+        type: 'array',
+        description:
+          'Conditions the items must all meet. Each is { "path", "op", "value" }: "path" is a field of the child, or a '
+          + 'field one single reference away ("entry.date"); "op" is eq, neq, lt, lte, gt, gte, in, contains or '
+          + 'exists (no value); "value" is { "field": "<field of the record of the document>" } or { "literal": … } '
+          + '(a list for "in"). A date compared with a date field of the record is the whole day, so gte start / '
+          + 'lte end include both days; an empty field empties the list. At least one "eq" on a field of the child '
+          + 'itself ties the list down — it is what limits the reading. The list is then read in full, up to '
+          + `${DOCUMENT_DATASET_MAX_SCAN} records read, and refused above that.`,
+        items: { type: 'object' },
+      },
       orderBy: {
         description:
           'How to order the items. A field of the child, with "direction" — or a list of keys '
@@ -440,7 +457,7 @@ const TEMPLATE_DATASETS = {
           + 'records, refused above that, and the template then produces only PDF.',
       },
     },
-    ['name', 'from', 'via'],
+    ['name', 'from'],
   ),
 };
 

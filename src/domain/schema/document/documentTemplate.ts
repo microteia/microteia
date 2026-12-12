@@ -17,7 +17,8 @@ import { contentFingerprint } from '../contentFingerprint';
 import type { DocumentDestination } from './documentDownloads';
 import { DOWNLOAD_RETENTION_MAX_DAYS, isDocumentDestination, isRetentionDays } from './documentDownloads';
 import type { WorkflowParameter, WorkflowParameterType } from '../../entities/Workflow';
-import type { QueryOrderBy } from '../querySpec';
+import type { QueryOperator, QueryOrderBy } from '../querySpec';
+import { QUERY_OPERATORS, QUERY_OPERATORS_WITHOUT_VALUE } from '../querySpec';
 
 /**
  * O modelo de documento — procuração, contrato, recibo, notificação — como DADO.
@@ -98,8 +99,16 @@ export interface DocumentTemplateDataset {
   from: string;
   /** A tela dos filhos pelo `sourceId`, quando é de um pacote — vence `from`, como `screenSourceId`. */
   fromSourceId?: string;
-  /** O campo de referência, no filho, que aponta para o registro do documento. */
-  via: string;
+  /**
+   * O campo de referência, no filho, que aponta para o registro do documento — o atalho de
+   * `{ path: via, op: 'eq', value: { field: 'id' } }`. Opcional quando `where` tem uma âncora.
+   */
+  via?: string;
+  /**
+   * As condições dos itens (#134), todas verdadeiras ao mesmo tempo. O valor de cada uma é um campo do
+   * registro do documento (`{ field }`) ou um valor fixo (`{ literal }`), como no `optionsFilter`.
+   */
+  where?: DocumentDatasetPredicate[];
   /**
    * A ordem dos itens. Em texto, uma chave só, no sentido de `direction`; em lista, `{ path, dir }`
    * como o `aggregation.orderBy` — a primeira chave decide, as seguintes desempatam. As duas formas
@@ -114,6 +123,19 @@ export interface DocumentTemplateDataset {
    * `DOCUMENT_PDF_DATASET_MAX_ROWS`, recusada acima, e o modelo passa a produzir só PDF.
    */
   limit?: number;
+}
+
+export type DocumentDatasetLiteral = string | number | boolean | Array<string | number | boolean>;
+
+/** De onde vem o valor comparado: um campo do registro do documento, ou um valor fixo. */
+export type DocumentDatasetValue = { field: string } | { literal: DocumentDatasetLiteral };
+
+export interface DocumentDatasetPredicate {
+  /** Um campo da tela dos filhos — ou, depois de uma referência simples, do registro apontado. */
+  path: string;
+  op: QueryOperator;
+  /** Ausente só em `exists`. */
+  value?: DocumentDatasetValue;
 }
 
 export interface DocumentTemplateSpec {
@@ -224,6 +246,21 @@ export const DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL = '2.58.0';
  * ao gerar, no escritório do cliente — por isso o pacote que o usa declara `kernel` a partir desta.
  */
 export const DOCUMENT_TEXT_SINCE_KERNEL = '2.151.0';
+
+/**
+ * O kernel que entende `where` num dataset (#134) e o dataset sem `via`. Um anterior ignora as condições
+ * e lê TODOS os filhos — ou, sem `via`, recusa a lista —, e por isso o pacote que os usa declara `kernel`
+ * a partir desta.
+ */
+export const DOCUMENT_DATASET_WHERE_SINCE_KERNEL = '2.174.0';
+
+/**
+ * Quantos registros uma lista com condições pode LER para achar os seus itens (#134). Só a igualdade
+ * desce ao banco — uma faixa ao lado dela pediria índice composto, que tela não declara —, então a
+ * leitura cresce com o histórico do vínculo, e não com o período pedido. O teto torna isso visível:
+ * acima dele o documento é recusado, nunca gerado com parte da lista.
+ */
+export const DOCUMENT_DATASET_MAX_SCAN = 50_000;
 
 /**
  * O teto de itens de uma lista filha (`datasets`) num documento: o mesmo de "Buscar Registros". Uma
@@ -349,6 +386,73 @@ export const datasetOrder = (dataset: Pick<DocumentTemplateDataset, 'orderBy' | 
   }
   if (!Array.isArray(orderBy)) return [];
   return orderBy.map((order) => ({ path: String(order?.path ?? '').trim(), dir: order?.dir }));
+};
+
+/** O dataset usa o que só existe a partir de `DOCUMENT_DATASET_WHERE_SINCE_KERNEL`: condições, ou nenhum `via`. */
+export const usesDatasetWhere = (dataset: Pick<DocumentTemplateDataset, 'via' | 'where'> | null | undefined): boolean =>
+  !!dataset && ((Array.isArray(dataset.where) && dataset.where.length > 0) || !dataset.via?.trim());
+
+/** As condições inteiras do dataset, com o `via` escrito como a condição que ele abrevia, à frente. */
+export const datasetPredicates = (dataset: Pick<DocumentTemplateDataset, 'via' | 'where'>): DocumentDatasetPredicate[] => [
+  ...(dataset.via?.trim() ? [{ path: dataset.via.trim(), op: 'eq' as const, value: { field: 'id' } }] : []),
+  ...(Array.isArray(dataset.where) ? dataset.where : []),
+];
+
+const isLiteralScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
+
+const isDatasetValue = (value: unknown): value is DocumentDatasetValue => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 1) return false;
+  if ('field' in value) return typeof value.field === 'string' && value.field.trim() !== '';
+  if (!('literal' in value)) return false;
+  const literal = (value as { literal: unknown }).literal;
+  return isLiteralScalar(literal) || (Array.isArray(literal) && literal.length > 0 && literal.every(isLiteralScalar));
+};
+
+/**
+ * A ÂNCORA: uma igualdade sobre um campo do próprio filho. É ela que desce ao banco e limita o que se
+ * lê; sem nenhuma, a lista leria a tela inteira para achar os seus itens.
+ */
+export const isDatasetAnchor = (predicate: DocumentDatasetPredicate): boolean =>
+  predicate.op === 'eq'
+  && typeof predicate.path === 'string'
+  && predicate.path.trim() !== ''
+  && !predicate.path.includes('.')
+  && isDatasetValue(predicate.value)
+  && !('literal' in predicate.value && Array.isArray(predicate.value.literal));
+
+/**
+ * A FORMA das condições: caminho, operador e valor de cada uma, e a âncora. Os caminhos e os campos não
+ * são conferidos aqui — a geração, que tem o esquema, os confere.
+ */
+export const datasetWhereIssues = (
+  dataset: Pick<DocumentTemplateDataset, 'name' | 'via' | 'where'>,
+  field: string,
+): DocumentTemplateIssue[] => {
+  const name = String(dataset.name ?? '');
+  const issues: DocumentTemplateIssue[] = [];
+  if (dataset.where !== undefined && !Array.isArray(dataset.where)) {
+    return [{ field, error: '@core.documents/template.dataset.where.invalid', errorParams: { name, position: '1' } }];
+  }
+  (dataset.where ?? []).forEach((predicate, index) => {
+    const op = predicate?.op;
+    const valid = typeof predicate?.path === 'string'
+      && predicate.path.trim() !== ''
+      && QUERY_OPERATORS.includes(op)
+      && (QUERY_OPERATORS_WITHOUT_VALUE.includes(op)
+        ? predicate.value === undefined
+        : isDatasetValue(predicate.value)
+          && (op !== 'in' || !('literal' in predicate.value) || Array.isArray(predicate.value.literal)));
+    if (!valid) {
+      issues.push({ field, error: '@core.documents/template.dataset.where.invalid', errorParams: { name, position: String(index + 1) } });
+    }
+  });
+  if (!datasetPredicates(dataset).some(isDatasetAnchor)) {
+    issues.push({ field, error: '@core.documents/template.dataset.anchor.missing', errorParams: { name } });
+  }
+  return issues;
 };
 
 /** O dataset ordena pela forma em LISTA — a que exige `DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL`. */
@@ -634,8 +738,10 @@ export const documentTemplateIssues = (spec: Partial<DocumentTemplateSpec>): Doc
     } else {
       names.add(dataset.name);
     }
-    if ((!dataset?.from?.trim() && !dataset?.fromSourceId?.trim()) || !dataset?.via?.trim()) {
+    if (!dataset?.from?.trim() && !dataset?.fromSourceId?.trim()) {
       push(field, '@core.documents/template.dataset.source.missing');
+    } else if (dataset) {
+      issues.push(...datasetWhereIssues(dataset, field));
     }
     if (dataset) issues.push(...datasetOrderIssues(dataset, field));
   });
