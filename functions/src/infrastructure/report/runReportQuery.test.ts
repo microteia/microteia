@@ -2190,6 +2190,143 @@ describe('runReportQuery — a dimensão em árvore (#127)', () => {
   });
 });
 
+/**
+ * A árvore sobre uma tela que HERDA de uma raiz (#138): o plano de contas de cada empresa. Quem vê só algumas
+ * empresas lê a árvore delas — ali a árvore mora dentro da raiz —, e o teto conta os nós dessas raízes.
+ */
+describe('runReportQuery — a árvore lida pelas raízes que o leitor vê (#138)', () => {
+  const herda = { userFields: [], inheritFrom: { field: 'empresa' }, rootField: 'empresa', rootCollection: 'empresas' };
+  const empresas: SchemaScreen = {
+    id: 'empresas',
+    titleSingular: 'Empresa',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'fiscal', label: 'Fiscal', type: 'reference', refEntity: 'members', required: false, order: 1, origin: 'design' },
+    ],
+    memberVisibility: { userFields: ['fiscal'], container: true },
+  };
+  const contas: SchemaScreen = {
+    id: 'contas',
+    titleSingular: 'Conta',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'empresa', label: 'Empresa', type: 'reference', refEntity: 'empresas', required: false, order: 1, origin: 'design' },
+      { key: 'mae', label: 'Conta-mãe', type: 'reference', refEntity: 'contas', required: false, order: 2, origin: 'design' },
+    ],
+    memberVisibility: herda,
+  };
+  const partidas: SchemaScreen = {
+    id: 'partidas',
+    titleSingular: 'Partida',
+    titleFieldKey: 'historico',
+    fields: [
+      { key: 'historico', label: 'Histórico', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'empresa', label: 'Empresa', type: 'reference', refEntity: 'empresas', required: false, order: 1, origin: 'design' },
+      { key: 'conta', label: 'Conta', type: 'reference', refEntity: 'contas', required: false, order: 2, origin: 'design' },
+      { key: 'valor', label: 'Valor', type: 'currency', required: false, order: 3, origin: 'design' },
+    ],
+    memberVisibility: herda,
+  };
+  const arvore: ReportSpec = {
+    v: 1,
+    dataset: {
+      table: 'partidas',
+      dimensions: [{ key: 'conta', path: 'conta', tree: { parentField: 'mae' } }],
+      measures: [{ key: 'total', op: 'sum', path: 'valor' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'conta' }], values: ['total'] },
+  };
+
+  // Ana é a fiscal de A; Bruno, de B.
+  const raizes: WorkflowQueryRow[] = [
+    { id: 'A', data: { nome: 'A', fiscal: 'ana' } },
+    { id: 'B', data: { nome: 'B', fiscal: 'bruno' } },
+  ];
+  const conta = (id: string, nome: string, empresa: string, mae: string | null): WorkflowQueryRow =>
+    ({ id, data: { nome, empresa, visibilityRoot: empresa, mae } });
+  const planoA = [conta('a1', 'Ativo A', 'A', null), conta('a11', 'Caixa A', 'A', 'a1')];
+  const planoB = [conta('b1', 'Ativo B', 'B', null), conta('b11', 'Caixa B', 'B', 'b1')];
+  const lancadas: WorkflowQueryRow[] = [
+    { id: 'p1', data: { empresa: 'A', visibilityRoot: 'A', conta: 'a11', valor: 100 } },
+    { id: 'p2', data: { empresa: 'B', visibilityRoot: 'B', conta: 'b11', valor: 7 } },
+  ];
+
+  class Banco implements IWorkflowQueryRepository {
+    calls: { collection: string; filters: WorkflowEqualityFilter[] }[] = [];
+    constructor(private readonly byCollection: Record<string, WorkflowQueryRow[]>) {}
+    async queryByEquality(_t: string, collection: string, filters: WorkflowEqualityFilter[], limit: number) {
+      this.calls.push({ collection, filters });
+      return (this.byCollection[collection] ?? []).filter((row) => filters.every((filter) => {
+        const value = row.data[filter.path];
+        if (filter.op === 'in') return Array.isArray(filter.value) && filter.value.includes(value);
+        if (filter.op === 'array-contains') return Array.isArray(value) && value.includes(filter.value);
+        return value === filter.value;
+      })).slice(0, limit);
+    }
+  }
+
+  const run = async (
+    ctx: WorkflowContext,
+    nos: WorkflowQueryRow[],
+    options: { container?: string; existentes?: Record<string, Record<string, unknown>> } = {},
+  ) => {
+    const banco = new Banco({ empresas: raizes, contas: nos, partidas: lancadas });
+    const outcome = await runReportQuery({
+      spec: arvore,
+      context: ctx,
+      deps: { queryRepository: banco, fetcher: new FakeFetcher(options.existentes), screenProvider: fakeScreenProvider([empresas, contas, partidas]) },
+      ...(options.container
+        ? { workingContainer: { id: options.container, reader: { ...(ctx.reader as NonNullable<WorkflowContext['reader']>), containers: [options.container] } } }
+        : {}),
+    });
+    return { outcome, banco };
+  };
+  const comoLeitor = (uid: string, permissions: string[] = []) =>
+    ({ ...context(), reader: { uid, permissions: ['partidas.read', 'contas.read', ...permissions] } });
+  const linhas = (outcome: Awaited<ReturnType<typeof runReportQuery>>) =>
+    (outcome.ok ? outcome.value.rows.map((row) => `${row.level}:${row.keys[0].label}:${row.values.total}`) : [outcome.error]);
+
+  it('quem vê só a empresa A abre a árvore de A, lida só nas raízes que vê', async () => {
+    const { outcome, banco } = await run(comoLeitor('ana'), [...planoA, ...planoB]);
+    expect(linhas(outcome)).toEqual(['0:Ativo A:100', '1:Caixa A:100']);
+    expect(banco.calls.filter((call) => call.collection === 'contas').map((call) => call.filters))
+      .toEqual([[{ path: 'visibilityRoot', value: ['A'], op: 'in' }]]);
+  });
+
+  it('o teto conta os nós das raízes que o leitor vê: o plano grande de B não fecha o relatório de A', async () => {
+    const grandeB = Array.from({ length: 2001 }, (_, index) => conta(`bn${index}`, `B${index}`, 'B', null));
+    const ana = await run(comoLeitor('ana'), [...planoA, ...grandeB]);
+    expect(linhas(ana.outcome)).toEqual(['0:Ativo A:100', '1:Caixa A:100']);
+
+    // Quem lê a coleção inteira continua lendo a árvore inteira — e continua recusado acima do teto.
+    const dono = await run(context(), [...planoA, ...grandeB]);
+    expect(dono.outcome).toMatchObject({ ok: false, error: '@core.reports/tree.too-large' });
+  });
+
+  it('recusa, nomeando o nó, quando o pai dele existe em outra raiz — o ramo sairia de baixo do ancestral', async () => {
+    const cruzada = [...planoA, conta('a12', 'Banco A', 'A', 'b1'), ...planoB];
+    const { outcome } = await run(comoLeitor('ana'), cruzada, { existentes: { b1: { nome: 'Ativo B' } } });
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: '@core.reports/tree.parent-outside',
+      errorParams: { collection: 'contas', node: 'Banco A' },
+    });
+  });
+
+  it('o pai que não existe mais não recusa: o nó vira topo, como na leitura inteira', async () => {
+    const orfa = [...planoA, conta('a12', 'Banco A', 'A', 'apagada')];
+    const { outcome } = await run(comoLeitor('ana'), orfa);
+    expect(outcome.ok).toBe(true);
+  });
+
+  it('quem supervisiona, estreitado a uma empresa pela barra do topo, lê a árvore dela', async () => {
+    const { outcome } = await run(comoLeitor('carla', ['empresas.read-all']), [...planoA, ...planoB], { container: 'B' });
+    expect(linhas(outcome)).toEqual(['0:Ativo B:7', '1:Caixa B:7']);
+  });
+});
+
 describe('runReportQuery — o rollup lido em páginas (#126, fase 2a)', () => {
   const porProdutoMes: RollupSpec = {
     name: 'por-produto-mes',

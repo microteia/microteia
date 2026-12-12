@@ -318,6 +318,7 @@ export const CORE_REPORTS_MESSAGES: Record<string, string> = {
   'tree.too-large': 'The tree of "{key}" has more than {max} nodes, and a cut tree would put nodes under the wrong parent. It does not open.',
   'tree.cycle': 'The tree of "{key}" loops back on itself at "{node}": following its parents never reaches the top. Fix the parent of that node.',
   'tree.restricted': 'This report adds up the tree of "{collection}", and you see only part of it: a hidden parent would move its branch under another. It opens only for someone who sees every record there.',
+  'tree.parent-outside': 'This report adds up the tree of "{collection}", and "{node}" has a parent outside the records you see, in another root. Its branch would leave its ancestor, so the report does not open. Fix the parent of that node.',
   'tree.direct': '(direct)',
   'format.currency': 'Money',
   'format.integer': 'Whole number',

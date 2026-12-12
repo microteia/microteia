@@ -241,6 +241,24 @@ describe('permissões e fonte da árvore', () => {
     expect(reportAccessPermissions(treeSpec(), restricted, null)).toEqual(expect.arrayContaining(asked));
   });
 
+  it('a tela de nós que herda de uma raiz não pede a supervisão: a árvore é lida pelas raízes do leitor (#138)', () => {
+    const companies: SchemaScreen = {
+      id: 'companies', titleSingular: 'Company', titlePlural: 'Companies', titleFieldKey: 'name',
+      fields: [field('name', 'text'), field('owner', 'reference', { refEntity: 'members' })],
+      memberVisibility: { userFields: ['owner'] },
+    };
+    const inheriting = createSchemaContext([
+      companies,
+      {
+        ...accounts,
+        fields: [...accounts.fields, field('company', 'reference', { refEntity: 'companies' })],
+        memberVisibility: { userFields: [], inheritFrom: { field: 'company' }, rootField: 'company', rootCollection: 'companies' },
+      },
+      lines,
+    ]);
+    expect(reportTreePermissions(treeSpec(), inheriting)).toEqual(['accounts.read']);
+  });
+
   it('o relatório de rollup também abre a árvore pela chave do grupo', () => {
     const spec = treeSpec(treeDimension(), {
       dataset: {

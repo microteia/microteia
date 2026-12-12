@@ -28,6 +28,7 @@ import { reportOpenPermissions } from '../../domain/schema/report/reportDoor';
 import type { ReportDoorSource } from '../../domain/schema/report/reportDoor';
 import type { IReportSnapshotRepository } from '../../domain/repositories/IReportSnapshotRepository';
 import type { IRollupReader, RollupGroupFilter, RollupGroupRow } from '../../domain/repositories/IRollupRepository';
+import type { WorkflowQueryRow } from '../../domain/repositories/IWorkflowQueryRepository';
 import {
   isRollupReport,
   rollupOfReport,
@@ -36,7 +37,7 @@ import {
 } from '../../domain/schema/report/reportRollup';
 import { mergeRollupRootGroups, ROLLUP_ROOT_KEY, rollupSignature } from '../../domain/schema/rollupSpec';
 import type { RollupSpec } from '../../domain/schema/rollupSpec';
-import { governingVisibility, readerSeesWholeCollection, visibilityLookupOf } from '../../domain/schema/memberVisibility';
+import { governingVisibility, readerSeesWholeCollection, VISIBILITY_ROOT_FIELD, visibilityLookupOf } from '../../domain/schema/memberVisibility';
 import type { MemberVisibilityLookup, RecordReader } from '../../domain/schema/memberVisibility';
 import { rootChunks, visibleRootIds } from '../workflow/query/readerScope';
 import type { VisibleRoots } from '../workflow/query/readerScope';
@@ -573,12 +574,67 @@ const referenceId = (value: unknown): string | null => {
   return null;
 };
 
+type TreeRead = { ok: true; trees: Record<string, ReportTree> } | { ok: false; error: string; errorParams: Record<string, string> };
+
+/** O nó como a árvore o lê: só o pai e o título. */
+interface TreeNodeRow {
+  id: string;
+  parent: string | null;
+  title: string;
+}
+
 /**
- * A árvore da dimensão (#127), lida INTEIRA a cada execução: só o pai e o título de cada nó, até o teto. É o
- * que faz mover um nó valer na próxima execução sem regravar registro nenhum.
+ * Os nós das raízes que o leitor vê (#138), lote a lote pelo `visibilityRoot`, até o teto — que conta os nós
+ * DESSAS raízes, e não os da coleção inteira. `null` = passou do teto.
+ */
+const readTreeNodesOfRoots = async (
+  deps: WorkflowQueryDeps,
+  tenantId: string,
+  collection: string,
+  roots: readonly string[],
+  fields: string[],
+): Promise<WorkflowQueryRow[] | null> => {
+  const rows: WorkflowQueryRow[] = [];
+  for (const chunk of rootChunks(roots)) {
+    const room = REPORT_TREE_MAX_NODES - rows.length;
+    const page = await deps.queryRepository.queryByEquality(
+      tenantId, collection, [{ path: VISIBILITY_ROOT_FIELD, value: chunk, op: 'in' }], room + 1, undefined, fields,
+    );
+    rows.push(...page);
+    if (rows.length > REPORT_TREE_MAX_NODES) return null;
+  }
+  return rows;
+};
+
+/**
+ * O primeiro nó lido cujo pai EXISTE e ficou de fora da leitura — ou `null`. O pai que não existe mais (apagado)
+ * não conta: o nó dele vira topo, como na leitura inteira.
  *
- * O leitor que não vê a tela dos nós inteira é RECUSADO: um ancestral escondido cortaria a cadeia, e a
- * subárvore dele somaria no nó de cima com o rótulo de outro.
+ * A regra de mesma raiz (#105) só confere o campo que a gravação toca: mudar a conta-mãe de empresa, ou um dado
+ * anterior a ela, deixa uma árvore atravessando raízes. Sem esta conferência, o ramo sairia de baixo do
+ * ancestral em silêncio — exatamente o que a recusa da leitura parcial existia para impedir.
+ */
+const nodeWithOutsideParent = async (
+  deps: WorkflowQueryDeps,
+  tenantId: string,
+  collection: string,
+  nodes: readonly TreeNodeRow[],
+): Promise<TreeNodeRow | null> => {
+  const read = new Set(nodes.map((node) => node.id));
+  const outside = nodes.filter((node) => node.parent !== null && !read.has(node.parent));
+  if (outside.length === 0) return null;
+  const found = await deps.fetcher.fetchByIds(tenantId, collection, [...new Set(outside.map((node) => node.parent as string))]);
+  return outside.find((node) => found.get(node.parent as string)) ?? null;
+};
+
+/**
+ * A árvore da dimensão (#127), lida a cada execução: só o pai e o título de cada nó, até o teto. É o que faz
+ * mover um nó valer na próxima execução sem regravar registro nenhum.
+ *
+ * Quem vê a tela dos nós inteira lê a árvore inteira. Quem vê só parte dela lê a árvore das RAÍZES que vê,
+ * quando a tela herda de uma raiz (#138) — ali a árvore mora dentro de uma raiz, e o pai que mesmo assim
+ * ficou de fora recusa a execução. Fora disso, o leitor parcial é RECUSADO: um ancestral escondido cortaria a
+ * cadeia, e a subárvore dele somaria no nó de cima com o rótulo de outro.
  */
 const readReportTrees = async (
   spec: ReportSpec,
@@ -587,23 +643,46 @@ const readReportTrees = async (
   reader: RecordReader | null | undefined,
   tenantId: string,
   deps: WorkflowQueryDeps,
-): Promise<{ ok: true; trees: Record<string, ReportTree> } | { ok: false; error: string; errorParams: Record<string, string> }> => {
+): Promise<TreeRead> => {
   const dimension = reportTreeDimension(spec);
   const root = dimension ? resolveQueryTable(spec.dataset.table, schema)?.root : undefined;
   const source = dimension && root ? reportTreeSource(schema, root, dimension) : null;
   if (!dimension || !source) return { ok: true, trees: {} };
-  if (!readerSeesWholeCollection(lookup, source.collection, reader)) {
-    return { ok: false, error: '@core.reports/tree.restricted', errorParams: { collection: source.collection } };
-  }
   const fields = [source.parentField, ...(source.titleField ? [source.titleField] : [])];
-  const rows = await deps.queryRepository.queryByEquality(tenantId, source.collection, [], REPORT_TREE_MAX_NODES + 1, undefined, fields);
-  if (rows.length > REPORT_TREE_MAX_NODES) {
-    return { ok: false, error: '@core.reports/tree.too-large', errorParams: { key: dimension.key, max: String(REPORT_TREE_MAX_NODES) } };
+  const tooLarge: TreeRead = { ok: false, error: '@core.reports/tree.too-large', errorParams: { key: dimension.key, max: String(REPORT_TREE_MAX_NODES) } };
+
+  let rows: WorkflowQueryRow[];
+  let partial = false;
+  if (readerSeesWholeCollection(lookup, source.collection, reader)) {
+    rows = await deps.queryRepository.queryByEquality(tenantId, source.collection, [], REPORT_TREE_MAX_NODES + 1, undefined, fields);
+    if (rows.length > REPORT_TREE_MAX_NODES) return tooLarge;
+  } else {
+    const governing = governingVisibility(lookup, source.collection);
+    if (!governing?.root || !reader) {
+      return { ok: false, error: '@core.reports/tree.restricted', errorParams: { collection: source.collection } };
+    }
+    const roots = await visibleRootIds(deps.queryRepository, tenantId, governing, reader, REPORT_MAX_SCAN);
+    const read = await readTreeNodesOfRoots(deps, tenantId, source.collection, roots.ids, fields);
+    if (read === null) return tooLarge;
+    rows = read;
+    partial = true;
   }
-  const built = buildReportTree(rows.map((row) => {
+
+  const nodes: TreeNodeRow[] = rows.map((row) => {
     const title = source.titleField ? row.data[source.titleField] : undefined;
     return { id: row.id, parent: referenceId(row.data[source.parentField]), title: typeof title === 'string' ? title : '' };
-  }));
+  });
+  if (partial) {
+    const stray = await nodeWithOutsideParent(deps, tenantId, source.collection, nodes);
+    if (stray) {
+      return {
+        ok: false,
+        error: '@core.reports/tree.parent-outside',
+        errorParams: { collection: source.collection, node: stray.title || stray.id },
+      };
+    }
+  }
+  const built = buildReportTree(nodes);
   if (!built.ok) return { ok: false, error: '@core.reports/tree.cycle', errorParams: { key: dimension.key, node: built.cycle } };
   return { ok: true, trees: { [dimension.key]: built.tree } };
 };

@@ -11,7 +11,7 @@
 
 import type { FieldDefinition } from '../../entities/entitySchemas';
 import { collectionPermissionId } from '../access/permission';
-import { governingBypass, visibilityLookupOf } from '../memberVisibility';
+import { governingBypass, governingVisibility, visibilityLookupOf } from '../memberVisibility';
 import { parsePath, resolvePath } from '../pathResolver';
 import type { PathRoot } from '../pathResolver';
 import { resolveQueryTable } from '../querySpec';
@@ -23,9 +23,13 @@ import type { ReportDimension, ReportSpec } from './reportSpec';
 /** O kernel em que uma dimensão passou a se abrir em árvore (#127). Antes, ela agrupava pela folha. */
 export const REPORT_TREE_SINCE_KERNEL = '2.168.0';
 
+/** O kernel em que quem vê só algumas raízes abre a árvore de uma tela que herda (#138). Antes, só quem via tudo. */
+export const REPORT_TREE_BY_ROOT_SINCE_KERNEL = '2.173.0';
+
 /**
  * Teto de NÓS lidos por árvore. A árvore é lida inteira a cada execução — é o que faz mover um nó valer sem
- * regravar registro —, e um plano de contas ou uma árvore de categorias cabe com folga. Acima disto, recusa:
+ * regravar registro —, e um plano de contas ou uma árvore de categorias cabe com folga. Na tela que herda de
+ * uma raiz, o leitor parcial lê só a das raízes que vê, e o teto conta os nós delas (#138). Acima disto, recusa:
  * uma árvore cortada poria nós sob o pai errado, e o total do pai seria um número com o rótulo de outro.
  */
 export const REPORT_TREE_MAX_NODES = 2000;
@@ -167,6 +171,9 @@ export const reportTreeContext = (spec: ReportSpec, ctx: SchemaContext): { spec:
 /**
  * O que ler a árvore exige: a leitura da tela dos nós e, onde ela restringe POR PESSOA, a supervisão. Um
  * ancestral escondido cortaria a cadeia, e a subárvore dele subiria calada para o nó de cima.
+ *
+ * A tela que HERDA de uma raiz não pede a supervisão (#138): ali a árvore mora dentro da raiz, e o servidor lê
+ * a das raízes que o leitor vê — recusando a execução se um pai, mesmo assim, ficou de fora.
  */
 export const reportTreePermissions = (spec: ReportSpec, ctx: SchemaContext): string[] => {
   const read = reportTreeContext(spec, ctx);
@@ -174,7 +181,8 @@ export const reportTreePermissions = (spec: ReportSpec, ctx: SchemaContext): str
   if (!read || !dimension) return [];
   const source = reportTreeSource(read.ctx, read.root, dimension);
   if (!source) return [];
-  const bypass = governingBypass(visibilityLookupOf(ctx), source.collection);
+  const lookup = visibilityLookupOf(ctx);
+  const bypass = governingVisibility(lookup, source.collection)?.root ? null : governingBypass(lookup, source.collection);
   return [collectionPermissionId(source.collection, 'read'), ...(bypass ? [bypass] : [])];
 };
 

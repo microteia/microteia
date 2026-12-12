@@ -310,6 +310,7 @@ export const CORE_REPORTS: Record<string, string> = {
   'tree.too-large': 'A árvore de "{key}" tem mais de {max} nós, e uma árvore cortada poria nós sob o pai errado. Ela não abre.',
   'tree.cycle': 'A árvore de "{key}" volta sobre si mesma em "{node}": subindo pelos pais, nunca se chega ao topo. Corrija o pai desse nó.',
   'tree.restricted': 'Este relatório soma a árvore de "{collection}", e você vê só parte dela: um pai escondido levaria o ramo dele para baixo de outro. Ele abre só para quem vê todos os registros ali.',
+  'tree.parent-outside': 'Este relatório soma a árvore de "{collection}", e "{node}" tem um pai fora dos registros que você vê, em outra raiz. O ramo dele sairia de baixo do ancestral, e por isso o relatório não abre. Corrija o pai desse nó.',
   'tree.direct': '(direto)',
   'format.currency': 'Dinheiro',
   'format.integer': 'Número inteiro',

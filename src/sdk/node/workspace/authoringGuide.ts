@@ -84,7 +84,7 @@ import {
 import { REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL, REPORT_ROLLUPS_SINCE_KERNEL } from '../../../domain/schema/report/reportRollup';
 import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptContainer';
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
-import { REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
+import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -5289,9 +5289,15 @@ shape: { kind: 'summary', groupBy: [{ dimension: 'account' }], values: ['total']
   the reference.
 - The tree is read whole on every run — moving a node counts on the next run, with no record rewritten.
   More than ${REPORT_TREE_MAX_NODES} nodes, or a node that is its own ancestor, refuses the run instead
-  of putting branches under the wrong parent. Someone who sees only part of the node screen is refused
-  too: a hidden parent would move its branch under another. Opening the report asks for reading the node
-  screen (and its read-all, when it restricts per person).
+  of putting branches under the wrong parent. Opening the report asks for reading the node screen.
+- **Who sees only part of the node screen.** When the node screen inherits its visibility from a root (a
+  chart of accounts per company), the reader gets the tree of the roots they see, and the
+  ${REPORT_TREE_MAX_NODES}-node ceiling counts the nodes of those roots — a tree stays inside one root. A
+  node whose parent exists in a root the reader does not see refuses the run and names the node: its
+  branch would leave its ancestor. Fix that parent. Any other node screen that restricts per person opens
+  only for whoever sees every record there (its read-all): a hidden parent would move its branch under
+  another. Reading the tree per root needs kernel ${REPORT_TREE_BY_ROOT_SINCE_KERNEL}; an older one
+  refuses the partial reader.
 - Needs kernel ${REPORT_TREE_SINCE_KERNEL}. An older one groups by the leaf, with a warning
   (\`dimension.tree\`): every figure stays right, only the branch totals are missing.
 
