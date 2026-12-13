@@ -15,9 +15,13 @@ vi.mock('../shared/ui.js', () => {
 
 let tokenAsked = 0;
 vi.mock('./firestoreRest.js', () => ({
-  accessToken: async () => {
+  authorizedFetch: async (
+    projectId: string,
+    url: string | URL,
+    init: { method?: string; body?: string; headers?: Record<string, string> } = {},
+  ) => {
     tokenAsked += 1;
-    return 'token';
+    return fetch(url, { ...init, headers: { ...init.headers, authorization: 'Bearer token', 'x-goog-user-project': projectId } });
   },
 }));
 

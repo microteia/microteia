@@ -3793,7 +3793,10 @@ mantida à mão continua sendo uma só e a declaração da extensão não pode i
 
 **Como o `provision` sabe o que aplicar.** Ele lê `tenants/*/installed_extensions` pela REST do
 Firestore, com token do `gcloud` (`console/firestoreRest.ts`) — o Console continua sem autenticação
-própria e sem guardar credencial. A exigência vem do banco, portanto é **dado, não código**, e é por
+própria e sem guardar credencial. O token é reaproveitado por até 45 minutos (`TOKEN_REUSE_MS`) e, num
+401, esquecido e pedido de novo uma vez (`authorizedFetch`, que o Firestore, os alertas e a leitura da cota
+usam): ele vale cerca de uma hora, e um `provision` que passou disso subia as functions e falhava ao
+gravar que elas estavam no ar (#142). A exigência vem do banco, portanto é **dado, não código**, e é por
 isso que `functionClaimProblems` a confere contra `manifest.functions` antes de qualquer deploy: nome
 fora do pacote é recusado com explicação. Não há injeção possível — o código executado é sempre o do
 pacote — e índice não tem efeito de segurança.

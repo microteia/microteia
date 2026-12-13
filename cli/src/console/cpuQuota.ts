@@ -1,4 +1,4 @@
-import { accessToken } from './firestoreRest.js';
+import { authorizedFetch } from './firestoreRest.js';
 
 /**
  * A cota de CPU do Cloud Run por projeto e região (`CpuAllocPerProjectRegion`, métrica
@@ -63,10 +63,7 @@ export const cpuQuotaFrom = (response: unknown, region: string): number | null =
 /** Nunca lança: a leitura serve para AVISAR, e não saber não é motivo para parar um comando. */
 export const readCpuQuota = async (projectId: string, region: string): Promise<number | null> => {
   try {
-    const response = await fetch(METRIC_URL(projectId), {
-      headers: { authorization: `Bearer ${await accessToken()}`, 'x-goog-user-project': projectId },
-      signal: AbortSignal.timeout(15_000),
-    });
+    const response = await authorizedFetch(projectId, METRIC_URL(projectId), { signal: AbortSignal.timeout(15_000) });
     if (!response.ok) return null;
     return cpuQuotaFrom(await response.json(), region);
   } catch {

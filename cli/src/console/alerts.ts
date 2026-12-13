@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { hasFlag, requiredFlag } from '../shared/args.js';
 import type { ParsedArgs } from '../shared/args.js';
 import { blank, bullets, heading, info, success, warn } from '../shared/ui.js';
-import { accessToken } from './firestoreRest.js';
+import { authorizedFetch } from './firestoreRest.js';
 import { ENVIRONMENT_FILE, readEnvironment } from './environment.js';
 
 /**
@@ -432,15 +432,9 @@ const call = async (
   init: { method: string; body?: unknown },
   access: Access,
 ): Promise<Record<string, unknown>> => {
-  const token = await accessToken();
-  const response = await fetch(url, {
+  const response = await authorizedFetch(projectId, url, {
     method: init.method,
-    headers: {
-      authorization: `Bearer ${token}`,
-      'x-goog-user-project': projectId,
-      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    ...(init.body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }),
   });
   const text = await response.text();
   if (!response.ok) {

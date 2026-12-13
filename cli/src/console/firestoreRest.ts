@@ -19,20 +19,80 @@ export interface FirestoreDocument {
   fields: Record<string, unknown>;
 }
 
-let cachedToken: string | null = null;
+/**
+ * Quanto um token pedido ao `gcloud` é reaproveitado. Ele vale cerca de uma hora, e o Console o guardava
+ * pelo processo inteiro: um `provision` que passou da hora por causa de repetições de deploy subiu as
+ * functions e falhou com 401 justamente ao gravar que elas estavam no ar (#142). 45 minutos deixam folga
+ * para o relógio da máquina e para o token que o `gcloud` já entregou meio gasto.
+ */
+export const TOKEN_REUSE_MS = 45 * 60 * 1000;
 
-export const accessToken = async (): Promise<string> => {
-  if (cachedToken !== null) return cachedToken;
+export interface TokenCache {
+  get: () => Promise<string>;
+  /** Esquece o token guardado: o próximo `get` pede outro ao `gcloud`. */
+  forget: () => void;
+}
+
+/** A memória do token, com o relógio e o `gcloud` injetáveis — é o que deixa o teste andar 45 minutos. */
+export const makeTokenCache = (
+  fetchToken: () => Promise<string>,
+  now: () => number = Date.now,
+): TokenCache => {
+  let cached: { value: string; obtainedAt: number } | null = null;
+  return {
+    get: async () => {
+      if (cached !== null && now() - cached.obtainedAt < TOKEN_REUSE_MS) return cached.value;
+      const value = await fetchToken();
+      cached = { value, obtainedAt: now() };
+      return value;
+    },
+    forget: () => { cached = null; },
+  };
+};
+
+const printAccessToken = async (): Promise<string> => {
+  let token: string;
   try {
-    cachedToken = (await captureOrThrow(GCLOUD_BIN, ['auth', 'print-access-token'])).trim();
+    token = (await captureOrThrow(GCLOUD_BIN, ['auth', 'print-access-token'])).trim();
   } catch {
     throw new Error(
       'Could not get a Google access token. Sign in once with: gcloud auth login\n'
       + '  (the Console never stores credentials — it asks gcloud every time)',
     );
   }
-  if (cachedToken === '') throw new Error('gcloud returned an empty access token. Run: gcloud auth login');
-  return cachedToken;
+  if (token === '') throw new Error('gcloud returned an empty access token. Run: gcloud auth login');
+  return token;
+};
+
+const tokens = makeTokenCache(printAccessToken);
+
+export const accessToken = (): Promise<string> => tokens.get();
+
+/**
+ * Uma chamada às APIs do Google com o token de quem está na máquina, e UMA nova tentativa num 401.
+ *
+ * A renovação por tempo cobre o caso comum; o 401 cobre o resto — o token revogado, a conta trocada no
+ * `gcloud` no meio do comando, o relógio da máquina adiantado. Uma vez só: o segundo 401 é a resposta
+ * de verdade, e quem chama sabe dizer o que ela significa.
+ *
+ * `X-Goog-User-Project` diz de qual projeto é a cota. Sem ele, uma credencial de usuário é recusada
+ * com uma mensagem sobre "quota project" que não menciona o que fazer.
+ */
+export const authorizedFetch = async (
+  projectId: string,
+  url: string | URL,
+  init: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal } = {},
+  cache: TokenCache = tokens,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> => {
+  const attempt = async (): Promise<Response> => fetcher(url, {
+    ...init,
+    headers: { ...init.headers, authorization: `Bearer ${await cache.get()}`, 'x-goog-user-project': projectId },
+  });
+  const first = await attempt();
+  if (first.status !== 401) return first;
+  cache.forget();
+  return attempt();
 };
 
 /**
@@ -49,29 +109,19 @@ export const activeAccount = async (): Promise<string> => {
   }
 };
 
-/**
- * `X-Goog-User-Project` diz de qual projeto é a cota. Sem ele, uma credencial de usuário é recusada
- * com uma mensagem sobre "quota project" que não menciona o que fazer.
- */
 const request = async (
   projectId: string,
   path: string,
   init: { method: string; body?: unknown; query?: Record<string, string | string[]>; allowMissing?: boolean } = { method: 'GET' },
 ): Promise<Record<string, unknown> | null> => {
-  const token = await accessToken();
   const url = new URL(`${HOST}/projects/${projectId}/databases/(default)/documents${path}`);
   for (const [key, value] of Object.entries(init.query ?? {})) {
     for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(key, item);
   }
 
-  const response = await fetch(url, {
+  const response = await authorizedFetch(projectId, url, {
     method: init.method,
-    headers: {
-      authorization: `Bearer ${token}`,
-      'x-goog-user-project': projectId,
-      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    ...(init.body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }),
   });
 
   const text = await response.text();
