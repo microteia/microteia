@@ -53,6 +53,7 @@ const forwardBox = (extra: Partial<StoredMailbox> = {}): StoredMailbox => ({
   settings: { ...EMPTY_MAILBOX_SETTINGS, name: 'Encaminhada', source: 'forward', subscriptions: ['court'] },
   hasPassword: false,
   cursor: null,
+  readingSince: null,
   nextPollAt: null,
   health: { lastPolledAt: null, lastDeliveredAt: null, lastDelivered: 0, failure: null },
   inboundToken: TOKEN,

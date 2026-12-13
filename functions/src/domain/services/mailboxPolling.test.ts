@@ -33,6 +33,7 @@ const mailbox = (extra: Partial<StoredMailbox> = {}): StoredMailbox => ({
   settings: { ...EMPTY_MAILBOX_SETTINGS, name: 'Box', subscriptions: ['court', 'invoices'] },
   hasPassword: true,
   cursor: { uidValidity: 'v1', lastUid: 10 },
+  readingSince: null,
   nextPollAt: NOW,
   health: { lastPolledAt: '2026-11-14T11:45:00.000Z', lastDeliveredAt: null, lastDelivered: 0, failure: null },
   inboundToken: null,
@@ -131,6 +132,13 @@ describe('pollMailbox', () => {
     );
     expect(delivered).toEqual([]);
     expect(result.outcome.cursor).toEqual({ uidValidity: 'v1', lastUid: 99 });
+    // O começo nasce com o ponto: tudo até o UID 99 já estava na caixa (#145).
+    expect(result.outcome.readingSince).toEqual({ uidValidity: 'v1', uid: 99, since: null, at: NOW.toISOString() });
+  });
+
+  it('a leitura comum não regrava onde a leitura começou', async () => {
+    const result = await pollMailbox(mailbox(), deps(fakeSession([envelope(11, 'a@tjba.jus.br', 'x')]), [court]));
+    expect(result.outcome).not.toHaveProperty('readingSince');
   });
 
   it('sem automação assinada, não conecta e zera o ponto', async () => {
@@ -141,6 +149,7 @@ describe('pollMailbox', () => {
     });
     expect(opened).toBe(false);
     expect(result.outcome.cursor).toBeNull();
+    expect(result.outcome.readingSince).toBeNull();
   });
 
   it('entrega a mesma mensagem às duas automações que a querem, com um evento de id fixo para cada', async () => {
@@ -266,6 +275,10 @@ describe('pollMailbox', () => {
     expect(calls.listed[0].kind).toBe('since');
     expect(delivered).toHaveLength(1);
     expect(result.outcome.cursor).toEqual({ uidValidity: 'v1', lastUid: 8 });
+    // Começou pela janela: o começo é a data, não um UID.
+    expect(result.outcome.readingSince).toEqual({
+      uidValidity: 'v1', uid: null, since: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(), at: NOW.toISOString(),
+    });
   });
 
   it('o filtro que cita configuração do escritório usa a lista dela', async () => {

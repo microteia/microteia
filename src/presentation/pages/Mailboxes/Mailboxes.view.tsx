@@ -1,5 +1,5 @@
 import React from 'react';
-import { RiAddLine, RiArrowDownSLine, RiArrowUpSLine, RiDeleteBinLine, RiEditLine, RiPlugLine } from 'react-icons/ri';
+import { RiAddLine, RiArrowDownSLine, RiArrowUpSLine, RiDeleteBinLine, RiEditLine, RiMailCheckLine, RiPlugLine } from 'react-icons/ri';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -12,6 +12,7 @@ import { SearchSelect } from '../../components/ui/SearchSelect';
 import { CopyButton } from '../../components/ui/CopyButton';
 import { useT } from '../../shared/i18n/useT';
 import { ForwardingGuide } from './ForwardingGuide';
+import { MailboxDiagnosis } from './MailboxDiagnosis';
 import { useMailboxesViewModel } from './Mailboxes.viewmodel';
 import { S } from './Mailboxes.styles';
 
@@ -74,6 +75,11 @@ export const MailboxesView: React.FC = () => {
                     {card.guide && card.guideOpen && <ForwardingGuide address={card.guide.address} rule={card.guide.rule} />}
                   </S.CardBody>
                   <S.Actions>
+                    {card.canDiagnose && (
+                      <Button size="sm" variant="ghost" onClick={() => vm.openDiagnosis(card.mailbox)} title={t('mailbox.diagnose')}>
+                        <RiMailCheckLine size={16} />
+                      </Button>
+                    )}
                     {card.canTest && (
                       <Button
                         size="sm"
@@ -202,6 +208,8 @@ export const MailboxesView: React.FC = () => {
           </S.Form>
         </Modal>
       )}
+
+      {vm.diagnosing && <MailboxDiagnosis mailbox={vm.diagnosing} onClose={vm.closeDiagnosis} />}
 
       <ConfirmModal
         isOpen={vm.pendingDelete !== null}

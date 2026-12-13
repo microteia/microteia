@@ -56,6 +56,11 @@ export interface MailboxCard {
   guide: { address: string; rule: ForwardingRule | null } | null;
   guideOpen: boolean;
   canTest: boolean;
+  /**
+   * Pode verificar a caixa (#145): a PRÓPRIA, ou a do escritório para quem as administra. A caixa de outro
+   * membro, nunca — ler os cabeçalhos é ler a caixa dele, e o servidor responde como se ela não existisse.
+   */
+  canDiagnose: boolean;
   owner: string | null;
   tone: MailboxTone;
   status: string;
@@ -83,6 +88,7 @@ export interface MailboxesViewModel {
   saving: boolean;
   testingId: string | null;
   pendingDelete: MailboxView | null;
+  diagnosing: MailboxView | null;
   subscriptionOptions: MultiSearchSelectOption[];
   openNew: (scope: MailboxScope) => void;
   openEdit: (mailbox: MailboxView) => void;
@@ -95,6 +101,8 @@ export interface MailboxesViewModel {
   save: () => Promise<void>;
   test: (mailbox: MailboxView) => Promise<void>;
   toggleGuide: (card: MailboxCard) => void;
+  openDiagnosis: (mailbox: MailboxView) => void;
+  closeDiagnosis: () => void;
   askDelete: (mailbox: MailboxView) => void;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
@@ -173,6 +181,7 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MailboxView | null>(null);
+  const [diagnosing, setDiagnosing] = useState<MailboxView | null>(null);
   // Só o que a pessoa abriu ou fechou: sem isso, o guia segue o estado da caixa.
   const [guideToggles, setGuideToggles] = useState<Record<string, boolean>>({});
 
@@ -205,6 +214,20 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     (id: string) => label(mailWorkflows.find((workflow) => workflow.id === id)?.name ?? id),
     [mailWorkflows, label],
   );
+
+  // O estado vem do servidor, com o nome: quem conectou a própria caixa pode não ler automações, e a
+  // automação desligada que ninguém vê é o "nada chegou" mais barato de evitar (#145).
+  const subscriptionsText = useCallback((mailbox: MailboxView): string => {
+    if (mailbox.subscriptions.length === 0) return t('mailbox.no-subscriptions');
+    const states = mailbox.subscriptionStates ?? [];
+    if (states.length === 0) return mailbox.subscriptions.map(workflowName).join(', ');
+    return states.map((status) => {
+      const name = status.name ? label(status.name) : workflowName(status.workflowId);
+      return status.state === 'active'
+        ? name
+        : t('mailbox.subscription.with-state', { name, state: t(`mailbox.subscription.${status.state}`) });
+    }).join(', ');
+  }, [t, label, workflowName]);
 
   // A caixa de um membro só assina o que o escritório marcou como assinável; a do escritório, qualquer uma.
   const subscriptionOptions = useMemo<MultiSearchSelectOption[]>(() => {
@@ -251,14 +274,13 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
       guide: !polled && mailbox.address ? { address: mailbox.address, rule: mailbox.forwardingRule } : null,
       guideOpen: !polled && mailbox.address !== null && (guideToggles[mailbox.id] ?? settingUp),
       canTest: polled,
+      canDiagnose: polled && (mailbox.ownerId === userId || (mailbox.ownerId === null && canManage)),
       owner: mailbox.ownerName,
       tone,
       status,
-      subscriptions: mailbox.subscriptions.length > 0
-        ? mailbox.subscriptions.map(workflowName).join(', ')
-        : t('mailbox.no-subscriptions'),
+      subscriptions: subscriptionsText(mailbox),
     };
-  }, [t, label, formatDateTime, workflowName, guideToggles]);
+  }, [t, label, formatDateTime, subscriptionsText, guideToggles, userId, canManage]);
 
   const toggleGuide = useCallback((card: MailboxCard) => {
     setGuideToggles((current) => ({ ...current, [card.mailbox.id]: !card.guideOpen }));
@@ -354,6 +376,9 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     }
   }, [tenantId, uc, notify, t, fail]);
 
+  const openDiagnosis = useCallback((mailbox: MailboxView) => setDiagnosing(mailbox), []);
+  const closeDiagnosis = useCallback(() => setDiagnosing(null), []);
+
   const askDelete = useCallback((mailbox: MailboxView) => setPendingDelete(mailbox), []);
   const cancelDelete = useCallback(() => setPendingDelete(null), []);
   const confirmDelete = useCallback(async () => {
@@ -384,6 +409,7 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     saving,
     testingId,
     pendingDelete,
+    diagnosing,
     subscriptionOptions,
     openNew,
     openEdit,
@@ -396,6 +422,8 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     save,
     test,
     toggleGuide,
+    openDiagnosis,
+    closeDiagnosis,
     askDelete,
     cancelDelete,
     confirmDelete,

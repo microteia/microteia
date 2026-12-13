@@ -14,7 +14,7 @@ const workflows = [
   { id: 'wf-own', name: 'Triagem do escritório', eventName: MAIL_RECEIVED_EVENT, enabled: true, subscribable: true },
 ];
 const service = {
-  list: async () => ({ mailboxes: [], forwardingAvailable: false }),
+  list: async (): Promise<{ mailboxes: unknown[]; forwardingAvailable: boolean }> => ({ mailboxes: [], forwardingAvailable: false }),
   save: async () => 'id',
   remove: async () => {},
   test: async () => {},
@@ -42,5 +42,50 @@ describe('Caixas de e-mail — o seletor das automações que recebem os e-mails
       'Receive invoices',
       'Triagem do escritório',
     ]);
+  });
+});
+
+const box = (id: string, ownerId: string | null, extra: Record<string, unknown> = {}) => ({
+  id,
+  name: id,
+  ownerId,
+  ownerName: ownerId,
+  source: 'imap',
+  imap: { host: 'imap.example', port: 993, secure: true, username: id, folder: 'INBOX' },
+  pollEveryMinutes: 15,
+  backfillDays: 0,
+  subscriptions: ['wf-ext', 'wf-own'],
+  subscriptionStates: [
+    { workflowId: 'wf-ext', name: '@x.example/flow.receive', state: 'active' },
+    { workflowId: 'wf-own', name: 'Triagem do escritório', state: 'off' },
+  ],
+  enabled: true,
+  hasPassword: true,
+  nextPollAt: null,
+  health: { lastPolledAt: null, lastDeliveredAt: null, lastDelivered: 0, failure: null },
+  address: null,
+  forwardingConfirmation: null,
+  forwardingRule: null,
+  ...extra,
+});
+
+describe('Caixas de e-mail — verificar a caixa e o estado das assinaturas (#145)', () => {
+  it('verifica a própria caixa e a do escritório, nunca a de outro membro nem a de encaminhamento', async () => {
+    service.list = async () => ({
+      mailboxes: [box('mine', 'u1'), box('office', null), box('colleague', 'u2'), box('forwarded', 'u1', { source: 'forward' })],
+      forwardingAvailable: true,
+    });
+    const { result } = renderHook(() => useMailboxesViewModel());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const cards = result.current.sections.flatMap((section) => section.cards);
+    const canDiagnose = Object.fromEntries(cards.map((card) => [card.mailbox.id, card.canDiagnose]));
+    expect(canDiagnose).toEqual({ mine: true, forwarded: false, office: true, colleague: false });
+  });
+
+  it('a automação que não está recebendo aparece com o estado, pelo nome que veio do servidor', async () => {
+    service.list = async () => ({ mailboxes: [box('mine', 'u1')], forwardingAvailable: false });
+    const { result } = renderHook(() => useMailboxesViewModel());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.sections[0].cards[0].subscriptions).toBe('Receive invoices, mailbox.subscription.with-state');
   });
 });

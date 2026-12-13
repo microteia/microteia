@@ -2,7 +2,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData, DocumentReference, Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { IWorkflowExecutionRepository } from '../../domain/repositories/IWorkflowExecutionRepository';
 import type { IExecutionHistoryRetention, ExecutionHistoryPurge } from '../../domain/repositories/IExecutionHistoryRetention';
-import type { WorkflowExecution } from '../../domain/entities/Workflow';
+import type { WorkflowExecution, WorkflowExecutionStatus } from '../../domain/entities/Workflow';
 import { createOnce } from '../utils/createOnce';
 import {
   bareHistoryRecord,
@@ -137,6 +137,17 @@ export class FirebaseWorkflowExecutionRepository implements IWorkflowExecutionRe
     const ref = this.executionRef(tenantId, id);
     const snapshot = await ref.get();
     return snapshot.exists ? this.withDetail(tenantId, snapshot.id, snapshot.data() as DocumentData, ref) : null;
+  }
+
+  async statuses(tenantId: string, ids: string[]): Promise<Map<string, WorkflowExecutionStatus>> {
+    const found = new Map<string, WorkflowExecutionStatus>();
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return found;
+    const snapshots = await this.db.getAll(...unique.map((id) => this.executionRef(tenantId, id)));
+    for (const snapshot of snapshots) {
+      if (snapshot.exists) found.set(snapshot.id, snapshot.get('status') as WorkflowExecutionStatus);
+    }
+    return found;
   }
 
   // Igualdade única com `limit`: é servida pelo índice de campo único que toda coleção ganha de

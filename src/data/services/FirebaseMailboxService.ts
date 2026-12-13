@@ -1,18 +1,19 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../infrastructure/firebase/config';
 import type { IMailboxService, SaveMailboxInput } from '../../domain/repositories/IMailboxService';
-import type { MailboxListing, MailboxSettings } from '../../domain/schema/mailbox';
+import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxSettings } from '../../domain/schema/mailbox';
 
 interface ManageMailboxPayload {
   tenantId: string;
-  op: 'list' | 'save' | 'remove' | 'test';
+  op: 'list' | 'save' | 'remove' | 'test' | 'diagnose';
   id?: string;
   scope?: 'own' | 'office';
   settings?: MailboxSettings;
   password?: string;
+  search?: MailboxDiagnosisRequest;
 }
 
-type ManageMailboxResult = MailboxListing | { id: string } | { ok: true };
+type ManageMailboxResult = MailboxListing | MailboxDiagnosis | { id: string } | { ok: true };
 
 const manage = httpsCallable<ManageMailboxPayload, ManageMailboxResult>(functions, 'manageMailbox');
 
@@ -38,5 +39,9 @@ export class FirebaseMailboxService implements IMailboxService {
 
   async test(tenantId: string, id: string): Promise<void> {
     await manage({ tenantId, op: 'test', id });
+  }
+
+  async diagnose(tenantId: string, id: string, request: MailboxDiagnosisRequest): Promise<MailboxDiagnosis> {
+    return (await manage({ tenantId, op: 'diagnose', id, search: request })).data as MailboxDiagnosis;
   }
 }

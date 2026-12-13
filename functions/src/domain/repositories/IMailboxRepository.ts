@@ -1,4 +1,4 @@
-import type { ForwardingConfirmation, MailEventPayload, MailboxHealth, MailboxSettings } from '../schema/mailbox';
+import type { ForwardingConfirmation, MailEventPayload, MailboxHealth, MailboxReadingStart, MailboxSettings } from '../schema/mailbox';
 
 /**
  * Onde a leitura parou. `uidValidity` é o que o IMAP promete manter enquanto os UIDs valem: mudou, os
@@ -20,6 +20,8 @@ export interface StoredMailbox extends MailboxRef {
   settings: MailboxSettings;
   hasPassword: boolean;
   cursor: MailboxCursor | null;
+  /** Onde a leitura começou; nasce e é zerado junto com o ponto. */
+  readingSince: MailboxReadingStart | null;
   nextPollAt: Date | null;
   health: MailboxHealth;
   /** O código do endereço de encaminhamento — só na caixa `forward`. */
@@ -33,6 +35,8 @@ export interface MailboxPollOutcome {
   /** `null`: a caixa sai da fila de leitura (deixou de ser lida — virou de encaminhamento). */
   nextPollAt: Date | null;
   health: MailboxHealth;
+  /** Ausente: mantém o gravado. Só muda quando o ponto nasce (o começo) ou é zerado (`null`). */
+  readingSince?: MailboxReadingStart | null;
 }
 
 /** Uma mensagem entregue: o registro dela e um evento por automação que a quis. */
@@ -63,6 +67,11 @@ export interface IMailboxRepository {
   remove(tenantId: string, id: string): Promise<void>;
   /** A marca de uma mensagem entregue: de que caixa veio e onde ela ficou guardada. `null` se expirou. */
   getMessage(tenantId: string, key: string): Promise<{ mailboxId: string; rawStoragePath: string | null } | null>;
+  /**
+   * As automações a que cada mensagem foi entregue, pelas marcas — uma leitura em lote. A que não tem marca
+   * (nunca entregue, ou já expirada) fica fora do mapa.
+   */
+  deliveredTo(tenantId: string, keys: string[]): Promise<Map<string, string[]>>;
   /** A caixa de encaminhamento dona do código, em qualquer escritório. */
   findByInboundToken(token: string): Promise<MailboxRef | null>;
   /** O que o encaminhamento deixa na caixa: como foi a última entrega, ou a confirmação do Gmail. */

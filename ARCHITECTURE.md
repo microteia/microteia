@@ -11050,9 +11050,10 @@ marca existente responde `duplicate` e não publica nada. O motor confere o filt
 (`run.skipped.mail-mismatch`) — a automação que mudou de filtro entre a leitura e a execução não roda à toa.
 
 **Quem vê o quê.** Nenhum cliente lê `mailboxes` nem `mail_messages` — nem o dono da caixa. A callable
-`manageMailbox` (`list`/`save`/`remove`/`test`) é a porta: `mailboxes.connect` vê e configura a própria;
-`mailboxes.manage` (que requer a outra), todas e as do escritório. A caixa de outra pessoa responde
-`not-found`, como a que não existe. A senha entra e nunca sai; o `test` usa a GRAVADA — um teste com servidor
+`manageMailbox` (`list`/`save`/`remove`/`test`/`diagnose`) é a porta: `mailboxes.connect` vê e configura a
+própria; `mailboxes.manage` (que requer a outra), todas e as do escritório. A caixa de outra pessoa responde
+`not-found`, como a que não existe — e em `diagnose`, que lê os cabeçalhos, a de um membro responde assim até
+para quem tem `mailboxes.manage` (ver "Verificar a caixa"). A senha entra e nunca sai; o `test` usa a GRAVADA — um teste com servidor
 e senha livres seria um sondador de credenciais pago pela instalação. A execução continua sem ator; o payload
 carrega `mailboxOwnerId`.
 
@@ -11140,6 +11141,62 @@ só marca o ponto. De 1 a 30, ela entrega também os últimos N dias (`SEARCH SI
 UID. É a virada de outra fonte sem buraco; o que a caixa já entregou não volta, pela marca de
 `mail_messages`. Vale também depois de trocar conta, pasta ou automações — o ponto é zerado ali.
 
+#### Verificar a caixa — por que um e-mail não chegou (#145)
+
+O filtro (`mailFilter`) é aplicado na LEITURA, antes de existir evento: o que ele deixa de fora não chega à
+automação, ao histórico de execução nem à Auditoria. "A intimação não chegou" podia ser seis coisas — não
+chegou à caixa, o remetente não está na lista (ou a lista do escritório substituiu a do pacote), nenhum termo
+do assunto casou, já tinha sido entregue, a automação estava desligada, ou foi entregue e a execução falhou —
+e só a última aparecia.
+
+**Recusado: um registro de todo e-mail lido.** Três razões, nenhuma de gosto:
+
+1. **Ele não veria o caso que importa.** A lista de remetentes vira `SEARCH FROM` no servidor
+   (`mailServerPrefilter`), e a regra do Gmail sai do mesmo filtro (`forwardingRuleOf`): o e-mail do remetente
+   novo nem é listado pela leitura nem encaminhado pelo Gmail. Para vê-lo, a leitura teria de largar o
+   pré-filtro e listar a caixa inteira a cada volta.
+2. **A privacidade dependeria de regra, e regra não basta.** Assunto de caixa PESSOAL guardado no Firestore do
+   escritório continua legível por quem administra o projeto, pelo export e pelo backup. Contradiz "o que
+   nenhuma automação quis não é gravado".
+3. **Uma gravação por e-mail**, com coleção, regras e TTL novos em cada instalação.
+
+**O que existe: a verificação sob demanda** — `manageMailbox` com `op: 'diagnose'`, botão "Verificar caixa" no
+cartão (`Mailboxes/MailboxDiagnosis`). A pessoa informa, se quiser, remetente e assunto, e os dias (1 a 30); a
+callable abre a pasta com `EXAMINE`, lista até `MAILBOX_DIAGNOSIS_MAX_MESSAGES` CABEÇALHOS pelos termos DELA
+(nunca pelo pré-filtro das automações, que esconderia justamente o recusado) e devolve, por mensagem e por
+automação assinada, o veredito (`diagnoseMailbox`, `functions/src/domain/services/mailboxDiagnosis.ts`):
+
+| Veredito | Como é decidido |
+|---|---|
+| `delivered` | a marca de `mail_messages` lista a automação; a execução é lida pelo id determinístico `eventExecutionId(mailEventId(chave, wf), wf)` — status nulo: não existe (descartada, ou fora do histórico) |
+| `subscription-inactive` | a automação não está recebendo (ver o estado abaixo) |
+| `refused` | `mailFilterRefusals` sobre o filtro de HOJE, com a origem de cada lista (`resolveMailFilterWithOrigin`) |
+| `already-received` | a marca existe, mas de antes de esta automação ser ligada |
+| `not-read-yet` | UID acima do ponto de leitura (ou leitura ainda não começou) |
+| `before-reading-started` | abaixo de `readingSince`: o UID onde a leitura começou, ou a data da janela de dias |
+| `missed-by-earlier-filter` | o filtro de hoje aceita, e ela foi lida — a lista era outra quando chegou |
+
+`readingSince` é o único dado novo: gravado pelo `release` quando o ponto NASCE (`pollMailbox`), zerado com
+ele (`save` que não mantém o ponto, caixa sem assinatura). Não carrega nada de mensagem nenhuma.
+
+**Por que é segura.** Nada da resposta é gravado nem registrado em log (o Cloud Logging também é do
+escritório); `deliver`, `claim` e `release` nem fazem parte das dependências (`mailboxDiagnosis.test.ts`
+prende isso), então o ponto não se move e nenhum evento nasce; só cabeçalhos, com teto de mensagens e de
+dias; usa servidor e senha GRAVADOS, como o `test`. **Quem pode:** a caixa de um MEMBRO, só o dono — nem quem
+tem `mailboxes.manage`, que configura e testa a conexão mas nunca leu a caixa, e recebe `not-found`; a do
+escritório, `mailboxes.manage`. Caixa de encaminhamento não se verifica: ela não fica em lugar nenhum que se
+possa consultar depois.
+
+**A correção não precisa de nada novo:** acertada a lista em Configurações, mudar "Buscar também os últimos
+(dias)" reabre a janela (`mailboxKeepsCursor`) e a marca de `mail_messages` impede a entrega repetida — a tela
+sugere isso quando há `missed-by-earlier-filter`.
+
+**O estado das assinaturas** (`MailboxView.subscriptionStates`, `subscriptionStatusesOf`) vem no `list`, com o
+nome, porque quem conectou a própria caixa pode não ler automações: `off`, `missing`, `not-subscribable` (a
+automação deixou de ser assinável — a caixa de membro para de alimentá-la) e `extension-inactive` (todas as
+donas desativadas: o e-mail ainda é ENTREGUE, e `RunWorkflowsForEventUseCase` descarta a execução — por isso
+o veredito é "entregue, não executada"). O cartão mostra o estado ao lado do nome.
+
 #### Os passos — `save-mail-attachment` e `mail-search`
 
 Receber é gatilho; o que a automação FAZ com o e-mail são passos. Dois, ambos de `core.steps`, exigindo
@@ -11190,6 +11247,7 @@ até 50 mensagens só com cabeçalho, ou 20 com o texto cortado em 10.000 caract
 | `functions/src/data/repositories/FirestoreMailboxRepository.ts` | caixa, segredo, `claim`/`release`, a entrega transacional |
 | `functions/src/infrastructure/handlers/mailboxes.ts` | `pollMailboxes`, `manageMailbox`, `mailInbound` e `onMailMessageDeleted` (grupo `deploy:mail`) |
 | `functions/src/domain/services/mailSearch.ts` | o passo `mail-search` e quem pode ser consultado |
+| `functions/src/domain/services/mailboxDiagnosis.ts` | a verificação sob demanda (`diagnose`) e o estado das assinaturas |
 | `functions/src/domain/usecases/SaveMailAttachmentUseCase.ts` | o passo `save-mail-attachment` |
 | `functions/src/data/services/StorageMailRawStore.ts` | a mensagem entregue guardada (`.eml`) |
 | `functions/src/infrastructure/workflow/steps/MailSteps.ts` | os executores dos dois passos |

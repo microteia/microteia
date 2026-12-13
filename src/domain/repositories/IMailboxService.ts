@@ -1,4 +1,4 @@
-import type { MailboxListing, MailboxSettings } from '../schema/mailbox';
+import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxSettings } from '../schema/mailbox';
 
 export interface SaveMailboxInput {
   /** Ausente: cria. */
@@ -16,4 +16,6 @@ export interface IMailboxService {
   save(tenantId: string, input: SaveMailboxInput): Promise<string>;
   remove(tenantId: string, id: string): Promise<void>;
   test(tenantId: string, id: string): Promise<void>;
+  /** A verificação sob demanda (#145): nada é gravado, e a resposta vem só para quem perguntou. */
+  diagnose(tenantId: string, id: string, request: MailboxDiagnosisRequest): Promise<MailboxDiagnosis>;
 }

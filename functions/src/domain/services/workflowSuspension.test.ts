@@ -93,6 +93,7 @@ const setup = (stored: WorkflowDefinition | null, deactivated: string[] = []) =>
       claimRunning: async () => true,
       findById: async (_tenantId, id) => executions.get(id) ?? null,
       findByEventId: async () => [],
+      statuses: async () => new Map(),
     },
     clockRepository,
     definitionRepository: {

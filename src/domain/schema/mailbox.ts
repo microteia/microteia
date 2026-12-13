@@ -285,6 +285,35 @@ export interface MailboxHealth {
   failure: { reason: MailboxFailureReason; message: string; at: string } | null;
 }
 
+/**
+ * Onde a leitura COMEÇOU — gravado quando o ponto nasce, apagado quando ele é zerado. É o que deixa a
+ * verificação dizer "isto já estava na caixa quando ela passou a ser lida" com certeza, em vez de confundir
+ * com o e-mail que um filtro antigo recusou (#145). Não guarda nada de mensagem nenhuma.
+ */
+export interface MailboxReadingStart {
+  uidValidity: string;
+  /** Começou pelo ponto: tudo com UID até aqui já estava na caixa. `null`: começou por janela de dias. */
+  uid: number | null;
+  /** Começou por janela de dias: o que chegou antes disso ficou de fora. `null`: começou pelo ponto. */
+  since: string | null;
+  at: string;
+}
+
+/**
+ * Como está cada automação que a caixa alimenta. Fora de `active`, nada do que chega a faz rodar — e quem
+ * conectou a caixa pode não ter permissão de ler automações, por isso o estado vem calculado do servidor.
+ * `extension-inactive`: a extensão dona foi desativada; o e-mail ainda é entregue, e a execução é descartada.
+ */
+export const MAIL_SUBSCRIPTION_STATES = ['active', 'off', 'missing', 'not-subscribable', 'extension-inactive'] as const;
+export type MailSubscriptionState = typeof MAIL_SUBSCRIPTION_STATES[number];
+
+export interface MailSubscriptionStatus {
+  workflowId: string;
+  /** O nome da automação (pode ser referência `@namespace/chave`); vazio quando ela não existe mais. */
+  name: string;
+  state: MailSubscriptionState;
+}
+
 /** O que a tela recebe de uma caixa: a configuração, de quem é, e como ela vai. Nunca o segredo. */
 export interface MailboxView extends MailboxSettings {
   id: string;
@@ -303,6 +332,78 @@ export interface MailboxView extends MailboxSettings {
    * que configura a própria caixa pode não ter permissão de ler as automações que ela alimenta.
    */
   forwardingRule: ForwardingRule | null;
+  /** O estado de cada automação assinada, na ordem das assinaturas. */
+  subscriptionStates: MailSubscriptionStatus[];
+}
+
+/**
+ * A verificação da caixa, sob demanda (#145): por que um e-mail chegou ou não a cada automação. A resposta vai
+ * só para quem perguntou e NADA dela é gravado — guardar o que não foi entregue seria guardar o e-mail pessoal
+ * que ninguém pediu. Só caixa IMAP: a encaminhada não fica em caixa nenhuma que se possa consultar depois.
+ */
+export const MAILBOX_DIAGNOSIS_DEFAULT_DAYS = 7;
+export const MAILBOX_DIAGNOSIS_MAX_DAYS = 30;
+/** Só cabeçalhos, nunca o corpo — e um teto, para a verificação não virar uma varredura da caixa. */
+export const MAILBOX_DIAGNOSIS_MAX_MESSAGES = 100;
+export const MAILBOX_DIAGNOSIS_TERM_MAX_LENGTH = 200;
+
+export interface MailboxDiagnosisRequest {
+  /** Endereço ou domínio do remetente — a mesma regra do filtro. */
+  from?: string;
+  /** Trecho do assunto, sem diferença de maiúscula nem acento. */
+  subject?: string;
+  days?: number;
+}
+
+/**
+ * O que aconteceu com uma mensagem numa automação:
+ * - `delivered`: entregue (com a execução, quando ela existe);
+ * - `refused`: o filtro de HOJE a recusa (`refusals` diz por quê);
+ * - `not-read-yet`: chegou depois da última leitura;
+ * - `already-received`: a caixa já a tinha entregue antes de esta automação ser ligada;
+ * - `before-reading-started`: já estava na caixa quando ela passou a ser lida;
+ * - `missed-by-earlier-filter`: o filtro de hoje a aceita, mas ela foi lida quando a lista era outra;
+ * - `subscription-inactive`: a automação não está recebendo (ver `MailSubscriptionState`).
+ */
+export const MAIL_DIAGNOSIS_OUTCOMES = [
+  'delivered',
+  'refused',
+  'not-read-yet',
+  'already-received',
+  'before-reading-started',
+  'missed-by-earlier-filter',
+  'subscription-inactive',
+] as const;
+export type MailDiagnosisOutcome = typeof MAIL_DIAGNOSIS_OUTCOMES[number];
+
+export interface MailDiagnosisVerdict {
+  workflowId: string;
+  outcome: MailDiagnosisOutcome;
+  refusals?: MailFilterRefusal[];
+  /** Só em `delivered`. `status` nulo: a execução não existe (descartada, ou já fora do histórico). */
+  run?: { workflowId: string; executionId: string; status: string | null };
+}
+
+export interface MailDiagnosisMessage {
+  from: string;
+  fromName: string;
+  subject: string;
+  date: string | null;
+  verdicts: MailDiagnosisVerdict[];
+}
+
+export interface MailDiagnosisWorkflow extends MailSubscriptionStatus {
+  origin: { from: MailFilterListOrigin; subject: MailFilterListOrigin };
+}
+
+export interface MailboxDiagnosis {
+  days: number;
+  checkedAt: string;
+  /** Havia mais mensagens que o teto: refine pelo remetente, pelo assunto ou por menos dias. */
+  truncated: boolean;
+  workflows: MailDiagnosisWorkflow[];
+  /** As mais recentes primeiro. */
+  messages: MailDiagnosisMessage[];
 }
 
 /** O que a tela das caixas recebe: as caixas e se a instalação sabe receber por encaminhamento. */

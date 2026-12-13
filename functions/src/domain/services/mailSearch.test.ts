@@ -15,6 +15,7 @@ const box = (extra: Partial<StoredMailbox> = {}): StoredMailbox => ({
   settings: { ...EMPTY_MAILBOX_SETTINGS, name: 'Intimações', subscriptions: ['wf'] },
   hasPassword: true,
   cursor: null,
+  readingSince: null,
   nextPollAt: null,
   health: { lastPolledAt: null, lastDeliveredAt: null, lastDelivered: 0, failure: null },
   inboundToken: null,

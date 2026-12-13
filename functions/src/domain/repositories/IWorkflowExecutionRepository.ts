@@ -1,4 +1,4 @@
-import type { WorkflowExecution } from '../entities/Workflow';
+import type { WorkflowExecution, WorkflowExecutionStatus } from '../entities/Workflow';
 
 export interface IWorkflowExecutionRepository {
   create(execution: WorkflowExecution): Promise<void>;
@@ -25,4 +25,9 @@ export interface IWorkflowExecutionRepository {
    * execução são invocações diferentes.
    */
   findByEventId(tenantId: string, eventId: string): Promise<WorkflowExecution[]>;
+  /**
+   * Só o status de cada execução pedida, sem as linhas — uma leitura em lote dos resumos. A ausente fica
+   * fora do mapa. É o que a verificação da caixa mostra ao lado do e-mail entregue (#145).
+   */
+  statuses(tenantId: string, ids: string[]): Promise<Map<string, WorkflowExecutionStatus>>;
 }

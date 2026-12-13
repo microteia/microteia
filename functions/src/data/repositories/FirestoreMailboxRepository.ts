@@ -21,7 +21,7 @@ import {
   isPolledMailbox,
   mailboxKeepsCursor,
 } from '../../domain/schema/mailbox';
-import type { ForwardingConfirmation, MailboxHealth, MailboxSettings } from '../../domain/schema/mailbox';
+import type { ForwardingConfirmation, MailboxHealth, MailboxReadingStart, MailboxSettings } from '../../domain/schema/mailbox';
 import { workflowEventDocument, workflowEventsRef } from '../services/workflowEventDocument';
 
 const SECRET_DOC = 'current';
@@ -83,6 +83,17 @@ const cursorOf = (value: unknown): MailboxCursor | null => {
   return { uidValidity: cursor.uidValidity, lastUid: cursor.lastUid };
 };
 
+const readingStartOf = (value: unknown): MailboxReadingStart | null => {
+  const start = value as Record<string, unknown> | null | undefined;
+  if (!start || typeof start.uidValidity !== 'string' || typeof start.at !== 'string') return null;
+  return {
+    uidValidity: start.uidValidity,
+    uid: typeof start.uid === 'number' ? start.uid : null,
+    since: typeof start.since === 'string' ? start.since : null,
+    at: start.at,
+  };
+};
+
 const mapMailbox = (tenantId: string, snap: DocumentSnapshot): StoredMailbox => {
   const data = snap.data() ?? {};
   return {
@@ -92,6 +103,7 @@ const mapMailbox = (tenantId: string, snap: DocumentSnapshot): StoredMailbox => 
     settings: settingsOf(data),
     hasPassword: data.hasPassword === true,
     cursor: cursorOf(data.cursor),
+    readingSince: readingStartOf(data.readingSince),
     nextPollAt: toDate(data.nextPollAt),
     health: healthOf(data.health),
     inboundToken: typeof data.inboundToken === 'string' && data.inboundToken ? data.inboundToken : null,
@@ -151,7 +163,7 @@ export class FirestoreMailboxRepository implements IMailboxRepository {
         // encaminhamento não entra na fila — ela recebe, não é lida.
         nextPollAt: polled ? now : null,
         leaseUntil: null,
-        ...(keepsCursor ? {} : { cursor: null }),
+        ...(keepsCursor ? {} : { cursor: null, readingSince: null }),
         ...(snap.exists ? {} : { createdAt: now, createdBy: input.actorId, health: { lastPolledAt: null, lastDeliveredAt: null, lastDelivered: 0, failure: null } }),
         updatedAt: now,
         updatedBy: input.actorId,
@@ -170,6 +182,20 @@ export class FirestoreMailboxRepository implements IMailboxRepository {
       tx.delete(ref.collection('secrets').doc(SECRET_DOC));
       tx.delete(ref);
     });
+  }
+
+  async deliveredTo(tenantId: string, keys: string[]): Promise<Map<string, string[]>> {
+    const found = new Map<string, string[]>();
+    const unique = [...new Set(keys)];
+    if (unique.length === 0) return found;
+    const messages = this.db.collection('tenants').doc(tenantId).collection(MAIL_MESSAGES_COLLECTION);
+    const snapshots = await this.db.getAll(...unique.map((key) => messages.doc(key)), { fieldMask: ['workflowIds'] });
+    for (const snapshot of snapshots) {
+      if (!snapshot.exists) continue;
+      const ids = snapshot.get('workflowIds');
+      found.set(snapshot.id, Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+    }
+    return found;
   }
 
   async getMessage(tenantId: string, key: string): Promise<{ mailboxId: string; rawStoragePath: string | null } | null> {
@@ -249,6 +275,7 @@ export class FirestoreMailboxRepository implements IMailboxRepository {
         nextPollAt: outcome.nextPollAt ? Timestamp.fromDate(outcome.nextPollAt) : null,
         health: outcome.health,
         leaseUntil: null,
+        ...(outcome.readingSince === undefined ? {} : { readingSince: outcome.readingSince }),
       });
     });
   }

@@ -20,13 +20,24 @@ import {
   mailInboundAddress,
   mailboxSettingsIssue,
 } from '../../domain/schema/mailbox';
-import type { ForwardingRule, MailInboundAddressing, MailboxListing, MailboxSettings, MailboxView } from '../../domain/schema/mailbox';
+import type {
+  ForwardingRule,
+  MailInboundAddressing,
+  MailSubscriptionStatus,
+  MailboxDiagnosis,
+  MailboxDiagnosisRequest,
+  MailboxListing,
+  MailboxSettings,
+  MailboxView,
+} from '../../domain/schema/mailbox';
 import { mailInboundConfig } from '../settings/mailInbound';
 import { officeSettingValues } from '../settings/officeSettings';
 import { inboundSignatureIssue, receiveInboundMail } from '../../domain/services/mailInbound';
 import { parseMailSource } from '../../data/services/mailParsing';
 import { runMailboxPollRound, subscribedWorkflows, withResolvedFilters } from '../../domain/services/mailboxPolling';
 import type { MailboxRoundDeps } from '../../domain/services/mailboxPolling';
+import { diagnoseMailbox, subscriptionStatusesOf } from '../../domain/services/mailboxDiagnosis';
+import type { WorkflowDefinition } from '../../domain/entities/Workflow';
 import type { StoredMailbox } from '../../domain/repositories/IMailboxRepository';
 import { MailReadError } from '../../domain/repositories/IMailReader';
 import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
@@ -97,7 +108,7 @@ export const pollMailboxes = onSchedule(
   },
 );
 
-type MailboxOperation = 'list' | 'save' | 'remove' | 'test';
+type MailboxOperation = 'list' | 'save' | 'remove' | 'test' | 'diagnose';
 
 interface ManageMailboxRequest {
   tenantId: string;
@@ -108,6 +119,8 @@ interface ManageMailboxRequest {
   settings?: Partial<MailboxSettings>;
   /** Ausente ou vazio MANTÉM a senha gravada: o formulário nunca a recebe de volta. */
   password?: string;
+  /** Só em `diagnose`: o que procurar, e em quantos dias. */
+  search?: MailboxDiagnosisRequest;
 }
 
 const textField = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -137,6 +150,7 @@ const viewOf = async (
   names: Map<string, string>,
   inbound: MailInboundAddressing | null,
   forwardingRule: ForwardingRule | null,
+  subscriptionStates: MailSubscriptionStatus[],
 ): Promise<MailboxView> => {
   if (mailbox.ownerId && !names.has(mailbox.ownerId)) {
     names.set(mailbox.ownerId, (await getDI().getTenantMemberRepository().getMember(tenantId, mailbox.ownerId))?.displayName ?? '');
@@ -152,7 +166,36 @@ const viewOf = async (
     address: mailbox.inboundToken && inbound ? mailInboundAddress(mailbox.inboundToken, inbound) : null,
     forwardingConfirmation: mailbox.forwardingConfirmation,
     forwardingRule,
+    subscriptionStates,
   };
+};
+
+/** As automações pelo id, ligadas ou não, numa leitura por automação distinta. */
+const workflowsById = async (tenantId: string, ids: string[]): Promise<Map<string, WorkflowDefinition>> => {
+  const repository = getDI().getWorkflowDefinitionRepository();
+  const found = new Map<string, WorkflowDefinition>();
+  await Promise.all([...new Set(ids)].map(async (id) => {
+    const workflow = await repository.findById(tenantId, id);
+    if (workflow) found.set(id, workflow);
+  }));
+  return found;
+};
+
+/**
+ * O estado das automações de cada caixa, calculado AQUI porque quem conectou a própria caixa pode não ter
+ * permissão de ler automações — e a automação desligada que ninguém vê é o "nada chegou" mais barato de
+ * evitar (#145).
+ */
+const subscriptionStates = async (tenantId: string, mailboxes: StoredMailbox[]): Promise<Map<string, MailSubscriptionStatus[]>> => {
+  const states = new Map<string, MailSubscriptionStatus[]>();
+  const ids = mailboxes.flatMap((mailbox) => mailbox.settings.subscriptions);
+  if (ids.length === 0) return states;
+  const [found, deactivated] = await Promise.all([
+    workflowsById(tenantId, ids),
+    getDI().getInstalledExtensionCache().deactivatedPluginIds(tenantId),
+  ]);
+  for (const mailbox of mailboxes) states.set(mailbox.id, subscriptionStatusesOf(mailbox, found, deactivated));
+  return states;
 };
 
 /**
@@ -196,9 +239,9 @@ const subscriptionIssue = async (tenantId: string, ownerId: string | null, subsc
  */
 export const manageMailbox = onCall(
   { region: REGION, cors: true, timeoutSeconds: 120 },
-  async (request): Promise<MailboxListing | { id: string } | { ok: true }> => {
+  async (request): Promise<MailboxListing | MailboxDiagnosis | { id: string } | { ok: true }> => {
     if (!request.auth) throw new HttpsError('unauthenticated', '@core.automation/handler.unauthenticated');
-    const { tenantId, op, id, scope, settings, password } = (request.data ?? {}) as ManageMailboxRequest;
+    const { tenantId, op, id, scope, settings, password, search } = (request.data ?? {}) as ManageMailboxRequest;
     if (!tenantId) throw new HttpsError('invalid-argument', '@core.automation/handler.tenant.missing');
 
     const userId = request.auth.uid;
@@ -221,10 +264,10 @@ export const manageMailbox = onCall(
         const inbound = mailInboundConfig();
         const all = await repository.listForTenant(tenantId);
         const visible = all.filter((mailbox) => canManage || mailbox.ownerId === userId);
-        const rules = await forwardingRules(tenantId, visible);
+        const [rules, states] = await Promise.all([forwardingRules(tenantId, visible), subscriptionStates(tenantId, visible)]);
         return {
           mailboxes: await Promise.all(visible.map((mailbox) =>
-            viewOf(tenantId, mailbox, names, inbound, rules.get(mailbox.id) ?? null))),
+            viewOf(tenantId, mailbox, names, inbound, rules.get(mailbox.id) ?? null, states.get(mailbox.id) ?? []))),
           forwardingAvailable: inbound !== null,
         };
       }
@@ -268,6 +311,27 @@ export const manageMailbox = onCall(
           });
         }
         return { ok: true };
+      }
+      case 'diagnose': {
+        // Ler os cabeçalhos é ler a caixa: a de um MEMBRO só pelo próprio dono, nem por quem administra as
+        // caixas — que a configura e testa a conexão, mas nunca viu o que há nela. Responde como a caixa que
+        // não existe, pela mesma razão de `reachable`.
+        const mailbox = await reachable(id);
+        if (mailbox.ownerId !== null && mailbox.ownerId !== userId) throw new HttpsError('not-found', '@core.automation/mailbox.not-found');
+        const di = getDI();
+        const result = await diagnoseMailbox(mailbox, search ?? {}, {
+          reader: di.getMailReader(),
+          password: (tenant, mailboxId) => repository.password(tenant, mailboxId),
+          workflows: workflowsById,
+          deactivatedPluginIds: (tenant) => di.getInstalledExtensionCache().deactivatedPluginIds(tenant),
+          officeValues: officeSettingValues,
+          deliveredTo: (tenant, keys) => repository.deliveredTo(tenant, keys),
+          executionStatuses: (tenant, ids) => di.getWorkflowExecutionRepository().statuses(tenant, ids),
+          now: () => new Date(),
+        });
+        // Nada da resposta é registrado em log: os cabeçalhos são da caixa da pessoa, e o log é do escritório.
+        if (!result.ok) throw new HttpsError('failed-precondition', result.error, result.errorParams);
+        return result.diagnosis;
       }
       default:
         throw new HttpsError('invalid-argument', '@core.automation/mailbox.op.invalid');

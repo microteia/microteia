@@ -15,7 +15,7 @@ import {
   matchesMailFilter,
   resolveMailFilter,
 } from '../schema/mailbox';
-import type { MailEventPayload, MailboxFailureReason, MailboxHealth } from '../schema/mailbox';
+import type { MailEventPayload, MailboxFailureReason, MailboxHealth, MailboxReadingStart } from '../schema/mailbox';
 
 const MINUTE_MS = 60_000;
 
@@ -142,8 +142,13 @@ export interface PollMailboxResult {
 export const pollMailbox = async (mailbox: StoredMailbox, deps: PollMailboxDeps): Promise<PollMailboxResult> => {
   const now = deps.now();
   const wasHealthy = mailbox.health.failure === null;
-  const idle = (cursor: MailboxCursor | null): PollMailboxResult => ({
-    outcome: { cursor, nextPollAt: nextPoll(mailbox, now), health: healthy(mailbox.health, now, 0) },
+  const idle = (cursor: MailboxCursor | null, readingSince?: MailboxReadingStart | null): PollMailboxResult => ({
+    outcome: {
+      cursor,
+      nextPollAt: nextPoll(mailbox, now),
+      health: healthy(mailbox.health, now, 0),
+      ...(readingSince === undefined ? {} : { readingSince }),
+    },
     delivered: 0,
     duplicates: 0,
     newlyFailing: false,
@@ -160,7 +165,7 @@ export const pollMailbox = async (mailbox: StoredMailbox, deps: PollMailboxDeps)
   }
   if (!mailbox.settings.enabled) return idle(mailbox.cursor);
   const subscribed = subscribedWorkflows(mailbox, await deps.mailWorkflows(mailbox.tenantId));
-  if (subscribed.length === 0) return idle(null);
+  if (subscribed.length === 0) return idle(null, null);
   const targets = await withResolvedFilters(mailbox.tenantId, subscribed, deps.officeValues);
 
   const password = await deps.password(mailbox.tenantId, mailbox.id);
@@ -174,13 +179,15 @@ export const pollMailbox = async (mailbox: StoredMailbox, deps: PollMailboxDeps)
   }
 
   let cursor = mailbox.cursor;
+  let started: MailboxReadingStart | undefined;
   let delivered = 0;
   let duplicates = 0;
   try {
     const { status } = session;
     const backfillDays = mailbox.settings.backfillDays;
     if (!cursor && backfillDays <= 0) {
-      return idle({ uidValidity: status.uidValidity, lastUid: status.uidNext - 1 });
+      const lastUid = status.uidNext - 1;
+      return idle({ uidValidity: status.uidValidity, lastUid }, { uidValidity: status.uidValidity, uid: lastUid, since: null, at: now.toISOString() });
     }
 
     const prefilter = mailServerPrefilter(targets.map((workflow) => workflow.mailFilter));
@@ -190,6 +197,9 @@ export const pollMailbox = async (mailbox: StoredMailbox, deps: PollMailboxDeps)
     const since = !cursor
       ? new Date(now.getTime() - backfillDays * 24 * 60 * MINUTE_MS)
       : new Date(Date.parse(mailbox.health.lastPolledAt ?? now.toISOString()) - RESYNC_MARGIN_MS);
+    // A primeira leitura com janela: o começo é a data, não um UID. Gravado junto com o ponto que nasce —
+    // inclusive se a leitura falhar no meio, porque o ponto parcial também é gravado.
+    started = cursor ? undefined : { uidValidity: status.uidValidity, uid: null, since: since.toISOString(), at: now.toISOString() };
     const envelopes = resync || !cursor
       ? await session.listSince(since, prefilter, MAILBOX_MAX_MESSAGES_PER_POLL + 1)
       : await session.listAfter(cursor.lastUid, prefilter, MAILBOX_MAX_MESSAGES_PER_POLL + 1);
@@ -213,6 +223,7 @@ export const pollMailbox = async (mailbox: StoredMailbox, deps: PollMailboxDeps)
         cursor,
         nextPollAt: saturated ? now : nextPoll(mailbox, now),
         health: healthy(mailbox.health, now, delivered),
+        ...(started ? { readingSince: started } : {}),
       },
       delivered,
       duplicates,
@@ -220,7 +231,8 @@ export const pollMailbox = async (mailbox: StoredMailbox, deps: PollMailboxDeps)
     };
   } catch (error) {
     const result = failure(reasonOf(error), messageOf(error), cursor);
-    return { ...result, delivered, duplicates };
+    const outcome = started && cursor ? { ...result.outcome, readingSince: started } : result.outcome;
+    return { ...result, outcome, delivered, duplicates };
   } finally {
     await session.close().catch(() => undefined);
   }
