@@ -6,8 +6,10 @@
 
 import type { MarketplacePlugin, ScreenModuleTemplate, TemplateField } from '../../entities/MarketplacePlugin';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
+import { isMemberReferenceField } from '../../schema/memberVisibility';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, UI_NAV_POINT, type UiNavFilter, type UiNavPresenceFilter, type UiNavValueFilter,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, UI_NAV_POINT, type UiNavDayFilter, type UiNavFilter,
+  type UiNavPresenceFilter, type UiNavValueFilter, type UiNavViewerFilter,
 } from '../../schema/ui/uiExtensionPoints';
 import {
   FILTER_EMPTY_KEY, FILTER_FILLED_KEY, FILTER_RANGE_TO_SUFFIX, isPresenceFilterable,
@@ -17,40 +19,99 @@ import { templateSourceId } from './screenModule';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CHECKBOX_VALUES = ['true', 'false'];
+const RELATIVE_DAY = /^today(?:([+-])(\d{1,4}))?$/;
+const DAY_MS = 86_400_000;
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value : undefined;
 
+type TermCandidate = { key?: unknown; values?: unknown; empty?: unknown; viewer?: unknown; from?: unknown; until?: unknown };
+
+const TERM_KINDS = ['values', 'empty', 'viewer', 'from', 'until'] as const;
+
+/** O termo traz a chave e SÓ as propriedades da forma dele: as das outras formas ficam ausentes. */
+const termOf = (term: unknown, own: readonly (typeof TERM_KINDS)[number][]): TermCandidate | null => {
+  const candidate = term as TermCandidate | null;
+  if (!candidate || typeof candidate !== 'object' || text(candidate.key) === undefined) return null;
+  return TERM_KINDS.every((kind) => own.includes(kind) || candidate[kind] === undefined) ? candidate : null;
+};
+
 const isValueTerm = (term: unknown): term is UiNavValueFilter => {
-  const candidate = term as { key?: unknown; values?: unknown; empty?: unknown } | null;
+  const candidate = termOf(term, ['values']);
   return !!candidate
-    && text(candidate.key) !== undefined
-    && candidate.empty === undefined
     && Array.isArray(candidate.values)
     && candidate.values.length > 0
     && candidate.values.every((value) => text(value) !== undefined);
 };
 
-const isPresenceTerm = (term: unknown): term is UiNavPresenceFilter => {
-  const candidate = term as { key?: unknown; values?: unknown; empty?: unknown } | null;
-  return !!candidate
-    && text(candidate.key) !== undefined
-    && candidate.values === undefined
-    && typeof candidate.empty === 'boolean';
+const isPresenceTerm = (term: unknown): term is UiNavPresenceFilter =>
+  typeof termOf(term, ['empty'])?.empty === 'boolean';
+
+const isViewerTerm = (term: unknown): term is UiNavViewerFilter => termOf(term, ['viewer'])?.viewer === true;
+
+/** A FORMA do termo de dia; se o texto é um dia relativo, quem diz é `dayValueIssues`, com o valor à vista. */
+const isDayTerm = (term: unknown): term is UiNavDayFilter => {
+  const candidate = termOf(term, ['from', 'until']);
+  if (!candidate || (candidate.from === undefined && candidate.until === undefined)) return false;
+  return [candidate.from, candidate.until].every((bound) => bound === undefined || text(bound) !== undefined);
 };
 
-const isTerm = (term: unknown): term is UiNavFilter => isValueTerm(term) || isPresenceTerm(term);
+const isRelativeTerm = (term: unknown): term is UiNavViewerFilter | UiNavDayFilter =>
+  isViewerTerm(term) || isDayTerm(term);
+
+const isTerm = (term: unknown): term is UiNavFilter =>
+  isValueTerm(term) || isPresenceTerm(term) || isRelativeTerm(term);
+
+const isRelativeDay = (bound: string): boolean => RELATIVE_DAY.test(bound.trim());
+
+/**
+ * `'today'`, `'today+N'` ou `'today-N'` sobre o dia do escritório, em `AAAA-MM-DD`; `null` fora disso.
+ * A conta é sobre o DIA, em UTC, e não sobre um instante: somar 24h a uma meia-noite local atravessa o
+ * horário de verão e cai no dia errado.
+ */
+export const resolveRelativeDay = (bound: string, today: string): string | null => {
+  const match = RELATIVE_DAY.exec(bound.trim());
+  if (!match || !ISO_DAY.test(today)) return null;
+  const offset = match[2] ? Number(match[2]) * (match[1] === '-' ? -1 : 1) : 0;
+  return new Date(Date.parse(`${today}T00:00:00Z`) + offset * DAY_MS).toISOString().slice(0, 10);
+};
+
+/** O que só se sabe no clique: quem está olhando e que dia é no escritório. */
+export interface NavFilterContext {
+  viewerId: string;
+  /** `AAAA-MM-DD`, no fuso do escritório. */
+  today: string;
+}
 
 /**
  * O filtro de um atalho na forma que a listagem entende (`{ key, values }`, a dos filtros salvos e do
  * recado de navegação). O termo de valor passa como está; os de presença se juntam nos dois tokens da
  * tela (`FILTER_EMPTY_KEY` / `FILTER_FILLED_KEY`), cujos valores são as chaves dos campos.
  *
- * Termo fora das duas formas é descartado, não repassado: o portão já o recusou, e um token sem
+ * Os termos relativos viram valores comuns AQUI, com o `context` do clique: `viewer` é o id de quem
+ * olha, e `from` / `until` as duas pontas da data (`<key>` e `<key>:ate`). Daí em diante a lista não
+ * sabe que eles foram relativos — a barra mostra o nome e a data, e a lista paginada leva o filtro ao
+ * servidor como qualquer outro. Sem `context`, ou sem quem olha, o termo relativo fica de fora.
+ *
+ * Termo fora das formas é descartado, não repassado: o portão já o recusou, e um token sem
  * `values` derrubaria a barra de filtros.
  */
-export const navFilterTokens = (filter: readonly UiNavFilter[]): { key: string; values: string[] }[] => {
+export const navFilterTokens = (
+  filter: readonly UiNavFilter[],
+  context?: NavFilterContext,
+): { key: string; values: string[] }[] => {
   const tokens = filter.filter(isValueTerm).map((term) => ({ key: term.key, values: [...term.values] }));
+  if (context) {
+    if (context.viewerId) {
+      filter.filter(isViewerTerm).forEach((term) => tokens.push({ key: term.key, values: [context.viewerId] }));
+    }
+    filter.filter(isDayTerm).forEach((term) => {
+      const from = term.from === undefined ? null : resolveRelativeDay(term.from, context.today);
+      const until = term.until === undefined ? null : resolveRelativeDay(term.until, context.today);
+      if (from) tokens.push({ key: term.key, values: [from] });
+      if (until) tokens.push({ key: `${term.key}${FILTER_RANGE_TO_SUFFIX}`, values: [until] });
+    });
+  }
   const presence = filter.filter(isPresenceTerm);
   const keysWhere = (empty: boolean): string[] =>
     [...new Set(presence.filter((term) => term.empty === empty).map((term) => term.key))];
@@ -104,6 +165,50 @@ const presenceIssues = (screen: ScreenModuleTemplate, term: UiNavPresenceFilter,
 };
 
 /**
+ * `viewer` vale sobre uma referência `filterable` a `members` — simples ou múltipla, que a lista já
+ * filtra pelo id. Sobre outra referência o id de quem olha não casaria registro nenhum.
+ */
+const viewerIssues = (screen: ScreenModuleTemplate, term: UiNavViewerFilter, id: string): LocalizedIssue[] => {
+  const field = screen.fields.find((candidate) => candidate.key === term.key);
+  if (!field?.filterable) {
+    return [{ message: '@core.marketplace/issue.package.nav.filter.not-filterable', messageParams: { id, key: term.key, screen: screen.key } }];
+  }
+  return isMemberReferenceField(field)
+    ? []
+    : [{ message: '@core.marketplace/issue.package.nav.filter.viewer', messageParams: { id, key: term.key } }];
+};
+
+/** O texto das pontas não depende da tela: confere-se também sobre a de uma dependência. */
+const dayValueIssues = (term: UiNavDayFilter, id: string): LocalizedIssue[] =>
+  [term.from, term.until]
+    .filter((bound): bound is string => bound !== undefined && !isRelativeDay(bound))
+    .map((value) => ({ message: '@core.marketplace/issue.package.nav.filter.day', messageParams: { id, key: term.key, value } }));
+
+/** O termo de dia vale sobre o CAMPO de data — ele mesmo é as duas pontas, nunca o `<chave>:ate`. */
+const dayFieldIssues = (screen: ScreenModuleTemplate, term: UiNavDayFilter, id: string): LocalizedIssue[] => {
+  const field = screen.fields.find((candidate) => candidate.key === term.key);
+  if (!field?.filterable) {
+    return [{ message: '@core.marketplace/issue.package.nav.filter.not-filterable', messageParams: { id, key: term.key, screen: screen.key } }];
+  }
+  return field.type === 'date'
+    ? []
+    : [{ message: '@core.marketplace/issue.package.nav.filter.day-field', messageParams: { id, key: term.key } }];
+};
+
+/** O kernel mínimo de cada forma nova: o autor ouve o motivo de verdade, e não "forma errada". */
+const kernelIssuesOf = (pkg: MarketplacePlugin, filter: readonly UiNavFilter[], id: string): LocalizedIssue[] => {
+  const range = pkg.manifest?.kernel ?? '';
+  const issues: LocalizedIssue[] = [];
+  if (filter.some(isPresenceTerm) && !rangeExcludesBelow(range, NAV_FILTER_PRESENCE_SINCE_KERNEL)) {
+    issues.push({ message: '@core.marketplace/issue.package.nav.filter.kernel', messageParams: { id, minimum: NAV_FILTER_PRESENCE_SINCE_KERNEL } });
+  }
+  if (filter.some(isRelativeTerm) && !rangeExcludesBelow(range, NAV_FILTER_RELATIVE_SINCE_KERNEL)) {
+    issues.push({ message: '@core.marketplace/issue.package.nav.filter.relative-kernel', messageParams: { id, minimum: NAV_FILTER_RELATIVE_SINCE_KERNEL } });
+  }
+  return issues;
+};
+
+/**
  * Confere o filtro inicial de cada `ui.nav` (`filter`) contra a tela que o item abre.
  *
  * Um termo que a listagem não reconhece não falha em lugar nenhum: a lista abre inteira, e o
@@ -134,14 +239,14 @@ export const navFilterIssues = (pkg: MarketplacePlugin): LocalizedIssue[] =>
 
     const screen = (pkg.screens ?? []).find((candidate) =>
       screenKey !== undefined ? candidate.key === screenKey : templateSourceId(candidate) === sourceId);
-    const kernelIssues: LocalizedIssue[] = filter.some(isPresenceTerm)
-      && !rangeExcludesBelow(pkg.manifest?.kernel ?? '', NAV_FILTER_PRESENCE_SINCE_KERNEL)
-      ? [{ message: '@core.marketplace/issue.package.nav.filter.kernel', messageParams: { id, minimum: NAV_FILTER_PRESENCE_SINCE_KERNEL } }]
-      : [];
+    const kernelIssues = kernelIssuesOf(pkg, filter, id)
+      .concat(filter.filter(isDayTerm).flatMap((term) => dayValueIssues(term, id)));
     if (!screen) return kernelIssues;
 
     return kernelIssues.concat(filter.flatMap((term): LocalizedIssue[] => {
       if (isPresenceTerm(term)) return presenceIssues(screen, term, id);
+      if (isViewerTerm(term)) return viewerIssues(screen, term, id);
+      if (isDayTerm(term)) return dayFieldIssues(screen, term, id);
       const field = filteredField(screen, term.key);
       if (!field) {
         return [{

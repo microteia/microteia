@@ -2,13 +2,16 @@ import { useCallback, useMemo } from 'react';
 import type { ScreenDefinition } from '../../domain/entities';
 import type { UiMenuAction, UiNavFilter, UiNavTarget, UiPageMetadata } from '../../domain/schema/ui/uiExtensionPoints';
 import { setNavigationIntent } from '../../infrastructure/navigation/navigationIntent';
-import { navFilterTokens } from '../../domain/usecases/plugins/navFilters';
+import { navFilterTokens, type NavFilterContext } from '../../domain/usecases/plugins/navFilters';
+import { ambientInstant, ambientTimeZone } from '../../domain/schema/clockGate';
+import { dayInTimeZone } from '../../domain/schema/i18n/timeZone';
 import { screenReadPermission } from '../../domain/services/screenDataCollection';
 import { buildListTabKey } from '../../shared/constants/dynamicScreenKeys';
 import { useAuthorization } from '../../stores/useAuthorization';
 import { useWorkspace } from '../../stores/useWorkspace';
 import { useScreenDefinitions } from '../../stores/useScreenDefinitions';
 import { usePageContributions } from './useUiContributions';
+import { useExprViewer } from './useExprViewer';
 
 export interface ResolvedNavTarget {
   tabKey: string;
@@ -51,21 +54,31 @@ export const resolveNavTarget = (
 /**
  * Um item de menu pronto para abrir: a aba e, quando ele declara `filter`, o recado para a lista.
  * O recado é endereçado à tela RESOLVIDA, pela mesma razão de `useOpenScreenList` — a chave
- * instalada só se conhece aqui. Os tokens já estão na forma da lista (`navFilterTokens`): o termo de
- * presença vira o filtro "Sem valor" / "Com valor" da tela.
+ * instalada só se conhece aqui.
+ *
+ * O recado leva os TERMOS, e não os tokens: `viewer` e `from` / `until` dependem de quem olha e de
+ * que dia é, e o item é resolvido quando o menu se desenha — um token calculado ali abriria, depois da
+ * meia-noite, a lista no dia de ontem. Quem traduz é `entryTokens`, no clique.
  */
 export interface NavEntry {
   tabKey: string;
-  intent?: { screenKey: string; tokens: { key: string; values: string[] }[] };
+  intent?: { screenKey: string; filter: UiNavFilter[] };
 }
 
 /** O filtro só acompanha o item que abre a lista de uma tela — uma página não tem a quem entregá-lo. */
-export const navEntryOf = (target: { filter?: UiNavFilter[] }, resolved: ResolvedNavTarget): NavEntry => {
-  const tokens = resolved.screen && target.filter ? navFilterTokens(target.filter) : [];
-  return resolved.screen && tokens.length > 0
-    ? { tabKey: resolved.tabKey, intent: { screenKey: resolved.screen.id, tokens } }
+export const navEntryOf = (target: { filter?: UiNavFilter[] }, resolved: ResolvedNavTarget): NavEntry =>
+  resolved.screen && target.filter && target.filter.length > 0
+    ? { tabKey: resolved.tabKey, intent: { screenKey: resolved.screen.id, filter: target.filter } }
     : { tabKey: resolved.tabKey };
-};
+
+/**
+ * Os tokens do recado na forma da lista (`navFilterTokens`): o termo de presença vira o filtro
+ * "Sem valor" / "Com valor" da tela, e os relativos viram o id de quem olha e as datas do dia.
+ */
+export const entryTokens = (
+  intent: NonNullable<NavEntry['intent']>,
+  context: NavFilterContext,
+): { key: string; values: string[] }[] => navFilterTokens(intent.filter, context);
 
 /**
  * O resolvedor que o shell usa, com a permissão já conferida: o alvo que é a lista de uma tela que
@@ -101,11 +114,19 @@ export const useNavTargetResolver = (): ((target: UiNavTarget) => string | null)
 /**
  * Abre um item de menu. O recado vai ANTES da aba: a lista que ainda vai montar o consome, e a que
  * já está aberta o recebe pela assinatura — clicar de novo no atalho traz o recorte de volta.
+ *
+ * O dia é o do escritório (`ambientTimeZone`, o mesmo fuso de `today()` no selo), lido AQUI, no
+ * clique, para o atalho e o selo falarem do mesmo dia.
  */
 export const useOpenNavEntry = (): ((entry: NavEntry) => void) => {
   const { openTab } = useWorkspace();
+  const viewer = useExprViewer();
   return useCallback((entry) => {
-    if (entry.intent) setNavigationIntent(entry.intent.screenKey, entry.intent.tokens);
+    if (entry.intent) {
+      const today = dayInTimeZone(ambientInstant(), ambientTimeZone());
+      const tokens = entryTokens(entry.intent, { viewerId: viewer.id, today });
+      if (tokens.length > 0) setNavigationIntent(entry.intent.screenKey, tokens);
+    }
     openTab(entry.tabKey);
-  }, [openTab]);
+  }, [openTab, viewer.id]);
 };

@@ -114,6 +114,9 @@ export interface UiNavValueFilter {
   key: string;
   values: string[];
   empty?: never;
+  viewer?: never;
+  from?: never;
+  until?: never;
 }
 
 /**
@@ -126,12 +129,47 @@ export interface UiNavPresenceFilter {
   key: string;
   empty: boolean;
   values?: never;
+  viewer?: never;
+  from?: never;
+  until?: never;
 }
 
-export type UiNavFilter = UiNavValueFilter | UiNavPresenceFilter;
+/**
+ * QUEM ESTÁ OLHANDO: abre a lista nos registros cuja referência a `members` (simples ou múltipla) é o
+ * membro conectado — o `assigneeId == user.id` do selo. É uma forma própria, e não um `'$user'` em
+ * `values`, porque um kernel anterior aceitaria o texto como valor literal e abriria a lista vazia,
+ * calado; a forma nova ele recusa.
+ */
+export interface UiNavViewerFilter {
+  key: string;
+  viewer: true;
+  values?: never;
+  empty?: never;
+  from?: never;
+  until?: never;
+}
+
+/**
+ * Um DIA RELATIVO a hoje sobre um campo de data — `'today'`, `'today+N'` ou `'today-N'`, em dias
+ * inteiros, no fuso do escritório (o mesmo de `today()`). `from` e `until` são as pontas do intervalo,
+ * inclusivas, e ao menos uma vem. É resolvido no CLIQUE: o atalho de amanhã abre no dia de amanhã.
+ */
+export interface UiNavDayFilter {
+  key: string;
+  from?: string;
+  until?: string;
+  values?: never;
+  empty?: never;
+  viewer?: never;
+}
+
+export type UiNavFilter = UiNavValueFilter | UiNavPresenceFilter | UiNavViewerFilter | UiNavDayFilter;
 
 /** O kernel que entende o termo de presença. Um anterior recusa o pacote pela forma do filtro. */
 export const NAV_FILTER_PRESENCE_SINCE_KERNEL = '2.91.0';
+
+/** O kernel que entende `viewer` e `from` / `until`. Um anterior recusa o pacote pela forma do filtro. */
+export const NAV_FILTER_RELATIVE_SINCE_KERNEL = '2.175.0';
 
 export interface UiNavMetadata extends UiNavTarget {
   label: string;

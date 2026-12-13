@@ -85,7 +85,9 @@ import { REPORT_ROLLUPS_BY_ROOT_SINCE_KERNEL, REPORT_ROLLUPS_SINCE_KERNEL } from
 import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptContainer';
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
-import { NAV_FILTER_PRESENCE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL } from '../../../domain/schema/ui/uiExtensionPoints';
+import {
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL,
+} from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
   PORTAL_PAGE_SPEC_SINCE_KERNEL,
@@ -2032,8 +2034,21 @@ nav({ screen: 'conversations', label: label('nav.conversations'), icon: 'message
   the ticket with no owner. It takes any filterable field but a checkbox (unchecked is \`"false"\`, filter
   by that) and is the same empty as \`isEmpty()\` in \`when\`: absent, \`null\`, blank text, an empty list. The
   list shows it as the "No value" / "Has value" filter, which the person can also pick by hand; several
-  fields in it must ALL be empty (or all filled). A term has \`values\` or \`empty\`, never both. Requires
-  \`kernel: "^${NAV_FILTER_PRESENCE_SINCE_KERNEL}"\`.
+  fields in it must ALL be empty (or all filled). Requires \`kernel: "^${NAV_FILTER_PRESENCE_SINCE_KERNEL}"\`.
+- **\`{ key, viewer: true }\` opens on the records of the person looking** — the \`assigneeId == user.id\`
+  of a badge. It takes a filterable reference to \`members\`, single or multi (any of its members is the
+  person). The list shows the person's name in the filter bar.
+- **\`{ key, from, until }\` opens on a day relative to today** — the \`dateDiff(dueDate, today(), "days")\`
+  of a badge. Each bound is \`"today"\`, \`"today+N"\` or \`"today-N"\` (whole days), both inclusive, at
+  least one of them; it takes a filterable date field (the field itself, never \`<key>:ate\`). Today is the
+  organization's day (\`i18n.timezone\`), the same as \`today()\` in the badge, and like the badge the
+  range leaves out a record with no date. Overdue is \`until: "today-1"\`; due now or overdue,
+  \`until: "today"\`; this week, \`from: "today", until: "today+7"\`.
+- **The relative terms are resolved when the entry is CLICKED**, into the person's id and fixed dates:
+  from there on they are ordinary filters. A list left open past midnight keeps the day it was opened
+  on until the entry is clicked again, while the badge recounts by itself. Requires
+  \`kernel: "^${NAV_FILTER_RELATIVE_SINCE_KERNEL}"\`.
+- **A term has exactly one form**: \`values\`, \`empty\`, \`viewer\` or \`from\` / \`until\`.
 - **It is an ordinary filter**, shown in the filter bar and removable like one the person picked. It is
   where the list starts, never a restriction: the person can always widen it.
 - **It belongs to the ENTRY, not to the screen.** The automatic menu entry, a saved tab and a link open
@@ -2042,8 +2057,14 @@ nav({ screen: 'conversations', label: label('nav.conversations'), icon: 'message
 - **Write the badge and the filter over the same slice.** They are two declarations of one idea, and
   nothing keeps them in step but you: a badge counting \`status == "open"\` over a list opening on
   \`overdue\` is the mismatch this exists to close.
-- **There is no relative date.** A filter is fixed values, so "overdue" (\`dueDate < today()\`) is a
-  badge, not a filter — open that list on a status field instead.
+
+\`\`\`ts
+// My open tasks, due today or overdue. The badge and the list, same slice — for every member.
+nav({ screen: 'tasks', label: label('nav.tasks'), icon: 'calendarTodo', order: 15,
+  badge: { collection: 'tasks',
+    when: 'assigneeId == user.id and (status == "todo" or status == "doing") and not isEmpty(dueDate) and dateDiff(dueDate, today(), "days") <= 0' },
+  filter: [{ key: 'assigneeId', viewer: true }, { key: 'status', values: ['todo', 'doing'] }, { key: 'dueDate', until: 'today' }] }),
+\`\`\`
 
 \`\`\`ts
 // Sent, but not yet made available: no date in either field. The badge and the list, same slice.
@@ -2054,7 +2075,9 @@ nav({ screen: 'notices', label: label('nav.to-publish'), icon: 'hourglass', orde
 
 \`check\` refuses a filter on an entry whose target is a \`key\` (a page has no list to hand it to), a
 key that is not a filterable field of the screen, an option key the field does not declare, a value
-a checkbox or a date cannot hold, and \`empty\` on a checkbox. Over a dependency's screen the fields
+a checkbox or a date cannot hold, \`empty\` on a checkbox, \`viewer\` on anything but a reference to
+\`members\`, \`from\` / \`until\` on anything but a date field or with a text that is not a relative day,
+and a relative term on a kernel range below ${NAV_FILTER_RELATIVE_SINCE_KERNEL}. Over a dependency's screen the fields
 are not visible from here, and the filter installs unchecked; an option list of the organization's (\`lookupCollection\`) is checked
 only for the key, because its values exist only there.
 

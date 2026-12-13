@@ -17931,8 +17931,8 @@ existia (`setNavigationIntent`, consumido pelo `useRecordListViewModel` — é p
   que o campo não aceita (chave de opção declarada, `true`/`false`, `AAAA-MM-DD`). Sem a recusa, a
   chave errada não falhava em lugar nenhum: a lista abria inteira. Só a tela do PRÓPRIO pacote é
   conferida campo a campo; a de uma dependência e a lista de opções do escritório passam sem veredito.
-- **Selo e filtro são duas declarações** (`when` é expressão; `filter`, valores fixos) e nada as amarra
-  além do autor. Também não há data relativa no filtro: "vencidos" continua sendo só selo.
+- **Selo e filtro são duas declarações** (`when` é expressão; `filter`, termos) e nada as amarra
+  além do autor. Quem olha e o dia relativo entraram depois (#143, abaixo).
 
 #### Campo vazio ou preenchido — o termo de presença (`{ key, empty }`)
 
@@ -17961,6 +17961,37 @@ situação só para filtrar, cópia do que a data já diz e que pode divergir de
 - **Exige `kernel: "^2.91.0"`** (`NAV_FILTER_PRESENCE_SINCE_KERNEL`, `issue.package.nav.filter.kernel`).
   Um kernel anterior recusa o pacote pela FORMA do filtro, e o autor precisa ouvir o motivo de verdade.
   Quem só filtra por valor não é afetado.
+
+#### Quem olha e o dia relativo — `{ key, viewer }` e `{ key, from, until }` (#143)
+
+O selo perguntava por QUEM OLHA e por HOJE (`assigneeId == user.id`, `dateDiff(dueDate, today()) <= 0`)
+e o filtro só tinha valores fixos: o menu dizia "1", e o clique abria as tarefas abertas de todo mundo,
+em qualquer data.
+
+- **`{ key, viewer: true }`** (`UiNavViewerFilter`) sobre referência `filterable` a `members`, simples ou
+  múltipla (`isMemberReferenceField`); **`{ key, from?, until? }`** (`UiNavDayFilter`) sobre campo de
+  data, com `'today'`, `'today+N'` ou `'today-N'` em dias inteiros, pontas inclusivas.
+- **Forma própria, e não `'$user'` em `values`.** Um kernel anterior aceitaria o texto como valor literal
+  e abriria a lista vazia, calado — sobre a tela de uma dependência nem o `check` vê o campo. A forma
+  nova ele recusa. Pela mesma razão, todo termo tem exatamente uma forma (`termOf`).
+- **Resolvido no CLIQUE, em valores comuns.** O `NavEntry` leva os TERMOS (`intent.filter`), porque o
+  item é resolvido quando o menu se desenha; `useOpenNavEntry` lê o id de quem olha (`useExprViewer`) e
+  o dia do escritório (`dayInTimeZone(ambientInstant(), ambientTimeZone())`, o fuso de `today()`) e só
+  então chama `navFilterTokens(filter, context)`. Daí em diante são tokens `{ key, values }`: a barra
+  mostra o nome e a data, removíveis, e a lista paginada leva o filtro ao servidor (`==` / `in` /
+  `array-contains-any` na referência, faixa na data). Por isso a máquina da listagem não mudou.
+- **`filter: 'badge'` foi recusado.** Uma expressão sobre `user` e `today()` não é token — exigiria um
+  chip opaco, nem visível nem removível termo a termo — e não vira consulta do Firestore: na lista
+  paginada filtraria só a página carregada, e o número e a lista divergiriam de novo.
+- **A conta do dia é sobre o DIA**, em UTC (`resolveRelativeDay`), nunca sobre um instante: somar 24h a
+  uma meia-noite local atravessa o horário de verão.
+- **Limite conhecido:** a lista que fica aberta depois da meia-noite mantém o dia em que abriu até o
+  próximo clique, enquanto o selo se recalcula sozinho.
+- **Exige `kernel: "^2.175.0"`** (`NAV_FILTER_RELATIVE_SINCE_KERNEL`,
+  `issue.package.nav.filter.relative-kernel`). O portão também recusa `viewer` fora de referência a
+  `members` (`nav.filter.viewer`), dia relativo fora de data (`nav.filter.day-field`) e o texto que não é
+  dia relativo (`nav.filter.day`) — este também sobre a tela de uma dependência, porque não depende dos
+  campos.
 
 ### A região é um NOME, e os nomes moram numa constante
 

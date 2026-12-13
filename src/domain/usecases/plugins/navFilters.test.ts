@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin, ScreenModuleTemplate, TemplateField } from '../../entities/MarketplacePlugin';
 import type { Contribution } from '../../schema/plugin/contribution';
-import { NAV_FILTER_PRESENCE_SINCE_KERNEL, UI_API_VERSION, UI_NAV_POINT } from '../../schema/ui/uiExtensionPoints';
+import {
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, UI_API_VERSION, UI_NAV_POINT,
+} from '../../schema/ui/uiExtensionPoints';
 import { FILTER_EMPTY_KEY, FILTER_FILLED_KEY } from '../../services/customFieldValues';
-import { navFilterIssues, navFilterTokens } from './navFilters';
+import { navFilterIssues, navFilterTokens, resolveRelativeDay } from './navFilters';
 
 const FIELDS: TemplateField[] = [
   { key: 'title', label: 'Title', type: 'text', order: 0 },
@@ -17,6 +19,9 @@ const FIELDS: TemplateField[] = [
   { key: 'notes', label: 'Notes', type: 'text', order: 5 },
   { key: 'attachment', label: 'File', type: 'file', order: 6, filterable: true },
   { key: 'owner', label: 'Owner', type: 'reference', order: 7, filterable: true, refEntity: 'people' },
+  { key: 'assigneeId', label: 'Assignee', type: 'reference', order: 8, filterable: true, refEntity: 'members' },
+  { key: 'reviewers', label: 'Reviewers', type: 'reference', order: 9, filterable: true, refEntity: 'members', multi: true },
+  { key: 'author', label: 'Author', type: 'reference', order: 10, refEntity: 'members' },
 ] as TemplateField[];
 
 const screen: ScreenModuleTemplate = {
@@ -47,6 +52,7 @@ const messages = (metadata: Record<string, unknown>, kernel?: string): string[] 
   navFilterIssues(pkgWith(navOf(metadata), kernel)).map((issue) => issue.message);
 
 const PRESENCE_KERNEL = `^${NAV_FILTER_PRESENCE_SINCE_KERNEL}`;
+const RELATIVE_KERNEL = `^${NAV_FILTER_RELATIVE_SINCE_KERNEL}`;
 
 describe('o filtro inicial de um item de menu', () => {
   it('aceita o mesmo recorte do selo, sobre campo filtrável e pela chave da opção', () => {
@@ -161,7 +167,119 @@ describe('o termo de presença no filtro de um item de menu', () => {
   });
 });
 
+/**
+ * O selo pergunta por QUEM OLHA e por HOJE (`assigneeId == user.id`, `dateDiff(dueDate, today()) <= 0`);
+ * sem os termos relativos, o clique abria a lista de todos, em qualquer data (#143).
+ */
+describe('os termos relativos no filtro de um item de menu', () => {
+  it('aceita quem olha sobre referência a members, simples ou múltipla, e o dia relativo sobre data', () => {
+    expect(messages({
+      screen: 'conversations',
+      badge: {
+        collection: 'conversations',
+        when: 'assigneeId == user.id and status == "waiting" and not isEmpty(dueDate) and dateDiff(dueDate, today(), "days") <= 0',
+      },
+      filter: [
+        { key: 'assigneeId', viewer: true },
+        { key: 'reviewers', viewer: true },
+        { key: 'status', values: ['waiting'] },
+        { key: 'dueDate', until: 'today' },
+      ],
+    }, RELATIVE_KERNEL)).toEqual([]);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'dueDate', from: 'today-30', until: 'today+7' }] }, RELATIVE_KERNEL))
+      .toEqual([]);
+  });
+
+  /** Um kernel anterior recusa o pacote pela FORMA; o autor ouve o motivo de verdade, também sobre a tela de uma dependência. */
+  it('exige o kernel que entende os termos relativos', () => {
+    expect(messages({ screen: 'conversations', filter: [{ key: 'assigneeId', viewer: true }] }, PRESENCE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.relative-kernel']);
+    expect(messages({ screenSourceId: 'com.other:tickets', filter: [{ key: 'due', until: 'today' }] }))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.relative-kernel']);
+  });
+
+  it('recusa quem olha sobre referência que não é a members, e sobre campo não filtrável', () => {
+    expect(messages({ screen: 'conversations', filter: [{ key: 'owner', viewer: true }] }, RELATIVE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer']);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'status', viewer: true }] }, RELATIVE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer']);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'author', viewer: true }] }, RELATIVE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.not-filterable']);
+  });
+
+  it('recusa o dia relativo sobre campo que não é data, e sobre a ponta do intervalo', () => {
+    expect(messages({ screen: 'conversations', filter: [{ key: 'status', from: 'today' }] }, RELATIVE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.day-field']);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'dueDate:ate', until: 'today' }] }, RELATIVE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.not-filterable']);
+  });
+
+  /** O texto da ponta não depende dos campos: é conferido também sobre a tela de uma dependência. */
+  it('recusa o texto que não é dia relativo, com o valor, mesmo sobre a tela de uma dependência', () => {
+    for (const bound of ['2026-10-01', 'yesterday', 'today + 1', 'today+1.5', 'now']) {
+      expect(navFilterIssues(pkgWith(navOf({ screenSourceId: 'com.other:tickets', filter: [{ key: 'due', until: bound }] }), RELATIVE_KERNEL)))
+        .toEqual([{ message: '@core.marketplace/issue.package.nav.filter.day', messageParams: { id: 'waiting', key: 'due', value: bound } }]);
+    }
+  });
+
+  it('recusa o termo que mistura formas, o viewer que não é true e o termo de dia sem ponta', () => {
+    for (const term of [
+      { key: 'assigneeId', viewer: true, values: ['u1'] },
+      { key: 'dueDate', until: 'today', empty: false },
+      { key: 'dueDate', until: 'today', viewer: true },
+      { key: 'assigneeId', viewer: false },
+      { key: 'assigneeId', viewer: 'me' },
+      { key: 'dueDate', from: '' },
+      { key: 'dueDate', from: undefined, until: undefined },
+    ]) {
+      expect(messages({ screen: 'conversations', filter: [term] }, RELATIVE_KERNEL))
+        .toEqual(['@core.marketplace/issue.package.nav.filter.shape']);
+    }
+  });
+});
+
+describe('resolveRelativeDay', () => {
+  it('soma e subtrai dias inteiros, atravessando mês, ano e o dia bissexto', () => {
+    expect(resolveRelativeDay('today', '2026-12-13')).toBe('2026-12-13');
+    expect(resolveRelativeDay('today+7', '2026-12-28')).toBe('2027-01-04');
+    expect(resolveRelativeDay('today-1', '2028-03-01')).toBe('2028-02-29');
+    expect(resolveRelativeDay(' today-30 ', '2026-12-13')).toBe('2026-11-13');
+  });
+
+  it('devolve null para o que não é dia relativo, ou sem um hoje válido', () => {
+    expect(resolveRelativeDay('2026-12-13', '2026-12-13')).toBeNull();
+    expect(resolveRelativeDay('today', '13/12/2026')).toBeNull();
+  });
+});
+
 describe('navFilterTokens', () => {
+  const context = { viewerId: 'uid-1', today: '2026-12-13' };
+
+  /** Daí em diante a lista não sabe que foram relativos: a barra mostra a pessoa e a data, removíveis. */
+  it('traduz quem olha no id dele, e o dia relativo nas duas pontas da data', () => {
+    expect(navFilterTokens([
+      { key: 'assigneeId', viewer: true },
+      { key: 'status', values: ['waiting'] },
+      { key: 'dueDate', from: 'today-7', until: 'today' },
+    ], context)).toEqual([
+      { key: 'status', values: ['waiting'] },
+      { key: 'assigneeId', values: ['uid-1'] },
+      { key: 'dueDate', values: ['2026-12-06'] },
+      { key: 'dueDate:ate', values: ['2026-12-13'] },
+    ]);
+  });
+
+  it('só a ponta declarada entra', () => {
+    expect(navFilterTokens([{ key: 'dueDate', until: 'today' }], context)).toEqual([{ key: 'dueDate:ate', values: ['2026-12-13'] }]);
+    expect(navFilterTokens([{ key: 'dueDate', from: 'today' }], context)).toEqual([{ key: 'dueDate', values: ['2026-12-13'] }]);
+  });
+
+  it('sem o contexto do clique, ou sem quem olha, o termo relativo fica de fora', () => {
+    const filter = [{ key: 'assigneeId', viewer: true as const }, { key: 'dueDate', until: 'today' }];
+    expect(navFilterTokens(filter)).toEqual([]);
+    expect(navFilterTokens(filter, { viewerId: '', today: '2026-12-13' })).toEqual([{ key: 'dueDate:ate', values: ['2026-12-13'] }]);
+  });
+
   it('o termo de valor passa como está', () => {
     expect(navFilterTokens([{ key: 'status', values: ['waiting'] }])).toEqual([{ key: 'status', values: ['waiting'] }]);
   });

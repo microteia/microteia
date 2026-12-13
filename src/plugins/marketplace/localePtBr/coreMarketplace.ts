@@ -509,11 +509,19 @@ export const CORE_MARKETPLACE: Record<string, string> = {
   'issue.package.nav.filter.not-filterable':
     'O item de menu "{id}" abre a lista filtrada por "{key}", que não é um campo filtrável da tela "{screen}". filter: recebe a chave de um campo declarado com filterable: true (uma data também como "<chave>:ate", o fim do intervalo); { key, empty } recebe o próprio campo.',
   'issue.package.nav.filter.shape':
-    'O item de menu "{id}" ({where}) declara um filtro que não é uma lista de { key, values }, cada um com pelo menos um valor, ou de { key, empty: true | false } — nunca os dois no mesmo termo.',
+    'O item de menu "{id}" ({where}) declara um filtro que não é uma lista de termos, cada um com uma chave e exatamente uma forma: { key, values } com pelo menos um valor, { key, empty: true | false }, { key, viewer: true } ou { key, from, until } com pelo menos um dos dois.',
   'issue.package.nav.filter.presence':
     'O item de menu "{id}" filtra "{key}" por estar vazio, mas uma caixa de seleção nunca está vazia: desmarcada é "false". Filtre com { key: "{key}", values: ["false"] }.',
   'issue.package.nav.filter.kernel':
     'O item de menu "{id}" abre a lista filtrada por campo vazio ou preenchido ({ key, empty }), o que só existe a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel mais antigo recusa o filtro.',
+  'issue.package.nav.filter.relative-kernel':
+    'O item de menu "{id}" abre a lista filtrada por quem está olhando ({ key, viewer }) ou por um dia relativo a hoje ({ key, from, until }), o que só existe a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel mais antigo recusa o filtro.',
+  'issue.package.nav.filter.viewer':
+    'O item de menu "{id}" filtra "{key}" por quem está olhando (viewer: true), mas "{key}" não é uma referência a members: só o id de um membro pode ser quem está olhando.',
+  'issue.package.nav.filter.day':
+    'O item de menu "{id}" filtra "{key}" a partir de ou até "{value}", que não é um dia relativo a hoje. Escreva "today", "today+N" ou "today-N" (N dias inteiros); um dia fixo vai em values, como AAAA-MM-DD.',
+  'issue.package.nav.filter.day-field':
+    'O item de menu "{id}" filtra "{key}" por um dia relativo a hoje (from / until), mas "{key}" não é um campo de data.',
   'issue.package.slot.kernel':
     'O trecho "{id}" usa o painel à direita (dock.right) ou requiresFunction, que só existem a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel anterior instalaria o pacote e não mostraria nada.',
   'issue.package.nav.filter.target':
