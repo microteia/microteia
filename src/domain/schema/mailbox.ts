@@ -333,14 +333,44 @@ export const mailFilterUsesSettings = (filter: MailFilter | null | undefined): b
  * O filtro com as configurações do escritório aplicadas: a lista preenchida substitui os termos declarados;
  * vazia, eles valem. `values` são os valores do escritório (`settings/tenant.values`).
  */
-export const resolveMailFilter = (filter: MailFilter | null | undefined, values: Record<string, unknown>): MailFilter | null => {
-  if (!filter) return null;
+export const resolveMailFilter = (filter: MailFilter | null | undefined, values: Record<string, unknown>): MailFilter | null =>
+  resolveMailFilterWithOrigin(filter, values).filter;
+
+/**
+ * De onde veio uma lista do filtro resolvido. `emptySetting` registra a configuração citada que estava
+ * vazia: é a diferença entre "o pacote declarou estes termos" e "o escritório não preencheu a lista dele",
+ * e é a segunda que costuma explicar o e-mail que não chegou (#145).
+ */
+export type MailFilterListOrigin =
+  | { source: 'setting'; key: string }
+  | { source: 'declaration'; emptySetting: string | null };
+
+export interface ResolvedMailFilter {
+  filter: MailFilter | null;
+  origin: { from: MailFilterListOrigin; subject: MailFilterListOrigin };
+}
+
+/**
+ * O filtro resolvido E de onde veio cada lista. É a MESMA resolução da entrega — `resolveMailFilter` é
+ * esta função sem a origem —, para que a explicação de por que um e-mail foi recusado nunca cite uma lista
+ * diferente da que o recusou.
+ */
+export const resolveMailFilterWithOrigin = (
+  filter: MailFilter | null | undefined,
+  values: Record<string, unknown>,
+): ResolvedMailFilter => {
+  const originOf = (key: string | null | undefined, list: string[]): MailFilterListOrigin =>
+    key && list.length > 0 ? { source: 'setting', key } : { source: 'declaration', emptySetting: key || null };
+  if (!filter) return { filter: null, origin: { from: originOf(null, []), subject: originOf(null, []) } };
   const from = settingList(values, filter.fromSetting);
   const subject = settingList(values, filter.subjectSetting);
   return {
-    from: from.length > 0 ? from : filter.from ?? null,
-    subject: subject.length > 0 ? subject : filter.subject ?? null,
-    hasAttachments: filter.hasAttachments ?? null,
+    filter: {
+      from: from.length > 0 ? from : filter.from ?? null,
+      subject: subject.length > 0 ? subject : filter.subject ?? null,
+      hasAttachments: filter.hasAttachments ?? null,
+    },
+    origin: { from: originOf(filter.fromSetting, from), subject: originOf(filter.subjectSetting, subject) },
   };
 };
 
@@ -400,21 +430,35 @@ export interface MailFilterSubject {
   attachmentCount: number;
 }
 
+/** Por que o filtro recusou uma mensagem — uma razão por dimensão (`MailFilter`). */
+export const MAIL_FILTER_REFUSALS = ['sender-not-allowed', 'subject-not-matched', 'attachment-required', 'attachment-excluded'] as const;
+export type MailFilterRefusal = typeof MAIL_FILTER_REFUSALS[number];
+
 /**
- * A mensagem passa pelo filtro? A MESMA conta roda na leitura (para decidir o que baixar e a quem
- * entregar) e no motor (a automação cujo filtro mudou entre a leitura e a execução não roda à toa).
+ * TODAS as dimensões que recusam a mensagem; vazio, ela passa. Todas, e não a primeira: quem corrige o
+ * filtro precisa saber de tudo o que barrou, ou corrige o remetente e descobre o assunto na volta seguinte.
  */
-export const matchesMailFilter = (filter: MailFilter | null | undefined, message: MailFilterSubject): boolean => {
-  if (!filter) return true;
+export const mailFilterRefusals = (filter: MailFilter | null | undefined, message: MailFilterSubject): MailFilterRefusal[] => {
+  if (!filter) return [];
+  const refusals: MailFilterRefusal[] = [];
   const senders = cleanTerms(filter.from);
-  if (senders.length > 0 && !senders.some((term) => matchesSenderTerm(message.from, term))) return false;
+  if (senders.length > 0 && !senders.some((term) => matchesSenderTerm(message.from, term))) refusals.push('sender-not-allowed');
   const subjects = cleanTerms(filter.subject);
   const subject = normalizeText(message.subject ?? '');
-  if (subjects.length > 0 && !subjects.some((term) => subject.includes(normalizeText(term)))) return false;
-  if (filter.hasAttachments === true && message.attachmentCount === 0) return false;
-  if (filter.hasAttachments === false && message.attachmentCount > 0) return false;
-  return true;
+  if (subjects.length > 0 && !subjects.some((term) => subject.includes(normalizeText(term)))) refusals.push('subject-not-matched');
+  if (filter.hasAttachments === true && message.attachmentCount === 0) refusals.push('attachment-required');
+  if (filter.hasAttachments === false && message.attachmentCount > 0) refusals.push('attachment-excluded');
+  return refusals;
 };
+
+/**
+ * A mensagem passa pelo filtro? A MESMA conta roda na leitura (para decidir o que baixar e a quem
+ * entregar) e no motor (a automação cujo filtro mudou entre a leitura e a execução não roda à toa). Ela é
+ * definida pelas recusas, e não ao lado delas: a explicação de um e-mail que não chegou (#145) não pode
+ * divergir da decisão que o deixou de fora.
+ */
+export const matchesMailFilter = (filter: MailFilter | null | undefined, message: MailFilterSubject): boolean =>
+  mailFilterRefusals(filter, message).length === 0;
 
 /** O que está errado num filtro, como referência de mensagem. Editor, validação de pacote e callable. */
 export const mailFilterIssue = (filter: MailFilter | null | undefined): string | null => {

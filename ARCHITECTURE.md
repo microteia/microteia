@@ -11013,6 +11013,15 @@ do fluxo. Por isso é GATILHO, e não passo:
 conta na leitura e no motor), `mailFilterIssue` (editor, validação de pacote, callable), `mailServerPrefilter`
 e `mailboxSettingsIssue`.
 
+**A conta que decide também explica (#145).** `matchesMailFilter` é definida como "nenhuma recusa" de
+`mailFilterRefusals`, que devolve TODAS as dimensões que barraram a mensagem (`sender-not-allowed`,
+`subject-not-matched`, `attachment-required`, `attachment-excluded`); e `resolveMailFilter` é
+`resolveMailFilterWithOrigin` sem a origem, que diz se cada lista veio da configuração do escritório
+(`{ source: 'setting', key }`) ou da declaração (`{ source: 'declaration', emptySetting }` — a configuração
+citada que estava vazia). Uma explicação escrita ao lado da decisão acabaria dizendo "passaria" sobre o que a
+leitura recusou; definida por ela, não tem como. É a base da verificação sob demanda da caixa, que responde
+por que um e-mail não chegou sem gravar nada do que não foi entregue.
+
 **Por que fora do `runWorkflowClock`.** A leitura é rede de OUTRA empresa: segundos por caixa, às vezes um
 timeout. Ela não pode atrasar um disparo de horário nem disputar o orçamento dele. É uma function própria,
 com o mesmo desenho do relógio: não conhece escritório, pergunta quem venceu

@@ -7,8 +7,10 @@ import {
   mailboxKeepsCursor,
   forwardingConfirmationOf,
   forwardingRuleOf,
+  mailFilterRefusals,
   mailFilterWithoutSettings,
   resolveMailFilter,
+  resolveMailFilterWithOrigin,
   MAIL_INBOUND_SUFFIX_PATTERN,
   mailInboundAddress,
   mailInboundTokenOf,
@@ -71,6 +73,49 @@ describe('matchesMailFilter', () => {
     expect(matchesMailFilter({ hasAttachments: true }, message('a@b.com', 's', 2))).toBe(true);
     expect(matchesMailFilter({ hasAttachments: false }, message('a@b.com', 's', 1))).toBe(false);
     expect(matchesMailFilter({ hasAttachments: null }, message('a@b.com', 's', 1))).toBe(true);
+  });
+});
+
+describe('mailFilterRefusals', () => {
+  const filter = { from: ['notices@court.example'], subject: ['intimação'] };
+
+  it('diz qual dimensão recusou — e todas as que recusaram, não só a primeira', () => {
+    expect(mailFilterRefusals(filter, message('notices@court.example', 'Intimação – proc. 1'))).toEqual([]);
+    expect(mailFilterRefusals(filter, message('new-sender@court.example', 'Intimação – proc. 3'))).toEqual(['sender-not-allowed']);
+    expect(mailFilterRefusals(filter, message('notices@court.example', 'Newsletter'))).toEqual(['subject-not-matched']);
+    expect(mailFilterRefusals(filter, message('a@gmail.com', 'Newsletter'))).toEqual(['sender-not-allowed', 'subject-not-matched']);
+  });
+
+  it('anexo exigido e anexo recusado são razões distintas', () => {
+    expect(mailFilterRefusals({ hasAttachments: true }, message('a@b.com', 's', 0))).toEqual(['attachment-required']);
+    expect(mailFilterRefusals({ hasAttachments: false }, message('a@b.com', 's', 1))).toEqual(['attachment-excluded']);
+  });
+
+  it('sem filtro, ou com listas vazias, não há recusa', () => {
+    expect(mailFilterRefusals(null, message('a@b.com'))).toEqual([]);
+    expect(mailFilterRefusals({ from: [' '], subject: [] }, message('a@b.com'))).toEqual([]);
+  });
+
+  it('a decisão é exatamente "nenhuma recusa", em toda combinação de filtro e mensagem', () => {
+    const filters = [
+      null,
+      {},
+      { from: ['*.jus.br', 'recortedigital.adv.br'] },
+      { from: ['notices@court.example'], subject: ['intimação', 'publicação'] },
+      { subject: ['Publicação'], hasAttachments: true },
+      { from: ['@court.example'], hasAttachments: false },
+    ];
+    const messages = [
+      message('a@tjba.jus.br', 'Nova INTIMACAO', 0),
+      message('notices@court.example', 'publicacao disponivel', 1),
+      message('"Court" <new-sender@court.example>', 'Newsletter', 2),
+      message('a@gmail.com', '', 0),
+    ];
+    for (const one of filters) {
+      for (const msg of messages) {
+        expect(matchesMailFilter(one, msg)).toBe(mailFilterRefusals(one, msg).length === 0);
+      }
+    }
   });
 });
 
@@ -199,6 +244,26 @@ describe('filtro que lê configuração do escritório', () => {
       from: ['tjba.jus.br'], subject: ['intimação'], hasAttachments: null,
     });
     expect(resolveMailFilter(filter, {})?.from).toEqual(['*.jus.br']);
+  });
+
+  it('diz de onde veio cada lista: da configuração preenchida, ou da declaração — e qual configuração estava vazia', () => {
+    const resolved = resolveMailFilterWithOrigin(filter, { 'push.allowedSenders': ['notices@court.example'] });
+    expect(resolved.filter?.from).toEqual(['notices@court.example']);
+    expect(resolved.origin).toEqual({
+      from: { source: 'setting', key: 'push.allowedSenders' },
+      subject: { source: 'declaration', emptySetting: 'push.allowedSubjects' },
+    });
+    expect(resolveMailFilterWithOrigin({ from: ['a.com'] }, {}).origin.from).toEqual({ source: 'declaration', emptySetting: null });
+    expect(resolveMailFilterWithOrigin(null, {})).toEqual({
+      filter: null,
+      origin: { from: { source: 'declaration', emptySetting: null }, subject: { source: 'declaration', emptySetting: null } },
+    });
+  });
+
+  it('o filtro resolvido com a origem é o mesmo da entrega', () => {
+    for (const values of [{}, { 'push.allowedSenders': ['tjba.jus.br'] }, { 'push.allowedSubjects': ['prazo'] }]) {
+      expect(resolveMailFilterWithOrigin(filter, values).filter).toEqual(resolveMailFilter(filter, values));
+    }
   });
 
   it('o motor confere só o que não depende de configuração', () => {
