@@ -8,6 +8,7 @@ import { reconcileRollupBackfills } from '../../domain/services/rollupBackfill';
 import { isOfficeMember } from './shared/requirePermission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -42,6 +43,7 @@ export const runAggregateBackfill = onDocumentWritten(
     region: REGION,
     retry: true,
     timeoutSeconds: 300,
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     if (!event.data?.after.exists) return;

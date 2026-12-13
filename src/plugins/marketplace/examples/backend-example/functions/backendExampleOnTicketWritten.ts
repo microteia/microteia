@@ -19,8 +19,13 @@ import { forInstalledExtension } from 'microteia-functions/office';
  */
 const REGION = 'southamerica-east1';
 
+/**
+ * `cpu: 'gcf_gen1'` gives the trigger the CPU of its memory (0.167 vCPU at 256 MiB) instead of a whole
+ * vCPU: every running instance holds its CPU against the project's Cloud Run quota, which starts at 20,
+ * and nobody waits on a trigger.
+ */
 export const backendExampleOnTicketWritten = onDocumentWritten(
-  { document: 'tenants/{tenantId}/backendTicket/{id}', region: REGION },
+  { document: 'tenants/{tenantId}/backendTicket/{id}', region: REGION, cpu: 'gcf_gen1' },
   forInstalledExtension('com.microteia.backend-example', async (event) => {
     const after = event.data?.after?.data();
     if (after === undefined) return;

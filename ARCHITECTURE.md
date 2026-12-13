@@ -4535,7 +4535,7 @@ centenas de recusas por minuto. O aumento automático foi negado em todos os val
 | o `firebase deploy` de functions roda com `FUNCTIONS_DISCOVERY_TIMEOUT=60` quando quem roda não escolheu outro (`firebaseDeployEnv`) | o padrão dele é 10 s, e o pacote de uma instalação com functions de extensão leva 2,7 s para carregar numa máquina parada — mais que o triplo numa ocupada |
 
 O pré-requisito `cpu-quota` do manifesto diz o mesmo a quem instala. A causa de fundo — cada function
-carrega o pacote inteiro (222 MiB) e segura 1 vCPU — é das fases 2 e 3 da #140, no kernel.
+carrega o pacote inteiro (222 MiB) e segura 1 vCPU — é tratada nas fases 2 e 3 da #140, logo abaixo.
 
 ### A memória de carga de cada function (#140, fase 2)
 
@@ -4559,6 +4559,28 @@ ninguém perceberia que voltou a pagar a memória de todas as outras.
 Os dois caminhos curtos chamam `initFirebase` antes de carregar o módulo, porque é o que o `lib/index.js`
 faz ao ser carregado e o `office` que o escritório importa lê o banco por ele. Ficaram de fora, por serem
 leves e usados no caminho comum: `marked` (~4 MiB), `quickjs-emscripten` (~4) e `expr-eval` (~3).
+
+### A CPU dos gatilhos (#140, fase 3)
+
+Todo gatilho de evento e todo agendado de 2ª geração declara `cpu: 'gcf_gen1'` (`EVENT_TRIGGER_CPU`, em
+`functions/src/infrastructure/handlers/shared/eventCpu.ts`, já dentro de `RETRIED_EVENT_OPTIONS` e de
+`SCHEMA_CHANGE_TRIGGER_OPTIONS`): a CPU da 1ª geração para a memória dele — 0,167 vCPU com 256 MiB, 0,333
+com 512, 0,583 com 1 GiB —, em vez de 1 vCPU. São 48 gatilhos de Firestore e 4 agendados.
+
+| Decisão | Por quê |
+|---|---|
+| a fração vale para gatilho e agendado, e não para callable nem endpoint HTTP | ninguém espera por um gatilho, e a partida a frio mais lenta não aparece para pessoa nenhuma; na callable alguém espera a resposta |
+| CPU abaixo de 1 traz `concurrency` 1 (o `firebase` põe sozinho) | é também o fim do estouro de memória de vários eventos dividindo uma instância de 256 MiB |
+| `recomputeAggregatesOnEntityChange` fica com 1 vCPU | atende a rajada com `concurrency` 20 numa instância, e CPU fracionada obriga concurrency 1 |
+| `onUserCreated` fica como está | é de 1ª geração (gatilho de autenticação): não roda no Cloud Run, não segura CPU da cota e não aceita a opção |
+| uma opção explícita por gatilho, e não `setGlobalOptions` | a global valeria também para as functions do escritório no mesmo codebase, inclusive as callables delas |
+
+O guardião é `eventCpu.test.ts`: carrega o `index.ts` do kernel e lê o `__endpoint` de cada function — a
+configuração que o deploy aplica, e não o texto da fonte. Ele reprova o gatilho `gcfv2` sem a fração (a
+não ser numa lista de exceções que diz o porquê), a callable com CPU fracionada, a exceção que deixou de
+ser gatilho e a function fracionada com `concurrency` acima de 1. O molde de `create function`, o guia de
+autoria e o exemplo `backend-example` ensinam o mesmo às functions de extensão, junto com a importação
+tardia de biblioteca pesada.
 
 ### Subir de novo o que não mudou — o carimbo que o próprio `firebase` grava
 

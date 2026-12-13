@@ -20,6 +20,7 @@ import {
 import { extensionInstallDeps } from '../extensions/extensionInstallDeps';
 import { builtinExtensionPackage } from '../extensions/builtinExtensions';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const defaultsDeps = (tenantId: string, ownerId: string): DefaultExtensionsInstallDeps => {
   const db = getDb();
@@ -58,6 +59,7 @@ export const installDefaultExtensions = onDocumentWritten(
     region: 'southamerica-east1',
     timeoutSeconds: INSTALL_EXTENSION_TIMEOUT_SECONDS,
     memory: '512MiB',
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     const after = event.data?.after;

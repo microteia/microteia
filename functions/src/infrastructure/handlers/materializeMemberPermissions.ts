@@ -9,6 +9,7 @@ import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shar
 import { RETRIED_EVENT_OPTIONS, runRetriedEvent } from './shared/retriedEvent';
 import { isOrganizationGone } from '../organization/organizationSuspension';
 import { MEMBER_ACCOUNT_DISABLED_FIELD } from '../../domain/schema/accountStatus';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -146,7 +147,7 @@ const deniedStampOf = (snapshot: DocumentSnapshot | undefined): string =>
  * digital do plano no membro diverge, e o navegador pede a recomposição (`syncTenantPermissions`).
  */
 export const materializePermissionsOnPlanChange = onDocumentWritten(
-  { document: 'plans/{planId}', region: REGION, timeoutSeconds: 540 },
+  { document: 'plans/{planId}', region: REGION, timeoutSeconds: 540, ...EVENT_TRIGGER_CPU },
   async (event: PlanWriteEvent) => {
     if (deniedStampOf(event.data?.before) === deniedStampOf(event.data?.after)) return;
     const tenantIds = await getDI().getPlanRepository().tenantIdsOnPlan(event.params.planId);

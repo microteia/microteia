@@ -5991,6 +5991,23 @@ and that is the point. Where an installation already has the source — your own
 \`extensions/<folder>/functions/\` — that copy wins over the one in the package, so you keep developing
 the way you do now.
 
+### A trigger of yours should not hold a whole vCPU, nor load what it does not use
+
+Every Cloud Function of the 2nd generation is a Cloud Run service, and every running instance — an idle
+one too, for about 15 minutes — holds its CPU against the project's quota "Total CPU allocation, per
+project per region". A new project starts with 20 vCPU, and the platform's own functions share it with
+yours. Two things keep your functions from being the ones that exhaust it:
+
+- **\`cpu: 'gcf_gen1'\` on every trigger and scheduled function.** It gives the function the CPU of its
+  memory (0.167 vCPU at 256 MiB, 0.333 at 512 MiB, 0.583 at 1 GiB) instead of a whole vCPU, and one event
+  per instance. Nobody waits on a trigger, so a slower cold start costs nothing a person sees. Keep the
+  default on a callable: someone is waiting for its answer. \`create function\` writes it for you.
+- **Load a heavy library where you use it, not at the top of the file.** On Cloud Run each function
+  loads only its own module, so an import at the top of a file is paid at every start of every function
+  that file reaches — and a 256 MiB function that loads a 60 MiB client before its first event is the
+  one that runs out of memory. \`const { google } = await import('googleapis');\` inside the handler, or
+  a \`require\` there, costs the memory only to the call that needs it.
+
 ### A trigger of yours MUST be gated to your extension
 
 A Cloud Function belongs to the **project**. An installation belongs to an **organization**. Nothing in

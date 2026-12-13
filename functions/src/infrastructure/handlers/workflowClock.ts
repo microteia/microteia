@@ -20,6 +20,7 @@ import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
 import { sweepStaleAggregateClaims } from '../../domain/services/recomputeAggregates';
 import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry, runRetriedEvent } from './shared/retriedEvent';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -123,7 +124,7 @@ export const versionScript = onDocumentWritten(
  * `runClockTick`.
  */
 export const runWorkflowClock = onSchedule(
-  { schedule: `every ${WORKFLOW_CLOCK_TICK_MINUTES} minutes`, region: REGION, timeoutSeconds: WORKFLOW_CLOCK_TIMEOUT_SECONDS, memory: WORKFLOW_RUNNER_MEMORY },
+  { schedule: `every ${WORKFLOW_CLOCK_TICK_MINUTES} minutes`, region: REGION, timeoutSeconds: WORKFLOW_CLOCK_TIMEOUT_SECONDS, memory: WORKFLOW_RUNNER_MEMORY, ...EVENT_TRIGGER_CPU },
   async () => {
     const di = getDI();
     const deps = di.getWorkflowClockDeps();

@@ -467,9 +467,13 @@ import { forInstalledExtension } from 'microteia-functions/office';
  *
  * Pinned to ${region}: a function in another region does not receive this project's Firestore triggers,
  * and nothing in the deploy tells you so.
+ *
+ * cpu 'gcf_gen1' gives it the CPU of its memory (0.167 vCPU at 256 MiB) instead of a whole vCPU. Every
+ * running instance holds its CPU against the project's Cloud Run quota, which starts at 20 vCPU, and
+ * nobody waits on a trigger. It also means one event per instance.
  */
 export const ${name} = onDocumentWritten(
-  { document: 'tenants/{tenantId}/${collection}/{id}', region: '${region}' },
+  { document: 'tenants/{tenantId}/${collection}/{id}', region: '${region}', cpu: 'gcf_gen1' },
   forInstalledExtension('${pluginId}', async (event) => {
     const after = event.data?.after;
     if (!after?.exists) return;
@@ -509,10 +513,11 @@ import { forEachInstalledOffice } from 'microteia-functions/office';
  * One organization failing does not take the others' turn: every installed organization runs, and the
  * function then fails naming the ones that did not.
  *
- * Pinned to ${region}: keep every function of an installation in one region.
+ * Pinned to ${region}: keep every function of an installation in one region. cpu 'gcf_gen1' gives it the
+ * CPU of its memory instead of a whole vCPU of the project's Cloud Run quota: nobody waits on it.
  */
 export const ${name} = onSchedule(
-  { schedule: '${schedule}', region: '${region}' },
+  { schedule: '${schedule}', region: '${region}', cpu: 'gcf_gen1' },
   async () => {
     const offices = await forEachInstalledOffice('${pluginId}', async (tenantId) => {
       console.log('${name}', tenantId);

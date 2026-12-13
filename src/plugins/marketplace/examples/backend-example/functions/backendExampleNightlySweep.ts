@@ -19,7 +19,7 @@ import { forEachInstalledOffice } from 'microteia-functions/office';
 const REGION = 'southamerica-east1';
 
 export const backendExampleNightlySweep = onSchedule(
-  { schedule: 'every day 03:00', region: REGION },
+  { schedule: 'every day 03:00', region: REGION, cpu: 'gcf_gen1' },
   async () => {
     const swept = await forEachInstalledOffice(
       'com.microteia.backend-example',

@@ -4,6 +4,7 @@ import { VISIBILITY_ROOT_JOBS_COLLECTION } from '../../domain/schema/memberVisib
 import { reconcileVisibilityRoots, runVisibilityRootRound } from '../../domain/services/visibilityRootBackfill';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -36,6 +37,7 @@ export const runVisibilityRootJob = onDocumentWritten(
     region: REGION,
     retry: true,
     timeoutSeconds: 300,
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     const after = event.data?.after;

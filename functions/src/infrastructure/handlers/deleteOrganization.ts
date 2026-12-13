@@ -3,6 +3,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { getDI } from '../di/container';
 import { domainErrorCode, DomainError } from '../../domain/errors/DomainError';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -32,7 +33,7 @@ export const deleteOrganization = onCall({ region: REGION, cors: true }, async (
  * grande que não couber nos nove minutos da função continua na passada seguinte.
  */
 export const sweepDeletedOrganizations = onSchedule(
-  { schedule: 'every 5 minutes', region: REGION, timeoutSeconds: 540, memory: '1GiB' },
+  { schedule: 'every 5 minutes', region: REGION, timeoutSeconds: 540, memory: '1GiB', ...EVENT_TRIGGER_CPU },
   async () => {
     const { erased, waiting } = await getDI().getSweepDeletedOrganizationsUseCase().execute();
     if (erased.length > 0 || waiting > 0) {

@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getDb } from '../firebase/initFirebase';
 import { SCHEMA_CACHE_TTL_MS, SCHEMA_REVISION_FIELD, schemaRevisionPath } from '../../data/services/schemaRevision';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 /**
  * Passado o TTL do cache, toda instância já relê a tela por conta própria: refazer o carimbo depois
@@ -26,7 +27,7 @@ const stamp = async (event: { time: string; params: { tenantId: string } }): Pro
 };
 
 export const stampSchemaRevisionOnScreenChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: 'southamerica-east1', retry: true },
+  { document: 'tenants/{tenantId}/screenDefinitions/{screenId}', region: 'southamerica-east1', retry: true, ...EVENT_TRIGGER_CPU },
   stamp,
 );
 
@@ -37,6 +38,6 @@ export const stampSchemaRevisionOnScreenChange = onDocumentWritten(
  * de tela também releem, e é de propósito: uma releitura a mais custa menos que um segundo carimbo.
  */
 export const stampSchemaRevisionOnExtensionChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/installed_extensions/{pluginId}', region: 'southamerica-east1', retry: true },
+  { document: 'tenants/{tenantId}/installed_extensions/{pluginId}', region: 'southamerica-east1', retry: true, ...EVENT_TRIGGER_CPU },
   stamp,
 );

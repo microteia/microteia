@@ -6,6 +6,7 @@ import { reconcileRollupBackfills, runRollupBackfillRound } from '../../domain/s
 import { ROLLUP_BACKFILL_COLLECTION } from '../../domain/schema/rollupSpec';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -27,7 +28,7 @@ const isTooOld = (time: string, maxAge: number): boolean => Date.now() - new Dat
  * razão já igual a ele não muda nada.
  */
 export const updateRollupsOnRecordChange = onDocumentWritten(
-  { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION, retry: true },
+  { document: 'tenants/{tenantId}/{collection}/{docId}', region: REGION, retry: true, ...EVENT_TRIGGER_CPU },
   async (event) => {
     const { tenantId, collection, docId } = event.params;
     if (await isOrganizationGone(tenantId)) return;
@@ -65,6 +66,7 @@ export const runRollupBackfill = onDocumentWritten(
     region: REGION,
     retry: true,
     timeoutSeconds: 300,
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     if (!event.data?.after.exists) return;

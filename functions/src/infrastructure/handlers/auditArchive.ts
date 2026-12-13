@@ -5,6 +5,7 @@ import { getDI } from '../di/container';
 import { requirePermission } from './shared/requirePermission';
 import { PERMISSION_AUDIT_MANAGE, PERMISSION_AUDIT_READ } from '../../domain/schema/access/kernelPermissions';
 import { domainErrorCode } from '../../domain/errors/DomainError';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -37,7 +38,7 @@ const asHttpsError = (error: unknown, operation: string): HttpsError => {
  * ela termina aí.
  */
 export const exportAuditArchive = onSchedule(
-  { schedule: 'every 60 minutes', region: REGION, timeoutSeconds: 540, memory: '1GiB' },
+  { schedule: 'every 60 minutes', region: REGION, timeoutSeconds: 540, memory: '1GiB', ...EVENT_TRIGGER_CPU },
   async () => {
     const startedAt = Date.now();
     const result = await getDI().getExportAuditArchiveUseCase()

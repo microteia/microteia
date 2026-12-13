@@ -2,6 +2,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getDI } from '../di/container';
 import { HTTP_DISPATCHES_COLLECTION, HTTP_TIMEOUT_MAX_SECONDS } from '../../domain/schema/httpRequestSpec';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 /**
  * A ENTREGA da fila do passo "Chamar API (HTTP)" no modo assíncrono. Mesmo molde de
@@ -17,6 +18,7 @@ export const onHttpDispatchWritten = onDocumentWritten(
     document: `tenants/{tenantId}/${HTTP_DISPATCHES_COLLECTION}/{dispatchId}`,
     region: 'southamerica-east1',
     timeoutSeconds: HTTP_TIMEOUT_MAX_SECONDS + 60,
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     if (event.data?.after.get('status') !== 'queued') return;

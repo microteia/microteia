@@ -3,6 +3,7 @@ import { getDI } from '../di/container';
 import { declaredScreenSeeds } from '../../domain/schema/screenSeed';
 import { runScreenSeedPass } from '../../domain/services/screenSeeds';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -24,6 +25,7 @@ export const seedExtensionRecords = onDocumentWritten(
     region: REGION,
     retry: true,
     timeoutSeconds: 300,
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     const after = event.data?.after;

@@ -1,3 +1,5 @@
+import { EVENT_TRIGGER_CPU } from './eventCpu';
+
 /**
  * O gatilho reentregue quando falha (#109). O Firebase reentrega o MESMO evento — mesmo `event.id`,
  * mesmos dados de antes e depois —, então a falha deixa de apagar o efeito, desde que repetir não o
@@ -7,6 +9,7 @@
 export const RETRIED_EVENT_OPTIONS = {
   region: 'southamerica-east1',
   retry: true,
+  ...EVENT_TRIGGER_CPU,
 } as const;
 
 /** Passado este teto, a entrega é descartada: uma falha que se repete sempre igual não vira reentrega sem fim. */

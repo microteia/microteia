@@ -18,6 +18,7 @@ import { collectionPermissionId } from '../../domain/schema/access/permission';
 import { SCHEMA_CHANGE_TRIGGER_OPTIONS, runSchemaChangeReconciler } from './shared/schemaChangeTrigger';
 import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -115,6 +116,7 @@ export const runRecordSearchJob = onDocumentWritten(
     region: REGION,
     retry: true,
     timeoutSeconds: 300,
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     const after = event.data?.after;

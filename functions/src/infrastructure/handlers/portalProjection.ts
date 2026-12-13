@@ -8,6 +8,7 @@ import { isBookkeepingWrite } from '../../domain/services/recordBookkeeping';
 import { getDb } from '../firebase/initFirebase';
 import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry } from './shared/retriedEvent';
 import { isOrganizationGone } from '../organization/organizationSuspension';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -206,6 +207,7 @@ export const runPortalReprojection = onDocumentWritten(
     retry: true,
     timeoutSeconds: 300,
     memory: '512MiB',
+    ...EVENT_TRIGGER_CPU,
   },
   async (event) => {
     if (!event.data?.after.exists) return;

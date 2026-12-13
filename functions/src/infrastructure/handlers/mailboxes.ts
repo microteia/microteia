@@ -30,6 +30,7 @@ import type { MailboxRoundDeps } from '../../domain/services/mailboxPolling';
 import type { StoredMailbox } from '../../domain/repositories/IMailboxRepository';
 import { MailReadError } from '../../domain/repositories/IMailReader';
 import { RETRIED_EVENT_OPTIONS, isTooOldToRetry } from './shared/retriedEvent';
+import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
 const REGION = 'southamerica-east1';
 
@@ -81,7 +82,7 @@ const roundDeps = (): MailboxRoundDeps => {
  * pode atrasar o disparo de horário nem disputar o orçamento dele.
  */
 export const pollMailboxes = onSchedule(
-  { schedule: `every ${MAILBOX_POLL_TICK_MINUTES} minutes`, region: REGION, timeoutSeconds: 540, memory: '1GiB' },
+  { schedule: `every ${MAILBOX_POLL_TICK_MINUTES} minutes`, region: REGION, timeoutSeconds: 540, memory: '1GiB', ...EVENT_TRIGGER_CPU },
   async () => {
     const deps = roundDeps();
     const budgetEndsAt = Date.now() + POLL_BUDGET_MS;
