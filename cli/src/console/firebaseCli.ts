@@ -7,6 +7,21 @@ import { capture, captureOrThrow } from '../shared/run.js';
 
 export const FIREBASE_BIN = 'firebase';
 
+/**
+ * Quanto o `firebase` espera o código das functions carregar para descobrir o que há nele, em segundos.
+ *
+ * O padrão dele é 10 s, e o pacote de uma instalação com functions de extensão leva 2,7 s numa máquina
+ * parada — mais que o triplo numa ocupada com o build ou com outro deploy. O `Timeout after 10000`
+ * derrubava o deploy inteiro antes de qualquer function (#140), sem dizer que bastava esperar mais.
+ */
+export const DISCOVERY_TIMEOUT_SECONDS = 60;
+
+/** O ambiente de um `firebase deploy` de functions. O valor de quem roda o comando sempre vence. */
+export const firebaseDeployEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv =>
+  env.FUNCTIONS_DISCOVERY_TIMEOUT === undefined || env.FUNCTIONS_DISCOVERY_TIMEOUT === ''
+    ? { FUNCTIONS_DISCOVERY_TIMEOUT: String(DISCOVERY_TIMEOUT_SECONDS) }
+    : {};
+
 export interface WebAppSummary {
   appId: string;
   displayName: string;

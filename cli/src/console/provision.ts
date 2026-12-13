@@ -48,7 +48,10 @@ import { clearRegionOrphans, listDeployedFunctions } from './regionOrphans.js';
 import type { DeployedFunction } from './regionOrphans.js';
 import { outdatedByStamp } from './functionsUpToDate.js';
 import type { OutdatedFunctions } from './functionsUpToDate.js';
-import { checkCallables, invokerGrantCommand } from './callableAccess.js';
+import { settleCallables } from './callableAccess.js';
+import { reportCallables } from './callableReport.js';
+import { clearFailedShells } from './failedShells.js';
+import { gcloudCapture } from './sessionSigning.js';
 import { asArray, asMap, asNull, asString, asTimestamp, patchFields, patchMapField } from './firestoreRest.js';
 import type { FirestoreTypedValue } from './firestoreRest.js';
 import { pendingCauseOf } from './backendPending.js';
@@ -663,6 +666,8 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
     // A extensão que mudou de região deixa a cópia antiga para trás igual ao kernel, e ali o efeito
     // é o mesmo: deploy recusado em toda tentativa, e gatilho disparando em duas regiões.
     const standingCopies = await clearRegionOrphans(projectId, toDeploy, region, options.prune, await projectFunctions());
+    const shells = { projectId, region, gcloud: gcloudCapture };
+    await clearFailedShells(toDeploy, await projectFunctions(), shells);
 
     const deployOptions = {
       projectId,
@@ -672,6 +677,7 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
       standingCopies,
       config,
       batchSize: options.batchSize,
+      shells,
     };
     if (!probing) info(`  deploying ${toDeploy.length} function(s)…`);
     const report = probing
@@ -962,18 +968,8 @@ const checkNewCallables = async (
   if (callables.length === 0) return;
 
   const origin = `https://${projectId}.web.app`;
-  const checks = await checkCallables(callables, { projectId, region, origin });
-  const blocked = checks.filter((check) => check.access === 'blocked');
-
-  if (blocked.length === 0) {
-    success(`all ${checks.length} new callable(s) answer calls from ${origin}`);
-    return;
-  }
-
-  failure(`${blocked.length} of ${checks.length} new callable(s) refuse calls from ${origin}.`);
-  info('  The application will open and these calls will fail in the browser as what looks like a');
-  info('  CORS error. Run once per function:');
-  bullets(blocked.map((check) => invokerGrantCommand(region, projectId, check.name)));
+  const settlement = await settleCallables(callables, { projectId, region, origin }, { gcloud: gcloudCapture });
+  reportCallables(settlement, { projectId, region, origin, scope: 'new' });
 };
 
 /**

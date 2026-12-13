@@ -12,7 +12,10 @@ import { DEFAULT_FUNCTION_BATCH, reportFailures, reportNotices, writeFunctionsDe
 import { clearRegionOrphans, listDeployedFunctions } from './regionOrphans.js';
 import { gateProblemsFor } from './functionGate.js';
 import { deployFunctionsThatChanged, notRunning } from './functionsUpToDate.js';
-import { checkCallables, invokerGrantCommand } from './callableAccess.js';
+import { settleCallables } from './callableAccess.js';
+import { reportCallables } from './callableReport.js';
+import { clearFailedShells } from './failedShells.js';
+import { cpuQuotaWarning, readCpuQuota } from './cpuQuota.js';
 import { checkSessionSigning, gcloudCapture } from './sessionSigning.js';
 import { checkHostingServed, htmlIsRevalidated } from './hostingCheck.js';
 import { provisionBackend } from './provision.js';
@@ -88,6 +91,17 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
     + `, ${manifest.functions.length - baselineCount} claimed by extensions`,
   );
   if (firstInstall) info('  first install: functions are deployed with --force so cleanup policies get configured');
+
+  // ANTES de subir qualquer coisa: com a cota de um projeto novo, o deploy das functions é o que falha
+  // primeiro, e a falha chega como health check de uma function qualquer.
+  if (components.includes('functions')) {
+    const vcpu = await readCpuQuota(projectId, region);
+    const lines = vcpu === null ? [] : cpuQuotaWarning(vcpu, projectId, region);
+    if (lines.length > 0) {
+      warn(lines[0]);
+      for (const line of lines.slice(1)) info(line);
+    }
+  }
 
   current += 1;
   step(current, total, 'Stamping the installation configuration');
@@ -259,6 +273,8 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
       // `firebase` recusar o deploy dela, tentativa após tentativa, e faz um gatilho de Firestore
       // disparar duas vezes por gravação enquanto ninguém percebe.
       const standingCopies = await clearRegionOrphans(projectId, own, region, hasFlag(args, 'prune'), deployedNow);
+      const shells = { projectId, region, gcloud: gcloudCapture };
+      await clearFailedShells(own, deployedNow, shells);
 
       // Numa instalação nova não há carimbo nenhum com que comparar, e o mecanismo cai sozinho no
       // caminho de sempre — não é preciso um desvio para isso. `--all` é o pedido explícito de subir
@@ -271,6 +287,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
         standingCopies,
         config: functionsConfig,
         batchSize,
+        shells,
       }, { deployed: deployedNow, region, all: hasFlag(args, 'all') });
       refreshedStamps = report.refreshed;
       skippedFunctions = report.skipped.length;
@@ -311,28 +328,8 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
       if (callables.length > 0) {
         info(`  checking that the browser can reach the ${callables.length} callable(s)…`);
         const origin = `https://${projectId}.web.app`;
-        const checks = await checkCallables(callables, { projectId, region, origin });
-
-        const blocked = checks.filter((check) => check.access === 'blocked');
-        const unclear = checks.filter((check) => check.access !== 'blocked' && check.access !== 'reachable');
-
-        if (blocked.length > 0) {
-          unreachableCallables.push(...blocked.map((check) => check.name));
-          blank();
-          failure(`${blocked.length} of ${checks.length} callable(s) refuse calls from ${origin}.`);
-          info('  The deploy could not make them public — an organization policy that forbids allUsers');
-          info('  in IAM does exactly this. The application will open and every server call will fail,');
-          info('  in the browser, as what looks like a CORS error. Run once per function:');
-          bullets(blocked.map((check) => invokerGrantCommand(region, projectId, check.name)));
-        } else if (unclear.length > 0) {
-          warn(
-            `could not confirm ${unclear.length} of ${checks.length} callable(s): `
-            + `${unclear.map((check) => check.name).join(', ')}. Re-run the check, or open the`
-            + ' application and watch the browser console.',
-          );
-        } else {
-          success(`all ${checks.length} callables answer calls from ${origin}`);
-        }
+        const settlement = await settleCallables(callables, { projectId, region, origin }, { gcloud: gcloudCapture });
+        unreachableCallables.push(...reportCallables(settlement, { projectId, region, origin, scope: 'all' }));
       }
 
       // Só CONFERE: conceder é mudar permissão no projeto do escritório, e isso é um comando à parte, que

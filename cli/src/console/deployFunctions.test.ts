@@ -12,6 +12,7 @@ import {
   terminalFailure,
   type FunctionDeployOptions,
 } from './deployFunctions.js';
+import { firebaseDeployEnv } from './firebaseCli.js';
 
 /**
  * A saída de um `firebase deploy --only functions:<nome>` que falhou porque a mesma function ainda
@@ -263,6 +264,42 @@ describe('a política de repetição que a própria fonte declara é confirmada 
   it('não repete o que já subiu com --force, nem confirma outra recusa', () => {
     expect(mayConfirmRetryPolicy('runAggregateBackfill', refusal, options(new Set(), true))).toBe(false);
     expect(mayConfirmRetryPolicy('runAggregateBackfill', deletionAbortStdout, options(new Set()))).toBe(false);
+  });
+});
+
+describe('a casca lida como HTTPS é recusa definitiva, com o comando que a remove (#140)', () => {
+  const output = [
+    'i  functions: creating Node.js 22 (2nd Gen) function parsePushEmail(southamerica-east1)...',
+    'Error: [parsePushEmail(southamerica-east1)] Changing from an HTTPS function to a background triggered'
+    + ' function is not allowed. Please delete your function and create a new one instead.',
+  ].join('\n');
+  const options: FunctionDeployOptions = {
+    projectId: 'acme', cwd: '/install', delaySeconds: 0, force: false, standingCopies: new Set(),
+  };
+
+  it('não vai para a segunda passada, que receberia a mesma resposta', () => {
+    expect(terminalFailure(output)).toBeDefined();
+  });
+
+  it('a dica traz o projeto e, quando se sabe, a região', () => {
+    const terminal = terminalFailure(output);
+    if (terminal === undefined) throw new Error('expected a terminal failure');
+    const withRegion = failureHint(terminal, {
+      ...options, shells: { projectId: 'acme', region: 'southamerica-east1', gcloud: async () => ({ code: 0, stdout: '', stderr: '' }) },
+    }).join('\n');
+    expect(withRegion).toContain('--region=southamerica-east1 --project=acme');
+    expect(failureHint(terminal, options).join('\n')).toContain('--project=acme');
+  });
+});
+
+describe('o firebase espera o código das functions carregar (#140)', () => {
+  it('dá 60 s à descoberta quando quem roda não escolheu', () => {
+    expect(firebaseDeployEnv({})).toEqual({ FUNCTIONS_DISCOVERY_TIMEOUT: '60' });
+    expect(firebaseDeployEnv({ FUNCTIONS_DISCOVERY_TIMEOUT: '' })).toEqual({ FUNCTIONS_DISCOVERY_TIMEOUT: '60' });
+  });
+
+  it('o valor de quem roda vence', () => {
+    expect(firebaseDeployEnv({ FUNCTIONS_DISCOVERY_TIMEOUT: '120' })).toEqual({});
   });
 });
 

@@ -221,13 +221,30 @@ export const MANUAL_PREREQUISITES: KernelPrerequisite[] = [
     optional: false,
   },
   {
+    id: 'cpu-quota',
+    title: 'Ask for at least 100 vCPU of Cloud Run CPU in the functions region',
+    detail:
+      'Every Cloud Function of the 2nd generation is a Cloud Run service, and every running instance, idle '
+      + 'ones included for about 15 minutes, holds its CPU against the quota "Total CPU allocation, per '
+      + 'project per region" (CpuAllocPerProjectRegion). A new project starts with 20 vCPU, the platform '
+      + 'runs over a hundred functions, and each record write wakes several triggers: with 20, a deploy '
+      + 'fails on "Quota exceeded for total allowable CPU" and a burst of writes leaves triggers waiting. '
+      + 'Google Cloud console, IAM & Admin, Quotas, filter by that name and region, and ask for 100 '
+      + '(100000 if the form counts in milli-vCPU). An increase asked without a justification is usually '
+      + 'refused on a new project: say that the project runs over a hundred Cloud Functions. microteia '
+      + 'connect and microteia deploy read the quota and warn while it is below 100.',
+    optional: false,
+  },
+  {
     id: 'functions-invoker',
     title: 'Allow unauthenticated invocation of the callable functions, if your organization blocks it',
     detail:
-      'The deploy grants allUsers the roles/run.invoker role on every callable, and the deploy checks '
-      + 'it afterwards. An organization that enforces Domain Restricted Sharing refuses that grant, and '
-      + 'then the application loads but every server call fails in the browser with what looks like a '
-      + 'CORS error. The fix is one command per function, and the deploy prints the exact list: gcloud '
+      'Firebase grants allUsers the roles/run.invoker role on every callable when it creates it, and the '
+      + 'deploy checks it afterwards from outside. A callable that still refuses calls gets the grant from '
+      + 'the deploy itself when the organization policy allows it. An '
+      + 'organization that enforces Domain Restricted Sharing (iam.allowedPolicyMemberDomains) refuses that '
+      + 'grant, and then the application loads but every server call fails in the browser with what looks '
+      + 'like a CORS error. The fix is one command per function, and the deploy prints the exact list: gcloud '
       + 'run services add-iam-policy-binding <function-name-in-lowercase> --region=<region> '
       + '--project=<projectId> --member=allUsers --role=roles/run.invoker. Unauthenticated invocation '
       + 'is not open access: reaching a function is not the same as being allowed to use it. A callable '

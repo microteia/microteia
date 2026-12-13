@@ -225,4 +225,54 @@ describe('o deploy em lotes', () => {
     await deployFunctionList(['a', 'b'], { ...options, batchSize: 1 });
     expect(calls.map(onlyOf)).toEqual([['a'], ['b']]);
   });
+  /**
+   * O caso do curatino (#140): o lote esbarra na cota, a criação deixa a function em FAILED sem serviço,
+   * e a tentativa sozinha, segundos depois, recebe a recusa "HTTPS → gatilho". Ali ela é apagada e
+   * sobe de novo, na mesma execução.
+   */
+  it('apaga a casca que a recusa denuncia e sobe a function de novo, na mesma passada (#140)', async () => {
+    const httpsRefusal = 'Error: [p(southamerica-east1)] Changing from an HTTPS function to a background triggered'
+      + ' function is not allowed. Please delete your function and create a new one instead.';
+    let refused = false;
+    respond = (args) => {
+      const names = onlyOf(args);
+      if (names.length > 1) {
+        return { code: 1, stdout: [successLine('a'), 'Container Healthcheck failed. Quota exceeded for total allowable CPU per project per region.'].join('\n'), stderr: '' };
+      }
+      if (!refused) {
+        refused = true;
+        return { code: 1, stdout: httpsRefusal, stderr: '' };
+      }
+      return { code: 0, stdout: successLine(names[0], 'create'), stderr: '' };
+    };
+    const gcloudCalls: string[][] = [];
+    const shells = {
+      projectId: 'acme',
+      region: 'southamerica-east1',
+      gcloud: async (args: string[]) => {
+        gcloudCalls.push(args);
+        const stdout = args[1] === 'describe'
+          ? JSON.stringify({ state: 'FAILED', stateMessages: [{ type: 'CloudRunServiceNotFound' }] })
+          : '';
+        return { code: 0, stdout, stderr: '' };
+      },
+    };
+
+    const report = await deployFunctionList(['a', 'p'], { ...options, batchSize: 2, shells });
+
+    expect(calls.map(onlyOf)).toEqual([['a', 'p'], ['p'], ['p']]);
+    expect(gcloudCalls.map((args) => args[1])).toEqual(['describe', 'delete']);
+    expect(report.deployed).toEqual(['a', 'p']);
+    expect(report.failed).toEqual([]);
+    expect(report.notices.join(' ')).toContain('CpuAllocPerProjectRegion');
+  });
+
+  it('sem como conferir a casca, a recusa é definitiva e não volta na segunda passada', async () => {
+    respond = () => ({ code: 1, stdout: 'Error: Changing from an HTTPS function to a background triggered function is not allowed.', stderr: '' });
+
+    const report = await deployFunctionList(['p'], { ...options, batchSize: 1 });
+
+    expect(calls).toHaveLength(1);
+    expect(report.failed.map((entry) => [entry.name, entry.terminal])).toEqual([['p', true]]);
+  });
 });

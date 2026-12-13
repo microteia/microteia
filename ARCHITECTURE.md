@@ -4508,6 +4508,27 @@ Ao contrário do script de origem, a saída de uma function que falhou é **rean
 descartada no `catch` — lá a falha vira só "❌ Falha no deploy de X", e descobrir o motivo exige rodar
 de novo.
 
+### A cota de CPU do Cloud Run, e a casca que ela deixa (#140)
+
+Cada function de 2ª geração é um serviço do Cloud Run, e cada instância de pé — a ociosa inclusive, por
+uns 15 minutos — segura a CPU dela contra `CpuAllocPerProjectRegion`. Um projeto novo nasce com **20
+vCPU**; o nosso `microteia-dev` tem 200. Numa instalação de produção com 20, o upgrade para a 9.314.0
+terminou quatro vezes com functions faltando, e trinta gravações de registro em quatro minutos deram
+centenas de recusas por minuto. O aumento automático foi negado em todos os valores pedidos.
+
+| O que o Console faz | Por quê |
+|---|---|
+| `connect` e `deploy` leem a cota (`readCpuQuota`, Service Usage v1beta1) e avisam abaixo de `CPU_QUOTA_FLOOR_VCPU` (100), com o nome, a região, o valor e o endereço do pedido | é o momento de pedir com folga; só aviso, porque quem decide é o dono do projeto. A Cloud Quotas daria o mesmo número, mas exige a API habilitada no projeto, e nenhum projeto de escritório a tem |
+| antes de deployar, a function DESTA execução em `FAILED` na região do pacote é conferida (`gcloud functions describe`) e, se o Google diz que não há serviço do Cloud Run nem gatilho atrás dela, apagada e anunciada (`clearFailedShells`) | a casca é o que sobra de uma criação que esbarrou na cota no health check. Sem o gatilho, o `firebase` a lê como HTTPS e recusa transformá-la em gatilho ("Changing from an HTTPS function…") em toda tentativa |
+| a mesma recusa no meio da passada apaga a casca e sobe a function de novo, na hora | a casca costuma nascer na MESMA execução: o lote esbarra na cota, e a tentativa sozinha, segundos depois, recebe a recusa |
+| `FAILED` com serviço de pé nunca é apagada | é uma atualização recusada, e a revisão anterior continua servindo |
+| sem `gcloud`, ou sem permissão, a recusa vira falha DEFINITIVA, com o comando que apaga a casca | repetir dava a mesma resposta, e a segunda passada só adiava a falha |
+| uma falha por cota durante o deploy vira UM aviso no fim (`cpuQuotaNotice`) | é estado do projeto, não defeito de cada function |
+| o `firebase deploy` de functions roda com `FUNCTIONS_DISCOVERY_TIMEOUT=60` quando quem roda não escolheu outro (`firebaseDeployEnv`) | o padrão dele é 10 s, e o pacote de uma instalação com functions de extensão leva 2,7 s para carregar numa máquina parada — mais que o triplo numa ocupada |
+
+O pré-requisito `cpu-quota` do manifesto diz o mesmo a quem instala. A causa de fundo — cada function
+carrega o pacote inteiro (222 MiB) e segura 1 vCPU — é das fases 2 e 3 da #140, no kernel.
+
 ### Subir de novo o que não mudou — o carimbo que o próprio `firebase` grava
 
 Deployar uma a uma resolveu a quota de CPU e criou o problema desta seção: as 28 functions da baseline
@@ -4653,9 +4674,20 @@ um preflight `OPTIONS` real contra cada callable do manifesto, com o `Origin` do
 | Resposta | Veredito | O que significa |
 |---|---|---|
 | 2xx **com** `access-control-allow-origin` | `reachable` | o navegador consegue chamar |
-| 403 | `blocked` | IAM negando; o `deploy` imprime o `gcloud run services add-iam-policy-binding` de cada uma |
+| 403 | `blocked` | IAM negando; ver abaixo o que o Console faz antes de imprimir o comando |
 | 404 | `missing` | não existe naquela região |
+| 429, ou 5xx cujo corpo fala de cota/instância (`CPU_QUOTA_EXHAUSTED`) | `quota` | a function existe, e o Cloud Run não achou CPU para uma instância; o aviso diz a cota e o pedido exato (#140) |
 | qualquer outra, ou rede indisponível | `unknown` | avisa sem acusar; quem instala pode estar atrás de proxy |
+
+**O 403 nem sempre é política da organização (#140).** O Firebase só concede `allUsers` ao CRIAR a
+function: a callable que nasceu como casca `FAILED`, ou cuja concessão se perdeu, recusa para sempre com o
+deploy em sucesso, e a mensagem antiga culpava uma política que nem existia. `settleCallables` lê a
+política EFETIVA (`gcloud resource-manager org-policies describe iam.allowedPolicyMemberDomains
+--effective`): se ela não restringe (`allValues: ALLOW`, ou nenhuma), o Console faz o que o Firebase faria
+— concede `roles/run.invoker` a `allUsers`, anuncia e confere de novo, até quatro vezes, porque o IAM leva
+segundos. Se restringe, ou não deu para ler, nada é concedido e o comando por function é impresso com o
+motivo certo. O relatório (`callableReport.ts`) é o mesmo no `deploy` e no `provision` — eram dois blocos
+escritos à parte, e o do `provision` contava "não deu para confirmar" como sucesso.
 
 Um 2xx **sem** o cabeçalho de CORS não conta como alcançável: é exatamente o caso em que o navegador
 recusa a resposta que o `curl` aceitaria. A lista de callables é derivada do código pelo `pack` (os

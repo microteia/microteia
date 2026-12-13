@@ -13,6 +13,7 @@ import {
   webAppSdkConfig,
 } from './firebaseCli.js';
 import { runtimeConfigFrom } from './runtimeConfigShape.js';
+import { cpuQuotaWarning, readCpuQuota } from './cpuQuota.js';
 import { workspacePath, writeResolvedConfig } from './workspace.js';
 
 export const connect = async (args: ParsedArgs): Promise<void> => {
@@ -65,6 +66,18 @@ export const connect = async (args: ParsedArgs): Promise<void> => {
     firebase: { ...environment.firebase, projectId },
   });
   success(`${environment.environment.id} → ${projectId}`);
+
+  // Aqui, e não só no `deploy`: é o momento em que dá para pedir o aumento com folga, antes de o
+  // primeiro deploy esbarrar nele. Sem `gcloud` logado a leitura falha calada — o `deploy` repete.
+  const vcpu = await readCpuQuota(projectId, environment.firebase.region);
+  const quotaLines = vcpu === null ? [] : cpuQuotaWarning(vcpu, projectId, environment.firebase.region);
+  if (quotaLines.length > 0) {
+    blank();
+    warn(quotaLines[0]);
+    for (const line of quotaLines.slice(1)) info(line);
+  } else if (vcpu === null) {
+    info('  could not read the Cloud Run CPU quota (is gcloud signed in?); "microteia deploy" checks it again');
+  }
 
   blank();
   info('Before deploying, make sure the Firebase project is prepared. These cannot be done from here:');

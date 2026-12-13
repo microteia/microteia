@@ -77,7 +77,7 @@ describe('pré-requisitos manuais', () => {
 
   it('o que sobrou é do kernel de verdade — o que toda instalação precisa', () => {
     expect(MANUAL_PREREQUISITES.map((prerequisite) => prerequisite.id)).toEqual([
-      'billing', 'app-engine', 'firestore-location', 'storage-bucket', 'auth-provider',
+      'billing', 'app-engine', 'firestore-location', 'storage-bucket', 'auth-provider', 'cpu-quota',
       'functions-invoker', 'portal-identity-signing', 'mail-inbound', 'audit-archive-bucket',
     ]);
   });

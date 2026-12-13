@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { capture, sleep } from '../shared/run.js';
 import { blank, failure, info, pending, success } from '../shared/ui.js';
-import { FIREBASE_BIN } from './firebaseCli.js';
+import { FIREBASE_BIN, firebaseDeployEnv } from './firebaseCli.js';
+import { CPU_QUOTA_EXHAUSTED, cpuQuotaNotice } from './cpuQuota.js';
+import { HTTPS_TO_BACKGROUND, removeShell } from './failedShells.js';
+import type { ShellContext } from './failedShells.js';
 
 export interface FunctionDeployOptions {
   projectId: string;
@@ -23,6 +26,11 @@ export interface FunctionDeployOptions {
   config?: string;
   /** Quantas functions por comando. Ausente: `DEFAULT_FUNCTION_BATCH`. */
   batchSize?: number;
+  /**
+   * Como conferir e apagar a casca que a recusa "HTTPS → gatilho" denuncia (`failedShells.ts`).
+   * Ausente: a recusa vira falha definitiva com a dica, sem tocar no projeto.
+   */
+  shells?: ShellContext;
 }
 
 export interface FunctionDeployFailure {
@@ -185,6 +193,16 @@ const TERMINAL_FAILURES: TerminalFailure[] = [
     ],
   },
   {
+    match: HTTPS_TO_BACKGROUND,
+    hint: [
+      'Firebase reads the function already in the project as an HTTPS function and will not turn it',
+      'into a trigger in place. A create that failed earlier, on the CPU quota for instance, leaves',
+      'exactly that: a function in state FAILED with nothing behind it. When "firebase functions:list"',
+      'shows it FAILED, delete it and run the same command again:',
+      '  gcloud functions delete <name> --region=<region> --project=<projectId>',
+    ],
+  },
+  {
     match: /does not have a default and cannot be answered in non-interactive mode/,
     hint: [
       'The Firebase CLI needed an answer and this deploy has no terminal to ask it. Run the same',
@@ -207,6 +225,12 @@ export const terminalFailure = (output: string): TerminalFailure | undefined => 
  * ninguém viu não resolvia nada (#99): o `--prune` nem chega a ser olhado sem a listagem.
  */
 export const failureHint = (terminal: TerminalFailure, options: FunctionDeployOptions): string[] => {
+  if (terminal.match === HTTPS_TO_BACKGROUND) {
+    const region = options.shells?.region;
+    return terminal.hint.map((line) => line
+      .replace('<projectId>', options.projectId)
+      .replace('<region>', region ?? '<region>'));
+  }
   if (terminal.match !== FAILURE_POLICY_REFUSAL || options.standingCopies !== null) return terminal.hint;
   return [
     'The function now retries failed deliveries, and the Firebase CLI asks to confirm that once.',
@@ -299,18 +323,21 @@ const deployCommand = async (
   if (force) args.push('--force');
 
   const startedAt = Date.now();
-  const result = await capture(FIREBASE_BIN, args, { cwd: options.cwd });
+  const result = await capture(FIREBASE_BIN, args, { cwd: options.cwd, env: firebaseDeployEnv() });
   const cleaned = stripNotices(`${result.stdout}${result.stderr}`);
   const policyGap = result.code === 0 ? null : missingCleanupPolicy(cleaned.text);
   const ok = result.code === 0 || policyGap !== null;
+  const notices = [...cleaned.summaries];
+  if (policyGap !== null) notices.push(cleanupPolicyNotice(policyGap, options.projectId));
+  // A cota esgotada é dita UMA vez no fim, e não por function: é um estado do projeto, não um defeito
+  // de cada uma — e o motivo impresso na hora já cita a recusa do Google.
+  if (!ok && CPU_QUOTA_EXHAUSTED.test(stripVTControlCharacters(cleaned.text))) notices.push(cpuQuotaNotice(options.projectId));
 
   return {
     ok,
     succeeded: ok ? [...names] : succeededIn(cleaned.text, names),
     output: cleaned.text.trim(),
-    notices: policyGap === null
-      ? cleaned.summaries
-      : [...cleaned.summaries, cleanupPolicyNotice(policyGap, options.projectId)],
+    notices,
     seconds: Math.round((Date.now() - startedAt) / 1000),
   };
 };
@@ -448,6 +475,18 @@ export const deployFunctionList = async (
         info(`        ${name} now retries failed deliveries, as its source declares: confirming it`);
         ({ ok, output, notices: given, seconds } = await deployCommand([name], options, true));
         for (const notice of given) notices.add(notice);
+      }
+
+      // A casca é apagada AQUI, e não só na varredura de antes do deploy: a tentativa que a cria é
+      // muitas vezes a primeira desta mesma execução — o lote esbarra na cota, a function fica em
+      // `FAILED`, e é a tentativa sozinha, segundos depois, que recebe a recusa.
+      if (!ok && options.shells !== undefined && HTTPS_TO_BACKGROUND.test(stripVTControlCharacters(output))) {
+        const outcome = await removeShell(name, options.shells);
+        if (outcome === 'removed') {
+          info(`        ${name} was left FAILED with nothing behind it by an earlier create: deleted, deploying again`);
+          ({ ok, output, notices: given, seconds } = await deployCommand([name], options));
+          for (const notice of given) notices.add(notice);
+        }
       }
 
       if (ok) {
