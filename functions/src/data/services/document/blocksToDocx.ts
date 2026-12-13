@@ -1,35 +1,30 @@
-import {
-  AlignmentType,
-  BorderStyle,
-  Document,
-  ExternalHyperlink,
-  HeadingLevel,
-  LevelFormat,
-  Packer,
-  PageBreak,
-  Paragraph,
-  Table,
-  TableCell,
-  TableRow,
-  TextRun,
-  WidthType,
-} from 'docx';
-import type { ParagraphChild } from 'docx';
+import type * as Docx from 'docx';
+import type { ParagraphChild, Paragraph, Table } from 'docx';
 import type { Block, CellAlign, Span } from './markdownBlocks';
+import { lazyModule } from '../lazyModule';
+
+/** O gerador de Word pesa ~16 MiB, e só quem exporta documento precisa dele (#140). */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- carga tardia (#140): ver `lazyModule`.
+const docx = lazyModule((): typeof Docx => require('docx'));
 
 const ORDERED = 'ordered';
 
-const HEADINGS = [
-  HeadingLevel.TITLE,
-  HeadingLevel.HEADING_1,
-  HeadingLevel.HEADING_2,
-  HeadingLevel.HEADING_3,
-  HeadingLevel.HEADING_4,
-  HeadingLevel.HEADING_5,
-] as const;
+const headingOf = (level: number) => {
+  const { HeadingLevel } = docx();
+  const headings = [
+    HeadingLevel.TITLE,
+    HeadingLevel.HEADING_1,
+    HeadingLevel.HEADING_2,
+    HeadingLevel.HEADING_3,
+    HeadingLevel.HEADING_4,
+    HeadingLevel.HEADING_5,
+  ] as const;
+  return headings[Math.min(level, headings.length) - 1];
+};
 
 const runsOf = (spans: Span[]): ParagraphChild[] =>
   spans.map((span) => {
+    const { ExternalHyperlink, TextRun } = docx();
     const run = new TextRun({
       text: span.text,
       bold: span.bold,
@@ -42,8 +37,10 @@ const runsOf = (spans: Span[]): ParagraphChild[] =>
     return span.link ? new ExternalHyperlink({ link: span.link, children: [run] }) : run;
   });
 
-const alignmentOf = (align: CellAlign) =>
-  align === 'center' ? AlignmentType.CENTER : align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT;
+const alignmentOf = (align: CellAlign) => {
+  const { AlignmentType } = docx();
+  return align === 'center' ? AlignmentType.CENTER : align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT;
+};
 
 /**
  * Cada lista numerada recomeça do próprio início: no Word isso é uma INSTÂNCIA nova da mesma
@@ -55,10 +52,11 @@ interface Emitter {
 
 const paragraphs = (blocks: Block[], emitter: Emitter, level = 0): (Paragraph | Table)[] =>
   blocks.flatMap((block): (Paragraph | Table)[] => {
+    const { AlignmentType, BorderStyle, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } = docx();
     switch (block.kind) {
       case 'heading':
         return [new Paragraph({
-          heading: HEADINGS[Math.min(block.level, HEADINGS.length) - 1],
+          heading: headingOf(block.level),
           alignment: block.level === 1 ? AlignmentType.CENTER : AlignmentType.LEFT,
           children: runsOf(block.spans),
         })];
@@ -117,6 +115,7 @@ const paragraphs = (blocks: Block[], emitter: Emitter, level = 0): (Paragraph | 
   });
 
 export const blocksToDocx = async (blocks: Block[], title: string): Promise<Buffer> => {
+  const { AlignmentType, Document, LevelFormat, Packer } = docx();
   let instances = 0;
   const document = new Document({
     title,

@@ -1,4 +1,5 @@
-import { Docxtemplater, PizZip } from './documentLibraries';
+import { loadDocxtemplater, loadPizZip } from './documentLibraries';
+import type { Docxtemplater, DocxtemplaterModule } from './documentLibraries';
 import { loopItemScope, templateValueText } from '../../../domain/schema/document/templateGrammar';
 import type { RenderIssue, TemplateEvaluator } from '../../../domain/schema/document/templateGrammar';
 import { DocumentRenderError } from '../../../domain/repositories/IDocumentRenderer';
@@ -10,7 +11,7 @@ import { DocumentRenderError } from '../../../domain/repositories/IDocumentRende
  *
  * Uma instância POR documento: o docxtemplater marca o módulo como anexado e recusa reaproveitá-lo.
  */
-const grammarModule = (): Docxtemplater.DXT.Module => ({
+const grammarModule = (): DocxtemplaterModule => ({
   name: 'microteia-template-grammar',
   matchers: () => [
     ['#each ', 'loop', { expandTo: 'auto', location: 'start', inverted: false, block: 'each' }],
@@ -58,7 +59,7 @@ const TEXT_PARTS = /^word\/(document|header\d*|footer\d*)\.xml$/;
 
 export const docxTemplateText = (content: Buffer): string => {
   try {
-    const template = new Docxtemplater(new PizZip(content), {
+    const template = new (loadDocxtemplater())(new (loadPizZip())(content), {
       paragraphLoop: true,
       delimiters: { start: '{{', end: '}}' },
       modules: [grammarModule()],
@@ -88,7 +89,7 @@ export const renderDocxTemplate = (
 
   let template: Docxtemplater;
   try {
-    template = new Docxtemplater(new PizZip(content), {
+    template = new (loadDocxtemplater())(new (loadPizZip())(content), {
       paragraphLoop: true,
       linebreaks: true,
       delimiters: { start: '{{', end: '}}' },

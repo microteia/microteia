@@ -14,6 +14,7 @@ import {
   REQUIRED_NODE_VERSION,
   callableFunctionNames,
   declaredParametersIn,
+  exportedFunctionModules,
   exportedFunctionNames,
   parseKernelVersion,
   parseOperationalHeartbeats,
@@ -215,9 +216,15 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
   const signalsSource = await readFile(join(root, 'functions/src/domain/services/operationalSignals.ts'), 'utf8');
   const signals = parseOperationalSignals(signalsSource);
   const heartbeats = parseOperationalHeartbeats(signalsSource);
-  const functionNames = exportedFunctionNames(
-    await readFile(join(root, 'functions/src/index.ts'), 'utf8'),
-  );
+  const kernelIndexSource = await readFile(join(root, 'functions/src/index.ts'), 'utf8');
+  const functionNames = exportedFunctionNames(kernelIndexSource);
+  // Uma function sem módulo no mapa seria carregada pelo caminho completo — funciona, e ninguém
+  // perceberia que ela voltou a pagar a memória de todas as outras. Por isso é recusa, aqui.
+  const kernelModules = exportedFunctionModules(kernelIndexSource);
+  const unmapped = functionNames.filter((name) => kernelModules[name] === undefined);
+  if (unmapped.length > 0) {
+    throw new Error(`functions/src/index.ts exports functions whose module could not be read: ${unmapped.join(', ')}`);
+  }
   // Um batimento de function que o pacote não leva seria um alerta disparando para sempre.
   const unknownHeartbeats = heartbeats.filter((heartbeat) => !functionNames.includes(heartbeat.function));
   if (unknownHeartbeats.length > 0) {
@@ -365,7 +372,7 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
   await mkdir(join(stageDir, 'functions/custom/src'), { recursive: true });
   await writeFile(join(stageDir, 'firebase.json'), packageFirebaseJson(repoFirebase.hosting));
   await writeFile(join(stageDir, 'functions/package.json'), packageFunctionsPackageJson(repoFunctions, version));
-  await writeFile(join(stageDir, 'functions/index.js'), packageFunctionsIndexJs());
+  await writeFile(join(stageDir, 'functions/index.js'), packageFunctionsIndexJs(kernelModules));
   await writeFile(join(stageDir, 'functions/custom/tsconfig.json'), packageCustomTsconfig());
   await writeFile(join(stageDir, 'functions/custom/src/index.ts'), packageCustomIndexTs());
 

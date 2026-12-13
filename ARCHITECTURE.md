@@ -4537,6 +4537,29 @@ centenas de recusas por minuto. O aumento automático foi negado em todos os val
 O pré-requisito `cpu-quota` do manifesto diz o mesmo a quem instala. A causa de fundo — cada function
 carrega o pacote inteiro (222 MiB) e segura 1 vCPU — é das fases 2 e 3 da #140, no kernel.
 
+### A memória de carga de cada function (#140, fase 2)
+
+Toda function carregava o pacote inteiro ao iniciar. Numa instalação com functions de extensão eram
+**222 MiB** antes do primeiro evento, num serviço de 256: uns dez gatilhos estouravam a memória por dia em
+produção, e nenhum em `microteia-dev`, que roda o kernel sem functions de escritório. Duas causas, e duas
+correções:
+
+| Causa | Correção | Medido (RSS ao carregar) |
+|---|---|---|
+| o container de DI alcança todos os serviços, e cada serviço importava no topo a biblioteca dele: um gatilho de auditoria carregava o gerador de PDF e de Word, o cliente IMAP, o parser de e-mail, o SMTP e o Web Push | a biblioteca entra por `lazyModule` (`functions/src/data/services/lazyModule.ts`) — o tipo por `import type`, que o compilador apaga, e o valor por `require` na primeira chamada. Síncrono de propósito: o construtor do Word e a geração da chave VAPID não são assíncronos | um handler: 131 → 82–89 MiB; o `lib/index.js` inteiro: 156 → 103 MiB; tempo de carga ~2,4 s → ~0,8 s. No Cloud Run do `microteia-dev` (p99 da memória do contêiner, revisão anterior → nova, 13/12): `auditFlatEntityChange` 217 → 179, `deriveRecordSearchOnEntityChange` 220 → 164, `getUserInfo` 192 → 161 MiB |
+| o `index.js` da instalação somava `lib/index.js` e `custom/lib/index.js` para toda function: o gatilho do kernel levava as bibliotecas do escritório (`googleapis`, 58 MiB) e a function do escritório levava o kernel inteiro | com `FUNCTION_TARGET` — o Cloud Run inicia cada function com o nome dela ali, nos dois tipos (conferido em `microteia-dev`) — o `index.js` gerado pelo `pack` (`packageFunctionsIndexJs`) carrega SÓ o módulo da function, pelo mapa `exportedFunctionModules` tirado do `functions/src/index.ts`; uma function do escritório carrega só o `custom/`. Sem `FUNCTION_TARGET` (o `firebase deploy` descobrindo as functions) carrega tudo, como antes | as 124 functions do kernel carregadas uma a uma: nenhuma falha, a maior em 98 MiB (`installExtension`) |
+
+Os dois guardiões: `lazyModule.test.ts` reprova um import que o compilador mantém de qualquer biblioteca
+da lista (`pdfmake`, `docx`, `docxtemplater`, `pizzip`, `html-to-text`, `mailparser`, `imapflow`,
+`nodemailer`, `web-push`) em qualquer arquivo do backend; `packageIndex.test.ts` carrega o `index.js`
+gerado em processos filhos, com e sem `FUNCTION_TARGET`, e confere o que cada um carregou. O `pack` recusa
+o pacote se alguma function exportada ficar fora do mapa — ela funcionaria pelo caminho completo, e
+ninguém perceberia que voltou a pagar a memória de todas as outras.
+
+Os dois caminhos curtos chamam `initFirebase` antes de carregar o módulo, porque é o que o `lib/index.js`
+faz ao ser carregado e o `office` que o escritório importa lê o banco por ele. Ficaram de fora, por serem
+leves e usados no caminho comum: `marked` (~4 MiB), `quickjs-emscripten` (~4) e `expr-eval` (~3).
+
 ### Subir de novo o que não mudou — o carimbo que o próprio `firebase` grava
 
 Deployar uma a uma resolveu a quota de CPU e criou o problema desta seção: as 28 functions da baseline

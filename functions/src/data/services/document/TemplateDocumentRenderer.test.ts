@@ -4,7 +4,7 @@ import { evaluateFieldExpression } from '../../../domain/schema/fieldExpression'
 import type { DocumentTemplateSpec } from '../../../domain/schema/document/documentTemplate';
 import { DocumentRenderError } from '../../../domain/repositories/IDocumentRenderer';
 import { TemplateDocumentRenderer } from './TemplateDocumentRenderer';
-import { PizZip } from './documentLibraries';
+import { loadPizZip } from './documentLibraries';
 import { markdownToBlocks } from './markdownBlocks';
 import { PdfjsTextExtractor } from '../PdfjsTextExtractor';
 import { pdfPageText } from '../../../domain/schema/pdfText';
@@ -30,7 +30,7 @@ const docxWith = async (...lines: string[]): Promise<string> => {
 };
 
 const documentText = (data: Buffer): string =>
-  (new PizZip(data).file('word/document.xml')?.asText() ?? '').replace(/<[^>]+>/g, '');
+  (new (loadPizZip())(data).file('word/document.xml')?.asText() ?? '').replace(/<[^>]+>/g, '');
 
 describe('markdownToBlocks', () => {
   it('lê título, parágrafo com ênfase, lista numerada, tabela e a quebra de página', () => {

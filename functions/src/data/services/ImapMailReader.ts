@@ -1,10 +1,15 @@
-import { ImapFlow } from 'imapflow';
-import type { FetchMessageObject, ImapFlowError, MessageStructureObject, SearchObject } from 'imapflow';
+import type * as ImapFlowModule from 'imapflow';
+import type { FetchMessageObject, ImapFlow, ImapFlowError, MessageStructureObject, SearchObject } from 'imapflow';
+import { lazyModule } from './lazyModule';
 import { parseMailSource } from './mailParsing';
 import type { FetchedMail, IMailReader, MailEnvelope, MailReadSession } from '../../domain/repositories/IMailReader';
 import { MailReadError } from '../../domain/repositories/IMailReader';
 import { DEFAULT_IMAP_FOLDER } from '../../domain/schema/mailbox';
 import type { ImapSettings, MailServerPrefilter, MailboxFailureReason } from '../../domain/schema/mailbox';
+
+/** O cliente IMAP pesa ~24 MiB, e só a leitura de caixa de e-mail precisa dele (#140). */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- carga tardia (#140): ver `lazyModule`.
+const imapflow = lazyModule((): typeof ImapFlowModule => require('imapflow'));
 
 const CONNECTION_TIMEOUT_MS = 20_000;
 const SOCKET_TIMEOUT_MS = 60_000;
@@ -127,7 +132,7 @@ class ImapReadSession implements MailReadSession {
  */
 export class ImapMailReader implements IMailReader {
   async open(settings: ImapSettings, password: string): Promise<MailReadSession> {
-    const client = new ImapFlow({
+    const client = new (imapflow().ImapFlow)({
       host: settings.host.trim(),
       port: settings.port,
       secure: settings.secure,

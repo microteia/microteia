@@ -1,5 +1,5 @@
-import { createTransport } from 'nodemailer';
-import * as webpush from 'web-push';
+import type * as Nodemailer from 'nodemailer';
+import type * as WebPush from 'web-push';
 import type { Firestore } from 'firebase-admin/firestore';
 import type {
   EmailSession,
@@ -9,13 +9,20 @@ import type {
 } from '../../domain/repositories/INotificationDelivery';
 import type { WebPushPayload } from '../../domain/schema/notifications';
 import { PUSH_SUBSCRIPTIONS_COLLECTION, isPushEndpointAllowed } from '../../domain/schema/notifications';
+import { lazyModule } from './lazyModule';
+
+/** SMTP e Web Push somam ~30 MiB, e só quem notifica precisa deles (#140). */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- carga tardia (#140): ver `lazyModule`.
+const nodemailer = lazyModule((): typeof Nodemailer => require('nodemailer'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- carga tardia (#140): ver `lazyModule`.
+const webpush = lazyModule((): typeof WebPush => require('web-push'));
 
 const SMTP_TIMEOUT_MS = 15_000;
 
 export class SmtpEmailTransport implements IEmailTransport {
   open(credential: NotificationEmailCredential): EmailSession {
     const { settings, password } = credential;
-    const transporter = createTransport({
+    const transporter = nodemailer().createTransport({
       host: settings.host,
       port: settings.port,
       secure: settings.secure,
@@ -73,7 +80,7 @@ export class VapidKeyStore {
       if (typeof data?.publicKey === 'string' && typeof data?.privateKey === 'string') {
         return { publicKey: data.publicKey, privateKey: data.privateKey };
       }
-      const generated = webpush.generateVAPIDKeys();
+      const generated = webpush().generateVAPIDKeys();
       transaction.set(ref, { ...generated, createdAt: new Date() });
       return generated;
     });
@@ -120,7 +127,7 @@ export class StandardWebPushSender implements IWebPushSender {
           return false;
         }
         try {
-          await webpush.sendNotification(
+          await webpush().sendNotification(
             { endpoint: String(data.endpoint), keys: { p256dh: String(data.keys?.p256dh), auth: String(data.keys?.auth) } },
             body,
             { vapidDetails, TTL: PUSH_TTL_SECONDS },

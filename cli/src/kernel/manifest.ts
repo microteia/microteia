@@ -332,6 +332,24 @@ export const MANUAL_PREREQUISITES: KernelPrerequisite[] = [
  * `scripts/deployLists.test.ts` já usa para garantir que nenhuma function fique fora dos grupos de
  * deploy. Reaproveitar a fonte guardada evita criar uma terceira lista para desatualizar.
  */
+/**
+ * De que módulo cada function do kernel sai, no `lib/` compilado: `agentMcp` → `./lib/infrastructure/handlers/agentMcp.js`.
+ *
+ * É o que deixa o `index.js` da instalação carregar SÓ o módulo da function que o Cloud Run iniciou
+ * (#140). O parse é o do `export { … } from '…'` — a forma de toda linha do `functions/src/index.ts` —, e o
+ * `pack` recusa o pacote se o mapa não cobrir cada nome de `exportedFunctionNames`.
+ */
+export const exportedFunctionModules = (indexSource: string): Record<string, string> => {
+  const modules: Record<string, string> = {};
+  for (const match of indexSource.matchAll(/export\s*\{([^}]+)\}\s*from\s*'(\.[^']+)'/g)) {
+    const path = `./lib/${match[2].replace(/^\.\//, '')}.js`;
+    for (const name of match[1].split(',').map((entry) => entry.trim()).filter((entry) => entry !== '')) {
+      modules[name] = path;
+    }
+  }
+  return modules;
+};
+
 export const exportedFunctionNames = (indexSource: string): string[] =>
   [...indexSource.matchAll(/export\s*\{([^}]+)\}/g)]
     .flatMap((match) => match[1].split(','))

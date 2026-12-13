@@ -1,4 +1,4 @@
-import { pdfmake } from './documentLibraries';
+import { loadPdfmake } from './documentLibraries';
 import type { Content } from 'pdfmake/interfaces';
 import type { Block, CellAlign, Span } from './markdownBlocks';
 
@@ -24,6 +24,7 @@ let configured = false;
  */
 const configure = (): void => {
   if (configured) return;
+  const pdfmake = loadPdfmake();
   pdfmake.setFonts(FONTS);
   pdfmake.setUrlAccessPolicy(() => false);
   pdfmake.setLocalAccessPolicy((path) => STANDARD_FONT_FILES.has(path));
@@ -106,7 +107,7 @@ export const blocksToPdf = async (blocks: Block[], title: string, footer?: PdfFo
   // O total vem do rodapé, que o `pdfmake` chama em toda página já com ele: contar os objetos do
   // arquivo depois seria ler de volta o que a biblioteca acabou de saber.
   let pageCount = 0;
-  const pdf = pdfmake.createPdf({
+  const pdf = loadPdfmake().createPdf({
     info: { title },
     pageSize: 'A4',
     pageMargins: [72, 72, 72, 72],
