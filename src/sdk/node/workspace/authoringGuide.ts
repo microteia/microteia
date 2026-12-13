@@ -5991,6 +5991,27 @@ and that is the point. Where an installation already has the source — your own
 \`extensions/<folder>/functions/\` — that copy wins over the one in the package, so you keep developing
 the way you do now.
 
+### One name runs one code — in every organization at once
+
+A Cloud Function belongs to the project, so a name has exactly one code deployed. When organizations
+of one project run different versions of your extension, \`microteia provision\` deploys the newest
+source it has, and an organization still on an older version runs **that** code under the same name.
+Its copy stays applied: nothing takes it out of use, and nothing on its screen says so — provision
+warns whoever runs it, and so does the approval of your packaged source. Treat a function name like a
+semver contract:
+
+- **A compatible change keeps the name.** A fix reaches every organization, including the ones that
+  have not upgraded — so the new code must still work with what the older version sends and stores.
+- **An incompatible change takes a new name** (\`acmeSync\` becomes \`acmeSync2\`), and the new version
+  stops claiming the old one. The new name goes up for the organizations on the new version, while the
+  old one stays deployed with its last code — not redeployed, not pruned — for those still on the older
+  version. When the last of them upgrades, the old name has no claimant left and
+  \`microteia provision --prune\` removes it.
+
+The frozen function gets no new platform package and no changed setting, and an organization that
+installs the older version after that stays pending until it upgrades: its source is no longer there
+to deploy.
+
 ### A trigger of yours should not hold a whole vCPU, nor load what it does not use
 
 Every Cloud Function of the 2nd generation is a Cloud Run service, and every running instance — an idle

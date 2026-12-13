@@ -95,6 +95,11 @@ export interface PackagedClaim {
   source: PackagedSource;
   /** Os hashes aprovados em QUALQUER cópia instalada no projeto — a aprovação é do projeto. */
   approvedHashes: ReadonlySet<string>;
+  /**
+   * As outras versões instaladas no projeto que pedem algum destes nomes. Elas vão rodar o código que se
+   * está aprovando, e quem aprova precisa saber disso antes de dizer sim (#144).
+   */
+  otherVersions?: { version: string; organizations: number; functions: string[] }[];
 }
 
 export type PackagedDecision =

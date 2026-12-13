@@ -326,9 +326,12 @@ describe('a memória dos índices de extensão entre versões do kernel', () => 
     expect(provision).toContain('const declared = options.prune ? [...wanted, ...kept] : [...wanted, ...kept, ...orphans];');
   });
 
-  /** O de uma extensão ainda instalada, com a declaração recusada, nem com --prune sai (#141). */
+  /**
+   * O de uma extensão ainda instalada, com a declaração recusada, nem com --prune sai (#141). Desde a
+   * #144 a recusa é por cópia: toda cópia que não é válida — recusada por inteiro ou sem fonte — conta.
+   */
   it('o índice de uma declaração que não resolveu continua declarado mesmo com --prune', () => {
-    expect(provision).toContain('settleIndexes(options, valid, claims.filter((claim) => rejected.has(claim.pluginId)))');
+    expect(provision).toContain('settleIndexes(options, valid, claims.filter((claim) => !validCopies.has(claim)))');
   });
 
   /**

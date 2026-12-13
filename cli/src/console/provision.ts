@@ -55,6 +55,8 @@ import { gcloudCapture } from './sessionSigning.js';
 import { asArray, asMap, asNull, asString, asTimestamp, patchFields, patchMapField } from './firestoreRest.js';
 import type { FirestoreTypedValue } from './firestoreRest.js';
 import { pendingCauseOf } from './backendPending.js';
+import { decideClaims, describeSharedAcrossVersions, otherVersionsSharing, sharedAcrossVersions } from './claimDecision.js';
+import type { ClaimDecision, SharedAcrossVersions } from './claimDecision.js';
 import { settlePackagedSources } from './packagedApproval.js';
 import { clearPackagedSources, packagedSourceOf, parseApprovals } from './packagedSources.js';
 import type { PackagedClaim, PackagedSource } from './packagedSources.js';
@@ -195,14 +197,18 @@ export const onePerLine = (lines: string[]): string[] => {
   return [...counts].map(([line, count]) => (count === 1 ? line : `${line} (in ${count} organizations)`));
 };
 
-const uniqueByPlugin = (claims: InstalledClaim[]): InstalledClaim[] => {
+const uniqueBy = (key: (claim: InstalledClaim) => string) => (claims: InstalledClaim[]): InstalledClaim[] => {
   const seen = new Set<string>();
   return claims.filter((claim) => {
-    if (seen.has(claim.pluginId)) return false;
-    seen.add(claim.pluginId);
+    if (seen.has(key(claim))) return false;
+    seen.add(key(claim));
     return true;
   });
 };
+
+const uniqueByPlugin = uniqueBy((claim) => claim.pluginId);
+const uniqueByVersion = uniqueBy((claim) => `${claim.pluginId}\n${claim.version}`);
+const uniqueByFingerprint = uniqueBy((claim) => `${claim.pluginId}\n${claimFingerprint(claim)}`);
 
 export interface ProvisionOptions {
   projectId: string;
@@ -294,14 +300,6 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
   // O portão aberto para o id de OUTRA extensão. Só aqui se pode perguntar: é a reivindicação que diz de
   // quem a function é, e ela vem do banco do escritório — o `deploy` não a tem.
   const misgated = misgatedTriggers(office.sources, singleClaimants(claims));
-  const problems = [
-    ...missing,
-    ...overlapping,
-    ...appropriated,
-    ...misgated.map(describeMisgated),
-  ];
-  const rejected = new Set<string>();
-
   if (missing.length > 0) {
     warn('some extensions ask for backend artifacts that are nowhere to be found:');
     bullets(missing);
@@ -387,18 +385,24 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
     info('  the forInstalledExtension call.');
   }
 
-  if (problems.length > 0) {
-    for (const claim of claims) {
-      if (problems.some((problem) => problem.includes(claim.pluginId))) rejected.add(claim.pluginId);
-    }
-    // O dono de um portão errado é pendurado por IDENTIDADE, e não por o id dele aparecer no texto: a
-    // mensagem cita DOIS ids, e casar por substring penduraria também a extensão cujo id foi copiado.
-    for (const entry of misgated) rejected.add(entry.owner);
-  }
-
-  for (const pluginId of settlement.held.keys()) rejected.add(pluginId);
-
-  const valid = uniqueByPlugin(claims.filter((claim) => !rejected.has(claim.pluginId)));
+  /**
+   * Quem sobe é decidido por CÓPIA (#144), e as recusas são por IDENTIDADE, nunca por o id aparecer no
+   * texto de um problema: a mensagem do portão cita dois ids, e um id pode ser prefixo de outro.
+   *
+   * A retida continua recusada por inteiro: a fonte dela existe, só não foi aprovada, e é isso que põe os
+   * nomes da versão anterior em `unresolved` e os protege do `--prune`.
+   */
+  const decision = decideClaims({
+    claims,
+    deployable: new Set(deployable),
+    forbidden: new Set([...(manifest.baselineFunctions ?? []), ...office.shared]),
+    misgatedOwners: new Set(misgated.map((entry) => entry.owner)),
+    held: new Set(settlement.held.keys()),
+  });
+  const { valid, unresolved } = decision;
+  const validCopies = new Set(valid);
+  reportVersionsLeftBehind(decision);
+  reportSharedAcrossVersions(sharedAcrossVersions(valid.concat(decision.sourceless), new Set(deployable)));
 
   /**
    * Qual nome derrubou qual reivindicação — é o que vai para a tela da extensão no fim. As mensagens
@@ -414,26 +418,19 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
   }
   for (const entry of misgated) refusedClaims.set(entry.name, entry.owner);
 
-  /**
-   * O nome que uma reivindicação RECUSADA carrega. Ele não entra em `wantedFunctions` — não há como
-   * deployá-lo —, mas também não pode virar órfão: a extensão que o pede continua instalada, e o que
-   * falhou foi resolver a declaração dela. Sem esta lista, um export renomeado em
-   * `extensions/<x>/functions/index.ts` fazia `--prune` apagar a function de uma extensão viva.
-   */
-  const unresolved = new Map<string, string>();
-  for (const claim of claims) {
-    if (!rejected.has(claim.pluginId)) continue;
-    for (const name of claim.backend.functions ?? []) unresolved.set(name, claim.pluginId);
-  }
-
-  if (valid.length === 0) {
+  // `unresolved` é o nome que uma cópia RECUSADA carrega e nenhuma válida pede. Ele não entra em
+  // `wantedFunctions` — não há como deployá-lo —, mas também não vira órfão: a extensão que o pede
+  // continua instalada. Sem ele, um export renomeado em `extensions/<x>/functions/index.ts` fazia
+  // `--prune` apagar a function de uma extensão viva.
+  const asking = uniqueByVersion(valid);
+  if (asking.length === 0) {
     info('  no installed extension asks for backend artifacts');
   } else {
-    info(`  ${valid.length} extension(s) ask for backend artifacts:`);
-    bullets(valid.map((claim) => `${claim.name} ${claim.version} (${claim.pluginId})`));
+    info(`  ${asking.length} extension(s) ask for backend artifacts:`);
+    bullets(asking.map((claim) => `${claim.name} ${claim.version} (${claim.pluginId})`));
   }
 
-  const settled = await settleIndexes(options, valid, claims.filter((claim) => rejected.has(claim.pluginId)));
+  const settled = await settleIndexes(options, valid, claims.filter((claim) => !validCopies.has(claim)));
 
   /**
    * NÃO existe mais um desvio de "nenhuma extensão exige nada" aqui — e é a correção do defeito que
@@ -583,9 +580,10 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
     }
   }
 
-  const prerequisites = valid.flatMap((claim) => (claim.backend.prerequisites ?? []).map(
+  // Uma vez cada, e não uma por versão: duas versões que pedem o mesmo passo pedem UM passo.
+  const prerequisites = [...new Set(valid.flatMap((claim) => (claim.backend.prerequisites ?? []).map(
     (prerequisite) => `[${claim.name}] ${prerequisite.title}\n      ${prerequisite.detail}`,
-  ));
+  )))];
   if (prerequisites.length > 0) {
     blank();
     info('Manual steps these extensions need, which no command can do for you:');
@@ -644,6 +642,8 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
 
   /** O que já estava no ar com ESTE código, e por isso não subiu. Conta como satisfeito. */
   let skippedNow: string[] = [];
+  /** O que foi mandado ao deploy — só isso pode ter FALHADO nele. */
+  const attempted = new Set(toDeploy);
 
   if (toDeploy.length === 0) {
     // Anunciar "as 0 functions já estão deployadas" seria o preço de ter tirado o desvio, e não é
@@ -715,26 +715,33 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
   // o mesmo que estar satisfeito. Deixá-lo de fora manteria a extensão "pendente" para sempre numa
   // instalação em que não falta nada.
   const deployedNow = new Set([...appliedNames, ...outcome.deployed, ...skippedNow]);
-  const validIds = new Set(valid.map((claim) => claim.pluginId));
   const pendingInputs = {
     held: settlement.held,
     deployable: new Set(deployable),
     refusedClaims,
     ungated: new Set(refused),
     satisfied: deployedNow,
+    attempted,
   };
+  const newest = new Set(uniqueByPlugin(claims));
+  // Uma volta por EXIGÊNCIA (extensão × fingerprint), e não por extensão: a cópia de outra versão também
+  // recebe o motivo dela (#144). Carimbo e motivo já são gravados em toda cópia do mesmo fingerprint.
   // As RECUSADAS entram aqui também: nunca foram carimbadas, e eram justamente as que a tela mandava
   // "rodar o provision" sem dizer que ele já tinha rodado e recusado.
-  for (const claim of uniqueByPlugin(claims)) {
-    const isValid = validIds.has(claim.pluginId);
+  for (const claim of uniqueByFingerprint(claims)) {
+    const isValid = validCopies.has(claim);
+    // Só a versão MAIS NOVA é carimbada, como sempre foi: é o código dela que está no ar. Carimbar a
+    // anterior a liberaria contra um código que não é o dela — o escritório que já roda a anterior
+    // continua com o carimbo que tinha, e a que for instalada agora espera a atualização.
+    //
     // A regra do carimbo é a de sempre — tudo o que ela pede está no ar —, e vem ANTES do motivo: uma
     // function que já estava aplicada continua satisfazendo a extensão mesmo que o portão dela tenha
     // saído da fila nesta execução.
-    if (isValid && (claim.backend.functions ?? []).every((name) => deployedNow.has(name))) {
+    if (newest.has(claim) && isValid && (claim.backend.functions ?? []).every((name) => deployedNow.has(name))) {
       stamped.push(await stampApplied(projectId, claims, claim, settlement.approvedNow.get(claim.pluginId)));
       continue;
     }
-    if (isValid) outcome.pending.push(claim);
+    if (newest.has(claim) && isValid) outcome.pending.push(claim);
     const cause = pendingCauseOf(claim, pendingInputs);
     if (cause !== null) await recordPending(projectId, claims, claim, cause);
   }
@@ -1092,6 +1099,7 @@ const packagedClaimsOf = (claims: InstalledClaim[]): PackagedClaim[] =>
     version: claim.version,
     functions: claim.backend.functions ?? [],
     source: claim.source,
+    otherVersions: otherVersionsSharing(claim, claims),
     approvedHashes: new Set(
       claims
         .filter((entry) => entry.pluginId === claim.pluginId && entry.approvedHash !== undefined)
@@ -1122,6 +1130,40 @@ const recordPending = async (
       recordedAt: asTimestamp(recordedAt),
     });
   }
+};
+
+/**
+ * A versão que ficou para trás, dita como tal. A lista de "nowhere to be found" diz o que falta; sem esta
+ * linha, quem lê concluiria que a extensão inteira parou — e desde a #144 só a cópia daquela versão
+ * espera: a outra versão, no outro escritório, sobe normalmente.
+ */
+const reportVersionsLeftBehind = (decision: ClaimDecision<InstalledClaim>): void => {
+  const going = new Map<string, InstalledClaim[]>();
+  for (const claim of decision.valid) going.set(claim.pluginId, [...(going.get(claim.pluginId) ?? []), claim]);
+
+  const lines = uniqueByVersion(decision.sourceless).flatMap((claim) => {
+    const others = going.get(claim.pluginId);
+    if (others === undefined) return [];
+    const waiting = decision.sourceless.filter((entry) => entry.pluginId === claim.pluginId && entry.version === claim.version);
+    const up = [...new Set(others.map((entry) => entry.version))].join(', ');
+    return [`${claim.name} ${claim.version} (${waiting.length} organization(s)) waits for its source; ${up} goes up`];
+  });
+  if (lines.length === 0) return;
+
+  info('  organizations on another version of these extensions are not held back:');
+  bullets(lines);
+  info('  a copy already running keeps its functions in the air — they are neither redeployed nor pruned —');
+  info('  until its organization installs the version this installation has the source of.');
+};
+
+/** Ver `sharedAcrossVersions`: relata, e não decide nada. */
+const reportSharedAcrossVersions = (shared: SharedAcrossVersions[]): void => {
+  if (shared.length === 0) return;
+  warn('organizations on different versions of an extension will run the same code:');
+  bullets(shared.map(describeSharedAcrossVersions));
+  info('  a Cloud Function belongs to the project, so each name runs one code for every organization:');
+  info('  the one this run deploys. If a newer version changed what one of these functions expects,');
+  info('  upgrade the organizations on the older version before running provision.');
 };
 
 /**

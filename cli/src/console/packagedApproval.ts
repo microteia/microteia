@@ -55,6 +55,13 @@ const describe = async (root: string, projectId: string, claim: PackagedClaim, p
   bullets(dependencies.length === 0 ? ['none beyond the platform\'s own'] : dependencies.map(([name, range]) => `${name} ${range}`));
   info('  functions:');
   bullets(claim.functions.map((name) => `${name} — ${kindOf(name)}`));
+  const others = claim.otherVersions ?? [];
+  if (others.length > 0) {
+    warn(`  organizations on other versions of ${claim.name} will run this code too:`);
+    bullets(others.map((other) => `${other.version} (${other.organizations} organization(s)): ${other.functions.join(', ')}`));
+    info('  a Cloud Function belongs to the project, so each name runs one code for every organization.');
+    info(`  If ${claim.version} changed what one of these functions expects, upgrade those organizations first.`);
+  }
 };
 
 const ask = async (question: string): Promise<boolean> => {

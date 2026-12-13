@@ -3862,8 +3862,35 @@ uma extensão viva que só espera a aprovação da versão nova.
 de "Com código" porque o alcance é outro.
 
 Duas versões da mesma extensão em escritórios diferentes do projeto: a function é uma só, então sobe a
-mais nova (`compareVersions` na ordem da varredura). A cópia da versão anterior fica pendente pelo
-fingerprint, como já ficava com fonte local.
+fonte que existe — a empacotada é a da mais nova (`compareVersions` na ordem da varredura). Só a cópia da
+mais nova é carimbada; a da versão anterior que já estava carimbada continua liberada, e a instalada
+depois fica pendente pelo fingerprint, como já ficava com fonte local.
+
+**A decisão de quem sobe é por CÓPIA, não por extensão** (`decideClaims`, `console/claimDecision.ts`,
+#144). Ela supunha que toda cópia do projeto pede as mesmas functions: a cópia antiga que pedia um nome
+que a nova abandonou — sem fonte, portanto — recusava a extensão inteira, e o backend da versão nova não
+subia até o último escritório atualizar. Agora:
+
+| Recusa | Alcance | Por quê |
+|---|---|---|
+| nome sem fonte | **a cópia** | é defeito daquela versão; as outras sobem, e os nomes dela vão para `unresolved` (não sobem, não viram órfãos) |
+| nome disputado com outra extensão, da plataforma, comum, portão com outro id, fonte retida | **a extensão** | é defeito da declaração, e vale para toda cópia |
+
+Por cópia e não por function, de propósito: uma versão sobe inteira ou não sobe, e num projeto em que
+todo escritório está na mesma versão o resultado é idêntico ao de antes. `valid` passa a ter toda cópia
+válida, de qualquer versão — o que também fecha o defeito latente da function pedida só pela versão
+anterior, que virava órfã do `--prune` com o escritório dela ainda em uso. O motivo de pendência vai a
+cada exigência (extensão × fingerprint), e `deploy-failed` só cabe ao nome que foi de fato à fila
+(`attempted` em `pendingCauseOf`).
+
+**Um nome, um código — e isso é dito, não decidido.** O escritório numa versão anterior roda o código da
+que subiu sob o mesmo nome, e nada o tira de uso. Tirar (descarimbar) derrubaria quem não atualizou por
+causa de uma correção; uma function por versão dobraria a CPU do Cloud Run (#140) e faria o gatilho
+disparar duas vezes por escritório. O `provision` avisa quando versões diferentes pedem o mesmo nome
+(`sharedAcrossVersions`), e o pedido de aprovação da fonte empacotada lista as outras versões que vão
+rodar aquele código (`otherVersionsSharing`). A regra de autoria está no guia (§14): mudança compatível
+mantém o nome; incompatível ganha nome novo, e o antigo fica congelado em `unresolved` até o último
+escritório atualizar.
 
 #### Índice de extensão que sobrevive à troca de kernel — `backend.indexes` no `microteia.yaml`
 

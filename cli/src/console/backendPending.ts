@@ -21,6 +21,12 @@ export interface PendingInputs {
   ungated: ReadonlySet<string>;
   /** O que está no ar depois desta execução: aplicado antes, subido agora ou pulado por estar igual. */
   satisfied: ReadonlySet<string>;
+  /**
+   * O que esta execução mandou deployar. Só o que foi TENTADO pode ter falhado no deploy: o nome que
+   * nunca entrou na fila recebia `deploy-failed` por não estar no ar, e a tela mandava ler a saída de um
+   * deploy que não aconteceu (#144).
+   */
+  attempted: ReadonlySet<string>;
 }
 
 /**
@@ -52,7 +58,7 @@ export const pendingCauseOf = (
   const ungated = pick((name) => inputs.ungated.has(name));
   if (ungated.length > 0) return { reason: 'gate-missing', functions: ungated };
 
-  const failed = pick((name) => !inputs.satisfied.has(name));
+  const failed = pick((name) => inputs.attempted.has(name) && !inputs.satisfied.has(name));
   if (failed.length > 0) return { reason: 'deploy-failed', functions: failed };
 
   return null;

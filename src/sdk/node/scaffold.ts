@@ -536,6 +536,10 @@ const functionsIndexTs = (names: string[]): string =>
 // Needs an npm package the platform does not carry? Declare it in "dependencies" in a package.json
 // next to this file. Needs a credential? defineString('NAME') here, and 'NAME' in
 // "manifest.backend.parameters".
+//
+// A name runs one code in every organization of the project, whatever version each one has installed.
+// A compatible change keeps the name; an incompatible one takes a new name, so the organizations still
+// on the older version keep the old function until they upgrade.
 
 ${names.map((name) => `export { ${name} } from './${name}';`).join('\n')}
 `;

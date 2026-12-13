@@ -9,6 +9,7 @@ const inputs = (over: Partial<PendingInputs> = {}): PendingInputs => ({
   refusedClaims: new Map(),
   ungated: new Set(),
   satisfied: new Set(['gmailPush', 'renewGmailWatches']),
+  attempted: new Set(['gmailPush', 'renewGmailWatches']),
   ...over,
 });
 
@@ -61,5 +62,14 @@ describe('pendingCauseOf', () => {
   it('o que conferiu e não ficou no ar falhou no deploy', () => {
     expect(pendingCauseOf(claim, inputs({ satisfied: new Set(['gmailPush']) })))
       .toEqual({ reason: 'deploy-failed', functions: ['renewGmailWatches'] });
+  });
+
+  // #144: a cópia da versão nova recebia `deploy-failed` pela function que a recusa da extensão inteira
+  // tirou da fila — nenhum deploy foi tentado.
+  it('o que não foi tentado não falhou no deploy', () => {
+    expect(pendingCauseOf(claim, inputs({
+      satisfied: new Set(['gmailPush']),
+      attempted: new Set(['gmailPush']),
+    }))).toBeNull();
   });
 });
