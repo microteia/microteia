@@ -323,7 +323,12 @@ describe('a memória dos índices de extensão entre versões do kernel', () => 
    * exclusão; mantê-lo custa nada, porque o índice já existe no projeto.
    */
   it('o índice órfão segue declarado até alguém pedir --prune', () => {
-    expect(provision).toContain('const declared = options.prune ? wanted : [...wanted, ...orphans];');
+    expect(provision).toContain('const declared = options.prune ? [...wanted, ...kept] : [...wanted, ...kept, ...orphans];');
+  });
+
+  /** O de uma extensão ainda instalada, com a declaração recusada, nem com --prune sai (#141). */
+  it('o índice de uma declaração que não resolveu continua declarado mesmo com --prune', () => {
+    expect(provision).toContain('settleIndexes(options, valid, claims.filter((claim) => rejected.has(claim.pluginId)))');
   });
 
   /**

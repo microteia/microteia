@@ -222,6 +222,12 @@ export const CORE_MARKETPLACE: Record<string, string> = {
     'O código de {functions} que veio com esta extensão não confere com a própria soma de verificação, '
     + 'ou cita um arquivo fora da pasta dela, e por isso o Microteia Console o recusou. Instale a '
     + 'extensão de novo a partir de um arquivo gerado pelo autor.',
+  'extension.backend-pending.reason.source-version-mismatch':
+    'A instalação onde este projeto é mantido tem a fonte de outra versão desta extensão: ela não '
+    + 'exporta {functions}, que a versão instalada declara. A cópia que veio com esta extensão não pode '
+    + 'subir ao lado dela, porque as duas publicariam os mesmos nomes. Instale aqui a versão que a '
+    + 'instalação tem, ou peça a quem cuida do projeto que tire essa fonte do caminho e rode '
+    + '"microteia provision" de novo.',
   'issue.backend-source.shape':
     'O código de servidor que acompanha este pacote está malformado: ele precisa de uma lista de '
     + 'arquivos e de uma soma de verificação SHA-256. Gere o pacote de novo com "microteia-plugin build".',

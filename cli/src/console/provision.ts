@@ -184,6 +184,17 @@ const compareVersions = (left: string, right: string): number => {
   return 0;
 };
 
+/**
+ * A mesma linha uma vez só, com quantas vezes ela apareceu. A conferência roda por CÓPIA instalada, e
+ * uma extensão em quatro escritórios repetia cada function ausente quatro vezes (#141) — a lista que
+ * deveria dizer o que falta ficava do tamanho do projeto.
+ */
+export const onePerLine = (lines: string[]): string[] => {
+  const counts = new Map<string, number>();
+  for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
+  return [...counts].map(([line, count]) => (count === 1 ? line : `${line} (in ${count} organizations)`));
+};
+
 const uniqueByPlugin = (claims: InstalledClaim[]): InstalledClaim[] => {
   const seen = new Set<string>();
   return claims.filter((claim) => {
@@ -265,7 +276,7 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
     root,
     projectId,
     claims: packagedClaimsOf(claims),
-    provided: new Set([...manifest.functions, ...local.all]),
+    provided: { kernel: new Set(manifest.functions), installation: new Set(local.all) },
     flags: options.approvals ?? new Map(),
     interactive: options.interactive === true,
   });
@@ -275,7 +286,7 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
   // A retida não entra em "nowhere to be found": a fonte dela existe, só não foi aprovada — e a
   // explicação certa já foi dada acima. Ela continua RECUSADA (logo abaixo), e é isso que protege do
   // `--prune` a function de uma versão anterior que ainda está no ar.
-  const missing = functionClaimProblems(claims.filter((claim) => !settlement.held.has(claim.pluginId)), deployable);
+  const missing = onePerLine(functionClaimProblems(claims.filter((claim) => !settlement.held.has(claim.pluginId)), deployable));
   const overlapping = baselineClaimProblems(claims, manifest.baselineFunctions ?? []);
   // A comum do escritório tem o MESMO desfecho da function da plataforma, e por isso a mesma recusa: o
   // `deploy` a sobe sempre, então reivindicá-la não muda nada — até o dia em que `--prune` a apaga.
@@ -422,7 +433,7 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
     bullets(valid.map((claim) => `${claim.name} ${claim.version} (${claim.pluginId})`));
   }
 
-  const settled = await settleIndexes(options, valid);
+  const settled = await settleIndexes(options, valid, claims.filter((claim) => rejected.has(claim.pluginId)));
 
   /**
    * NÃO existe mais um desvio de "nenhuma extensão exige nada" aqui — e é a correção do defeito que
@@ -900,6 +911,28 @@ const publishResidue = async (
 };
 
 /**
+ * O que sobrou da memória, separado em duas partes: o índice de uma extensão AINDA instalada cuja
+ * declaração não resolveu nesta execução, e o órfão de verdade.
+ *
+ * O primeiro era contado como órfão, e o `--prune` o apagava com a extensão em uso (#141): numa
+ * instalação de produção, o índice da caixa de intimações saiu enquanto um escritório ainda estava na
+ * versão que consultava por ele. É o mesmo cuidado que `unresolved` tem com as functions — o que falhou
+ * foi resolver a declaração, e não a extensão deixar de existir.
+ */
+export const splitLeftoverIndexes = (
+  remembered: FirestoreIndexSpec[],
+  wantedKeys: ReadonlySet<string>,
+  stillClaimed: FirestoreIndexSpec[],
+): { kept: FirestoreIndexSpec[]; orphans: FirestoreIndexSpec[] } => {
+  const claimedKeys = new Set(stillClaimed.map(indexKey));
+  const leftover = remembered.filter((index) => !wantedKeys.has(indexKey(index)));
+  return {
+    kept: leftover.filter((index) => claimedKeys.has(indexKey(index))),
+    orphans: leftover.filter((index) => !claimedKeys.has(indexKey(index))),
+  };
+};
+
+/**
  * O que o projeto tem de declarar de índice composto, e o que sobrou de uma extensão que saiu.
  *
  * A memória vem da RAIZ (`backend.indexes` do `microteia.yaml`), não do arquivo instalado: é o `unpack`
@@ -914,6 +947,7 @@ const publishResidue = async (
 const settleIndexes = async (
   options: ProvisionOptions,
   valid: InstalledClaim[],
+  unresolved: InstalledClaim[],
 ): Promise<{ declared: FirestoreIndexSpec[]; orphans: FirestoreIndexSpec[] }> => {
   const baseline = options.manifest.baselineIndexes ?? [];
   const baselineKeys = new Set(baseline.map(indexKey));
@@ -929,7 +963,7 @@ const settleIndexes = async (
 
   const wanted = claimedIndexes(valid);
   const wantedKeys = new Set(wanted.map(indexKey));
-  const orphans = [...remembered.values()].filter((index) => !wantedKeys.has(indexKey(index)));
+  const { kept, orphans } = splitLeftoverIndexes([...remembered.values()], wantedKeys, claimedIndexes(unresolved));
 
   /**
    * O órfão CONTINUA declarado, a não ser que se peça `--prune`. Deixá-lo cair fora do arquivo é o que
@@ -937,7 +971,7 @@ const settleIndexes = async (
    * torna a remoção um ato explícito. Com `--prune` ele sai do arquivo e da memória — e é a próxima
    * publicação de índices que oferece apagá-lo do projeto, com a pergunta feita na hora certa.
    */
-  const declared = options.prune ? wanted : [...wanted, ...orphans];
+  const declared = options.prune ? [...wanted, ...kept] : [...wanted, ...kept, ...orphans];
   const convergence = convergeIndexes(file.indexes, baseline, declared);
 
   if (!convergence.changed) {

@@ -10,9 +10,9 @@ import {
   decideWithoutAsking,
   writePackagedSource,
 } from './packagedSources.js';
-import type { PackagedClaim } from './packagedSources.js';
+import type { PackagedClaim, ProvidedFunctions } from './packagedSources.js';
 
-export type HeldReason = 'awaiting-approval' | 'source-invalid';
+export type HeldReason = 'awaiting-approval' | 'source-invalid' | 'source-version-mismatch';
 
 export interface PackagedSettlement {
   /** As que não sobem nesta execução, e por quê — vira o motivo que a tela da extensão mostra. */
@@ -79,7 +79,7 @@ export const settlePackagedSources = async (input: {
   root: string;
   projectId: string;
   claims: PackagedClaim[];
-  provided: ReadonlySet<string>;
+  provided: ProvidedFunctions;
   flags: ReadonlyMap<string, string>;
   interactive: boolean;
 }): Promise<PackagedSettlement> => {
@@ -95,6 +95,16 @@ export const settlePackagedSources = async (input: {
 
     if (decision?.kind === 'provided') {
       info(`  ${claim.name}: using the source in this installation, not the copy in its package`);
+      continue;
+    }
+
+    if (decision?.kind === 'mismatch') {
+      warn(`${claim.name}: this installation holds the source of another version than the installed ${claim.version}.`);
+      info(`  it exports ${decision.local.join(', ')}, and not ${decision.missing.join(', ')}, which ${claim.version} claims.`);
+      info('  The copy in the package cannot go up beside it either: both would export the same names.');
+      info('  Install in the organizations the version this installation holds, or move its functions/');
+      info('  folder aside while provisioning so the copy in the package is used.');
+      settlement.held.set(claim.pluginId, 'source-version-mismatch');
       continue;
     }
 

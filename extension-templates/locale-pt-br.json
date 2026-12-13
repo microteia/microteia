@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.288.0",
+    "version": "1.289.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -1724,6 +1724,7 @@
             "extension.backend-pending.reason.deploy-failed": "A publicação de {functions} falhou na última vez que \"microteia provision\" rodou. A saída dele diz por quê; quem cuida do projeto roda de novo depois de corrigir.",
             "extension.backend-pending.reason.awaiting-approval": "Esta extensão traz o código de {functions}, que roda no servidor com acesso a todos os escritórios do projeto. Ele só vai ao ar depois que quem cuida do projeto revisa exatamente esse código e o aprova ao rodar \"microteia provision\", no Microteia Console.",
             "extension.backend-pending.reason.source-invalid": "O código de {functions} que veio com esta extensão não confere com a própria soma de verificação, ou cita um arquivo fora da pasta dela, e por isso o Microteia Console o recusou. Instale a extensão de novo a partir de um arquivo gerado pelo autor.",
+            "extension.backend-pending.reason.source-version-mismatch": "A instalação onde este projeto é mantido tem a fonte de outra versão desta extensão: ela não exporta {functions}, que a versão instalada declara. A cópia que veio com esta extensão não pode subir ao lado dela, porque as duas publicariam os mesmos nomes. Instale aqui a versão que a instalação tem, ou peça a quem cuida do projeto que tire essa fonte do caminho e rode \"microteia provision\" de novo.",
             "issue.backend-source.shape": "O código de servidor que acompanha este pacote está malformado: ele precisa de uma lista de arquivos e de uma soma de verificação SHA-256. Gere o pacote de novo com \"microteia-plugin build\".",
             "issue.backend-source.path": "O código de servidor que acompanha este pacote inclui \"{path}\", que não pode viajar: só arquivos .ts e .json dentro da pasta functions/, sem testes nem arquivos ocultos.",
             "issue.backend-source.no-index": "O código de servidor que acompanha este pacote não tem index.ts. As funções de servidor são lidas por ele — exporte dali o que deve ser publicado.",

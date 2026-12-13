@@ -99,25 +99,40 @@ export interface PackagedClaim {
 
 export type PackagedDecision =
   | { kind: 'provided' }
+  | { kind: 'mismatch'; local: string[]; missing: string[] }
   | { kind: 'invalid'; problems: string[] }
   | { kind: 'held'; flagMismatch: boolean }
   | { kind: 'approved'; how: 'recorded' | 'flag' | 'prompt' };
+
+/** O que já existe para deployar sem a cópia do pacote: o pacote do kernel, e o que a instalação escreve. */
+export interface ProvidedFunctions {
+  kernel: ReadonlySet<string>;
+  installation: ReadonlySet<string>;
+}
 
 /**
  * A decisão que não depende de perguntar a ninguém. `null` é "pergunte": só então a revisão humana
  * entra, e só para o que nenhuma outra resposta cobre.
  *
- * `provided` vem antes de tudo: se o pacote do kernel ou a instalação (`extensions/<pasta>/functions/`)
- * já exporta um nome que a extensão reivindica, a fonte local vale — é onde o autor desenvolve, e é o
- * caso da instalação que é a casa da fonte. As duas juntas seriam o mesmo nome exportado duas vezes,
- * que a montagem recusa.
+ * `provided` vem antes de tudo, e só quando o kernel e a instalação (`extensions/<pasta>/functions/`)
+ * cobrem TODOS os nomes que a versão instalada reivindica: a fonte local vale — é onde o autor
+ * desenvolve, e é o caso da instalação que é a casa da fonte.
+ *
+ * Cobrir só PARTE era tratado como cobrir tudo (#141), e é o que acontece quando a instalação tem uma
+ * versão mais nova que a instalada nos escritórios: ela exporta um nome, a cópia do pacote era
+ * descartada, e o resto da versão instalada virava "nowhere to be found". A cópia do pacote também não
+ * resolve — a fonte local continua sendo montada, e as duas exportariam o mesmo nome, que a montagem
+ * recusa. Por isso a cobertura parcial é `mismatch`: retida, dizendo qual versão é qual.
  */
 export const decideWithoutAsking = (
   claim: PackagedClaim,
-  provided: ReadonlySet<string>,
+  provided: ProvidedFunctions,
   flags: ReadonlyMap<string, string>,
 ): PackagedDecision | null => {
-  if (claim.functions.some((name) => provided.has(name))) return { kind: 'provided' };
+  const covered = (name: string): boolean => provided.kernel.has(name) || provided.installation.has(name);
+  if (claim.functions.length > 0 && claim.functions.every(covered)) return { kind: 'provided' };
+  const local = claim.functions.filter((name) => provided.installation.has(name));
+  if (local.length > 0) return { kind: 'mismatch', local, missing: claim.functions.filter((name) => !covered(name)) };
   const problems = sourceProblems(claim.source);
   if (problems.length > 0) return { kind: 'invalid', problems };
   if (claim.approvedHashes.has(claim.source.hash)) return { kind: 'approved', how: 'recorded' };

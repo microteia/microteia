@@ -88,31 +88,49 @@ describe('parseApprovals', () => {
 
 describe('decideWithoutAsking', () => {
   const none = new Map<string, string>();
+  const nothing = { kernel: new Set<string>(), installation: new Set<string>() };
 
   it('a fonte da instalação vale mais que a empacotada', () => {
-    expect(decideWithoutAsking(claim(), new Set(['quote']), none)).toEqual({ kind: 'provided' });
+    expect(decideWithoutAsking(claim(), { ...nothing, installation: new Set(['quote']) }, none)).toEqual({ kind: 'provided' });
+  });
+
+  /**
+   * O caso da #141: os escritórios estão na 1.x, que reivindica `f1` e `g`; a instalação tem a 2.x, que
+   * só exporta `g`. Um nome local entregava a reivindicação inteira, e `f1` virava "nowhere to be found".
+   */
+  it('a fonte local que cobre só parte é outra versão, e não descarta a cópia em silêncio (#141)', () => {
+    const older = claim({ functions: ['f1', 'g'] });
+    expect(decideWithoutAsking(older, { ...nothing, installation: new Set(['g']) }, none))
+      .toEqual({ kind: 'mismatch', local: ['g'], missing: ['f1'] });
+  });
+
+  it('o que o kernel traz soma à cobertura, e sozinho não tira a cópia do pacote', () => {
+    const mixed = claim({ functions: ['quote', 'kernelOne'] });
+    expect(decideWithoutAsking(mixed, { kernel: new Set(['kernelOne']), installation: new Set(['quote']) }, none))
+      .toEqual({ kind: 'provided' });
+    expect(decideWithoutAsking(mixed, { ...nothing, kernel: new Set(['kernelOne']) }, none)).toBeNull();
   });
 
   it('fonte que não confere é inválida, mesmo aprovada antes', () => {
     const tampered = claim({ source: { files, hash: '0'.repeat(64) }, approvedHashes: new Set(['0'.repeat(64)]) });
-    expect(decideWithoutAsking(tampered, new Set(), none)?.kind).toBe('invalid');
+    expect(decideWithoutAsking(tampered, nothing, none)?.kind).toBe('invalid');
   });
 
   // O caso dos escritórios A e B: A reinstala, B ainda carrega a aprovação daquele hash.
   it('o hash aprovado em qualquer cópia do projeto dispensa a pergunta', () => {
     const approved = claim({ approvedHashes: new Set([hashSource(files)]) });
-    expect(decideWithoutAsking(approved, new Set(), none)).toEqual({ kind: 'approved', how: 'recorded' });
+    expect(decideWithoutAsking(approved, nothing, none)).toEqual({ kind: 'approved', how: 'recorded' });
   });
 
   it('--approve com o hash certo aprova; com outro hash, retém', () => {
-    expect(decideWithoutAsking(claim(), new Set(), new Map([['com.exemplo.cotacao', hashSource(files)]])))
+    expect(decideWithoutAsking(claim(), nothing, new Map([['com.exemplo.cotacao', hashSource(files)]])))
       .toEqual({ kind: 'approved', how: 'flag' });
-    expect(decideWithoutAsking(claim(), new Set(), new Map([['com.exemplo.cotacao', 'outro']])))
+    expect(decideWithoutAsking(claim(), nothing, new Map([['com.exemplo.cotacao', 'outro']])))
       .toEqual({ kind: 'held', flagMismatch: true });
   });
 
   it('código novo, ainda não aprovado: pergunta', () => {
-    expect(decideWithoutAsking(claim({ approvedHashes: new Set(['velho']) }), new Set(), none)).toBeNull();
+    expect(decideWithoutAsking(claim({ approvedHashes: new Set(['velho']) }), nothing, none)).toBeNull();
   });
 });
 

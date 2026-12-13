@@ -3801,6 +3801,11 @@ isso que `functionClaimProblems` a confere contra `manifest.functions` antes de 
 fora do pacote é recusado com explicação. Não há injeção possível — o código executado é sempre o do
 pacote — e índice não tem efeito de segurança.
 
+A conferência roda por CÓPIA instalada, e a mesma linha é dita uma vez, com quantos escritórios a
+repetiram (`onePerLine`). E a extensão recusada continua instalada: as functions dela ficam em
+`unresolved` e o índice dela em `kept` (`splitLeftoverIndexes`) — nenhum dos dois vira órfão, e o
+`--prune` não os toca (#141). Antes, o índice saía com a extensão em uso num escritório da versão anterior.
+
 O provisionamento converge: reescreve `firestore.indexes.json` como `baseline ∪ exigido ∪ lembrado`,
 deploya as functions que faltam uma a uma, confere o alcance das callables novas e imprime os
 `prerequisites` das extensões envolvidas e os `parameters` ainda vazios — o `ensureBackendEnv` grava
@@ -3831,7 +3836,7 @@ caminho inteiro, e o código que alguém aprova é legível.
 | forma | `packageBackendSourceIssues`, dentro de `validatePluginPackage` | caminho que sai do diretório, falta de `index.ts`, fonte sem `backend.functions` |
 | hash | `backendFingerprint(backend, sourceHash)` | entra no fingerprint SÓ quando há fonte — sem ela a string é a de sempre, e nada já carimbado volta a pender |
 | integridade | `sourceProblems` (Console) | recalcula o hash sobre o que vai ao disco; o navegador não confere (só teria `crypto.subtle`, assíncrono) |
-| precedência | `decideWithoutAsking` | se o kernel ou `extensions/<pasta>/functions/` já exporta um nome reivindicado, a fonte local vale |
+| precedência | `decideWithoutAsking` | se o kernel e `extensions/<pasta>/functions/` juntos exportam TODOS os nomes que a versão instalada reivindica, a fonte local vale. Se a instalação exporta só PARTE, é outra versão (`mismatch`): a extensão fica retida com `source-version-mismatch`, dizendo o que a fonte local exporta e o que falta — a cópia do pacote não resolve, porque a pasta local continua montada e as duas exportariam o mesmo nome (#141). Era `some`, e um nome local descartava a cópia em silêncio |
 | aprovação | `settlePackagedSources` | mostra arquivos, dependências npm e o tipo de cada function, e pergunta; fora de terminal, `--approve <id>@<hash>` |
 | montagem | `.microteia/packaged-functions/<slug>` | só a APROVADA vai para lá, e `findFunctionSources` a lê como qualquer fonte de extensão — portão, nome repetido e dependências pela mesma régua |
 | leitura | `.microteia/packaged-review/<slug>` | a cópia para quem vai decidir; não é montada |

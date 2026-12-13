@@ -519,6 +519,7 @@ const BACKEND_PENDING_DETAIL: Record<BackendPendingReason, string> = {
   'deploy-failed': 'extension.backend-pending.reason.deploy-failed',
   'awaiting-approval': 'extension.backend-pending.reason.awaiting-approval',
   'source-invalid': 'extension.backend-pending.reason.source-invalid',
+  'source-version-mismatch': 'extension.backend-pending.reason.source-version-mismatch',
 };
 
 const backendPendingDetailOf = (cause: ExtensionBackendPending | null): { key: string; functions: string } =>

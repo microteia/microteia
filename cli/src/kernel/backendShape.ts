@@ -59,6 +59,7 @@ export const BACKEND_PENDING_REASONS = [
   'deploy-failed',
   'awaiting-approval',
   'source-invalid',
+  'source-version-mismatch',
 ] as const;
 
 export type BackendPendingReason = typeof BACKEND_PENDING_REASONS[number];

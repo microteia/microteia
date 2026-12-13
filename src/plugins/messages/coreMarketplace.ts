@@ -223,6 +223,12 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
     'The code of {functions} that came with this extension does not match its own checksum, or names a '
     + 'file outside its folder, so the Microteia Console refused it. Install the extension again from a '
     + 'file built by its author.',
+  'extension.backend-pending.reason.source-version-mismatch':
+    'The installation where this project is maintained holds the source of another version of this '
+    + 'extension: it does not export {functions}, which the installed version declares. The copy that '
+    + 'came with this extension cannot go up next to it, because both would publish the same names. '
+    + 'Install here the version the installation holds, or have whoever maintains the project move that '
+    + 'source aside and run "microteia provision" again.',
   'issue.backend-source.shape':
     'The server code bundled in this package is malformed: it needs a list of files and a SHA-256 '
     + 'checksum. Build the package again with "microteia-plugin build".',

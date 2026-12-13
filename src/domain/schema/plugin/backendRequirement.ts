@@ -136,6 +136,11 @@ export const BACKEND_PENDING_REASONS = [
   'awaiting-approval',
   /** A fonte veio no pacote e não confere: hash diferente do conteúdo, ou caminho que sai do diretório. */
   'source-invalid',
+  /**
+   * A instalação tem a fonte da extensão, mas de OUTRA versão: exporta parte do que a versão instalada
+   * declara, e não o resto. A cópia do pacote também não serve — as duas exportariam o mesmo nome (#141).
+   */
+  'source-version-mismatch',
 ] as const;
 
 export type BackendPendingReason = typeof BACKEND_PENDING_REASONS[number];
