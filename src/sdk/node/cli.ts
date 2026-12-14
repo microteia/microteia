@@ -23,6 +23,7 @@ import { recordSurfaceReport } from './recordSurfaces';
 import { navTargetReport } from './navTargetReport';
 import { undeclaredPathReport } from './undeclaredPaths';
 import { queryCeilingReport } from './queryCeilings';
+import { datasetIndexReport } from './datasetIndexes';
 import { navGroupReport } from './navGroups';
 import { dependencyRangeReport } from './dependencyRanges';
 import { actionReturnReport } from './actionReturns';
@@ -227,6 +228,22 @@ const sayUndeclaredPaths = (pkg: MarketplacePlugin, root: string): void => {
   say(`  ${DIM}${findings.length} report, query or rollup path(s) no visible field declares${RESET}`);
   for (const one of findings) {
     say(`  ${YELLOW}!${RESET} ${one.path} ${DIM}(from ${one.writtenBy})${RESET}`);
+    say(`     ${DIM}${one.detail}${RESET}`);
+  }
+};
+
+/**
+ * As listas de modelo cuja faixa de datas fica em memória por falta do índice que o pacote declararia
+ * (#147). Só avisa: a lista sai certa, e o custo aparece anos depois, no escritório do cliente.
+ */
+const sayDatasetIndexes = (pkg: MarketplacePlugin): void => {
+  const findings = datasetIndexReport(pkg);
+  if (findings.length === 0) return;
+
+  say();
+  say(`  ${DIM}${findings.length} document list(s) reading the whole history for lack of an index${RESET}`);
+  for (const one of findings) {
+    say(`  ${YELLOW}!${RESET} ${one.list} ${DIM}(template "${one.template}")${RESET}`);
     say(`     ${DIM}${one.detail}${RESET}`);
   }
 };
@@ -457,6 +474,7 @@ const buildOne = (args: Args, entry: string, write: boolean, taken?: Map<string,
   sayActionReturns(result.package);
   sayUndeclaredPaths(result.package, root);
   sayQueryCeilings(result.package);
+  sayDatasetIndexes(result.package);
   sayRecordSurfaces(result.package, root);
   sayNavGroups(result.package, root);
   // O exemplo é o ORIGINAL, com o id de quem o publicou: a recusa existe para a cópia que o escritório

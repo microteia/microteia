@@ -14241,6 +14241,10 @@ Quatro decisões:
   SEM índice — mesma resposta, só mais leitura, e um `logger.warn`; e com a faixa no banco quem a
   visibilidade restringe lê o período e perde depois o que não vê, porque a varredura restrita percorre
   o que o nomeia em toda a história. Só o documento passa os índices: é ele que sabe repetir a leitura.
+  O `check` e o `validate_plugin` AVISAM (`datasetIndexReport`, `src/sdk/node/datasetIndexes.ts`) quando
+  uma lista do pacote tem igualdade e faixa de data numa tela do próprio pacote sem índice declarado que
+  a sirva, e imprimem o índice a colar — pela mesma conta da geração: a leitura da lista, ou a dos pais
+  quando a âncora do registro passa pela referência. Aviso e não recusa: a lista sai certa sem ele.
 
 ### Os formatos — e o que NÃO existe
 

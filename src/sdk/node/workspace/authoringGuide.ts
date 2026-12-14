@@ -5825,6 +5825,8 @@ datasets: [{ name: 'entries', from: 'entry', fromSourceId: ENTRY_SOURCE,
   field means the index is not used. An index declared but not yet built in the project changes nothing
   but the cost: the list is read as without it, with the same result. Requires kernel
   \`^${DOCUMENT_DATASET_INDEXED_RANGE_SINCE_KERNEL}\` to be used; an older kernel reads the whole history.
+  \`check\` and \`validate_plugin\` warn — never refuse — about a list with equalities and a date range on
+  a screen of your package that no declared index serves, and print the index to paste.
 - A path or a \`{ field }\` that does not exist refuses the document, naming it; \`validate_plugin\` checks
   both when the screens come in your package.
 

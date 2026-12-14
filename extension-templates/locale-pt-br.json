@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.292.0",
+    "version": "1.293.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -2020,6 +2020,7 @@
             "issue.document.order.unknown": "A lista \"{list}\" do modelo de documento \"{template}\" é ordenada por \"{path}\", que não é um campo da tela dela.",
             "issue.document.order.kernel": "A lista \"{list}\" do modelo de documento \"{template}\" é ordenada por uma lista de chaves, que só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest, para que um kernel mais antigo recuse o pacote em vez de falhar ao gerar o documento.",
             "issue.document.where.kernel": "A lista \"{list}\" do modelo de documento \"{template}\" tem condições (`where`) ou não tem `via`, o que só o kernel {minimum} em diante entende — um anterior lê todos os registros da tela, ou recusa a lista. Declare `kernel: \"^{minimum}\"` (ou posterior) no manifest.",
+            "issue.document.where.index-missing": "A lista \"{list}\" do modelo de documento \"{template}\" filtra {collection} por igualdade e por uma faixa em {range}, e a faixa é conferida em memória: a leitura cresce com todo o histórico da âncora e, anos depois, passa do teto de leitura. Declare em `backend.indexes` o índice que leva a faixa ao banco: {index}.",
             "issue.document.where.unknown": "A lista \"{list}\" do modelo de documento \"{template}\" tem uma condição sobre \"{path}\", que não é um campo da tela dela.",
             "issue.document.where.field-unknown": "A lista \"{list}\" do modelo de documento \"{template}\" compara com \"{field}\", que não é um campo da tela do modelo.",
             "issue.document.text.kernel": "O modelo de documento \"{template}\" é um arquivo de texto de leiaute fixo (`format: \"text\"`), que só existe a partir do kernel {minimum} — declare `kernel: \"^{minimum}\"` (ou posterior) no manifest, para que um kernel mais antigo recuse o pacote em vez de falhar ao gerar o arquivo.",

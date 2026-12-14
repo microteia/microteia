@@ -83,6 +83,7 @@ import { documentStepReport } from './documentSteps';
 import { fieldPresetReport } from './fieldPresets';
 import { undeclaredPathReport } from './undeclaredPaths';
 import { queryCeilingReport } from './queryCeilings';
+import { datasetIndexReport } from './datasetIndexes';
 import { dependencyRangeReport } from './dependencyRanges';
 import { actionReturnReport } from './actionReturns';
 import { QUERY_MAX_RESULTS, QUERY_MAX_SCAN, QUERY_PAGE_SINCE_KERNEL } from '../../domain/schema/querySpec';
@@ -381,6 +382,15 @@ const describeQueryCeilings = (pkg: MarketplacePlugin): string => {
     .join('\n')}`;
 };
 
+/** As listas de modelo sem o índice que levaria a faixa ao banco (#147). Aviso, como no `check`. */
+const describeDatasetIndexes = (pkg: MarketplacePlugin): string => {
+  const findings = datasetIndexReport(pkg);
+  if (findings.length === 0) return '';
+  return `\n\n${findings.length} document list(s) reading the whole history for lack of an index (warnings only, never refused):\n${findings
+    .map((one) => `- ${one.list} (template "${one.template}") — ${one.detail}`)
+    .join('\n')}`;
+};
+
 // ─── Modelo de domínio ────────────────────────────────────────────────────────
 
 /**
@@ -567,13 +577,13 @@ const TOOLS: ToolDefinition[] = [
       if (typeof input.json === 'string') {
         const parsed = parsePackage(input.json);
         if (!parsed.ok) return `Not a valid package: ${describeMessage(parsed.error)}`;
-        return `${describeIssues(validatePluginPackage(parsed.package))}${describeCrossRefs(parsed.package, root)}${describeEventRefs(parsed.package, root)}${describeDocumentSteps(parsed.package, root)}${describeFieldPresets(parsed.package, root)}${describeDependencyRanges(parsed.package, root)}${describeActionReturns(parsed.package)}${describeUndeclaredPaths(parsed.package, root)}${describeQueryCeilings(parsed.package)}${describeRecordSurfaces(parsed.package, root)}${describeNavTargets(parsed.package, root)}${describeNavGroups(parsed.package, root)}${describeNamespace(parsed.package, root)}`;
+        return `${describeIssues(validatePluginPackage(parsed.package))}${describeCrossRefs(parsed.package, root)}${describeEventRefs(parsed.package, root)}${describeDocumentSteps(parsed.package, root)}${describeFieldPresets(parsed.package, root)}${describeDependencyRanges(parsed.package, root)}${describeActionReturns(parsed.package)}${describeUndeclaredPaths(parsed.package, root)}${describeQueryCeilings(parsed.package)}${describeDatasetIndexes(parsed.package)}${describeRecordSurfaces(parsed.package, root)}${describeNavTargets(parsed.package, root)}${describeNavGroups(parsed.package, root)}${describeNamespace(parsed.package, root)}`;
       }
       const path = resolve(root, asString(input.path, 'path'));
       if (path.endsWith('.json')) {
         const parsed = parsePackage(readFileSync(path, 'utf8'));
         if (!parsed.ok) return `Not a valid package: ${describeMessage(parsed.error)}`;
-        return `${describeIssues(validatePluginPackage(parsed.package))}${describeCrossRefs(parsed.package, root)}${describeEventRefs(parsed.package, root)}${describeDocumentSteps(parsed.package, root)}${describeFieldPresets(parsed.package, root)}${describeDependencyRanges(parsed.package, root)}${describeActionReturns(parsed.package)}${describeUndeclaredPaths(parsed.package, root)}${describeQueryCeilings(parsed.package)}${describeRecordSurfaces(parsed.package, root)}${describeNavTargets(parsed.package, root)}${describeNavGroups(parsed.package, root)}${describeNamespace(parsed.package, root)}`;
+        return `${describeIssues(validatePluginPackage(parsed.package))}${describeCrossRefs(parsed.package, root)}${describeEventRefs(parsed.package, root)}${describeDocumentSteps(parsed.package, root)}${describeFieldPresets(parsed.package, root)}${describeDependencyRanges(parsed.package, root)}${describeActionReturns(parsed.package)}${describeUndeclaredPaths(parsed.package, root)}${describeQueryCeilings(parsed.package)}${describeDatasetIndexes(parsed.package)}${describeRecordSurfaces(parsed.package, root)}${describeNavTargets(parsed.package, root)}${describeNavGroups(parsed.package, root)}${describeNamespace(parsed.package, root)}`;
       }
       const result = buildPlugin({ entry: path });
       return `${result.package.manifest.id} v${result.package.manifest.version}\n${describeIssues(result.issues)}`
@@ -586,6 +596,7 @@ const TOOLS: ToolDefinition[] = [
         + describeActionReturns(result.package)
         + describeUndeclaredPaths(result.package, root)
         + describeQueryCeilings(result.package)
+        + describeDatasetIndexes(result.package)
         + describeRecordSurfaces(result.package, root)
         + describeNavTargets(result.package, root)
         + describeNavGroups(result.package, root)
