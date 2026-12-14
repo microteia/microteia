@@ -20,6 +20,8 @@ import { compareValues, evaluateResolvedPredicate } from '../../../domain/schema
 import { deterministicRecordOrder } from '../../../domain/schema/recordOrder';
 import type { ResolvedPredicate as SharedResolvedPredicate } from '../../../domain/schema/predicateMatch';
 import type { RecordReader } from '../../../domain/schema/memberVisibility';
+import { indexServesRange } from '../../../domain/schema/plugin/backendRequirement';
+import type { FirestoreIndexSpec } from '../../../domain/schema/plugin/backendRequirement';
 import { containerCeilingOf, governingVisibility, readerSeesAll, VISIBILITY_ROOT_FIELD, visibilityLookupOf } from '../../../domain/schema/memberVisibility';
 import { readerFetcher, scanReaderRows, visibleRowsOf } from './readerScope';
 import { compareDocumentIds } from './documentIdOrder';
@@ -136,6 +138,13 @@ export interface RecordQueryOptions {
    * dos pais e percorreria, a cada lote, tudo o que ele vê na coleção. A hidratação continua como ele.
    */
   visibleAfterRead?: boolean;
+  /**
+   * Os índices compostos que as extensões instaladas declaram (#147). Quando um deles serve as igualdades
+   * da consulta mais uma faixa de datas, a faixa desce junto, e a leitura em páginas segue (campo, id). É
+   * opt-in de quem chama porque um índice declarado pode ainda não existir no projeto, e a consulta que o
+   * usa FALHA: só quem sabe repetir a leitura sem ele — o documento — o passa.
+   */
+  declaredIndexes?: readonly FirestoreIndexSpec[];
 }
 
 type PageCursor = { ok: true; after: string | undefined } | { ok: false };
@@ -489,9 +498,32 @@ export async function runRecordQuery(
     equalityFilters.push(...range.filters);
     memoryPredicates = memoryPredicates.filter((predicate) => !range.predicates.includes(predicate));
   }
+  // Ao lado das igualdades, a faixa desce pelo índice composto que uma extensão instalada DECLARA para
+  // exatamente essas igualdades com essa faixa (#147). É ela que faz a leitura crescer com o período, e não
+  // com o histórico da âncora.
+  const indexedCandidate = !range && !byId && !joined && (options.declaredIndexes?.length ?? 0) > 0
+    && equalityFilters.length > 0 && equalityFilters.every((filter) => filter.op !== 'array-contains')
+    ? rangePushdownOf(memoryPredicates, resolutionOf, isDerivedPath)
+    : null;
+  const indexedRange = indexedCandidate && (options.declaredIndexes ?? []).some((index) => indexServesRange(
+    index,
+    resolved.physicalCollection,
+    equalityFilters.map((filter) => filter.path),
+    indexedCandidate.filters[0].path,
+  ))
+    ? indexedCandidate
+    : null;
+  if (indexedRange) {
+    equalityFilters.push(...indexedRange.filters);
+    memoryPredicates = memoryPredicates.filter((predicate) => !indexedRange.predicates.includes(predicate));
+  }
+  // Com a faixa no banco, quem a visibilidade restringe lê o PERÍODO e perde depois o que não vê. A
+  // varredura restrita perguntaria pelo que o nomeia em toda a história — justamente o que cresce sem fim.
+  const visibleAfterRead = options.visibleAfterRead === true || indexedRange !== null;
+  const scanPage = page && indexedRange ? { ...page, orderField: indexedRange.filters[0].path } : page;
   // Sem o `in` do filtro: a raiz herdada já pergunta `visibilityRoot in [...]`, e os dois juntos
   // passariam do teto de disjunções. Esta varredura confere todo predicado em memória, então nada se perde.
-  const restrictedScan = !byId && !joined && restriction !== null && scope.reader && !options.visibleAfterRead
+  const restrictedScan = !byId && !joined && restriction !== null && scope.reader && !visibleAfterRead
     ? await scanReaderRows(
       deps.queryRepository,
       tenantId,
@@ -519,12 +551,12 @@ export async function runRecordQuery(
     ? await rowsByDocumentId(requestedIds, tenantId, resolved.physicalCollection, fetcher)
     : joined?.rows
       ?? restrictedScan?.rows
-      ?? await deps.queryRepository.queryByEquality(tenantId, resolved.physicalCollection, equalityFilters, limits.maxScan, page);
+      ?? await deps.queryRepository.queryByEquality(tenantId, resolved.physicalCollection, equalityFilters, limits.maxScan, scanPage);
   const complete = byId
     ? (pendingIds?.length ?? 0) <= limits.maxScan
     : joined?.complete ?? restrictedScan?.complete ?? scannedRows.length < limits.maxScan;
   // O cursor e o "completo" seguem o que foi VARRIDO; só a resposta perde o que o leitor não vê.
-  const rows = options.visibleAfterRead && restriction !== null && scope.reader && !byId && !joined
+  const rows = visibleAfterRead && restriction !== null && scope.reader && !byId && !joined
     ? await visibleRowsOf(deps.fetcher, ctx, scope.reader, tenantId, resolved.physicalCollection, scannedRows)
     : scannedRows;
 

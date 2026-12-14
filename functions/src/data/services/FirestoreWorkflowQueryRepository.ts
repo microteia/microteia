@@ -36,8 +36,16 @@ export class FirestoreWorkflowQueryRepository implements IWorkflowQueryRepositor
     }
 
     if (page) {
+      if (page.orderField) query = query.orderBy(toFieldPath(page.orderField));
       query = query.orderBy(FieldPath.documentId());
-      if (page.after !== undefined) query = query.startAfter(page.after);
+      if (page.after !== undefined) {
+        // Com a faixa, o cursor precisa do valor do campo além do id: o próprio documento o carrega. Um
+        // documento apagado entre as páginas faz a consulta falhar, e quem lê com índice volta à leitura
+        // de sempre — nunca recomeça do início em silêncio.
+        query = page.orderField
+          ? query.startAfter(await this.db.doc(`tenants/${tenantId}/${collection}/${page.after}`).get())
+          : query.startAfter(page.after);
+      }
     }
 
     // Cada chave entra como UM segmento: a chave de um campo de tela não é um caminho com pontos.

@@ -12,7 +12,8 @@ export interface WorkflowEqualityFilter {
    * nascida em tempo de execução não tem. `in` pergunta por um entre vários valores — a raiz da
    * visibilidade herdada (`visibilityRoot in [...]`, #66) e a resposta em lista de um filtro (#86), até 30
    * por consulta e um `in` só por consulta. As faixas (`>=`, `>`, `<`, `<=`) são de um campo de data, e
-   * SOZINHAS na consulta, pelo mesmo motivo do `array-contains` (#128). Ausente = igualdade.
+   * SOZINHAS na consulta, pelo mesmo motivo do `array-contains` (#128) — a não ser que uma extensão
+   * instalada declare o índice composto daquelas igualdades com aquela faixa (#147). Ausente = igualdade.
    */
   op?: '==' | 'array-contains' | 'in' | '>=' | '>' | '<' | '<=';
 }
@@ -31,13 +32,20 @@ export interface WorkflowAggregateResult {
 
 export interface WorkflowQueryPage {
   after?: string;
+  /**
+   * A faixa que desceu pelo índice declarado (#147): o Firestore exige que a consulta com faixa seja
+   * ordenada primeiro pelo campo dela, então a página segue (campo, id) e recomeça DEPOIS do documento
+   * `after` — o cursor continua sendo o id, e é o documento dele que diz o valor do campo.
+   */
+  orderField?: string;
 }
 
 export interface IWorkflowQueryRepository {
   /**
    * `page` pede a leitura em páginas: os documentos em ordem crescente de id, a partir do primeiro
    * DEPOIS de `page.after` (sem ele, do começo). É a ordem em que o banco já entrega uma consulta só de
-   * igualdades, e por isso não pede índice composto. Ausente, a consulta é a de sempre.
+   * igualdades, e por isso não pede índice composto. Com `page.orderField`, a ordem é a do campo e depois
+   * a do id. Ausente, a consulta é a de sempre.
    */
   queryByEquality: (
     tenantId: string,

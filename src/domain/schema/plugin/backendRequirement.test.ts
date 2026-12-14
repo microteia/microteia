@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   backendFingerprint,
   hasBackendRequirement,
+  indexServesRange,
   validateBackendRequirement,
 } from './backendRequirement';
 import type { PluginBackendRequirement } from './backendRequirement';
@@ -102,5 +103,35 @@ describe('exigência de backend de uma extensão', () => {
     // Sem `contributionIndex`, o diagnóstico é do MANIFEST: não há como carregar meia extensão cuja
     // Cloud Function não existe.
     expect(backend[0].contributionIndex).toBeUndefined();
+  });
+});
+
+describe('indexServesRange — o índice declarado que leva a faixa ao banco (#147)', () => {
+  const asc = (fieldPath: string) => ({ fieldPath, order: 'ASCENDING' as const });
+  const entry = (...fields: { fieldPath: string; order?: 'ASCENDING' | 'DESCENDING'; arrayConfig?: 'CONTAINS' }[]) =>
+    ({ collectionGroup: 'entry', queryScope: 'COLLECTION' as const, fields });
+
+  it('serve as igualdades em qualquer ordem, com a faixa por último e crescente', () => {
+    expect(indexServesRange(entry(asc('company'), asc('status'), asc('date')), 'entry', ['status', 'company'], 'date')).toBe(true);
+    expect(indexServesRange(entry(asc('company'), asc('date'), asc('__name__')), 'entry', ['company'], 'date')).toBe(true);
+  });
+
+  it('não serve outra coleção, o escopo de grupo, nem a faixa decrescente ou fora do fim', () => {
+    expect(indexServesRange(entry(asc('company'), asc('date')), 'line', ['company'], 'date')).toBe(false);
+    expect(indexServesRange({ ...entry(asc('company'), asc('date')), queryScope: 'COLLECTION_GROUP' }, 'entry', ['company'], 'date')).toBe(false);
+    expect(indexServesRange(entry(asc('company'), { fieldPath: 'date', order: 'DESCENDING' }), 'entry', ['company'], 'date')).toBe(false);
+    expect(indexServesRange(entry(asc('date'), asc('company')), 'entry', ['company'], 'date')).toBe(false);
+    expect(indexServesRange(entry(asc('company'), asc('date'), { fieldPath: '__name__', order: 'DESCENDING' }), 'entry', ['company'], 'date')).toBe(false);
+  });
+
+  it('exige o MESMO conjunto de igualdades: nem uma a mais, nem uma a menos', () => {
+    expect(indexServesRange(entry(asc('company'), asc('status'), asc('date')), 'entry', ['company'], 'date')).toBe(false);
+    expect(indexServesRange(entry(asc('company'), asc('date')), 'entry', ['company', 'status'], 'date')).toBe(false);
+  });
+
+  it('recusa o campo de lista e o índice malformado', () => {
+    expect(indexServesRange(entry({ fieldPath: 'tags', arrayConfig: 'CONTAINS' }, asc('date')), 'entry', ['tags'], 'date')).toBe(false);
+    expect(indexServesRange({ collectionGroup: 'entry', queryScope: 'COLLECTION' } as never, 'entry', ['company'], 'date')).toBe(false);
+    expect(indexServesRange(entry(asc('company'), asc('company'), asc('date')), 'entry', ['company'], 'date')).toBe(false);
   });
 });

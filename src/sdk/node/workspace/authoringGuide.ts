@@ -184,6 +184,7 @@ import {
   DOCUMENT_BELONGS_TO_SINCE_KERNEL,
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
   DOCUMENT_DATASET_MAX_SCAN,
+  DOCUMENT_DATASET_INDEXED_RANGE_SINCE_KERNEL,
   DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL,
   DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   DOCUMENT_DESTINATION_SINCE_KERNEL,
@@ -5801,14 +5802,29 @@ datasets: [{ name: 'entries', from: 'entry', fromSourceId: ENTRY_SOURCE,
 - **An empty field empties the list.** A register whose \`end\` is blank lists nothing — it never drops
   the condition and lists every period.
 - **The list is read in full**, page by page, then ordered and cut to \`limit\`; the row ceiling counts the
-  records that MATCH. Only equalities reach the database — a date range next to them would need a
-  composite index, which a screen cannot declare —, so the reading grows with the history of the anchor,
-  not with the period: the March register of a company reads every entry of that company. Above
-  ${DOCUMENT_DATASET_MAX_SCAN} records read — parents and children together —, the document is refused and the message names
-  the list. Anchor on the narrowest field you have; a company with years of daily entries reaches that
-  ceiling. To make the reading follow the period, give the period an EQUALITY: a \`period\` field
-  (\`2026-03\`) on the entry and on the register, compared with \`eq\` next to the company, reaches the
-  database with it, and the register reads only that month's entries and their lines.
+  records that MATCH. Equalities reach the database; a date range next to them reaches it only through a
+  composite index that YOUR EXTENSION declares (below). Without one, the reading grows with the history
+  of the anchor, not with the period: the March register of a company reads every entry of that company.
+  Above ${DOCUMENT_DATASET_MAX_SCAN} records read — parents and children together —, the document is refused and the message
+  names the list. Anchor on the narrowest field you have; a company with years of daily entries reaches
+  that ceiling.
+- **Make the reading follow the period** in one of two ways. Give the period an EQUALITY: a \`period\`
+  field (\`2026-03\`) on the entry and on the register, compared with \`eq\` next to the company, reaches
+  the database with it — no index, but fixed periods only. Or declare the composite index of the read in
+  \`manifest.backend.indexes\` of the extension that owns the screen: every equality that reaches the
+  database, in any order, then the date field of the range, \`ASCENDING\`, last. A register of
+  \`entry.company = { field: 'company' }\` and \`entry.date\` between \`start\` and \`end\` reads the entries
+  through this one:
+
+  \`\`\`ts
+  backend: { indexes: [{ collectionGroup: 'entry', queryScope: 'COLLECTION',
+    fields: [{ fieldPath: 'company', order: 'ASCENDING' }, { fieldPath: 'date', order: 'ASCENDING' }] }] }
+  \`\`\`
+
+  The set of equalities must be EXACTLY the read's: an \`in\` with a list counts, an extra or a missing
+  field means the index is not used. An index declared but not yet built in the project changes nothing
+  but the cost: the list is read as without it, with the same result. Requires kernel
+  \`^${DOCUMENT_DATASET_INDEXED_RANGE_SINCE_KERNEL}\` to be used; an older kernel reads the whole history.
 - A path or a \`{ field }\` that does not exist refuses the document, naming it; \`validate_plugin\` checks
   both when the screens come in your package.
 

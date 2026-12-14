@@ -26,6 +26,7 @@ import {
 } from '../../domain/schema/dataExtensionPoints';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
 import type { LookupProviderSpec } from '../../domain/schema/lookupProviderSpec';
+import type { FirestoreIndexSpec } from '../../domain/schema/plugin/backendRequirement';
 import { RevisionedTenantCache, SCHEMA_CACHE_TTL_MS, SCHEMA_REVISION_CHECK_MS } from './schemaRevision';
 
 const THEME_POINTS = new Set([THEME_DEFINITION_POINT, THEME_TOKENS_POINT]);
@@ -60,6 +61,8 @@ interface CacheEntry {
   extensionSteps: ExtensionStep[];
   /** TODAS as instaladas, ligadas ou não: é o que separa "extensão desligada" de "extensão ausente". */
   installedPluginIds: Set<string>;
+  /** Os índices compostos que as extensões ligadas declaram em `backend.indexes`. */
+  declaredIndexes: FirestoreIndexSpec[];
 }
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -209,6 +212,15 @@ export class InstalledExtensionCache {
     return { steps: entry.extensionSteps, installed: entry.installedPluginIds, deactivated: entry.deactivatedPluginIds };
   }
 
+  /**
+   * Os índices compostos declarados pelas extensões LIGADAS (#147), para a leitura de um documento levar ao
+   * banco a faixa de datas ao lado das igualdades. Declarado não é o mesmo que existir: o backend da
+   * extensão pode não ter sido aplicado ainda no projeto, e quem usa a lista sabe repetir a leitura sem ele.
+   */
+  async declaredIndexes(tenantId: string): Promise<FirestoreIndexSpec[]> {
+    return (await this.load(tenantId)).declaredIndexes;
+  }
+
   invalidate(tenantId: string): void {
     this.cache.invalidate(tenantId);
   }
@@ -231,6 +243,7 @@ export class InstalledExtensionCache {
     const portalWidgetSpecs: PortalWidgetSpecDescriptor[] = [];
     const portalPageSpecs: PortalPageSpecDescriptor[] = [];
     const themes: QualifiedContribution[] = [];
+    const declaredIndexes: FirestoreIndexSpec[] = [];
 
     for (const doc of snapshot.docs) {
       const data = doc.data();
@@ -240,6 +253,13 @@ export class InstalledExtensionCache {
       if (data.active === false) {
         deactivatedPluginIds.add(doc.id);
         continue;
+      }
+
+      const indexes = data.package?.manifest?.backend?.indexes;
+      if (Array.isArray(indexes)) {
+        for (const index of indexes as FirestoreIndexSpec[]) {
+          if (typeof index?.collectionGroup === 'string' && Array.isArray(index.fields)) declaredIndexes.push(index);
+        }
       }
 
       const claimed = data.package?.manifest?.backend?.functions;
@@ -294,6 +314,7 @@ export class InstalledExtensionCache {
         .filter((provider): provider is LookupProviderSpec => provider !== undefined),
       extensionSteps,
       installedPluginIds,
+      declaredIndexes,
     };
     return entry;
   }

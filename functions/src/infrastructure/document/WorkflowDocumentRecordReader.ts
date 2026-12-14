@@ -32,6 +32,8 @@ import { parentJoinOf } from '../workflow/query/parentJoin';
 import type { JoinablePredicate } from '../workflow/query/parentJoin';
 import type { ResolvedDatasetCondition } from '../../domain/schema/document/datasetConditions';
 import type { RecordReader } from '../../domain/schema/memberVisibility';
+import type { FirestoreIndexSpec } from '../../domain/schema/plugin/backendRequirement';
+import { logger } from 'firebase-functions/v2';
 
 /**
  * O tamanho da página quando a lista passa do teto de uma consulta (o arquivo de leiaute, #47). Cada
@@ -158,6 +160,8 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
     private readonly fetcher: IWorkflowRecordFetcher,
     private readonly screens: IScreenDefinitionProvider,
     private readonly queryRepository: IWorkflowQueryRepository,
+    /** Os índices compostos que as extensões instaladas declaram (#147); ausente, nenhum. */
+    private readonly indexesOf?: (tenantId: string) => Promise<readonly FirestoreIndexSpec[]>,
   ) {}
 
   async record(
@@ -227,9 +231,9 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       const rowCeiling = ceiling > DOCUMENT_DATASET_MAX_ROWS ? ceiling : null;
       // Sem igualdade própria, a âncora passa pelo pai (#134, fase 2): os pais primeiro, os filhos deles depois.
       const join = readsThroughParent(conditions) ? parentJoinFor(ctx, dataset.from, conditions) : null;
-      const all = join
-        ? await this.childrenOfParents(dataset, join, conditions, orderBy, projections, scope, deps, rowCeiling)
-        : await this.everyChild(
+      const read = (declaredIndexes: readonly FirestoreIndexSpec[]) => (join
+        ? this.childrenOfParents(dataset, join, conditions, orderBy, projections, scope, deps, rowCeiling, { declaredIndexes })
+        : this.everyChild(
           dataset,
           whereOf(conditions),
           conditions.map((condition) => condition.value),
@@ -238,7 +242,19 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
           scope,
           deps,
           rowCeiling,
-        );
+          { declaredIndexes },
+        ));
+      const indexes = (await this.indexesOf?.(tenantId)) ?? [];
+      let all: RecordReadOutcome<Record<string, unknown>[]>;
+      try {
+        all = await read(indexes);
+      } catch (error) {
+        // Declarado não é existir (#147): o índice pode estar sendo construído, ou o backend da extensão
+        // ainda não foi aplicado no projeto. A leitura de sempre dá a mesma lista — só lê mais.
+        if (indexes.length === 0) throw error;
+        logger.warn('document.dataset.index-fallback', { tenantId, list: dataset.name, from: dataset.from, error: String(error) });
+        all = await read([]);
+      }
       if (!all.ok) return all;
       const ordered = orderBy.length > 0 ? applyDeterministicOrdering(all.value, orderBy) : all.value;
       return { ok: true, value: ordered.slice(0, limit) };
@@ -283,6 +299,7 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
     scope: RecordQueryScope,
     deps: WorkflowQueryDeps,
     ceiling: number | null,
+    options: RecordQueryOptions = {},
   ): Promise<RecordReadOutcome<Record<string, unknown>[]>> {
     const spec: QuerySpec = {
       table: dataset.from,
@@ -292,7 +309,7 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       page: {},
     };
     const rows: Record<string, unknown>[] = [];
-    const failure = await readPages(dataset, spec, values, scope, deps, { scanned: 0 }, rows, ceiling);
+    const failure = await readPages(dataset, spec, values, scope, deps, { scanned: 0 }, rows, ceiling, options);
     return failure ?? { ok: true, value: rows };
   }
 
@@ -317,6 +334,7 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
     scope: RecordQueryScope,
     deps: WorkflowQueryDeps,
     ceiling: number | null,
+    options: RecordQueryOptions = {},
   ): Promise<RecordReadOutcome<Record<string, unknown>[]>> {
     const budget = { scanned: 0 };
     const parents: Record<string, unknown>[] = [];
@@ -336,7 +354,7 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       budget,
       parents,
       null,
-      { withoutParentJoin: true },
+      { ...options, withoutParentJoin: true },
     );
     if (parentFailure) return parentFailure;
 
@@ -361,7 +379,7 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
         budget,
         rows,
         ceiling,
-        { visibleAfterRead: true },
+        { ...options, visibleAfterRead: true },
       );
       if (failure) return failure;
     }

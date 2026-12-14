@@ -436,8 +436,10 @@ const TEMPLATE_DATASETS = {
           + '(a list for "in"). A date compared with a date field of the record is the whole day, so gte start / '
           + 'lte end include both days; an empty field empties the list. At least one "eq" ties the list down — on a '
           + 'field of the child itself, or one reference away ("entry.company"), in which case the parents are read '
-          + 'first and then their children. It is what limits the reading. The list is then read in full, up to '
-          + `${DOCUMENT_DATASET_MAX_SCAN} records read, and refused above that.`,
+          + 'first and then their children. It is what limits the reading. A date range next to the equalities is '
+          + 'checked in memory, unless the extension of that screen declares, in backend.indexes, the composite '
+          + 'index of exactly those equalities with the date field last and ascending. The list is then read in '
+          + `full, up to ${DOCUMENT_DATASET_MAX_SCAN} records read, and refused above that.`,
         items: { type: 'object' },
       },
       orderBy: {

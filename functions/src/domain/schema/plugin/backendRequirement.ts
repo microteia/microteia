@@ -51,6 +51,39 @@ export interface PluginBackendRequirement {
   prerequisites?: BackendPrerequisite[];
 }
 
+/**
+ * O índice declarado serve a consulta de igualdades mais UMA faixa, lida em ordem crescente da faixa e
+ * depois do id (#147)? É a única forma que a leitura em páginas usa com faixa: as igualdades em qualquer
+ * ordem, a faixa por último e crescente, e no máximo o `__name__` crescente depois dela.
+ *
+ * O conjunto de igualdades tem de ser o MESMO da consulta. Um índice com uma igualdade a mais não serve, e
+ * com uma a menos só serviria pela fusão de índices, que o Firestore decide sozinho — prometer o que ele
+ * pode recusar faria a leitura falhar onde a de sempre responderia.
+ */
+export const indexServesRange = (
+  index: FirestoreIndexSpec,
+  collection: string,
+  equalityPaths: readonly string[],
+  rangePath: string,
+): boolean => {
+  if (index?.collectionGroup !== collection || index.queryScope !== 'COLLECTION' || !Array.isArray(index.fields)) return false;
+  const fields = [...index.fields];
+  const name = fields[fields.length - 1];
+  if (name?.fieldPath === '__name__') {
+    if ((name.order ?? 'ASCENDING') !== 'ASCENDING') return false;
+    fields.pop();
+  }
+  const range = fields.pop();
+  if (!range || range.fieldPath !== rangePath || range.order !== 'ASCENDING') return false;
+  if (fields.some((field) => field.arrayConfig !== undefined || field.fieldPath === '__name__')) return false;
+  const wanted = new Set(equalityPaths);
+  const declared = new Set(fields.map((field) => field.fieldPath));
+  return !wanted.has(rangePath)
+    && declared.size === fields.length
+    && declared.size === wanted.size
+    && [...wanted].every((path) => declared.has(path));
+};
+
 export const hasBackendRequirement = (backend?: PluginBackendRequirement): boolean =>
   (backend?.functions?.length ?? 0) > 0
   || (backend?.indexes?.length ?? 0) > 0

@@ -33,3 +33,20 @@ describe('InstalledExtensionCache — a tradução que o portal recebe (#57)', (
     ]);
   });
 });
+
+describe('InstalledExtensionCache — os índices declarados (#147)', () => {
+  const index = (collectionGroup: string) => ({
+    collectionGroup,
+    queryScope: 'COLLECTION',
+    fields: [{ fieldPath: 'company', order: 'ASCENDING' }, { fieldPath: 'date', order: 'ASCENDING' }],
+  });
+
+  it('são os das extensões ligadas; a desligada e o índice malformado não entram', async () => {
+    const cache = new InstalledExtensionCache(installed({
+      'com.acme.ledger': { package: { manifest: { backend: { indexes: [index('entry'), { collectionGroup: 'x' }, null] } } } },
+      'com.acme.off': { active: false, package: { manifest: { backend: { indexes: [index('other')] } } } },
+      'com.acme.none': { package: { manifest: {} } },
+    }));
+    expect(await cache.declaredIndexes('t1')).toEqual([index('entry')]);
+  });
+});

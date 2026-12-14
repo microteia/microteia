@@ -1523,6 +1523,7 @@ class DIContainer {
           new FirestoreWorkflowRecordFetcher(getDb()),
           this.getScreenDefinitionCache(),
           new FirestoreWorkflowQueryRepository(getDb()),
+          (tenantId) => this.getInstalledExtensionCache().declaredIndexes(tenantId),
         ),
         renderer: new TemplateDocumentRenderer(),
         writer: this.getRecordDocumentWriter(),

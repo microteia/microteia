@@ -262,6 +262,13 @@ export const DOCUMENT_DATASET_WHERE_SINCE_KERNEL = '2.174.0';
 export const DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL = '2.176.0';
 
 /**
+ * O kernel que leva ao banco a faixa de datas ao lado das igualdades quando uma extensão instalada declara
+ * o índice composto delas (#147). Não é exigência do pacote: um anterior dá a mesma lista, só lendo o
+ * histórico inteiro da âncora — e recusando acima do teto. O guia cita o número para quem depende dele.
+ */
+export const DOCUMENT_DATASET_INDEXED_RANGE_SINCE_KERNEL = '2.177.0';
+
+/**
  * Quantos registros uma lista com condições pode LER para achar os seus itens (#134). Só a igualdade
  * desce ao banco — uma faixa ao lado dela pediria índice composto, que tela não declara —, então a
  * leitura cresce com o histórico do vínculo, e não com o período pedido. O teto torna isso visível:

@@ -14228,6 +14228,19 @@ Quatro decisões:
   A visibilidade dos filhos é conferida DEPOIS da leitura (`visibleAfterRead`), porque a varredura do
   leitor restrito descartaria o `in` dos pais. A leitura acompanha o período quando o período é
   IGUALDADE: um campo `period` no pai e no registro desce ao banco ao lado da empresa.
+- **Faixa pelo índice DECLARADO (#147, `DOCUMENT_DATASET_INDEXED_RANGE_SINCE_KERNEL`).** A tela não declara
+  índice, mas a extensão dona dela sim (`manifest.backend.indexes`). `InstalledExtensionCache.declaredIndexes`
+  junta os das extensões ligadas, e o leitor do documento os passa a `runRecordQuery`
+  (`declaredIndexes`): quando um deles serve EXATAMENTE as igualdades da consulta mais a faixa de data
+  (`indexServesRange` — igualdades em qualquer ordem, a faixa por último e crescente), a faixa desce
+  junto. Em páginas, o Firestore exige ordenar pelo campo da faixa: a página segue (campo, id), e o
+  cursor continua sendo o id — o repositório recomeça depois do DOCUMENTO dele (`page.orderField`). Três
+  decisões: o conjunto tem de ser o mesmo (a fusão de índices é do Firestore, e prometer o que ele pode
+  recusar faria falhar o que a leitura de sempre responderia); declarado não é existir, então a consulta
+  que falha (índice em construção, backend não aplicado, cursor apagado) faz o leitor repetir a lista
+  SEM índice — mesma resposta, só mais leitura, e um `logger.warn`; e com a faixa no banco quem a
+  visibilidade restringe lê o período e perde depois o que não vê, porque a varredura restrita percorre
+  o que o nomeia em toda a história. Só o documento passa os índices: é ele que sabe repetir a leitura.
 
 ### Os formatos — e o que NÃO existe
 
