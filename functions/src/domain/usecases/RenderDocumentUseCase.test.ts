@@ -330,7 +330,7 @@ describe('RenderDocumentUseCase', () => {
 
     it('cobrando permissão, Downloads pede a leitura e o registro pede a edição', async () => {
       const { useCase } = setup();
-      const charged = { chargePermissions: true, permissions: ['contracts.read'] };
+      const charged = { chargePermissions: true, permissions: ['contracts.read', 'installments.read'] };
 
       expect(await useCase.execute(request({ ...charged, destination: 'downloads' })))
         .toMatchObject({ ok: true });
@@ -344,13 +344,89 @@ describe('RenderDocumentUseCase', () => {
 
     it('quem só anexa (`.attach`, #35) gera na aba, mas não entrega ao portal — compartilhar é editar', async () => {
       const { useCase, attached } = setup();
-      const charged = { chargePermissions: true, permissions: ['contracts.read', 'contracts.attach'] };
+      const charged = { chargePermissions: true, permissions: ['contracts.read', 'contracts.attach', 'installments.read'] };
 
       expect(await useCase.execute(request({ ...charged, destination: 'record' })))
         .toMatchObject({ ok: true, destination: 'record' });
       expect(await useCase.execute(request({ ...charged, destination: 'record', portalShared: true })))
         .toMatchObject({ ok: false, error: '@core.access/permission.denied', errorParams: { permission: 'contracts.update' } });
       expect(attached).toHaveLength(1);
+    });
+  });
+
+  describe('a leitura do que o modelo atravessa (#146)', () => {
+    const CLIENT_SCREENS: SchemaScreen[] = [
+      ...SCREENS.map((one) => (one.id === 'contracts'
+        ? { ...one, fields: [...one.fields, { key: 'client', label: 'Client', type: 'reference', refEntity: 'clients', required: false, order: 3, origin: 'custom' }] }
+        : one.id === 'installments'
+          ? { ...one, fields: [...one.fields, { key: 'bank', label: 'Bank', type: 'reference', refEntity: 'banks', required: false, order: 3, origin: 'custom' }] }
+          : one)),
+      { id: 'clients', titleSingular: 'Client', titleFieldKey: 'name', fields: [{ key: 'name', label: 'Name', type: 'text', required: true, order: 0, origin: 'custom' }] },
+      { id: 'banks', titleSingular: 'Bank', titleFieldKey: 'name', fields: [{ key: 'name', label: 'Name', type: 'text', required: true, order: 0, origin: 'custom' }] },
+    ] as unknown as SchemaScreen[];
+    const downloads = { chargePermissions: true, destination: 'downloads' as const };
+
+    it('quem lê o registro e não a tela da lista não recebe as linhas dela — nem lê nada', async () => {
+      const { useCase, saved, links, recordPaths } = setup();
+
+      expect(await useCase.execute(request({ ...downloads, permissions: ['contracts.read'] })))
+        .toEqual({ ok: false, error: '@core.access/permission.denied', errorParams: { permission: 'installments.read' } });
+      expect(saved).toHaveLength(0);
+      expect(links).toHaveLength(0);
+      expect(recordPaths).toHaveLength(0);
+      expect(await useCase.execute(request({ ...downloads, permissions: ['contracts.read', 'installments.read'] })))
+        .toMatchObject({ ok: true });
+    });
+
+    it('a pré-visualização cobra a mesma leitura', async () => {
+      const { useCase } = setup();
+      const asked = { tenantId: 't1', templateKey: 'receipt', recordId: 'c1', chargePermissions: true };
+
+      expect(await useCase.preview({ ...asked, permissions: ['contracts.read'] }))
+        .toMatchObject({ ok: false, errorParams: { permission: 'installments.read' } });
+      expect(await useCase.preview({ ...asked, permissions: ['contracts.read', 'installments.read'] }))
+        .toMatchObject({ ok: true });
+    });
+
+    it('a referência no texto e a que o laço da lista atravessa são cobradas', async () => {
+      const body = '{{client.name}}{{#each installments}}{{bank.name}}{{/each}}';
+      const { useCase } = setup([template({ body })], CLIENT_SCREENS);
+      const base = ['contracts.read', 'installments.read'];
+
+      expect(await useCase.execute(request({ ...downloads, permissions: base })))
+        .toMatchObject({ ok: false, errorParams: { permission: 'clients.read' } });
+      expect(await useCase.execute(request({ ...downloads, permissions: [...base, 'clients.read'] })))
+        .toMatchObject({ ok: false, errorParams: { permission: 'banks.read' } });
+      expect(await useCase.execute(request({ ...downloads, permissions: [...base, 'clients.read', 'banks.read'] })))
+        .toMatchObject({ ok: true });
+    });
+
+    it('a condição da lista que passa por uma referência é cobrada; a que compara o id do registro, não', async () => {
+      const datasets = [{
+        name: 'installments',
+        from: 'installments',
+        where: [
+          { path: 'contractId', op: 'eq' as const, value: { field: 'id' } },
+          { path: 'bank.name', op: 'eq' as const, value: { literal: 'X' } },
+        ],
+      }];
+      const { useCase } = setup([template({ datasets })], CLIENT_SCREENS);
+
+      expect(await useCase.execute(request({ ...downloads, permissions: ['contracts.read', 'installments.read'] })))
+        .toMatchObject({ ok: false, errorParams: { permission: 'banks.read' } });
+    });
+
+    it('quem só anexa (`.attach`) gera com a leitura da lista, sem precisar ler o próprio registro', async () => {
+      const { useCase } = setup();
+
+      expect(await useCase.execute(request({ chargePermissions: true, destination: 'record', permissions: ['contracts.attach', 'installments.read'] })))
+        .toMatchObject({ ok: true, destination: 'record' });
+    });
+
+    it('a automação gera como o motor: nada é cobrado', async () => {
+      const { useCase } = setup([template({ body: '{{client.name}}' })], CLIENT_SCREENS);
+
+      expect(await useCase.execute(request({ destination: 'downloads', permissions: [] }))).toMatchObject({ ok: true });
     });
   });
 
@@ -427,6 +503,22 @@ describe('RenderDocumentUseCase', () => {
       expect(await useCase.execute(request({ ...asked, permissions: ['documents.generate'] })))
         .toMatchObject({ ok: false, errorParams: { permission: 'contracts.read' } });
       expect(await useCase.execute(request({ ...asked, permissions: ['documents.generate', 'contracts.read'] })))
+        .toMatchObject({ ok: true });
+    });
+
+    it('a referência que o modelo atravessa a partir do registro apontado também é cobrada (#146)', async () => {
+      const screens = [
+        ...SCREENS.map((one) => (one.id === 'contracts'
+          ? { ...one, fields: [...one.fields, { key: 'client', label: 'Client', type: 'reference', refEntity: 'clients', required: false, order: 3, origin: 'custom' }] }
+          : one)),
+        { id: 'clients', titleSingular: 'Client', titleFieldKey: 'name', fields: [{ key: 'name', label: 'Name', type: 'text', required: true, order: 0, origin: 'custom' }] },
+      ] as unknown as SchemaScreen[];
+      const { useCase } = setup([receipt({ body: '{{contract.client.name}}' })], screens);
+      const asked = { templateKey: 'payment-receipt', recordId: undefined, payload, chargePermissions: true };
+
+      expect(await useCase.execute(request({ ...asked, permissions: ['documents.generate', 'contracts.read'] })))
+        .toMatchObject({ ok: false, errorParams: { permission: 'clients.read' } });
+      expect(await useCase.execute(request({ ...asked, permissions: ['documents.generate', 'contracts.read', 'clients.read'] })))
         .toMatchObject({ ok: true });
     });
 

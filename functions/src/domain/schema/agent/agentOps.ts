@@ -287,8 +287,8 @@ const DOCUMENT_PAYLOAD = {
 
 /**
  * Registro OU payload: a cobrança depende do modelo, que só o caso de uso conhece — `<coleção>.read`
- * ou `.update` sobre o registro, `documents.generate` sobre o payload, mais a leitura de cada registro
- * que o payload aponta. Por isso as duas ferramentas são `delegated`, e o caso de uso cobra
+ * ou `.update` sobre o registro, `documents.generate` sobre o payload, mais a leitura de cada coleção
+ * que o modelo lê além dele: as listas e as referências atravessadas (#146). Por isso as duas ferramentas são `delegated`, e o caso de uso cobra
  * (`chargePermissions`), como o relatório.
  */
 const RECORD_OR_PAYLOAD_NOTE =
@@ -1026,6 +1026,8 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       + 'the record\'s Documents tab (destination "record", permanent, needs update or attach permission on the collection) '
       + 'or to Downloads (destination "downloads", temporary, needs only read permission). '
       + 'Without destination, the template\'s default applies, and the Documents tab when it declares none. '
+      + 'Either way, every collection the template reads besides the record — its lists and the references it '
+      + 'follows — needs read permission too, as a report does; the refusal names the one missing. '
       + RECORD_OR_PAYLOAD_NOTE
       + 'A payload template needs the documents.generate permission and goes to Downloads, unless belongsTo names '
       + 'which record it points to owns the file — then destination "record" attaches it there. '

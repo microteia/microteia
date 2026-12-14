@@ -196,6 +196,7 @@ const SHARED_FILES = [
   'domain/schema/document/templateGrammar.ts',
   'domain/schema/document/documentTemplate.ts',
   'domain/schema/document/datasetConditions.ts',
+  'domain/schema/document/templateReadCollections.ts',
   'domain/schema/document/documentDownloads.ts',
   'domain/schema/document/templatePaths.ts',
   'domain/schema/document/starterTemplate.ts',

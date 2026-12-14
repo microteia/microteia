@@ -5743,6 +5743,12 @@ here come from \`datasets\`, in the vocabulary of an aggregated field: \`from\` 
 (its reference field to this record), \`orderBy\`, \`limit\` (at most ${DOCUMENT_DATASET_MAX_ROWS} by default; a long list
 in a PDF and a fixed-layout text template read more, see below). Address \`from\` by \`fromSourceId\` for the same reason as the screen.
 
+A list is READ on behalf of whoever generates the document. The "Generate document" button, the preview
+and an AI agent charge read permission on every screen the template reads besides the record — each
+list's \`from\` and each reference it follows, in the text, in a list's conditions and in its order — as a
+report does, and refuse naming the one missing. A role that may generate the document of a screen needs
+read on the screens its templates list. Automations generate as the platform and are not charged.
+
 \`orderBy\` is one field with \`direction\` (\`orderBy: 'dueDate', direction: 'desc'\`), or a list of keys in the
 form of an aggregation's \`orderBy\` — the first decides, the next break ties:
 

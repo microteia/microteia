@@ -14354,6 +14354,25 @@ e o caso de uso cobra o que o DESTINO exige (`chargePermissions`): anexar altera
 modelo. A ferramenta MCP `render_document` segue o mesmo desenho (regra `collection`/`read` + cobrança
 no caso de uso). O passo não cobra: a automação age como o motor, como em toda gravação de registro.
 
+**O que o modelo LÊ além do registro também é cobrado (#146).** Antes de ler qualquer coisa, o caso de uso
+cobra `<coleção>.read` de cada coleção que a geração vai ler: a tela de cada lista (`datasets[].from`) e o
+destino de cada referência atravessada — no texto, nos `{ field }` das condições, dentro dos laços, nas
+condições e na ordem das listas (`recordTemplateReadCollections`, em `templateReadCollections.ts`). No
+payload, o mesmo vale para as referências atravessadas a partir de cada registro apontado. Até a #146 só o
+registro era cobrado, e quem lia o livro recebia no PDF as linhas de uma tela que o perfil dele não abre —
+o vazamento que `requireReportAccess` já fechava nos relatórios.
+
+- A lista é DERIVADA dos caminhos que a leitura hidrata, não declarada: o modelo não esconde uma tela
+  lendo-a por um caminho que a cobrança não visse. Um hop é colhido mesmo de caminho que não resolve.
+- A condição ou a ordem que TERMINA na referência (`contractId`, o próprio `via`) compara o id gravado e
+  não lê o apontado; só o que passa por ela cobra. Já o `{ field }` sobre uma referência do registro cobra,
+  porque a leitura do registro a hidrata.
+- A coleção do próprio registro só entra de novo quando outro caminho volta a ela: o registro é cobrado
+  pelo destino, e quem só anexa (`.attach`) não precisa de `.read` nele.
+- Vale nas três portas que cobram (gesto, `previewDocument`, MCP). O diálogo não esconde o modelo que a
+  pessoa não pode gerar: o texto de um modelo Word só é lido no servidor, e um filtro que acertasse no
+  Markdown e errasse no Word seria pior que a recusa, que nomeia a permissão que falta.
+
 **O passo** `render-document` (`core.steps`, categoria `Data`): `templateKey` (seletor
 `picker: 'document-template'`, que lista os modelos que VALEM, com a tela de cada um), `recordId`,
 `output`, `fileName`, `documentType` (lista `documentTypes`), `destination` e `expiresInDays`. Saídas
@@ -14467,7 +14486,8 @@ em como o ESCOPO é montado; gramática, avaliador, renderizador e destino não 
   (`render.payload-reference-not-found`), e não um campo vazio. Referências dentro de `Object` não são
   seguidas — o payload que precisa delas manda o dado pronto.
 - **Cobrança:** `documents.generate` (permissão do kernel) para gerar de dados, mais `<coleção>.read` de
-  cada coleção que o payload aponta — o payload não pode ser atalho para ler o que a pessoa não lê. A
+  cada coleção que o payload aponta e de cada referência que o modelo atravessa a partir dela (#146) — o
+  payload não pode ser atalho para ler o que a pessoa não lê. A
   callable decide a porta pelo pedido (`payload` → `documents.generate`; senão, `<coleção>.read`); as
   ferramentas MCP `render_document` e `preview_document` passaram a `delegated` e o caso de uso cobra
   tudo (`chargePermissions`).
@@ -14517,7 +14537,7 @@ um modelo gravado.
   pré-selecionado) ou o `sample` (modelo de dados). Cada escolha é uma nova mesclagem; uma resposta
   velha não pinta o pedido novo (a resposta guarda a chave do pedido).
 - **Cobrança:** `document-templates.manage` na porta — o rascunho é texto de autoria — mais a leitura
-  do registro ou dos registros que o exemplo aponta. Pré-visualizar um modelo de dados NÃO cobra
+  do registro ou dos registros que o exemplo aponta, e de cada coleção que o modelo lê além deles (#146). Pré-visualizar um modelo de dados NÃO cobra
   `documents.generate`: nada é gerado.
 - **A folha** é a superfície do tema sobre o fundo, com a tipografia do arquivo: `#` centralizado,
   parágrafos justificados, tabela com grade. O Markdown sai pelo `react-markdown` com `skipHtml` e SEM

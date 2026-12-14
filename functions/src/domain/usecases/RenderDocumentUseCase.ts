@@ -21,6 +21,7 @@ import {
 import type { TemplatePaths } from '../schema/document/templateGrammar';
 import { datasetRecordPaths, resolveDatasetConditions } from '../schema/document/datasetConditions';
 import type { ResolvedDatasetCondition } from '../schema/document/datasetConditions';
+import { hopCollections, recordTemplateReadCollections } from '../schema/document/templateReadCollections';
 import { collectRequiredIssues, formatAndValidateParameters } from '../schema/parameterRules';
 import { PERMISSION_DOCUMENTS_GENERATE } from '../schema/access';
 import type { DocumentDestination, DownloadOrigin, DownloadPolicy, DownloadVisibility } from '../schema/document/documentDownloads';
@@ -249,6 +250,15 @@ const charge = (request: Omit<RenderDocumentRequest, 'author'>, permission: stri
     ? failure('@core.access/permission.denied', { permission })
     : null;
 
+/** A leitura de cada coleção, na ordem dada: a primeira que falta é a que a recusa nomeia. */
+const chargeReads = (request: Omit<RenderDocumentRequest, 'author'>, collections: readonly string[]): Failure | null => {
+  for (const one of collections) {
+    const denied = charge(request, collectionPermissionId(one, 'read'));
+    if (denied) return denied;
+  }
+  return null;
+};
+
 /**
  * Anexar ao registro: `<coleção>.update` OU `<coleção>.attach` (#35), a mesma alternativa da regra do
  * Firestore. Gerar o documento na aba é anexar, e quem só anexa gera — mas não o compartilha no portal,
@@ -336,6 +346,14 @@ const prepareRecord = async (
     const text = readTemplateText(deps, template, request);
     if (!text.ok) return text;
     const { templateText, fileNameTemplate, paths } = text;
+
+    // As listas e as referências que o modelo atravessa são LIDAS como o registro (#146): quem não abre
+    // a tela delas não as recebe dentro do arquivo. O próprio registro já foi cobrado acima, pelo destino.
+    const alreadyRead = attaches ? [] : [collection, table.physicalCollection];
+    const reads = recordTemplateReadCollections(schema, collection, template.datasets, paths)
+      .filter((one) => !alreadyRead.includes(one));
+    const readDenied = chargeReads(request, reads);
+    if (readDenied) return readDenied;
 
     const countsBusinessDays =
       mentionsBusinessDays(templateText) ||
@@ -530,7 +548,13 @@ const preparePayload = async (
       if (value === undefined || value === null || value === '') continue;
       const table = resolveQueryTable(parameter.entityType ?? '', schema);
       if (!table) return failure('@core.automation/mutation.table.unknown', { table: parameter.entityType ?? '' });
-      const readDenied = charge(request, collectionPermissionId(table.physicalCollection, 'read'));
+      // O registro apontado e cada referência que o modelo atravessa a partir dele (#146): ler o
+      // contrato do payload não pode servir de atalho para ler o cliente do contrato.
+      const readPaths = parameter.list ? (paths.loops.get(parameter.key) ?? []) : pathsUnder(paths.root, parameter.key);
+      const readDenied = chargeReads(request, [
+        table.physicalCollection,
+        ...hopCollections(schema, table.root, readPaths).filter((one) => one !== table.physicalCollection),
+      ]);
       if (readDenied) return readDenied;
 
       const read = async (
