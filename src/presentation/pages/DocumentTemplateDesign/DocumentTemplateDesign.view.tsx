@@ -410,6 +410,67 @@ export const DocumentTemplateDesignView: React.FC<{ tabKey: string }> = ({ tabKe
                       </S.Field>
                     </S.Pair>
                     <S.Field>
+                      <Label>{t('dataset.where')}</Label>
+                      <S.Hint>{t('dataset.where.hint')}</S.Hint>
+                      <S.OrderList>
+                        {(vm.datasetOptions[index]?.conditions ?? []).map((condition, position) => (
+                          <S.ConditionRow key={position}>
+                            <S.ConditionFields>
+                              <SearchSelect
+                                options={vm.datasetOptions[index]?.conditionPaths ?? []}
+                                value={condition.path}
+                                disabled={vm.isReadOnly}
+                                onChange={(path) => vm.updateCondition(index, position, { path })}
+                              />
+                              <SearchSelect
+                                options={vm.conditionOperatorOptions}
+                                value={condition.op}
+                                disabled={vm.isReadOnly}
+                                onChange={(op) => vm.updateCondition(index, position, { op: op as typeof condition.op })}
+                              />
+                              {vm.conditionHasValue(condition.op) && (
+                                <SearchSelect
+                                  options={vm.conditionSourceOptions}
+                                  value={condition.source}
+                                  disabled={vm.isReadOnly}
+                                  onChange={(source) => vm.updateCondition(index, position, { source: source === 'literal' ? 'literal' : 'field' })}
+                                />
+                              )}
+                              {vm.conditionHasValue(condition.op) && condition.source === 'field' && (
+                                <SearchSelect
+                                  options={vm.recordFieldOptions}
+                                  value={condition.field}
+                                  disabled={vm.isReadOnly}
+                                  onChange={(field) => vm.updateCondition(index, position, { field })}
+                                />
+                              )}
+                              {vm.conditionHasValue(condition.op) && condition.source === 'literal' && (
+                                <Input
+                                  value={condition.literal}
+                                  disabled={vm.isReadOnly}
+                                  placeholder={t(condition.op === 'in' ? 'dataset.where.literal.list' : 'dataset.where.literal')}
+                                  aria-label={t(condition.op === 'in' ? 'dataset.where.literal.list' : 'dataset.where.literal')}
+                                  onChange={(e) => vm.updateCondition(index, position, { literal: e.target.value })}
+                                />
+                              )}
+                            </S.ConditionFields>
+                            {!vm.isReadOnly && (
+                              <S.DangerAction variant="ghost" size="sm" title={t('dataset.where.remove')} onClick={() => vm.removeCondition(index, position)}>
+                                <RiCloseLine size={14} />
+                              </S.DangerAction>
+                            )}
+                          </S.ConditionRow>
+                        ))}
+                        {!vm.isReadOnly && (
+                          <S.OrderAdd>
+                            <Button variant="ghost" size="sm" onClick={() => vm.addCondition(index)}>
+                              <RiAddLine size={14} /> {t('dataset.where.add')}
+                            </Button>
+                          </S.OrderAdd>
+                        )}
+                      </S.OrderList>
+                    </S.Field>
+                    <S.Field>
                       <Label>{t('dataset.order-by')}</Label>
                       <S.OrderList>
                         {(vm.datasetOptions[index]?.order ?? []).map((order, position) => (

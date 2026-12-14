@@ -410,8 +410,10 @@ const TEMPLATE_PARAMETERS = {
 const TEMPLATE_DATASETS = {
   type: 'array',
   description:
-    'Lists of child records for {{#each}}: the records of another screen whose reference field points to '
-    + 'the record of the document. document_template_guide lists the candidates for a screen.',
+    'Lists of records of another screen for {{#each}}: the children whose reference field points to the record of '
+    + 'the document ("via"), or any records tied to a field of the record by "where" — the lines of a register that '
+    + 'carry the same company, the entries of the period of a closing. document_template_guide lists the "via" '
+    + 'candidates for a screen; describe_screen gives the fields a condition can compare.',
   items: object(
     {
       name: { type: 'string', description: 'How the template reads the list: {{#each <name>}}. Letters, digits and _.' },
@@ -878,7 +880,8 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       'How to write a document template: the full grammar (tags, {{#each}}, {{#if}}, layout, Word rules), '
       + 'the formats and what each produces, the limits, and every function usable inside the tags with its '
       + 'signature and an example. With a collection, also the exact tag that prints each field of that '
-      + 'screen, the child lists that can be declared, and a starter template written from its fields — '
+      + 'screen, the child lists that can be declared by "via" (a list tied by "where" is declared the same way, '
+      + 'see save_document_template), and a starter template written from its fields — '
       + 'call this before writing a template, instead of guessing field keys.',
     inputSchema: object(
       {

@@ -9,6 +9,7 @@ import { useWorkspace } from '../../../stores/useWorkspace';
 import { PERMISSION_DOCUMENT_TEMPLATES_MANAGE } from '../../../domain/schema/access';
 import { presentedScreens, screenDataCollection } from '../../../domain/services/screenDataCollection';
 import type {
+  DocumentDatasetPredicate,
   DocumentTemplateDataset,
   DocumentTemplateSource,
   DocumentTemplateSpec,
@@ -25,7 +26,10 @@ import {
 } from '../../../domain/schema/document/documentTemplate';
 import { buildStarterTemplate } from '../../../domain/schema/document/starterTemplate';
 import { buildPayloadStarterTemplate } from '../../../domain/schema/document/payloadStarter';
-import type { QueryOrderBy } from '../../../domain/schema/querySpec';
+import type { QueryOperator, QueryOrderBy } from '../../../domain/schema/querySpec';
+import { QUERY_OPERATORS, QUERY_OPERATORS_WITHOUT_VALUE } from '../../../domain/schema/querySpec';
+import type { DatasetConditionRow } from './datasetConditionRows';
+import { conditionRowOf, predicateOf } from './datasetConditionRows';
 import { withArtifactPrefix, withoutArtifactPrefix } from '../../../domain/schema/plugin/artifactPrefix';
 import {
   DOCUMENT_TEMPLATES_TAB,
@@ -69,6 +73,18 @@ export interface TemplateDesignTabItem {
   hasBlockingIssue: boolean;
 }
 
+const CONDITION_OPERATOR_LABELS: Record<QueryOperator, string> = {
+  eq: 'dataset.where.op.eq',
+  neq: 'dataset.where.op.neq',
+  lt: 'dataset.where.op.lt',
+  lte: 'dataset.where.op.lte',
+  gt: 'dataset.where.op.gt',
+  gte: 'dataset.where.op.gte',
+  in: 'dataset.where.op.in',
+  contains: 'dataset.where.op.contains',
+  exists: 'dataset.where.op.exists',
+};
+
 export interface DatasetRowOptions {
   via: SearchSelectOption[];
   /** O `via` escolhido. Vazio numa lista ancorada só pelas condições (`where`, #134). */
@@ -76,6 +92,9 @@ export interface DatasetRowOptions {
   orderBy: SearchSelectOption[];
   /** As chaves de ordem da lista, já como lista — a forma em texto vira uma chave. */
   order: QueryOrderBy[];
+  /** Os caminhos que uma condição compara: os campos da tela dos filhos e os do registro a uma referência. */
+  conditionPaths: SearchSelectOption[];
+  conditions: DatasetConditionRow[];
 }
 
 export interface DocumentTemplateDesignViewModel {
@@ -128,6 +147,12 @@ export interface DocumentTemplateDesignViewModel {
   documentTypeOptions: SearchSelectOption[];
   destinationOptions: SearchSelectOption[];
   orderDirectionOptions: SearchSelectOption[];
+  conditionOperatorOptions: SearchSelectOption[];
+  conditionSourceOptions: SearchSelectOption[];
+  /** Os campos do registro do documento com que uma condição compara — `id` à frente. */
+  recordFieldOptions: SearchSelectOption[];
+  /** O operador compara com um valor — todos menos `exists`. */
+  conditionHasValue: (op: string) => boolean;
   /** A retenção como texto do campo: vazio = a do escritório. */
   retentionText: string;
   setRetentionText: (text: string) => void;
@@ -168,6 +193,9 @@ export interface DocumentTemplateDesignViewModel {
   addOrderKey: (index: number) => void;
   updateOrderKey: (index: number, position: number, patch: Partial<QueryOrderBy>) => void;
   removeOrderKey: (index: number, position: number) => void;
+  addCondition: (index: number) => void;
+  updateCondition: (index: number, position: number, patch: Partial<DatasetConditionRow>) => void;
+  removeCondition: (index: number, position: number) => void;
 
   isSaving: boolean;
   canSave: boolean;
@@ -447,23 +475,74 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
     [t],
   );
 
+  const conditionOperatorOptions = useMemo(
+    () => QUERY_OPERATORS.map((op) => ({ value: op, label: t(CONDITION_OPERATOR_LABELS[op]) })),
+    [t],
+  );
+
+  const conditionSourceOptions = useMemo(
+    () => [
+      { value: 'field', label: t('dataset.where.source.field') },
+      { value: 'literal', label: t('dataset.where.source.literal') },
+    ],
+    [t],
+  );
+
+  const recordFieldOptions = useMemo(
+    () => [
+      { value: 'id', label: t('dataset.where.record-id'), meta: 'id' },
+      ...(getDefinition(form.collection)?.fields ?? [])
+        .map((field) => ({ value: field.key, label: label(field.label), meta: field.key })),
+    ],
+    [form.collection, getDefinition, label, t],
+  );
+
+  /**
+   * O tipo do campo que a condição compara, para gravar o valor fixo no mesmo tipo — atravessando a
+   * referência simples, como a geração faz. Referência múltipla não é atravessada: a geração a recusa.
+   */
+  const conditionFieldType = useCallback(
+    (from: string, path: string): string | undefined => {
+      const [head, tail] = path.split('.');
+      const field = getDefinition(from)?.fields.find((one) => one.key === head);
+      if (!tail) return field?.type;
+      if (field?.type !== 'reference' || field.multi || !field.refEntity) return undefined;
+      return getDefinition(field.refEntity)?.fields.find((one) => one.key === tail)?.type;
+    },
+    [getDefinition],
+  );
+
   /**
    * Para cada lista declarada: os vínculos da tela dos filhos que apontam para a tela do modelo — o
-   * `via` só faz sentido entre eles — e os campos pelos quais ordenar.
+   * `via` só faz sentido entre eles —, os campos pelos quais ordenar e os caminhos das condições.
+   * "Nenhum" no `via` é a lista ancorada só pelas condições (#134).
    */
   const datasetOptions = useMemo(
     () => (form.datasets ?? []).map((dataset): DatasetRowOptions => {
       const fields = getDefinition(dataset.from)?.fields ?? [];
+      const own = fields.map((field) => ({ value: field.key, label: label(field.label), meta: field.key }));
+      const throughReference = fields
+        .filter((field) => field.type === 'reference' && !field.multi && field.refEntity)
+        .flatMap((reference) => (getDefinition(reference.refEntity ?? '')?.fields ?? []).map((field) => ({
+          value: `${reference.key}.${field.key}`,
+          label: `${label(reference.label)} › ${label(field.label)}`,
+          meta: `${reference.key}.${field.key}`,
+        })));
       return {
-        via: fields
-          .filter((field) => field.type === 'reference' && field.refEntity === form.collection)
-          .map((field) => ({ value: field.key, label: label(field.label), meta: field.key })),
+        via: [
+          { value: '', label: t('dataset.via.none') },
+          ...fields
+            .filter((field) => field.type === 'reference' && field.refEntity === form.collection)
+            .map((field) => ({ value: field.key, label: label(field.label), meta: field.key })),
+        ],
         selectedVia: dataset.via ?? '',
-        orderBy: fields.map((field) => ({ value: field.key, label: label(field.label), meta: field.key })),
+        orderBy: own,
         order: datasetOrder(dataset),
+        conditionPaths: [...own, ...throughReference],
+        conditions: (Array.isArray(dataset.where) ? dataset.where : []).map(conditionRowOf),
       };
     }),
-    [form.datasets, form.collection, getDefinition, label],
+    [form.datasets, form.collection, getDefinition, label, t],
   );
 
   const save = useCallback(async () => {
@@ -672,6 +751,44 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
     [form.datasets, writeOrder],
   );
 
+  /**
+   * Só a condição editada é regravada a partir do texto: as outras ficam como estavam, inclusive o tipo
+   * de um valor fixo que o agente gravou e que o editor leria de outro jeito.
+   */
+  const writeConditions = useCallback(
+    (index: number, change: (where: DocumentDatasetPredicate[], from: string) => DocumentDatasetPredicate[]) =>
+      setForm({
+        datasets: (form.datasets ?? []).map((dataset, at) => {
+          if (at !== index) return dataset;
+          const rest = { ...dataset };
+          delete rest.where;
+          const where = change(Array.isArray(dataset.where) ? dataset.where : [], dataset.from);
+          return where.length === 0 ? rest : { ...rest, where };
+        }),
+      }),
+    [form.datasets, setForm],
+  );
+
+  const addCondition = useCallback(
+    (index: number) => writeConditions(index, (where) => [...where, { path: '', op: 'eq', value: { field: '' } }]),
+    [writeConditions],
+  );
+
+  const updateCondition = useCallback(
+    (index: number, position: number, patch: Partial<DatasetConditionRow>) =>
+      writeConditions(index, (where, from) => where.map((predicate, at) => {
+        if (at !== position) return predicate;
+        const row = { ...conditionRowOf(predicate), ...patch };
+        return predicateOf(row, conditionFieldType(from, row.path));
+      })),
+    [writeConditions, conditionFieldType],
+  );
+
+  const removeCondition = useCallback(
+    (index: number, position: number) => writeConditions(index, (where) => where.filter((_predicate, at) => at !== position)),
+    [writeConditions],
+  );
+
   const canPreview = !blockingIssues && !payload.sampleInvalid
     && (form.format === 'docx' ? !!form.content : !!form.body?.trim());
 
@@ -723,6 +840,10 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
     documentTypeOptions,
     destinationOptions,
     orderDirectionOptions,
+    conditionOperatorOptions,
+    conditionSourceOptions,
+    recordFieldOptions,
+    conditionHasValue: (op: string) => !QUERY_OPERATORS_WITHOUT_VALUE.includes(op as QueryOperator),
     retentionText: form.retentionDays === undefined ? '' : String(form.retentionDays),
     setRetentionText,
     datasetOptions,
@@ -754,6 +875,9 @@ export const useDocumentTemplateDesignViewModel = (tabKey: string): DocumentTemp
     addOrderKey,
     updateOrderKey,
     removeOrderKey,
+    addCondition,
+    updateCondition,
+    removeCondition,
     isSaving,
     // Um modelo novo (clone incluído) pode ser salvo como nasceu; um que existe, só depois de mudar.
     canSave: isEditable && (isNew || draft !== null) && !blockingIssues && !keyTaken && !isSaving && !payload.sampleInvalid,

@@ -137,6 +137,28 @@ export const S = {
     gap: ${({ theme }) => theme.spacing.sm};
   `,
 
+  /*
+   * O cartão da lista é estreito: as quatro partes numa linha só cortavam o operador e a origem em
+   * reticências. Caminho e operador em cima, origem e valor embaixo, e a moldura separa uma condição
+   * da seguinte.
+   */
+  ConditionRow: styled.div`
+    display: flex;
+    align-items: flex-start;
+    gap: ${({ theme }) => theme.spacing.sm};
+    padding: ${({ theme }) => theme.spacing.sm};
+    border: 1px solid ${({ theme }) => theme.colors.border};
+    border-radius: ${({ theme }) => theme.borderRadius.md};
+  `,
+
+  ConditionFields: styled.div`
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
+  `,
+
   OrderAdd: styled.div`
     display: flex;
   `,
