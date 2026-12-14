@@ -1,4 +1,11 @@
-import type { ForwardingConfirmation, MailEventPayload, MailboxHealth, MailboxReadingStart, MailboxSettings } from '../schema/mailbox';
+import type {
+  ForwardingConfirmation,
+  MailEventPayload,
+  MailInboundOutcome,
+  MailboxHealth,
+  MailboxReadingStart,
+  MailboxSettings,
+} from '../schema/mailbox';
 
 /**
  * Onde a leitura parou. `uidValidity` é o que o IMAP promete manter enquanto os UIDs valem: mudou, os
@@ -27,6 +34,18 @@ export interface StoredMailbox extends MailboxRef {
   /** O código do endereço de encaminhamento — só na caixa `forward`. */
   inboundToken: string | null;
   forwardingConfirmation: ForwardingConfirmation | null;
+  /** As contagens do encaminhamento: dia → desfecho → quantos. Só números. */
+  inboundStats: Record<string, Partial<Record<MailInboundOutcome, number>>>;
+}
+
+/** Uma marca de `mail_messages` — o que a aba "Recebidos" mostra. */
+export interface DeliveredMessage {
+  key: string;
+  from: string;
+  subject: string;
+  date: string | null;
+  receivedAt: Date;
+  workflowIds: string[];
 }
 
 /** O que uma leitura deixa gravado: onde parou, quando ler de novo, e como foi. */
@@ -75,7 +94,14 @@ export interface IMailboxRepository {
   /** A caixa de encaminhamento dona do código, em qualquer escritório. */
   findByInboundToken(token: string): Promise<MailboxRef | null>;
   /** O que o encaminhamento deixa na caixa: como foi a última entrega, ou a confirmação do Gmail. */
-  recordInbound(ref: MailboxRef, update: { health?: MailboxHealth; forwardingConfirmation?: ForwardingConfirmation | null }): Promise<void>;
+  recordInbound(ref: MailboxRef, update: {
+    health?: MailboxHealth;
+    forwardingConfirmation?: ForwardingConfirmation | null;
+    /** Conta UM e-mail no dia, por incremento — dois e-mails ao mesmo tempo não se apagam — e descarta os dias vencidos. */
+    count?: { day: string; outcome: MailInboundOutcome; dropDays: string[] };
+  }): Promise<void>;
+  /** As mensagens que a caixa entregou, a mais recente primeiro, em páginas pela chave da última. */
+  listDelivered(tenantId: string, mailboxId: string, limit: number, afterKey: string | null): Promise<DeliveredMessage[]>;
   password(tenantId: string, id: string): Promise<string | null>;
   /** As caixas vencidas de TODOS os escritórios — uma consulta de grupo de coleção. */
   listDue(now: Date, limit: number): Promise<MailboxRef[]>;

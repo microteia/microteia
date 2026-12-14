@@ -3,10 +3,10 @@ import type { WorkflowDefinition, WorkflowExecutionStatus } from '../entities/Wo
 import type { IMailReader, MailEnvelope, MailReadSession } from '../repositories/IMailReader';
 import { MailReadError } from '../repositories/IMailReader';
 import type { StoredMailbox } from '../repositories/IMailboxRepository';
-import { EMPTY_MAILBOX_SETTINGS, MAILBOX_DIAGNOSIS_MAX_MESSAGES } from '../schema/mailbox';
+import { EMPTY_MAILBOX_SETTINGS, MAILBOX_DIAGNOSIS_MAX_MESSAGES, MAILBOX_RECEIVED_PAGE_SIZE } from '../schema/mailbox';
 import type { MailFilter, MailServerPrefilter } from '../schema/mailbox';
 import { eventExecutionId } from '../usecases/RunWorkflowsForEventUseCase';
-import { diagnoseMailbox, subscriptionStatusesOf } from './mailboxDiagnosis';
+import { diagnoseMailbox, listReceived, subscriptionStatusesOf } from './mailboxDiagnosis';
 import type { MailboxDiagnosisDeps } from './mailboxDiagnosis';
 import { mailEventId, mailMessageKey } from './mailboxPolling';
 
@@ -46,6 +46,7 @@ const mailbox = (extra: Partial<StoredMailbox> = {}): StoredMailbox => ({
   health: { lastPolledAt: NOW.toISOString(), lastDeliveredAt: null, lastDelivered: 0, failure: null },
   inboundToken: null,
   forwardingConfirmation: null,
+  inboundStats: {},
   ...extra,
 });
 
@@ -231,5 +232,40 @@ describe('subscriptionStatusesOf', () => {
       { workflowId: 'notices', name: 'notices', state: 'not-subscribable' },
     ]);
     expect(subscriptionStatusesOf(mailbox({ ownerId: null }), new Map([['notices', closed]]), new Set())[0].state).toBe('active');
+  });
+});
+
+describe('listReceived', () => {
+  const delivered = (n: number, workflowIds = ['notices']) => ({
+    key: keyOf(n), from: 'notices@court.example', subject: `Intimação ${n}`, date: null, receivedAt: day(n % 28 + 1), workflowIds,
+  });
+
+  it('lista o entregue com a execução de cada automação — a que falhou aparece entregue e falhou', async () => {
+    const asked: Array<{ limit: number; afterKey: string | null }> = [];
+    const page = await listReceived(mailbox(), null, {
+      listDelivered: async (_t, _box, limit, afterKey) => { asked.push({ limit, afterKey }); return [delivered(1), delivered(2, ['notices', 'gone'])]; },
+      workflows: async () => new Map([['notices', notices]]),
+      executionStatuses: async () => new Map([[runOf(1, 'notices'), 'SUCCESS' as const], [runOf(2, 'notices'), 'FAILED' as const]]),
+    });
+    expect(asked).toEqual([{ limit: MAILBOX_RECEIVED_PAGE_SIZE + 1, afterKey: null }]);
+    expect(page.nextCursor).toBeNull();
+    expect(page.lines.map((line) => line.deliveries)).toEqual([
+      [{ workflowId: 'notices', name: 'notices', run: { executionId: runOf(1, 'notices'), status: 'SUCCESS' } }],
+      [
+        { workflowId: 'notices', name: 'notices', run: { executionId: runOf(2, 'notices'), status: 'FAILED' } },
+        { workflowId: 'gone', name: '', run: { executionId: runOf(2, 'gone'), status: null } },
+      ],
+    ]);
+  });
+
+  it('pagina pela chave da última linha', async () => {
+    const many = Array.from({ length: MAILBOX_RECEIVED_PAGE_SIZE + 1 }, (_, i) => delivered(i + 1));
+    const page = await listReceived(mailbox(), 'previous', {
+      listDelivered: async () => many,
+      workflows: async () => new Map(),
+      executionStatuses: async () => new Map(),
+    });
+    expect(page.lines).toHaveLength(MAILBOX_RECEIVED_PAGE_SIZE);
+    expect(page.nextCursor).toBe(keyOf(MAILBOX_RECEIVED_PAGE_SIZE));
   });
 });

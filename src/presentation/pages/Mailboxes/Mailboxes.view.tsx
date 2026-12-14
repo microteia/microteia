@@ -12,7 +12,7 @@ import { SearchSelect } from '../../components/ui/SearchSelect';
 import { CopyButton } from '../../components/ui/CopyButton';
 import { useT } from '../../shared/i18n/useT';
 import { ForwardingGuide } from './ForwardingGuide';
-import { MailboxDiagnosis } from './MailboxDiagnosis';
+import { MailboxActivity } from './MailboxActivity';
 import { useMailboxesViewModel } from './Mailboxes.viewmodel';
 import { S } from './Mailboxes.styles';
 
@@ -56,6 +56,13 @@ export const MailboxesView: React.FC = () => {
                     {card.owner && <S.CardMeta>{t('mailbox.owner', { name: card.owner })}</S.CardMeta>}
                     <S.CardMeta>{t('mailbox.feeds', { workflows: card.subscriptions })}</S.CardMeta>
                     <S.CardStatus $tone={card.tone}>{card.status}</S.CardStatus>
+                    {card.inbound && (
+                      <S.CardMeta>
+                        {card.inbound.summary}
+                        {card.inbound.ignored && <S.InboundIgnored>{card.inbound.ignored}</S.InboundIgnored>}
+                      </S.CardMeta>
+                    )}
+                    {card.inbound?.mostlyIgnored && <InfoBanner variant="info" message={t('mailbox.inbound.mostly-ignored')} />}
                     {card.confirmation && (
                       <S.Confirmation>
                         {card.confirmation.text}
@@ -75,8 +82,8 @@ export const MailboxesView: React.FC = () => {
                     {card.guide && card.guideOpen && <ForwardingGuide address={card.guide.address} rule={card.guide.rule} />}
                   </S.CardBody>
                   <S.Actions>
-                    {card.canDiagnose && (
-                      <Button size="sm" variant="ghost" onClick={() => vm.openDiagnosis(card.mailbox)} title={t('mailbox.diagnose')}>
+                    {card.canInspect && (
+                      <Button size="sm" variant="ghost" onClick={() => vm.openActivity(card.mailbox)} title={t('mailbox.activity')}>
                         <RiMailCheckLine size={16} />
                       </Button>
                     )}
@@ -209,7 +216,7 @@ export const MailboxesView: React.FC = () => {
         </Modal>
       )}
 
-      {vm.diagnosing && <MailboxDiagnosis mailbox={vm.diagnosing} onClose={vm.closeDiagnosis} />}
+      {vm.inspecting && <MailboxActivity mailbox={vm.inspecting} onClose={vm.closeActivity} />}
 
       <ConfirmModal
         isOpen={vm.pendingDelete !== null}

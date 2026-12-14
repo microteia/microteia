@@ -140,7 +140,10 @@ import {
   MAIL_EVENT_FIELDS,
   MAIL_FILTER_MAX_TERMS,
   MAIL_FILTER_SETTINGS_SINCE_KERNEL,
+  MAIL_MESSAGE_RETENTION_DAYS,
   MAIL_RECEIVED_SINCE_KERNEL,
+  MAILBOX_DIAGNOSIS_MAX_DAYS,
+  MAILBOX_INBOUND_STATS_DAYS,
 } from '../../../domain/schema/mailbox';
 import {
   AUDIT_ARCHIVE_MAX_YEARS,
@@ -3791,6 +3794,16 @@ workflows: [{
 - The package carries the workflow, never a mailbox: the organization connects mailboxes after installing, in
   **E-mail mailboxes**. The first read never delivers what was already in the mailbox, and the same message is
   delivered at most once to each workflow, even if several mailboxes or reads see it.
+- **When an e-mail did not start your workflow**, \`mailFilter\` left it out while the mailbox was read, before
+  any event existed, so the run history has nothing. Look at the mailbox's card in **E-mail mailboxes** instead.
+  The card says whether your workflow is receiving at all: off, removed, no longer \`subscribable\`, or your
+  extension is inactive. **Received** lists what was delivered in the last ${MAIL_MESSAGE_RETENTION_DAYS} days,
+  with each run's status. **Check mailbox** (IMAP only) reads up to the last ${MAILBOX_DIAGNOSIS_MAX_DAYS} days
+  and tells, per message, why it was not delivered. The reason can be the sender or the subject, and it names
+  which list refused it, yours or the organization's setting. It can also say the message was read under a
+  different filter or was already there when reading started. A forwarding mailbox shows only counts per
+  reason for the last ${MAILBOX_INBOUND_STATS_DAYS} days. Nothing about a message that was not delivered is
+  stored, so do not build your own log of every e-mail: write a \`fromSetting\` list the organization can fix.
 
 ### Narrowing a save — \`changeType\` and \`changedFields\`
 

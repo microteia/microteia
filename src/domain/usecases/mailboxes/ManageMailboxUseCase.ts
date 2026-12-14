@@ -1,5 +1,5 @@
 import type { IMailboxService, SaveMailboxInput } from '../../repositories/IMailboxService';
-import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing } from '../../schema/mailbox';
+import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxReceivedPage } from '../../schema/mailbox';
 import { isPolledMailbox, mailboxSettingsIssue } from '../../schema/mailbox';
 import { LocalizedError } from '../../errors/LocalizedError';
 
@@ -9,6 +9,7 @@ export type ManageMailboxUseCase = {
   remove: (tenantId: string, id: string) => Promise<void>;
   test: (tenantId: string, id: string) => Promise<void>;
   diagnose: (tenantId: string, id: string, request: MailboxDiagnosisRequest) => Promise<MailboxDiagnosis>;
+  received: (tenantId: string, id: string, cursor: string | null) => Promise<MailboxReceivedPage>;
 };
 
 export const makeManageMailboxUseCase = (service: IMailboxService): ManageMailboxUseCase => ({
@@ -24,4 +25,5 @@ export const makeManageMailboxUseCase = (service: IMailboxService): ManageMailbo
   remove: (tenantId, id) => service.remove(tenantId, id),
   test: (tenantId, id) => service.test(tenantId, id),
   diagnose: (tenantId, id, request) => service.diagnose(tenantId, id, request),
+  received: (tenantId, id, cursor) => service.received(tenantId, id, cursor),
 });

@@ -134,6 +134,11 @@ export const S = {
     cursor: pointer;
   `,
 
+  InboundIgnored: styled.span`
+    display: block;
+    color: ${({ theme }) => theme.colors.textMuted};
+  `,
+
   CardStatus: styled.div<{ $tone: MailboxTone }>`
     font-size: ${({ theme }) => theme.fontSizes.xs};
     color: ${({ theme, $tone }) => ($tone === 'failing' ? theme.colors.danger : theme.colors.textSecondary)};

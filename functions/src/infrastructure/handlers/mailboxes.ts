@@ -18,6 +18,7 @@ import {
   isPolledMailbox,
   mailRawStoragePath,
   mailInboundAddress,
+  inboundStatsWithinWindow,
   mailboxSettingsIssue,
 } from '../../domain/schema/mailbox';
 import type {
@@ -27,6 +28,7 @@ import type {
   MailboxDiagnosis,
   MailboxDiagnosisRequest,
   MailboxListing,
+  MailboxReceivedPage,
   MailboxSettings,
   MailboxView,
 } from '../../domain/schema/mailbox';
@@ -36,7 +38,7 @@ import { inboundSignatureIssue, receiveInboundMail } from '../../domain/services
 import { parseMailSource } from '../../data/services/mailParsing';
 import { runMailboxPollRound, subscribedWorkflows, withResolvedFilters } from '../../domain/services/mailboxPolling';
 import type { MailboxRoundDeps } from '../../domain/services/mailboxPolling';
-import { diagnoseMailbox, subscriptionStatusesOf } from '../../domain/services/mailboxDiagnosis';
+import { diagnoseMailbox, listReceived, subscriptionStatusesOf } from '../../domain/services/mailboxDiagnosis';
 import type { WorkflowDefinition } from '../../domain/entities/Workflow';
 import type { StoredMailbox } from '../../domain/repositories/IMailboxRepository';
 import { MailReadError } from '../../domain/repositories/IMailReader';
@@ -108,7 +110,7 @@ export const pollMailboxes = onSchedule(
   },
 );
 
-type MailboxOperation = 'list' | 'save' | 'remove' | 'test' | 'diagnose';
+type MailboxOperation = 'list' | 'save' | 'remove' | 'test' | 'diagnose' | 'received';
 
 interface ManageMailboxRequest {
   tenantId: string;
@@ -121,6 +123,8 @@ interface ManageMailboxRequest {
   password?: string;
   /** Só em `diagnose`: o que procurar, e em quantos dias. */
   search?: MailboxDiagnosisRequest;
+  /** Só em `received`: a chave da última linha da página anterior. */
+  cursor?: string;
 }
 
 const textField = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -167,6 +171,7 @@ const viewOf = async (
     forwardingConfirmation: mailbox.forwardingConfirmation,
     forwardingRule,
     subscriptionStates,
+    inboundStats: isPolledMailbox(mailbox.settings.source) ? [] : inboundStatsWithinWindow(mailbox.inboundStats, new Date()),
   };
 };
 
@@ -239,9 +244,9 @@ const subscriptionIssue = async (tenantId: string, ownerId: string | null, subsc
  */
 export const manageMailbox = onCall(
   { region: REGION, cors: true, timeoutSeconds: 120 },
-  async (request): Promise<MailboxListing | MailboxDiagnosis | { id: string } | { ok: true }> => {
+  async (request): Promise<MailboxListing | MailboxDiagnosis | MailboxReceivedPage | { id: string } | { ok: true }> => {
     if (!request.auth) throw new HttpsError('unauthenticated', '@core.automation/handler.unauthenticated');
-    const { tenantId, op, id, scope, settings, password, search } = (request.data ?? {}) as ManageMailboxRequest;
+    const { tenantId, op, id, scope, settings, password, search, cursor } = (request.data ?? {}) as ManageMailboxRequest;
     if (!tenantId) throw new HttpsError('invalid-argument', '@core.automation/handler.tenant.missing');
 
     const userId = request.auth.uid;
@@ -255,6 +260,15 @@ export const manageMailbox = onCall(
       if (!mailbox || (!canManage && mailbox.ownerId !== userId)) {
         throw new HttpsError('not-found', '@core.automation/mailbox.not-found');
       }
+      return mailbox;
+    };
+
+    // Ler o que há na caixa (cabeçalhos, linhas entregues) é mais que configurá-la: a de um MEMBRO só pelo
+    // próprio dono, nem por quem administra as caixas — que a configura e testa a conexão, mas nunca viu o que
+    // há nela. Responde como a caixa que não existe, pela mesma razão de `reachable`.
+    const readable = async (mailboxId: string | undefined): Promise<StoredMailbox> => {
+      const mailbox = await reachable(mailboxId);
+      if (mailbox.ownerId !== null && mailbox.ownerId !== userId) throw new HttpsError('not-found', '@core.automation/mailbox.not-found');
       return mailbox;
     };
 
@@ -312,12 +326,18 @@ export const manageMailbox = onCall(
         }
         return { ok: true };
       }
+      case 'received': {
+        // As linhas de uma caixa pessoal são do dono, como na verificação: uma regra só para as duas abas.
+        const mailbox = await readable(id);
+        const di = getDI();
+        return listReceived(mailbox, typeof cursor === 'string' && cursor ? cursor : null, {
+          listDelivered: (tenant, mailboxId, limit, afterKey) => repository.listDelivered(tenant, mailboxId, limit, afterKey),
+          workflows: workflowsById,
+          executionStatuses: (tenant, ids) => di.getWorkflowExecutionRepository().statuses(tenant, ids),
+        });
+      }
       case 'diagnose': {
-        // Ler os cabeçalhos é ler a caixa: a de um MEMBRO só pelo próprio dono, nem por quem administra as
-        // caixas — que a configura e testa a conexão, mas nunca viu o que há nela. Responde como a caixa que
-        // não existe, pela mesma razão de `reachable`.
-        const mailbox = await reachable(id);
-        if (mailbox.ownerId !== null && mailbox.ownerId !== userId) throw new HttpsError('not-found', '@core.automation/mailbox.not-found');
+        const mailbox = await readable(id);
         const di = getDI();
         const result = await diagnoseMailbox(mailbox, search ?? {}, {
           reader: di.getMailReader(),

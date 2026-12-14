@@ -11197,6 +11197,26 @@ automação deixou de ser assinável — a caixa de membro para de alimentá-la)
 donas desativadas: o e-mail ainda é ENTREGUE, e `RunWorkflowsForEventUseCase` descarta a execução — por isso
 o veredito é "entregue, não executada"). O cartão mostra o estado ao lado do nome.
 
+**"Recebidos"** (`op: 'received'`, `listReceived`) — a outra aba do mesmo painel (`Mailboxes/MailboxActivity`,
+que abre nela; a verificação só monta quando aberta, e só existe no IMAP). Lista o que a caixa ENTREGOU, das
+marcas de `mail_messages` que a entrega já grava (remetente, assunto, automações), pelo prazo delas
+(`MAIL_MESSAGE_RETENTION_DAYS`), em páginas de `MAILBOX_RECEIVED_PAGE_SIZE` pela chave da última — com o status
+de cada execução pelo id determinístico: a que falhou aparece entregue e falhou, não "não processado". Nada
+novo é gravado, e vale para as duas fontes. Mesma regra de quem pode ler da verificação (`readable` no
+handler): as linhas de uma caixa pessoal são só do dono. Consulta `mailboxId ==` + `receivedAt desc`, com
+índice composto.
+
+**Contagens do encaminhamento** (`MailboxView.inboundStats`) — só números: por dia (UTC), quantos chegaram e o
+desfecho (`MAIL_INBOUND_OUTCOMES`: entregue, repetido, o motivo de recusa em que todas as automações concordam,
+`mixed` quando discordam, `no-automation`), pela mesma conta da entrega (`mailInboundOutcomeOf`). Gravadas em
+`inboundStats.<dia>.<desfecho>` por `FieldValue.increment` na escrita que `recordInbound` já faz — dois e-mails
+simultâneos não se apagam —, e os dias fora da janela (`MAILBOX_INBOUND_STATS_DAYS`) são apagados na mesma
+escrita. O cartão soma a janela e, quando o ignorado passa do entregue, sugere restringir a regra no serviço de
+e-mail. **No IMAP não há contagem**: o pré-filtro do servidor esconde do leitor justamente o que a lista de
+remetentes recusa, e "nenhum recusado pelo remetente" seria mentira — ali a resposta é a verificação.
+
+A §10 do guia de autoria ("Receiving e-mail") diz ao autor onde olhar, com prazos derivados das constantes.
+
 #### Os passos — `save-mail-attachment` e `mail-search`
 
 Receber é gatilho; o que a automação FAZ com o e-mail são passos. Dois, ambos de `core.steps`, exigindo
@@ -11247,7 +11267,7 @@ até 50 mensagens só com cabeçalho, ou 20 com o texto cortado em 10.000 caract
 | `functions/src/data/repositories/FirestoreMailboxRepository.ts` | caixa, segredo, `claim`/`release`, a entrega transacional |
 | `functions/src/infrastructure/handlers/mailboxes.ts` | `pollMailboxes`, `manageMailbox`, `mailInbound` e `onMailMessageDeleted` (grupo `deploy:mail`) |
 | `functions/src/domain/services/mailSearch.ts` | o passo `mail-search` e quem pode ser consultado |
-| `functions/src/domain/services/mailboxDiagnosis.ts` | a verificação sob demanda (`diagnose`) e o estado das assinaturas |
+| `functions/src/domain/services/mailboxDiagnosis.ts` | a verificação sob demanda (`diagnose`), "Recebidos" (`listReceived`) e o estado das assinaturas |
 | `functions/src/domain/usecases/SaveMailAttachmentUseCase.ts` | o passo `save-mail-attachment` |
 | `functions/src/data/services/StorageMailRawStore.ts` | a mensagem entregue guardada (`.eml`) |
 | `functions/src/infrastructure/workflow/steps/MailSteps.ts` | os executores dos dois passos |
@@ -20281,6 +20301,7 @@ daquela instalação. Ver "Artefatos de backend por extensão".
 | `auditLogs` | `tenantId` ASC, `severity` ASC, `createdAt` ASC | kernel | `countUnreadCritical` — badge de falhas CRITICAL não lidas |
 | `tenants/{id}/workflow_definitions` | `eventName` ASC, `enabled` ASC | kernel | `findEnabledByEvent` — o gatilho do motor localiza workflows por evento |
 | `tenants/{id}/workflow_executions` | `workflowDefinitionId` ASC, `startedAt` DESC | kernel | Aba "Execuções" de um workflow, mais recente primeiro |
+| `tenants/{id}/mail_messages` | `mailboxId` ASC, `receivedAt` DESC | kernel | "Recebidos" de uma caixa (`listDelivered`), a entrega mais recente primeiro (#145) |
 | `tenants/{id}/workflow_executions` | `workflowDefinitionId` ASC, `schema` ASC, `startedAt` DESC | kernel | Os resumos de quem não gerencia automações (Processador, aba "Execuções" sem `automation.manage`) — a regra só libera `schema == 2` |
 | `tenants/{id}/workflow_tasks` | `assigneeIds` CONTAINS, `status` ASC, `createdAt` DESC | kernel | Caixa "Minhas tarefas": as abertas em que a pessoa é designada, mais recentes primeiro — e a consulta que a regra exige para provar a leitura sem abrir documento |
 | `tenants/{id}/notification_inbox` | `recipientId` ASC, `createdAt` DESC | kernel | O sino — as notificações de quem está conectado, mais recente primeiro |

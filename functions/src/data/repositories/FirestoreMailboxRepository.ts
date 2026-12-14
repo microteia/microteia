@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData, DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import type {
+  DeliveredMessage,
   IMailboxRepository,
   MailDelivery,
   MailboxCursor,
@@ -21,7 +22,7 @@ import {
   isPolledMailbox,
   mailboxKeepsCursor,
 } from '../../domain/schema/mailbox';
-import type { ForwardingConfirmation, MailboxHealth, MailboxReadingStart, MailboxSettings } from '../../domain/schema/mailbox';
+import type { ForwardingConfirmation, MailInboundOutcome, MailboxHealth, MailboxReadingStart, MailboxSettings } from '../../domain/schema/mailbox';
 import { workflowEventDocument, workflowEventsRef } from '../services/workflowEventDocument';
 
 const SECRET_DOC = 'current';
@@ -94,6 +95,20 @@ const readingStartOf = (value: unknown): MailboxReadingStart | null => {
   };
 };
 
+const inboundStatsOf = (value: unknown): StoredMailbox['inboundStats'] => {
+  const stats: StoredMailbox['inboundStats'] = {};
+  if (!value || typeof value !== 'object') return stats;
+  for (const [day, counts] of Object.entries(value as Record<string, unknown>)) {
+    if (!counts || typeof counts !== 'object') continue;
+    const numbers: Partial<Record<MailInboundOutcome, number>> = {};
+    for (const [outcome, count] of Object.entries(counts as Record<string, unknown>)) {
+      if (typeof count === 'number') numbers[outcome as MailInboundOutcome] = count;
+    }
+    stats[day] = numbers;
+  }
+  return stats;
+};
+
 const mapMailbox = (tenantId: string, snap: DocumentSnapshot): StoredMailbox => {
   const data = snap.data() ?? {};
   return {
@@ -108,6 +123,7 @@ const mapMailbox = (tenantId: string, snap: DocumentSnapshot): StoredMailbox => 
     health: healthOf(data.health),
     inboundToken: typeof data.inboundToken === 'string' && data.inboundToken ? data.inboundToken : null,
     forwardingConfirmation: confirmationOf(data.forwardingConfirmation),
+    inboundStats: inboundStatsOf(data.inboundStats),
   };
 };
 
@@ -218,16 +234,52 @@ export class FirestoreMailboxRepository implements IMailboxRepository {
 
   async recordInbound(
     ref: MailboxRef,
-    update: { health?: MailboxHealth; forwardingConfirmation?: ForwardingConfirmation | null },
+    update: {
+      health?: MailboxHealth;
+      forwardingConfirmation?: ForwardingConfirmation | null;
+      count?: { day: string; outcome: MailInboundOutcome; dropDays: string[] };
+    },
   ): Promise<void> {
     const docRef = this.mailboxes(ref.tenantId).doc(ref.id);
     await this.db.runTransaction(async (tx) => {
       const snap = await tx.get(docRef);
       if (!snap.exists) return;
-      tx.update(docRef, {
-        ...(update.health ? { health: update.health } : {}),
-        ...(update.forwardingConfirmation !== undefined ? { forwardingConfirmation: update.forwardingConfirmation } : {}),
-      });
+      // `FieldPath`, e não o caminho com pontos: o dia (`2026-12-20`) e o desfecho (`sender-not-allowed`) têm
+      // hífen, que o caminho em texto não aceita sem aspas.
+      const fields: Array<FieldPath | unknown> = [];
+      if (update.health) fields.push(new FieldPath('health'), update.health);
+      if (update.forwardingConfirmation !== undefined) fields.push(new FieldPath('forwardingConfirmation'), update.forwardingConfirmation);
+      if (update.count) {
+        fields.push(new FieldPath('inboundStats', update.count.day, update.count.outcome), FieldValue.increment(1));
+        for (const day of update.count.dropDays) fields.push(new FieldPath('inboundStats', day), FieldValue.delete());
+      }
+      if (fields.length === 0) return;
+      const [first, firstValue, ...rest] = fields;
+      tx.update(docRef, first as FieldPath, firstValue, ...rest);
+    });
+  }
+
+  async listDelivered(tenantId: string, mailboxId: string, limit: number, afterKey: string | null): Promise<DeliveredMessage[]> {
+    const messages = this.db.collection('tenants').doc(tenantId).collection(MAIL_MESSAGES_COLLECTION);
+    // Igualdade + ordem em outro campo: índice composto `mailboxId` + `receivedAt` (firestore.indexes.json).
+    let query = messages.where('mailboxId', '==', mailboxId).orderBy('receivedAt', 'desc').limit(limit);
+    if (afterKey) {
+      const after = await messages.doc(afterKey).get();
+      // A marca do cursor expirou entre uma página e outra: recomeçar repetiria a primeira; acabou.
+      if (!after.exists) return [];
+      query = query.startAfter(after);
+    }
+    const snap = await query.get();
+    return snap.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        key: doc.id,
+        from: text(data.from),
+        subject: text(data.subject),
+        date: typeof data.date === 'string' && data.date ? data.date : null,
+        receivedAt: toDate(data.receivedAt) ?? new Date(0),
+        workflowIds: Array.isArray(data.workflowIds) ? data.workflowIds.filter((id: unknown): id is string => typeof id === 'string') : [],
+      };
     });
   }
 

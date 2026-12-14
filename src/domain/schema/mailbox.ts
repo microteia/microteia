@@ -334,6 +334,104 @@ export interface MailboxView extends MailboxSettings {
   forwardingRule: ForwardingRule | null;
   /** O estado de cada automação assinada, na ordem das assinaturas. */
   subscriptionStates: MailSubscriptionStatus[];
+  /** Só na caixa de encaminhamento: o que chegou nos últimos dias, por desfecho — só números. */
+  inboundStats: MailboxInboundDay[];
+}
+
+/**
+ * "Recebidos" (#145): o que a caixa ENTREGUE a alguma automação, lido das marcas de `mail_messages` — que já
+ * guardam remetente, assunto e automações de cada entregue, pelo prazo de `MAIL_MESSAGE_RETENTION_DAYS`. Nada
+ * novo é gravado; o que nenhuma automação quis nunca esteve lá.
+ */
+export const MAILBOX_RECEIVED_PAGE_SIZE = 50;
+
+export interface MailReceivedDelivery {
+  workflowId: string;
+  /** O nome da automação; vazio quando ela não existe mais. */
+  name: string;
+  /** `status` nulo: a execução não existe (descartada, ou já fora do histórico). */
+  run: { executionId: string; status: string | null };
+}
+
+export interface MailReceivedLine {
+  key: string;
+  from: string;
+  subject: string;
+  date: string | null;
+  receivedAt: string;
+  deliveries: MailReceivedDelivery[];
+}
+
+export interface MailboxReceivedPage {
+  lines: MailReceivedLine[];
+  /** A chave da última linha, para pedir a página seguinte; nulo: acabou. */
+  nextCursor: string | null;
+}
+
+/**
+ * O desfecho de cada e-mail que chega por encaminhamento, para as contagens da caixa. Os motivos de recusa são
+ * os de `mailFilterRefusals`; `mixed` é a mensagem que cada automação recusou por um motivo diferente, e
+ * `no-automation` a que chegou sem nenhuma automação recebendo.
+ */
+export const MAIL_INBOUND_OUTCOMES = [
+  'delivered',
+  'duplicate',
+  'sender-not-allowed',
+  'subject-not-matched',
+  'attachment-required',
+  'attachment-excluded',
+  'mixed',
+  'no-automation',
+] as const;
+export type MailInboundOutcome = typeof MAIL_INBOUND_OUTCOMES[number];
+
+/**
+ * Quantos dias as contagens guardam. No IMAP elas não existem: o pré-filtro do servidor esconde do leitor
+ * justamente o que a lista de remetentes recusa, e "nenhum recusado pelo remetente" seria mentira — ali, a
+ * resposta é a verificação.
+ */
+export const MAILBOX_INBOUND_STATS_DAYS = 7;
+
+export interface MailboxInboundDay {
+  /** `AAAA-MM-DD`, em UTC. */
+  day: string;
+  counts: Partial<Record<MailInboundOutcome, number>>;
+}
+
+/** O dia de uma contagem. Em UTC: o balde é só para a janela de 7 dias, e o fuso não muda o que ela diz. */
+export const inboundStatsDay = (at: Date): string => at.toISOString().slice(0, 10);
+
+/** As contagens gravadas, só os dias dentro da janela, o mais recente primeiro. */
+export const inboundStatsWithinWindow = (
+  stats: Record<string, Partial<Record<MailInboundOutcome, number>>>,
+  now: Date,
+): MailboxInboundDay[] => {
+  const expired = new Set(expiredInboundStatsDays(Object.keys(stats), now));
+  return Object.entries(stats)
+    .filter(([day]) => !expired.has(day))
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([day, counts]) => ({ day, counts }));
+};
+
+/** Os dias de contagem gravados que já saíram da janela — apagados na escrita seguinte. */
+export const expiredInboundStatsDays = (days: readonly string[], now: Date): string[] => {
+  const oldest = inboundStatsDay(new Date(now.getTime() - (MAILBOX_INBOUND_STATS_DAYS - 1) * 24 * 60 * 60 * 1000));
+  return days.filter((day) => day < oldest);
+};
+
+/**
+ * O desfecho de UMA mensagem recebida. Ignorada, o motivo é o que todas as automações deram (o primeiro de cada
+ * uma); se discordam, `mixed`. Pela MESMA conta da entrega (`mailFilterRefusals`).
+ */
+export const mailInboundOutcomeOf = (
+  result: 'delivered' | 'duplicate' | 'ignored',
+  filters: ReadonlyArray<MailFilter | null | undefined>,
+  message: MailFilterSubject,
+): MailInboundOutcome => {
+  if (result !== 'ignored') return result;
+  if (filters.length === 0) return 'no-automation';
+  const first = filters.map((filter) => mailFilterRefusals(filter, message)[0]);
+  return first.every((reason) => reason !== undefined && reason === first[0]) ? first[0] as MailFilterRefusal : 'mixed';
 }
 
 /**

@@ -13,7 +13,9 @@ import {
   EMPTY_MAILBOX_SETTINGS,
   MAILBOX_MAX_BACKFILL_DAYS,
   MAILBOX_MAX_POLL_MINUTES,
+  MAILBOX_INBOUND_STATS_DAYS,
   MAILBOX_MIN_POLL_MINUTES,
+  MAIL_INBOUND_OUTCOMES,
   MAIL_RECEIVED_EVENT,
   isPolledMailbox,
   mailboxSettingsIssue,
@@ -57,10 +59,13 @@ export interface MailboxCard {
   guideOpen: boolean;
   canTest: boolean;
   /**
-   * Pode verificar a caixa (#145): a PRÓPRIA, ou a do escritório para quem as administra. A caixa de outro
-   * membro, nunca — ler os cabeçalhos é ler a caixa dele, e o servidor responde como se ela não existisse.
+   * Pode ver o que a caixa recebeu e verificá-la (#145): a PRÓPRIA, ou a do escritório para quem as administra.
+   * A de outro membro, nunca — ler o que há nela é ler a caixa dele, e o servidor responde como se ela não
+   * existisse.
    */
-  canDiagnose: boolean;
+  canInspect: boolean;
+  /** Só na caixa de encaminhamento com algo recebido nos últimos dias: as contagens, já em frase. */
+  inbound: { summary: string; ignored: string | null; mostlyIgnored: boolean } | null;
   owner: string | null;
   tone: MailboxTone;
   status: string;
@@ -88,7 +93,7 @@ export interface MailboxesViewModel {
   saving: boolean;
   testingId: string | null;
   pendingDelete: MailboxView | null;
-  diagnosing: MailboxView | null;
+  inspecting: MailboxView | null;
   subscriptionOptions: MultiSearchSelectOption[];
   openNew: (scope: MailboxScope) => void;
   openEdit: (mailbox: MailboxView) => void;
@@ -101,8 +106,8 @@ export interface MailboxesViewModel {
   save: () => Promise<void>;
   test: (mailbox: MailboxView) => Promise<void>;
   toggleGuide: (card: MailboxCard) => void;
-  openDiagnosis: (mailbox: MailboxView) => void;
-  closeDiagnosis: () => void;
+  openActivity: (mailbox: MailboxView) => void;
+  closeActivity: () => void;
   askDelete: (mailbox: MailboxView) => void;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
@@ -181,7 +186,7 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MailboxView | null>(null);
-  const [diagnosing, setDiagnosing] = useState<MailboxView | null>(null);
+  const [inspecting, setInspecting] = useState<MailboxView | null>(null);
   // Só o que a pessoa abriu ou fechou: sem isso, o guia segue o estado da caixa.
   const [guideToggles, setGuideToggles] = useState<Record<string, boolean>>({});
 
@@ -229,6 +234,28 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     }).join(', ');
   }, [t, label, workflowName]);
 
+  // Só números: o que chegou e o desfecho. Quem encaminhou a caixa inteira por engano vê que quase tudo é
+  // ignorado, sem que nada do que ignoramos fique guardado (#145).
+  const inboundOf = useCallback((mailbox: MailboxView): MailboxCard['inbound'] => {
+    const totals: Partial<Record<string, number>> = {};
+    for (const day of mailbox.inboundStats ?? []) {
+      for (const [outcome, count] of Object.entries(day.counts)) totals[outcome] = (totals[outcome] ?? 0) + (count ?? 0);
+    }
+    const received = Object.values(totals).reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    if (received === 0) return null;
+    const delivered = totals.delivered ?? 0;
+    const ignored = received - delivered;
+    const reasons = MAIL_INBOUND_OUTCOMES
+      .filter((outcome) => outcome !== 'delivered' && (totals[outcome] ?? 0) > 0)
+      .map((outcome) => t(`mailbox.inbound.reason.${outcome}`, { count: String(totals[outcome]) }))
+      .join(', ');
+    return {
+      summary: t('mailbox.inbound.summary', { days: String(MAILBOX_INBOUND_STATS_DAYS), received: String(received), delivered: String(delivered) }),
+      ignored: ignored > 0 ? t('mailbox.inbound.ignored', { count: String(ignored), reasons }) : null,
+      mostlyIgnored: ignored > delivered,
+    };
+  }, [t]);
+
   // A caixa de um membro só assina o que o escritório marcou como assinável; a do escritório, qualquer uma.
   const subscriptionOptions = useMemo<MultiSearchSelectOption[]>(() => {
     const personal = editing ? editing.ownerId !== null : form.scope === 'own';
@@ -274,13 +301,14 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
       guide: !polled && mailbox.address ? { address: mailbox.address, rule: mailbox.forwardingRule } : null,
       guideOpen: !polled && mailbox.address !== null && (guideToggles[mailbox.id] ?? settingUp),
       canTest: polled,
-      canDiagnose: polled && (mailbox.ownerId === userId || (mailbox.ownerId === null && canManage)),
+      canInspect: mailbox.ownerId === userId || (mailbox.ownerId === null && canManage),
+      inbound: polled ? null : inboundOf(mailbox),
       owner: mailbox.ownerName,
       tone,
       status,
       subscriptions: subscriptionsText(mailbox),
     };
-  }, [t, label, formatDateTime, subscriptionsText, guideToggles, userId, canManage]);
+  }, [t, label, formatDateTime, subscriptionsText, inboundOf, guideToggles, userId, canManage]);
 
   const toggleGuide = useCallback((card: MailboxCard) => {
     setGuideToggles((current) => ({ ...current, [card.mailbox.id]: !card.guideOpen }));
@@ -376,8 +404,8 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     }
   }, [tenantId, uc, notify, t, fail]);
 
-  const openDiagnosis = useCallback((mailbox: MailboxView) => setDiagnosing(mailbox), []);
-  const closeDiagnosis = useCallback(() => setDiagnosing(null), []);
+  const openActivity = useCallback((mailbox: MailboxView) => setInspecting(mailbox), []);
+  const closeActivity = useCallback(() => setInspecting(null), []);
 
   const askDelete = useCallback((mailbox: MailboxView) => setPendingDelete(mailbox), []);
   const cancelDelete = useCallback(() => setPendingDelete(null), []);
@@ -409,7 +437,7 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     saving,
     testingId,
     pendingDelete,
-    diagnosing,
+    inspecting,
     subscriptionOptions,
     openNew,
     openEdit,
@@ -422,8 +450,8 @@ export const useMailboxesViewModel = (): MailboxesViewModel => {
     save,
     test,
     toggleGuide,
-    openDiagnosis,
-    closeDiagnosis,
+    openActivity,
+    closeActivity,
     askDelete,
     cancelDelete,
     confirmDelete,

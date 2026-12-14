@@ -16,8 +16,10 @@ import type {
   MailboxView,
 } from '../../../../domain/schema/mailbox';
 import { makeManageMailboxUseCase } from '../../../../domain/usecases/mailboxes/ManageMailboxUseCase';
+import { mailRunStatusKey, mailRunTone } from '../mailRunStatus';
+import type { MailRunTone } from '../mailRunStatus';
 
-export type DiagnosisTone = 'ok' | 'bad' | 'warn' | 'muted';
+export type DiagnosisTone = MailRunTone;
 
 export interface DiagnosisOutcomeLine {
   key: string;
@@ -46,7 +48,6 @@ export interface DiagnosisWorkflowLine {
 }
 
 export interface MailboxDiagnosisViewModel {
-  title: string;
   from: string;
   subject: string;
   days: string;
@@ -64,20 +65,8 @@ export interface MailboxDiagnosisViewModel {
   openRuns: (workflowId: string) => void;
 }
 
-const STATUS_KEYS: Record<string, string> = {
-  RUNNING: 'executions.status.running',
-  SUCCESS: 'executions.status.success',
-  FAILED: 'executions.status.failed',
-  PARTIAL: 'executions.status.partial',
-  WAITING: 'executions.status.waiting',
-  CANCELLED: 'executions.status.cancelled',
-};
-
 const toneOf = (verdict: MailDiagnosisVerdict): DiagnosisTone => {
-  if (verdict.outcome === 'delivered') {
-    const status = verdict.run?.status;
-    return status === 'SUCCESS' ? 'ok' : status === 'FAILED' || status === 'PARTIAL' ? 'bad' : 'muted';
-  }
+  if (verdict.outcome === 'delivered') return mailRunTone(verdict.run?.status);
   return verdict.outcome === 'refused' || verdict.outcome === 'missed-by-earlier-filter' || verdict.outcome === 'subscription-inactive'
     ? 'warn'
     : 'muted';
@@ -168,9 +157,7 @@ export const useMailboxDiagnosisViewModel = (mailbox: MailboxView): MailboxDiagn
 
   const verdictText = useCallback((verdict: MailDiagnosisVerdict): string => {
     if (verdict.outcome === 'delivered') {
-      const status = verdict.run?.status;
-      const statusText = status && STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : t('mailbox.diagnosis.run.none');
-      return `${t('mailbox.diagnosis.outcome.delivered')} · ${statusText}`;
+      return `${t('mailbox.diagnosis.outcome.delivered')} · ${t(mailRunStatusKey(verdict.run?.status))}`;
     }
     if (verdict.outcome === 'refused') {
       const reasons = (verdict.refusals ?? []).map((reason) => t(`mailbox.diagnosis.refusal.${reason}`)).join('; ');
@@ -201,7 +188,6 @@ export const useMailboxDiagnosisViewModel = (mailbox: MailboxView): MailboxDiagn
   const openRuns = useCallback((workflowId: string) => openTab(`view-workflow:${workflowId}::executions`), [openTab]);
 
   return {
-    title: t('mailbox.diagnosis.title', { name: mailbox.name }),
     from,
     subject,
     days,

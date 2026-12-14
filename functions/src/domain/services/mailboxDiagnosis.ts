@@ -1,8 +1,9 @@
 import type { WorkflowDefinition, WorkflowExecutionStatus } from '../entities/Workflow';
 import type { IMailReader, MailEnvelope, MailReadSession } from '../repositories/IMailReader';
 import { MailReadError } from '../repositories/IMailReader';
-import type { StoredMailbox } from '../repositories/IMailboxRepository';
+import type { DeliveredMessage, StoredMailbox } from '../repositories/IMailboxRepository';
 import {
+  MAILBOX_RECEIVED_PAGE_SIZE,
   MAILBOX_DIAGNOSIS_DEFAULT_DAYS,
   MAILBOX_DIAGNOSIS_MAX_DAYS,
   MAILBOX_DIAGNOSIS_MAX_MESSAGES,
@@ -23,6 +24,7 @@ import type {
   MailSubscriptionStatus,
   MailboxDiagnosis,
   MailboxDiagnosisRequest,
+  MailboxReceivedPage,
   ResolvedMailFilter,
 } from '../schema/mailbox';
 import { eventExecutionId, isSwitchedOff } from '../usecases/RunWorkflowsForEventUseCase';
@@ -205,4 +207,44 @@ export const diagnoseMailbox = async (
   } finally {
     await session?.close().catch(() => undefined);
   }
+};
+
+export interface MailboxReceivedDeps {
+  listDelivered: (tenantId: string, mailboxId: string, limit: number, afterKey: string | null) => Promise<DeliveredMessage[]>;
+  workflows: (tenantId: string, ids: string[]) => Promise<Map<string, WorkflowDefinition>>;
+  executionStatuses: (tenantId: string, ids: string[]) => Promise<Map<string, WorkflowExecutionStatus>>;
+}
+
+/**
+ * Uma página de "Recebidos" (#145): o que a caixa entregou, com a execução de cada automação. Lê só as marcas
+ * que a entrega já grava — remetente, assunto e automações do que alguma automação QUIS —, e por isso vale para
+ * as duas fontes, IMAP e encaminhamento. A execução que falhou aparece como entregue e falhou, não como "não
+ * processado".
+ */
+export const listReceived = async (
+  mailbox: Pick<StoredMailbox, 'tenantId' | 'id'>,
+  afterKey: string | null,
+  deps: MailboxReceivedDeps,
+): Promise<MailboxReceivedPage> => {
+  const found = await deps.listDelivered(mailbox.tenantId, mailbox.id, MAILBOX_RECEIVED_PAGE_SIZE + 1, afterKey);
+  const page = found.slice(0, MAILBOX_RECEIVED_PAGE_SIZE);
+  const executionOf = (key: string, workflowId: string): string => eventExecutionId(mailEventId(key, workflowId), workflowId);
+  const [workflows, runs] = await Promise.all([
+    deps.workflows(mailbox.tenantId, page.flatMap((message) => message.workflowIds)),
+    deps.executionStatuses(mailbox.tenantId, page.flatMap((message) => message.workflowIds.map((workflowId) => executionOf(message.key, workflowId)))),
+  ]);
+  return {
+    lines: page.map((message) => ({
+      key: message.key,
+      from: message.from,
+      subject: message.subject,
+      date: message.date,
+      receivedAt: message.receivedAt.toISOString(),
+      deliveries: message.workflowIds.map((workflowId) => {
+        const executionId = executionOf(message.key, workflowId);
+        return { workflowId, name: workflows.get(workflowId)?.name ?? '', run: { executionId, status: runs.get(executionId) ?? null } };
+      }),
+    })),
+    nextCursor: found.length > MAILBOX_RECEIVED_PAGE_SIZE ? page[page.length - 1].key : null,
+  };
 };

@@ -58,6 +58,7 @@ const forwardBox = (extra: Partial<StoredMailbox> = {}): StoredMailbox => ({
   health: { lastPolledAt: null, lastDeliveredAt: null, lastDelivered: 0, failure: null },
   inboundToken: TOKEN,
   forwardingConfirmation: null,
+  inboundStats: {},
   ...extra,
 });
 
@@ -66,7 +67,14 @@ const mail = (from: string, subject: string, text = ''): ParsedMail => ({
   date: NOW, text, html: '', attachments: [],
 });
 
-interface Recorded { ref: MailboxRef; update: { health?: MailboxHealth; forwardingConfirmation?: ForwardingConfirmation | null } }
+interface Recorded {
+  ref: MailboxRef;
+  update: {
+    health?: MailboxHealth;
+    forwardingConfirmation?: ForwardingConfirmation | null;
+    count?: { day: string; outcome: string; dropDays: string[] };
+  };
+}
 
 const deps = (box: StoredMailbox | null, parsed: ParsedMail, delivered: MailDelivery[] = [], recorded: Recorded[] = []): ReceiveInboundDeps => ({
   findByInboundToken: async (token) => (token === TOKEN && box ? { tenantId: 't', id: box.id } : null),
@@ -91,6 +99,21 @@ describe('receiveInboundMail', () => {
     expect(delivered[0].record.source).toEqual({ kind: 'forward', recipient: RECIPIENT });
     expect(recorded[0].update.health?.lastDelivered).toBe(1);
     expect(recorded[0].update.forwardingConfirmation).toBeNull();
+    expect(recorded[0].update.count).toEqual({ day: NOW.toISOString().slice(0, 10), outcome: 'delivered', dropDays: [] });
+  });
+
+  it('conta o desfecho do ignorado pelo motivo — e só o desfecho, sem nada da mensagem (#145)', async () => {
+    const recorded: Recorded[] = [];
+    const old = new Date(NOW.getTime() - 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const recent = new Date(NOW.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const box = forwardBox({ inboundStats: { [old]: { delivered: 3 }, [recent]: { delivered: 1 } } });
+    await receiveInboundMail(
+      { addressing: { domain: DOMAIN, suffix: '' }, recipient: RECIPIENT, raw: Buffer.from('x') },
+      deps(box, mail('promo@loja.com', 'Ofertas'), [], recorded),
+    );
+    expect(recorded[0].update.count).toEqual({ day: NOW.toISOString().slice(0, 10), outcome: 'sender-not-allowed', dropDays: [old] });
+    expect(JSON.stringify(recorded[0].update)).not.toContain('loja.com');
+    expect(JSON.stringify(recorded[0].update)).not.toContain('Ofertas');
   });
 
   it('o que nenhuma automação quer não é entregue', async () => {

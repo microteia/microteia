@@ -7,7 +7,10 @@ import {
   mailboxKeepsCursor,
   forwardingConfirmationOf,
   forwardingRuleOf,
+  expiredInboundStatsDays,
+  inboundStatsWithinWindow,
   mailFilterRefusals,
+  mailInboundOutcomeOf,
   mailFilterWithoutSettings,
   resolveMailFilter,
   resolveMailFilterWithOrigin,
@@ -348,5 +351,27 @@ describe('forwardingRuleOf', () => {
     const rule = forwardingRuleOf([{ from: ['Example.com', 'example.com'] }, { from: ['example.com'] }]);
     expect(rule.gmailQuery).toBe('from:example.com');
     expect(rule.senders).toEqual(['example.com']);
+  });
+});
+
+describe('contagens do encaminhamento (#145)', () => {
+  const NOW = new Date('2026-12-20T15:00:00.000Z');
+
+  it('o desfecho do ignorado é o motivo em que todas as automações concordam; se discordam, mixed', () => {
+    const msg = message('promo@loja.com', 'Ofertas');
+    expect(mailInboundOutcomeOf('delivered', [], msg)).toBe('delivered');
+    expect(mailInboundOutcomeOf('duplicate', [], msg)).toBe('duplicate');
+    expect(mailInboundOutcomeOf('ignored', [], msg)).toBe('no-automation');
+    expect(mailInboundOutcomeOf('ignored', [{ from: ['court.example'] }, { from: ['tjba.jus.br'], subject: ['x'] }], msg)).toBe('sender-not-allowed');
+    expect(mailInboundOutcomeOf('ignored', [{ from: ['court.example'] }, { subject: ['intimação'] }], msg)).toBe('mixed');
+  });
+
+  it('a janela guarda 7 dias contando hoje, o mais recente primeiro', () => {
+    const stats = { '2026-12-13': { delivered: 9 }, '2026-12-14': { delivered: 1 }, '2026-12-20': { 'subject-not-matched': 4 } };
+    expect(expiredInboundStatsDays(Object.keys(stats), NOW)).toEqual(['2026-12-13']);
+    expect(inboundStatsWithinWindow(stats, NOW)).toEqual([
+      { day: '2026-12-20', counts: { 'subject-not-matched': 4 } },
+      { day: '2026-12-14', counts: { delivered: 1 } },
+    ]);
   });
 });

@@ -1,4 +1,4 @@
-import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxSettings } from '../schema/mailbox';
+import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxReceivedPage, MailboxSettings } from '../schema/mailbox';
 
 export interface SaveMailboxInput {
   /** Ausente: cria. */
@@ -18,4 +18,6 @@ export interface IMailboxService {
   test(tenantId: string, id: string): Promise<void>;
   /** A verificação sob demanda (#145): nada é gravado, e a resposta vem só para quem perguntou. */
   diagnose(tenantId: string, id: string, request: MailboxDiagnosisRequest): Promise<MailboxDiagnosis>;
+  /** "Recebidos": o que a caixa entregou, em páginas — `cursor` é o `nextCursor` da página anterior. */
+  received(tenantId: string, id: string, cursor: string | null): Promise<MailboxReceivedPage>;
 }

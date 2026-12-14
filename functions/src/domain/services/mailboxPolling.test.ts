@@ -38,6 +38,7 @@ const mailbox = (extra: Partial<StoredMailbox> = {}): StoredMailbox => ({
   health: { lastPolledAt: '2026-11-14T11:45:00.000Z', lastDeliveredAt: null, lastDelivered: 0, failure: null },
   inboundToken: null,
   forwardingConfirmation: null,
+  inboundStats: {},
   ...extra,
 });
 

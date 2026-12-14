@@ -1,19 +1,20 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../infrastructure/firebase/config';
 import type { IMailboxService, SaveMailboxInput } from '../../domain/repositories/IMailboxService';
-import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxSettings } from '../../domain/schema/mailbox';
+import type { MailboxDiagnosis, MailboxDiagnosisRequest, MailboxListing, MailboxReceivedPage, MailboxSettings } from '../../domain/schema/mailbox';
 
 interface ManageMailboxPayload {
   tenantId: string;
-  op: 'list' | 'save' | 'remove' | 'test' | 'diagnose';
+  op: 'list' | 'save' | 'remove' | 'test' | 'diagnose' | 'received';
   id?: string;
   scope?: 'own' | 'office';
   settings?: MailboxSettings;
   password?: string;
   search?: MailboxDiagnosisRequest;
+  cursor?: string;
 }
 
-type ManageMailboxResult = MailboxListing | MailboxDiagnosis | { id: string } | { ok: true };
+type ManageMailboxResult = MailboxListing | MailboxDiagnosis | MailboxReceivedPage | { id: string } | { ok: true };
 
 const manage = httpsCallable<ManageMailboxPayload, ManageMailboxResult>(functions, 'manageMailbox');
 
@@ -43,5 +44,9 @@ export class FirebaseMailboxService implements IMailboxService {
 
   async diagnose(tenantId: string, id: string, request: MailboxDiagnosisRequest): Promise<MailboxDiagnosis> {
     return (await manage({ tenantId, op: 'diagnose', id, search: request })).data as MailboxDiagnosis;
+  }
+
+  async received(tenantId: string, id: string, cursor: string | null): Promise<MailboxReceivedPage> {
+    return (await manage({ tenantId, op: 'received', id, ...(cursor ? { cursor } : {}) })).data as MailboxReceivedPage;
   }
 }

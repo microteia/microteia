@@ -63,7 +63,9 @@ vi.mock('../../../shared/settings/useSettingsCatalog', () => ({
 vi.mock('../../../../infrastructure/di/useDI', () => ({ useDI: () => ({ mailboxService: service }) }));
 vi.mock('../../../../stores/useTenant', () => ({ useTenant: () => ({ currentTenant: { id: 't1' } }) }));
 vi.mock('../../../../stores/useAuthorization', () => ({ useAuthorization: () => ({ can: () => canOpenRuns }) }));
-vi.mock('../../../../stores/useNotification', () => ({ useNotification: () => ({ notify: () => {} }) }));
+// Estável, como o do provedor (`useCallback`): um `notify` novo a cada render refaria a busca sem fim.
+const notification = { notify: () => {} };
+vi.mock('../../../../stores/useNotification', () => ({ useNotification: () => notification }));
 vi.mock('../../../../stores/useWorkspace', () => ({ useWorkspace: () => ({ openTab: (key: string) => opened.push(key) }) }));
 
 const { useMailboxDiagnosisViewModel } = await import('./MailboxDiagnosis.viewmodel');

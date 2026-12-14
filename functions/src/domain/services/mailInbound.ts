@@ -4,10 +4,13 @@ import type { ParsedMail } from '../repositories/IMailReader';
 import type { MailDelivery, MailboxRef, StoredMailbox } from '../repositories/IMailboxRepository';
 import {
   MAIL_INBOUND_TIMESTAMP_TOLERANCE_SECONDS,
+  expiredInboundStatsDays,
   forwardingConfirmationOf,
+  inboundStatsDay,
+  mailInboundOutcomeOf,
   mailInboundTokenOf,
 } from '../schema/mailbox';
-import type { ForwardingConfirmation, MailInboundAddressing, MailboxHealth } from '../schema/mailbox';
+import type { ForwardingConfirmation, MailInboundAddressing, MailInboundOutcome, MailboxHealth } from '../schema/mailbox';
 import { deliverParsedMail, subscribedWorkflows, withResolvedFilters } from './mailboxPolling';
 
 export type InboundSignatureIssue = 'missing' | 'stale' | 'invalid';
@@ -45,7 +48,11 @@ export interface ReceiveInboundDeps {
   deliver: (tenantId: string, delivery: MailDelivery) => Promise<'delivered' | 'duplicate'>;
   recordInbound: (
     ref: MailboxRef,
-    update: { health?: MailboxHealth; forwardingConfirmation?: ForwardingConfirmation | null },
+    update: {
+      health?: MailboxHealth;
+      forwardingConfirmation?: ForwardingConfirmation | null;
+      count?: { day: string; outcome: MailInboundOutcome; dropDays: string[] };
+    },
   ) => Promise<void>;
   parse: (raw: Buffer) => Promise<ParsedMail>;
   now: () => Date;
@@ -90,8 +97,19 @@ export const receiveInboundMail = async (
     source: { kind: 'forward', recipient: input.recipient },
   });
 
+  // Só o DESFECHO é contado, nunca a mensagem (#145): quem encaminhou a caixa inteira por engano vê que quase
+  // tudo é ignorado, sem que nada do que ignoramos fique guardado.
+  const outcome = mailInboundOutcomeOf(result, targets.map((workflow) => workflow.mailFilter), {
+    from: mail.from,
+    subject: mail.subject,
+    attachmentCount: mail.attachments.length,
+  });
+  const day = inboundStatsDay(now);
+  const dropDays = expiredInboundStatsDays(Object.keys(mailbox.inboundStats), now);
+
   // Chegou e-mail de verdade: o encaminhamento está ligado, e a confirmação pendente não diz mais nada.
   await deps.recordInbound(ref, {
+    count: { day, outcome, dropDays },
     health: {
       lastPolledAt: now.toISOString(),
       lastDeliveredAt: result === 'delivered' ? now.toISOString() : mailbox.health.lastDeliveredAt,
