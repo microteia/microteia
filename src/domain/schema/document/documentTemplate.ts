@@ -255,6 +255,13 @@ export const DOCUMENT_TEXT_SINCE_KERNEL = '2.151.0';
 export const DOCUMENT_DATASET_WHERE_SINCE_KERNEL = '2.174.0';
 
 /**
+ * O kernel que ancora a lista ATRAVÉS de uma referência (#134, fase 2): `entry.company`, as linhas dos
+ * lançamentos da empresa. Lê os pais primeiro e os filhos deles depois. Um anterior recusa a lista por
+ * falta de âncora (`template.dataset.anchor.missing`) — por isso o pacote declara `kernel` a partir desta.
+ */
+export const DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL = '2.176.0';
+
+/**
  * Quantos registros uma lista com condições pode LER para achar os seus itens (#134). Só a igualdade
  * desce ao banco — uma faixa ao lado dela pediria índice composto, que tela não declara —, então a
  * leitura cresce com o histórico do vínculo, e não com o período pedido. O teto torna isso visível:
@@ -411,17 +418,37 @@ const isDatasetValue = (value: unknown): value is DocumentDatasetValue => {
   return isLiteralScalar(literal) || (Array.isArray(literal) && literal.length > 0 && literal.every(isLiteralScalar));
 };
 
+const isSingleValueEq = (predicate: DocumentDatasetPredicate): boolean =>
+  predicate.op === 'eq'
+  && typeof predicate.path === 'string'
+  && predicate.path.trim() !== ''
+  && isDatasetValue(predicate.value)
+  && !('literal' in predicate.value && Array.isArray(predicate.value.literal));
+
 /**
  * A ÂNCORA: uma igualdade sobre um campo do próprio filho. É ela que desce ao banco e limita o que se
  * lê; sem nenhuma, a lista leria a tela inteira para achar os seus itens.
  */
 export const isDatasetAnchor = (predicate: DocumentDatasetPredicate): boolean =>
-  predicate.op === 'eq'
-  && typeof predicate.path === 'string'
-  && predicate.path.trim() !== ''
-  && !predicate.path.includes('.')
-  && isDatasetValue(predicate.value)
-  && !('literal' in predicate.value && Array.isArray(predicate.value.literal));
+  isSingleValueEq(predicate) && !predicate.path.includes('.');
+
+/**
+ * A âncora através de UMA referência (#134, fase 2): a igualdade sobre um campo do registro que o filho
+ * aponta — `entry.company`. Os pais que atendem são lidos primeiro, e os filhos deles por `in`. Aqui
+ * só a forma (dois nomes); que o primeiro é uma referência simples, a geração confere com o esquema.
+ */
+export const isDatasetParentAnchor = (predicate: DocumentDatasetPredicate): boolean => {
+  if (!isSingleValueEq(predicate)) return false;
+  const segments = predicate.path.trim().split('.');
+  return segments.length === 2 && segments.every(Boolean);
+};
+
+/** A lista se ancora só pelo pai: sem igualdade própria, com uma através da referência. */
+export const usesDatasetParentAnchor = (dataset: Pick<DocumentTemplateDataset, 'via' | 'where'> | null | undefined): boolean => {
+  if (!dataset) return false;
+  const predicates = datasetPredicates(dataset);
+  return !predicates.some(isDatasetAnchor) && predicates.some(isDatasetParentAnchor);
+};
 
 /**
  * A FORMA das condições: caminho, operador e valor de cada uma, e a âncora. Os caminhos e os campos não
@@ -449,7 +476,7 @@ export const datasetWhereIssues = (
       issues.push({ field, error: '@core.documents/template.dataset.where.invalid', errorParams: { name, position: String(index + 1) } });
     }
   });
-  if (!datasetPredicates(dataset).some(isDatasetAnchor)) {
+  if (!datasetPredicates(dataset).some((predicate) => isDatasetAnchor(predicate) || isDatasetParentAnchor(predicate))) {
     issues.push({ field, error: '@core.documents/template.dataset.anchor.missing', errorParams: { name } });
   }
   return issues;

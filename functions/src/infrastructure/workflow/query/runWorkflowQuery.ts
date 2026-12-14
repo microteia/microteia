@@ -130,6 +130,12 @@ export interface RecordQueryOptions {
   pageAfter?: unknown;
   /** A consulta dos PAIS de uma junção (#128): ela mesma não junta de novo — um salto por consulta. */
   withoutParentJoin?: boolean;
+  /**
+   * Quem a visibilidade restringe lê pela consulta de sempre, e o que ele não vê sai DEPOIS (#134, fase 2).
+   * É a leitura dos filhos de pais que o próprio leitor escolheu: a varredura restrita descartaria o `in`
+   * dos pais e percorreria, a cada lote, tudo o que ele vê na coleção. A hidratação continua como ele.
+   */
+  visibleAfterRead?: boolean;
 }
 
 type PageCursor = { ok: true; after: string | undefined } | { ok: false };
@@ -485,7 +491,7 @@ export async function runRecordQuery(
   }
   // Sem o `in` do filtro: a raiz herdada já pergunta `visibilityRoot in [...]`, e os dois juntos
   // passariam do teto de disjunções. Esta varredura confere todo predicado em memória, então nada se perde.
-  const restrictedScan = !byId && !joined && restriction !== null && scope.reader
+  const restrictedScan = !byId && !joined && restriction !== null && scope.reader && !options.visibleAfterRead
     ? await scanReaderRows(
       deps.queryRepository,
       tenantId,
@@ -509,14 +515,18 @@ export async function runRecordQuery(
       .sort(compareDocumentIds)
     : documentIds;
   const requestedIds = pendingIds?.slice(0, limits.maxScan) ?? [];
-  const rows = byId
+  const scannedRows = byId
     ? await rowsByDocumentId(requestedIds, tenantId, resolved.physicalCollection, fetcher)
     : joined?.rows
       ?? restrictedScan?.rows
       ?? await deps.queryRepository.queryByEquality(tenantId, resolved.physicalCollection, equalityFilters, limits.maxScan, page);
   const complete = byId
     ? (pendingIds?.length ?? 0) <= limits.maxScan
-    : joined?.complete ?? restrictedScan?.complete ?? rows.length < limits.maxScan;
+    : joined?.complete ?? restrictedScan?.complete ?? scannedRows.length < limits.maxScan;
+  // O cursor e o "completo" seguem o que foi VARRIDO; só a resposta perde o que o leitor não vê.
+  const rows = options.visibleAfterRead && restriction !== null && scope.reader && !byId && !joined
+    ? await visibleRowsOf(deps.fetcher, ctx, scope.reader, tenantId, resolved.physicalCollection, scannedRows)
+    : scannedRows;
 
   const pathsToHydrate = [
     ...new Set([
@@ -559,7 +569,7 @@ export async function runRecordQuery(
   // O próximo cursor é o último registro CONSUMIDO: o último entregue, quando o corte foi o `limit`; o
   // último varrido, quando foi o teto de varredura. Como cada página consome pelo menos um registro, a
   // sequência sempre avança.
-  const lastScannedId = byId ? requestedIds[requestedIds.length - 1] : rows[rows.length - 1]?.id;
+  const lastScannedId = byId ? requestedIds[requestedIds.length - 1] : scannedRows[scannedRows.length - 1]?.id;
   const nextCursor = !paging
     ? null
     : truncated
@@ -572,11 +582,11 @@ export async function runRecordQuery(
       results: limited,
       count: limited.length,
       first: limited[0] ?? null,
-      scanned: rows.length,
+      scanned: scannedRows.length,
       complete,
       hasMore: paging ? nextCursor !== null : truncated || !complete,
       cursor: nextCursor,
-      ...(!paging && !byId && !restrictedScan && !joined && memoryPredicates.length === 0
+      ...(!paging && !byId && !restrictedScan && !joined && rows === scannedRows && memoryPredicates.length === 0
         ? { pushdown: { collection: resolved.physicalCollection, filters: equalityFilters } }
         : {}),
     },

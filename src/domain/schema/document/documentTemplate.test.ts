@@ -11,6 +11,7 @@ import {
   templateOutputs,
   templateScreenIndex,
   templatesForCollection,
+  usesDatasetParentAnchor,
 } from './documentTemplate';
 import type { DocumentTemplate, DocumentTemplateSpec } from './documentTemplate';
 
@@ -265,14 +266,23 @@ describe('condições de um dataset — forma e âncora (#134)', () => {
     expect(errors({ where: [{ path: 'status', op: 'eq', value: { literal: 'posted' } }] })).toEqual([]);
   });
 
-  it('sem âncora a lista leria a tela inteira: recusa — inclusive a igualdade através de uma referência', () => {
+  it('sem âncora a lista leria a tela inteira: recusa', () => {
     expect(errors({})).toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
     expect(errors({ where: [{ path: 'date', op: 'gte', value: { field: 'start' } }] }))
       .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
-    expect(errors({ where: [{ path: 'entry.company', op: 'eq', value: { field: 'company' } }] }))
-      .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
     expect(errors({ where: [{ path: 'status', op: 'eq', value: { literal: ['a', 'b'] } }] }))
       .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
+    expect(errors({ where: [{ path: 'entry.company.name', op: 'eq', value: { field: 'company' } }] }))
+      .toEqual([['@core.documents/template.dataset.anchor.missing', null]]);
+  });
+
+  it('a igualdade através de UMA referência ancora a lista (#134, fase 2)', () => {
+    expect(errors({ where: [{ path: 'entry.company', op: 'eq', value: { field: 'company' } }] })).toEqual([]);
+    expect(usesDatasetParentAnchor({ where: [{ path: 'entry.company', op: 'eq', value: { field: 'company' } }] })).toBe(true);
+    expect(usesDatasetParentAnchor({
+      where: [{ path: 'company', op: 'eq', value: { field: 'company' } }, { path: 'entry.status', op: 'eq', value: { literal: 'x' } }],
+    })).toBe(false);
+    expect(usesDatasetParentAnchor({ via: 'entry' })).toBe(false);
   });
 
   it('a condição malformada é apontada pela posição', () => {

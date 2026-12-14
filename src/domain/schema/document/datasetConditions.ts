@@ -8,13 +8,19 @@ import { resolveQueryTable } from '../querySpec';
 import type { SchemaContext } from '../pathResolver';
 import { getValueAtPath, parsePath, resolvePath } from '../pathResolver';
 import type { DocumentDatasetPredicate, DocumentTemplateDataset } from './documentTemplate';
-import { datasetPredicates } from './documentTemplate';
+import { datasetPredicates, isDatasetAnchor, isDatasetParentAnchor } from './documentTemplate';
 
 /** Uma condição do dataset com o valor já tirado do registro do documento. */
 export interface ResolvedDatasetCondition {
   path: string;
   op: QueryOperator;
   value: unknown;
+  /**
+   * O valor veio do REGISTRO (`{ field }`, inclusive o `via`), e não de um literal. É a condição ligada ao
+   * registro que escolhe por onde a lista é lida (#134, fase 2): `kind = 'debit'` é igualdade sobre campo
+   * próprio, mas escolhe os débitos de todos — a empresa do registro, através do pai, escolhe os dela.
+   */
+  fromRecord?: boolean;
 }
 
 export type DatasetConditionsOutcome =
@@ -86,7 +92,10 @@ export const resolveDatasetConditions = (
     const target = childRoot ? resolvePath(ctx, childRoot, parsePath(path)) : null;
     // O resolvedor aceita chave desconhecida (`unknown`) — a expressão tolera campo que ainda vai existir.
     // Aqui não: a condição sobre um campo que não há seria falsa em todo registro, e a lista sairia vazia.
-    if (!target?.valid || target.node.kind === 'unknown' || target.hops.length > 1 || target.hops.some((hop) => hop.multi)) {
+    // Uma referência SIMPLES de distância, no máximo; a que TERMINA o caminho (`entry.company`) compara o
+    // id gravado no pai, e não conta como um segundo passo.
+    const crossed = target?.hops.filter((hop) => hop.atPath !== path) ?? [];
+    if (!target?.valid || target.node.kind === 'unknown' || crossed.length > 1 || target.hops.some((hop) => hop.multi)) {
       return { kind: 'invalid', path };
     }
     const value = predicate.value;
@@ -112,7 +121,19 @@ export const resolveDatasetConditions = (
       ? read.map((item) => (isDay ? dayText(item) : idOrValue(item)))
       : isDay ? dayText(read) : idOrValue(read);
     if (isEmpty(normalized)) empty = true;
-    conditions.push({ path, op: predicate.op, value: normalized });
+    conditions.push({ path, op: predicate.op, value: normalized, fromRecord: true });
+  }
+  // A lista ancorada só pelo pai (#134, fase 2) precisa de uma igualdade que passe por uma referência
+  // simples: `nome.campo` sobre um objeto, ou sobre a referência de vários, não escolhe pai nenhum.
+  const predicates = datasetPredicates(dataset) as DocumentDatasetPredicate[];
+  if (!predicates.some(isDatasetAnchor)) {
+    const anchors = predicates.filter(isDatasetParentAnchor);
+    const throughReference = anchors.some((anchor) => {
+      const first = anchor.path.trim().split('.')[0];
+      const hop = childRoot ? resolvePath(ctx, childRoot, parsePath(anchor.path.trim())).hops[0] : undefined;
+      return hop !== undefined && hop.atPath === first && !hop.multi;
+    });
+    if (anchors.length > 0 && !throughReference) return { kind: 'invalid', path: anchors[0].path.trim() };
   }
   // Conferidos TODOS os caminhos antes: um vazio não pode esconder uma condição sobre campo que não existe.
   return empty ? { kind: 'empty' } : { kind: 'conditions', conditions };

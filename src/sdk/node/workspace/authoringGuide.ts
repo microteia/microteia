@@ -184,6 +184,7 @@ import {
   DOCUMENT_BELONGS_TO_SINCE_KERNEL,
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
   DOCUMENT_DATASET_MAX_SCAN,
+  DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL,
   DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   DOCUMENT_DESTINATION_SINCE_KERNEL,
   DOCUMENT_PARAMETER_TYPES,
@@ -5787,10 +5788,14 @@ datasets: [{ name: 'entries', from: 'entry', fromSourceId: ENTRY_SOURCE,
   orderBy: [{ path: 'date', dir: 'asc' }, { path: 'number', dir: 'asc' }], limit: ${DOCUMENT_PDF_DATASET_MAX_ROWS} }]
 \`\`\`
 
-- **The anchor.** At least one \`eq\` on a field of the list ITSELF (no reference in the path), with a
-  \`field\` or a single \`literal\`. It is what the database filters by; without one the list would read
-  the whole screen, and the template is refused. \`via: 'x'\` is shorthand for
-  \`{ path: 'x', op: 'eq', value: { field: 'id' } }\` and is optional once \`where\` has an anchor.
+- **The anchor.** At least one \`eq\` with a \`field\` or a single \`literal\`, either on a field of the
+  list ITSELF or on a field one single reference away (\`entry.company\`). It is what the database filters
+  by; without one the list would read the whole screen, and the template is refused. \`via: 'x'\` is
+  shorthand for \`{ path: 'x', op: 'eq', value: { field: 'id' } }\` and is optional once \`where\` has an
+  anchor. When the anchor that comes from the record (\`{ field }\`) is on the referenced screen, the
+  parents are read first — every equality on them goes to the database together, ranges on them are
+  checked in memory — and then their children, thirty parents per query. That is how the lines of a
+  register reach the company of the register when only the entry carries it.
 - **Days are whole.** A \`{ field }\` of type date compared with a date of the list is that day, so
   \`gte start\` / \`lte end\` include both the first and the last day. A reference compares by its id.
 - **An empty field empties the list.** A register whose \`end\` is blank lists nothing — it never drops
@@ -5799,13 +5804,17 @@ datasets: [{ name: 'entries', from: 'entry', fromSourceId: ENTRY_SOURCE,
   records that MATCH. Only equalities reach the database — a date range next to them would need a
   composite index, which a screen cannot declare —, so the reading grows with the history of the anchor,
   not with the period: the March register of a company reads every entry of that company. Above
-  ${DOCUMENT_DATASET_MAX_SCAN} records read, the document is refused and the message names the list. Anchor on the narrowest
-  field you have; a company with years of daily entries reaches that ceiling.
+  ${DOCUMENT_DATASET_MAX_SCAN} records read — parents and children together —, the document is refused and the message names
+  the list. Anchor on the narrowest field you have; a company with years of daily entries reaches that
+  ceiling. To make the reading follow the period, give the period an EQUALITY: a \`period\` field
+  (\`2026-03\`) on the entry and on the register, compared with \`eq\` next to the company, reaches the
+  database with it, and the register reads only that month's entries and their lines.
 - A path or a \`{ field }\` that does not exist refuses the document, naming it; \`validate_plugin\` checks
   both when the screens come in your package.
 
-Requires kernel \`^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}\` — an older kernel ignores \`where\` and lists every record. \`check\`
-refuses the package otherwise.
+Requires kernel \`^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}\` — an older kernel ignores \`where\` and lists every record. An
+anchor through a reference requires \`^${DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL}\`, the kernel that reads the parents
+first. \`check\` refuses the package otherwise.
 
 ### Long lists in a PDF
 

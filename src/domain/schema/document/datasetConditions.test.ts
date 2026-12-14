@@ -66,9 +66,9 @@ describe('resolveDatasetConditions (#134)', () => {
     })).toEqual({
       kind: 'conditions',
       conditions: [
-        { path: 'company', op: 'eq', value: 'acme' },
-        { path: 'date', op: 'gte', value: '2026-11-01' },
-        { path: 'date', op: 'lte', value: '2026-11-30' },
+        { path: 'company', op: 'eq', value: 'acme', fromRecord: true },
+        { path: 'date', op: 'gte', value: '2026-11-01', fromRecord: true },
+        { path: 'date', op: 'lte', value: '2026-11-30', fromRecord: true },
         { path: 'status', op: 'in', value: ['posted', 'reversed'] },
       ],
     });
@@ -77,7 +77,7 @@ describe('resolveDatasetConditions (#134)', () => {
   it('o via entra à frente, como a igualdade ao id do registro que ele abrevia', () => {
     expect(resolve({ from: 'lines', via: 'entry' }, {})).toEqual({
       kind: 'conditions',
-      conditions: [{ path: 'entry', op: 'eq', value: 'reg1' }],
+      conditions: [{ path: 'entry', op: 'eq', value: 'reg1', fromRecord: true }],
     });
   });
 
@@ -86,7 +86,7 @@ describe('resolveDatasetConditions (#134)', () => {
       where: [{ path: 'company', op: 'eq', value: { field: 'id' } }, { path: 'status', op: 'exists' }],
     })).toEqual({
       kind: 'conditions',
-      conditions: [{ path: 'company', op: 'eq', value: 'reg1' }, { path: 'status', op: 'exists', value: undefined }],
+      conditions: [{ path: 'company', op: 'eq', value: 'reg1', fromRecord: true }, { path: 'status', op: 'exists', value: undefined }],
     });
   });
 
@@ -112,6 +112,17 @@ describe('resolveDatasetConditions (#134)', () => {
         { path: 'company', op: 'eq', value: { field: 'owner' } },
       ],
     }, { end: null })).toEqual({ kind: 'invalid', path: 'owner' });
+  });
+
+  it('a âncora através de uma referência simples (#134, fase 2): a referência que termina o caminho compara o id gravado no pai', () => {
+    expect(resolve({ from: 'lines', where: [{ path: 'entry.company', op: 'eq', value: { field: 'company' } }] }))
+      .toEqual({ kind: 'conditions', conditions: [{ path: 'entry.company', op: 'eq', value: 'acme', fromRecord: true }] });
+  });
+
+  it('a âncora pelo pai precisa de uma referência simples no primeiro passo', () => {
+    // `tags` é referência de vários: não escolhe UM pai.
+    expect(resolve({ from: 'lines', where: [{ path: 'tags.name', op: 'eq', value: { field: 'company' } }] }))
+      .toEqual({ kind: 'invalid', path: 'tags.name' });
   });
 
   it('um campo do registro a uma referência simples é aceito', () => {

@@ -3,6 +3,7 @@ import type { MarketplacePlugin, TemplateField } from '../../entities/Marketplac
 import type { DocumentTemplateDataset } from '../../schema/document/documentTemplate';
 import {
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
+  DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL,
   DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   documentTemplateContribution,
 } from '../../schema/document/documentTemplate';
@@ -122,6 +123,21 @@ describe('packageDocumentTemplateIssues — condições (#134)', () => {
     expect(conditioned[0].messageParams).toMatchObject({ list: 'movimentacoes', minimum: DOCUMENT_DATASET_WHERE_SINCE_KERNEL });
     expect(messages(withOpening(pkg({ via: undefined, where: [MARCH[0]] }))))
       .toEqual(['@core.marketplace/issue.document.where.kernel']);
+  });
+
+  it('a âncora através de uma referência exige o kernel que lê os pais primeiro', () => {
+    const throughParent = withOpening(pkg({ via: undefined, where: [{ path: 'processo.numero', op: 'eq', value: { field: 'numero' } }] }, `^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}`));
+    const issues = packageDocumentTemplateIssues(throughParent);
+    expect(issues.map((issue) => issue.message)).toEqual(['@core.marketplace/issue.document.where.kernel']);
+    expect(issues[0].messageParams).toMatchObject({ list: 'movimentacoes', minimum: DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL });
+    expect(messages(withOpening(pkg({ via: undefined, where: [{ path: 'processo.numero', op: 'eq', value: { field: 'numero' } }] }, `^${DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL}`))))
+      .toEqual([]);
+  });
+
+  it('com âncora própria, a igualdade através da referência não sobe o kernel exigido', () => {
+    expect(messages(withOpening(pkg({
+      where: [{ path: 'processo.numero', op: 'eq', value: { field: 'numero' } }],
+    }, `^${DOCUMENT_DATASET_WHERE_SINCE_KERNEL}`)))).toEqual([]);
   });
 
   it('a lista só com via continua valendo em qualquer kernel', () => {

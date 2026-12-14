@@ -297,5 +297,6 @@ describe('WorkflowDocumentRecordReader.children — condições (#134)', () => {
       error: '@core.documents/render.dataset-scan-too-large',
       errorParams: { name: 'movimentacoes', max: String(DOCUMENT_DATASET_MAX_SCAN) },
     });
-  });
+    // Varre de verdade 50 mil linhas falsas: ~4 s sozinho, e passa dos 5 s padrão com a máquina ocupada.
+  }, 30_000);
 });

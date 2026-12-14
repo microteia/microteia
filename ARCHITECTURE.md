@@ -14204,6 +14204,31 @@ para este. Teto de `DOCUMENT_DATASET_MAX_ROWS` (100) por lista, o mesmo do passo
 que isso é relatório. As exceções são o modelo `text` e a lista longa do PDF, abaixo:
 `datasetRowCeiling(spec, dataset)` decide pelo formato e, no Markdown, pelo `limit` da lista.
 
+**Condições da lista — `where` (#134).** Livro é "os lançamentos de UM período", extrato é "as faturas de
+um ano": `via` sozinho só sabia "todos os filhos de sempre". `where: [{ path, op, value }]` é conjunção,
+`value` é `{ field }` (campo do registro do documento) ou `{ literal }`, e `via: 'x'` vira atalho de
+`{ path: 'x', op: 'eq', value: { field: 'id' } }` (`resolveDatasetConditions`, `datasetConditions.ts`).
+Quatro decisões:
+
+- **Âncora obrigatória** (`datasetWhereIssues`): ao menos um `eq` de valor único, num campo do PRÓPRIO
+  filho ou num campo a UMA referência dele (`entry.company`). Sem âncora a lista leria a tela inteira.
+- **Data de `{ field }` é o dia inteiro**, e campo vazio ESVAZIA a lista — nunca derruba a condição e
+  lista todos os períodos.
+- **Leitura inteira, em páginas, com teto de VARREDURA** (`DOCUMENT_DATASET_MAX_SCAN`, 50.000): só
+  igualdades descem ao banco — uma faixa ao lado delas exigiria índice composto, que tela não declara —,
+  então a leitura cresce com o histórico da âncora, não com o período. Acima do teto, recusa
+  (`render.dataset-scan-too-large`) com o nome da lista; nunca arquivo pela metade.
+- **Âncora no pai (fase 2a, `DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL`).** Quando a âncora LIGADA AO
+  REGISTRO (`fromRecord`, a de `{ field }`) está na tela referenciada, `childrenOfParents` lê os pais
+  primeiro — todas as igualdades sobre eles descem juntas, faixas em memória, como o leitor e em
+  páginas — e depois os filhos, `referência in [30 ids]`. É o que deixa as linhas de um livro chegarem à
+  empresa que só o lançamento carrega. Não é a junção do relatório (#128), que desiste acima de 600 pais
+  e volta à varredura: a lista tem de sair completa ou ser recusada, e os dois níveis somam no MESMO teto.
+  O literal próprio (`kind = 'debit'`) não rouba a âncora: leria os débitos de todos os registros.
+  A visibilidade dos filhos é conferida DEPOIS da leitura (`visibleAfterRead`), porque a varredura do
+  leitor restrito descartaria o `in` dos pais. A leitura acompanha o período quando o período é
+  IGUALDADE: um campo `period` no pai e no registro desce ao banco ao lado da empresa.
+
 ### Os formatos — e o que NÃO existe
 
 | Modelo | Produz | Como |

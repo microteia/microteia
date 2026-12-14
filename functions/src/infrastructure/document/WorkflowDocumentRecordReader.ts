@@ -26,8 +26,11 @@ import {
   hydrateRecords,
   runRecordQuery,
 } from '../workflow/query/runWorkflowQuery';
-import type { RecordQueryScope, WorkflowQueryDeps } from '../workflow/query/runWorkflowQuery';
-import { readerFetcher } from '../workflow/query/readerScope';
+import type { RecordQueryOptions, RecordQueryScope, WorkflowQueryDeps } from '../workflow/query/runWorkflowQuery';
+import { readerFetcher, rootChunks } from '../workflow/query/readerScope';
+import { parentJoinOf } from '../workflow/query/parentJoin';
+import type { JoinablePredicate } from '../workflow/query/parentJoin';
+import type { ResolvedDatasetCondition } from '../../domain/schema/document/datasetConditions';
 import type { RecordReader } from '../../domain/schema/memberVisibility';
 
 /**
@@ -44,6 +47,106 @@ const PAGE_SIZE = 500;
  */
 const reachable = (ctx: SchemaContext, root: PathRoot, paths: readonly string[]): string[] =>
   paths.filter((path) => resolvePath(ctx, root, parsePath(path)).valid);
+
+/** A condição como predicado de consulta, com o valor já resolvido como literal. */
+const whereOf = (conditions: readonly ResolvedDatasetCondition[]): QuerySpec['where'] =>
+  conditions.map((condition) => ({
+    path: condition.path,
+    op: condition.op,
+    ...(condition.value === undefined ? {} : { value: { kind: 'Literal' as const, value: condition.value } }),
+  }));
+
+/** A âncora no PRÓPRIO filho: a igualdade sobre um campo dele, que desce ao banco sozinha (plano 1). */
+const isOwnAnchor = (condition: ResolvedDatasetCondition): boolean =>
+  condition.op === 'eq' && condition.value !== undefined && !condition.path.includes('.');
+
+/** A âncora através de uma referência: a igualdade sobre um campo do pai (plano 2). */
+const isParentAnchor = (condition: ResolvedDatasetCondition): boolean =>
+  condition.op === 'eq' && condition.value !== undefined && condition.path.split('.').length === 2;
+
+/**
+ * Por onde a lista é lida. Decide a âncora LIGADA AO REGISTRO (`{ field }`): é ela que escolhe os itens
+ * deste documento. `kind = 'debit'` é igualdade sobre campo próprio, mas leria os débitos de todos os
+ * registros; com `entry.company = { field }` ao lado, a empresa do registro escolhe pelo pai. Um literal só
+ * ancora quando nenhuma condição do registro ancora.
+ */
+const readsThroughParent = (conditions: readonly ResolvedDatasetCondition[]): boolean => {
+  const own = conditions.filter(isOwnAnchor);
+  const parent = conditions.filter(isParentAnchor);
+  if (own.some((condition) => condition.fromRecord)) return false;
+  if (parent.some((condition) => condition.fromRecord)) return true;
+  return own.length === 0 && parent.length > 0;
+};
+
+/**
+ * As condições que passam pela referência da âncora, prontas para ler os pais. A âncora vai na frente — a
+ * do registro antes da literal: `parentJoinOf` agrupa pela referência do primeiro predicado que atravessa
+ * uma, e é a dela que escolhe.
+ * `null` devolve a lista à varredura de sempre — com o teto de leitura, nunca uma lista pela metade.
+ */
+const parentJoinFor = (ctx: SchemaContext, collection: string, conditions: readonly ResolvedDatasetCondition[]) => {
+  const table = resolveQueryTable(collection, ctx);
+  if (!table) return null;
+  const rank = (condition: ResolvedDatasetCondition) => (isParentAnchor(condition) ? (condition.fromRecord ? 2 : 1) : 0);
+  const ordered = [...conditions].sort((left, right) => rank(right) - rank(left));
+  const predicates: JoinablePredicate[] = whereOf(ordered).map((predicate, index) => ({ ...predicate, resolvedValue: ordered[index].value }));
+  const resolutions = new Map(predicates.map((predicate) => [predicate, resolvePath(ctx, table.root, parsePath(predicate.path))]));
+  const derived = collectDerivedFieldKeys(ctx, collection);
+  return parentJoinOf(
+    predicates,
+    (predicate) => resolutions.get(predicate) as ReturnType<typeof resolvePath>,
+    (path) => derived.has(path.split('.')[0]),
+  );
+};
+
+/**
+ * TODAS as páginas de uma consulta, acumuladas em `rows`. O que se VARRE soma em `budget`, que a lista
+ * inteira divide — os pais e os filhos de uma lista ancorada no pai contam juntos (#134) —, e passar do
+ * teto de leitura é recusa, nunca um arquivo com parte da lista. `ceiling` nulo é a lista curta: lida
+ * inteira e cortada por quem chamou; senão, passar dele também recusa.
+ */
+const readPages = async (
+  dataset: DocumentTemplateDataset,
+  spec: QuerySpec,
+  values: unknown[],
+  scope: RecordQueryScope,
+  deps: WorkflowQueryDeps,
+  budget: { scanned: number },
+  rows: Record<string, unknown>[],
+  ceiling: number | null,
+  options: RecordQueryOptions = {},
+): Promise<{ ok: false; error: string; errorParams?: Record<string, string> } | null> => {
+  let after: string | null = null;
+  do {
+    const page = await runRecordQuery(
+      spec,
+      values,
+      scope,
+      deps,
+      { maxScan: PAGE_SIZE, maxResults: PAGE_SIZE },
+      { ...options, pageAfter: after ?? undefined },
+    );
+    if (!page.ok) return page;
+    rows.push(...page.value.results);
+    budget.scanned += page.value.scanned;
+    if (budget.scanned > DOCUMENT_DATASET_MAX_SCAN) {
+      return {
+        ok: false,
+        error: '@core.documents/render.dataset-scan-too-large',
+        errorParams: { name: dataset.name, max: String(DOCUMENT_DATASET_MAX_SCAN) },
+      };
+    }
+    if (ceiling !== null && rows.length > ceiling) {
+      return {
+        ok: false,
+        error: '@core.documents/render.dataset-too-large',
+        errorParams: { name: dataset.name, max: String(ceiling) },
+      };
+    }
+    after = page.value.cursor ?? null;
+  } while (after !== null);
+  return null;
+};
 
 /**
  * A leitura do documento pelo mesmo caminho das automações: a hidratação por caminho, a derivação na
@@ -121,21 +224,21 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
     // dizer. A lista curta fica com os primeiros `limit`; a longa, acima do teto, é recusada.
     if (link.conditions) {
       const conditions = link.conditions;
-      const where: QuerySpec['where'] = conditions.map((condition) => ({
-        path: condition.path,
-        op: condition.op,
-        ...(condition.value === undefined ? {} : { value: { kind: 'Literal' as const, value: condition.value } }),
-      }));
-      const all = await this.everyChild(
-        dataset,
-        where,
-        conditions.map((condition) => condition.value),
-        orderBy,
-        projections,
-        scope,
-        deps,
-        ceiling > DOCUMENT_DATASET_MAX_ROWS ? ceiling : null,
-      );
+      const rowCeiling = ceiling > DOCUMENT_DATASET_MAX_ROWS ? ceiling : null;
+      // Sem igualdade própria, a âncora passa pelo pai (#134, fase 2): os pais primeiro, os filhos deles depois.
+      const join = readsThroughParent(conditions) ? parentJoinFor(ctx, dataset.from, conditions) : null;
+      const all = join
+        ? await this.childrenOfParents(dataset, join, conditions, orderBy, projections, scope, deps, rowCeiling)
+        : await this.everyChild(
+          dataset,
+          whereOf(conditions),
+          conditions.map((condition) => condition.value),
+          orderBy,
+          projections,
+          scope,
+          deps,
+          rowCeiling,
+        );
       if (!all.ok) return all;
       const ordered = orderBy.length > 0 ? applyDeterministicOrdering(all.value, orderBy) : all.value;
       return { ok: true, value: ordered.slice(0, limit) };
@@ -189,36 +292,79 @@ export class WorkflowDocumentRecordReader implements IDocumentRecordReader {
       page: {},
     };
     const rows: Record<string, unknown>[] = [];
-    let scanned = 0;
-    let after: string | null = null;
-    do {
-      const page = await runRecordQuery(
-        spec,
-        values,
+    const failure = await readPages(dataset, spec, values, scope, deps, { scanned: 0 }, rows, ceiling);
+    return failure ?? { ok: true, value: rows };
+  }
+
+  /**
+   * A lista ancorada no PAI (#134, fase 2): os pais que atendem às condições que passam pela referência —
+   * a âncora e as demais igualdades descem juntas ao banco, as faixas ficam em memória —, lidos como o
+   * leitor e INTEIROS, em páginas; depois os filhos deles, `referência in [30 ids]`, também em páginas.
+   *
+   * Não é a junção do relatório (#128), que desiste acima de 600 pais e volta à varredura: aqui a lista
+   * tem de sair completa ou ser recusada, e o teto de leitura vale para os dois níveis somados.
+   *
+   * As condições respondidas pelos pais não são conferidas de novo nos filhos: os pais já foram lidos
+   * como o leitor, e conferir de novo leria cada pai mais uma vez. O filho cujo pai o leitor não vê não
+   * entra, porque o pai não está entre os ids; o filho que ele próprio não vê sai depois da leitura.
+   */
+  private async childrenOfParents(
+    dataset: DocumentTemplateDataset,
+    join: NonNullable<ReturnType<typeof parentJoinOf>>,
+    conditions: readonly ResolvedDatasetCondition[],
+    orderBy: QueryOrderBy[],
+    projections: string[],
+    scope: RecordQueryScope,
+    deps: WorkflowQueryDeps,
+    ceiling: number | null,
+  ): Promise<RecordReadOutcome<Record<string, unknown>[]>> {
+    const budget = { scanned: 0 };
+    const parents: Record<string, unknown>[] = [];
+    const parentSpec: QuerySpec = {
+      table: join.hop.targetCollection,
+      where: join.predicates.map((predicate, index) => ({ path: join.parentPaths[index], op: predicate.op, value: predicate.value })),
+      limit: PAGE_SIZE,
+      projections: [],
+      page: {},
+    };
+    const parentFailure = await readPages(
+      dataset,
+      parentSpec,
+      join.predicates.map((predicate) => predicate.resolvedValue),
+      scope,
+      deps,
+      budget,
+      parents,
+      null,
+      { withoutParentJoin: true },
+    );
+    if (parentFailure) return parentFailure;
+
+    const answered = new Set(join.predicates.map((predicate) => predicate.path));
+    const rest = conditions.filter((condition) => !answered.has(condition.path));
+    const childSpec = (ids: string[]): QuerySpec => ({
+      table: dataset.from,
+      // O `in` dos pais primeiro: só um `in` desce por consulta, e é ele que limita a leitura.
+      where: [{ path: join.hop.atPath, op: 'in', value: { kind: 'Literal', value: ids } }, ...whereOf(rest)],
+      limit: PAGE_SIZE,
+      projections: [...new Set([...projections, ...orderBy.map((order) => order.path)])],
+      page: {},
+    });
+    const rows: Record<string, unknown>[] = [];
+    for (const ids of rootChunks(parents.map((parent) => String(parent.id)))) {
+      const failure = await readPages(
+        dataset,
+        childSpec(ids),
+        [ids, ...rest.map((condition) => condition.value)],
         scope,
         deps,
-        { maxScan: PAGE_SIZE, maxResults: PAGE_SIZE },
-        { pageAfter: after ?? undefined },
+        budget,
+        rows,
+        ceiling,
+        { visibleAfterRead: true },
       );
-      if (!page.ok) return page;
-      rows.push(...page.value.results);
-      scanned += page.value.scanned;
-      if (scanned > DOCUMENT_DATASET_MAX_SCAN) {
-        return {
-          ok: false,
-          error: '@core.documents/render.dataset-scan-too-large',
-          errorParams: { name: dataset.name, max: String(DOCUMENT_DATASET_MAX_SCAN) },
-        };
-      }
-      if (ceiling !== null && rows.length > ceiling) {
-        return {
-          ok: false,
-          error: '@core.documents/render.dataset-too-large',
-          errorParams: { name: dataset.name, max: String(ceiling) },
-        };
-      }
-      after = page.value.cursor ?? null;
-    } while (after !== null);
+      if (failure) return failure;
+    }
     return { ok: true, value: rows };
   }
 }

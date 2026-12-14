@@ -9,6 +9,7 @@ import { AGGREGATION_ORDER_SYSTEM_KEYS } from '../../schema/aggregationSpec';
 import type { DocumentTemplateDataset, DocumentTemplateSpec } from '../../schema/document/documentTemplate';
 import {
   DOCUMENT_DATASET_ORDER_LIST_SINCE_KERNEL,
+  DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL,
   DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
   DOCUMENT_LONG_LIST_SINCE_KERNEL,
   DOCUMENT_PAGE_LAYOUT_SINCE_KERNEL,
@@ -20,6 +21,7 @@ import {
   isLongListDataset,
   usesPageLayout,
   usesDatasetOrderList,
+  usesDatasetParentAnchor,
   usesDatasetWhere,
 } from '../../schema/document/documentTemplate';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
@@ -98,14 +100,17 @@ const datasetWhereFieldIssues = (pkg: MarketplacePlugin, datasets: DeclaredDatas
  * poria no documento todos os registros da tela, que parece uma lista certa.
  */
 const datasetWhereKernelIssues = (pkg: MarketplacePlugin, datasets: DeclaredDataset[]): LocalizedIssue[] => {
-  const conditioned = datasets.find(({ dataset }) => usesDatasetWhere(dataset));
-  if (!conditioned || rangeExcludesBelow(pkg.manifest.kernel ?? '', DOCUMENT_DATASET_WHERE_SINCE_KERNEL)) return [];
+  // A âncora pelo pai pede mais que as condições: o kernel de 2.174.0 recusaria essa lista ao gerar.
+  const throughParent = datasets.find(({ dataset }) => usesDatasetParentAnchor(dataset));
+  const conditioned = throughParent ?? datasets.find(({ dataset }) => usesDatasetWhere(dataset));
+  const minimum = throughParent ? DOCUMENT_DATASET_PARENT_ANCHOR_SINCE_KERNEL : DOCUMENT_DATASET_WHERE_SINCE_KERNEL;
+  if (!conditioned || rangeExcludesBelow(pkg.manifest.kernel ?? '', minimum)) return [];
   return [{
     message: '@core.marketplace/issue.document.where.kernel',
     messageParams: {
       template: conditioned.template,
       list: String(conditioned.dataset.name ?? ''),
-      minimum: DOCUMENT_DATASET_WHERE_SINCE_KERNEL,
+      minimum,
     },
   }];
 };

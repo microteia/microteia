@@ -419,7 +419,7 @@ const TEMPLATE_DATASETS = {
       via: {
         type: 'string',
         description: 'The reference field, in the child, that points to the record of the document. Optional when '
-          + '"where" has an "eq" on a field of the child itself.',
+          + '"where" has an "eq" that ties the list down.',
       },
       where: {
         type: 'array',
@@ -428,8 +428,9 @@ const TEMPLATE_DATASETS = {
           + 'field one single reference away ("entry.date"); "op" is eq, neq, lt, lte, gt, gte, in, contains or '
           + 'exists (no value); "value" is { "field": "<field of the record of the document>" } or { "literal": … } '
           + '(a list for "in"). A date compared with a date field of the record is the whole day, so gte start / '
-          + 'lte end include both days; an empty field empties the list. At least one "eq" on a field of the child '
-          + 'itself ties the list down — it is what limits the reading. The list is then read in full, up to '
+          + 'lte end include both days; an empty field empties the list. At least one "eq" ties the list down — on a '
+          + 'field of the child itself, or one reference away ("entry.company"), in which case the parents are read '
+          + 'first and then their children. It is what limits the reading. The list is then read in full, up to '
           + `${DOCUMENT_DATASET_MAX_SCAN} records read, and refused above that.`,
         items: { type: 'object' },
       },

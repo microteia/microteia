@@ -745,8 +745,8 @@ describe('RenderDocumentUseCase — condições da lista (#134)', () => {
     expect(links[0]).toEqual({
       recordId: 'c1',
       conditions: [
-        { path: 'contractId', op: 'eq', value: 'c1' },
-        { path: 'dueDate', op: 'lte', value: '2026-11-30' },
+        { path: 'contractId', op: 'eq', value: 'c1', fromRecord: true },
+        { path: 'dueDate', op: 'lte', value: '2026-11-30', fromRecord: true },
       ],
     });
   });
