@@ -1,14 +1,21 @@
 import type React from 'react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useWorkspaceDock } from '../../../../stores/useWorkspaceDock';
+import { useTenant } from '../../../../stores/useTenant';
 import { useDockPanels } from '../../../shared/useDockPanels';
 import type { SurfaceSlotDescriptor } from '../../../shared/settings/useSettingsCatalog';
+
+export interface MountedDockPanel {
+  panel: SurfaceSlotDescriptor;
+  /** A identidade da montagem: muda com o escritório, e o painel nasce de novo nele. */
+  instanceKey: string;
+}
 
 export interface WorkspaceDockViewModel {
   panels: SurfaceSlotDescriptor[];
   active: SurfaceSlotDescriptor | null;
   /** Os painéis já abertos nesta sessão: continuam montados, escondidos, para não perder o estado. */
-  mounted: SurfaceSlotDescriptor[];
+  mounted: MountedDockPanel[];
   width: number;
   resizing: boolean;
   select: (key: string) => void;
@@ -16,9 +23,18 @@ export interface WorkspaceDockViewModel {
   startResize: (event: React.PointerEvent<HTMLDivElement>) => void;
 }
 
+/**
+ * O painel continua montado ao fechar o dock, mas não ao trocar de escritório (#148): o estado dele —
+ * o rascunho de uma conversa, uma resposta ainda chegando — é do escritório em que nasceu, e o dock
+ * não conhece painel nenhum para limpá-lo um a um.
+ */
+export const mountDockPanels = (panels: SurfaceSlotDescriptor[], tenantId: string): MountedDockPanel[] =>
+  panels.map((panel) => ({ panel, instanceKey: `${tenantId}:${panel.key}` }));
+
 export const useWorkspaceDockViewModel = (): WorkspaceDockViewModel => {
   const { openKey, everOpened, width, open, close, setWidth } = useWorkspaceDock();
   const panels = useDockPanels();
+  const tenantId = useTenant().currentTenant?.id ?? '';
   const [resizing, setResizing] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number; last: number } | null>(null);
 
@@ -29,7 +45,10 @@ export const useWorkspaceDockViewModel = (): WorkspaceDockViewModel => {
     return panels.find((panel) => panel.key === openKey) ?? panels[0];
   }, [openKey, panels]);
 
-  const mounted = useMemo(() => (everOpened ? panels : []), [everOpened, panels]);
+  const mounted = useMemo(
+    () => (everOpened ? mountDockPanels(panels, tenantId) : []),
+    [everOpened, panels, tenantId],
+  );
 
   const select = useCallback((key: string) => open(key), [open]);
 

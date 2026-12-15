@@ -34,7 +34,8 @@ const DockPanel: React.FC<{ panel: SurfaceSlotDescriptor; hidden: boolean }> = (
 /**
  * O painel fixado à direita do espaço de trabalho (`dock.right`). Não conhece nenhum painel — só a
  * região. Fechado e sem nada aberto antes, não desenha nada; depois de aberto, o painel continua
- * montado (escondido) para que uma conversa em andamento não se perca ao fechar o dock.
+ * montado (escondido) para que uma conversa em andamento não se perca ao fechar o dock — mas nasce
+ * de novo ao trocar de escritório.
  */
 export const WorkspaceDock: React.FC = () => {
   const vm = useWorkspaceDockViewModel();
@@ -78,8 +79,8 @@ export const WorkspaceDock: React.FC = () => {
         </S.CloseButton>
       </S.Header>
       <S.Body>
-        {vm.mounted.map((panel) => (
-          <DockPanel key={panel.key} panel={panel} hidden={vm.active?.key !== panel.key} />
+        {vm.mounted.map(({ panel, instanceKey }) => (
+          <DockPanel key={instanceKey} panel={panel} hidden={vm.active?.key !== panel.key} />
         ))}
       </S.Body>
     </S.Dock>
