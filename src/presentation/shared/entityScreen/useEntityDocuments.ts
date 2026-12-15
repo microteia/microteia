@@ -19,6 +19,12 @@ interface UseEntityDocumentsParams {
   port: DocumentsPort;
   /** A tela expõe documentos no portal e quem vê pode editar o registro. */
   canShareInPortal?: boolean;
+  /**
+   * Muda quando quem abriu o registro pede a releitura DESTES documentos — o `refresh` de uma ação. O
+   * evento do barramento não serve ali: ele não diz qual registro mudou, e as abas em segundo plano
+   * continuam montadas, então cada clique releria os documentos de todos os registros abertos.
+   */
+  reloadKey?: number;
 }
 
 export const useEntityDocuments = ({
@@ -26,6 +32,7 @@ export const useEntityDocuments = ({
   recordId,
   port,
   canShareInPortal = false,
+  reloadKey = 0,
 }: UseEntityDocumentsParams): EntityDocumentsController => {
   const { notify } = useNotification();
   const t = useT('core.ui');
@@ -51,7 +58,7 @@ export const useEntityDocuments = ({
     port.get(recordId)
       .then(setDocuments)
       .finally(() => setDocsLoading(false));
-  }, [enabled, recordId, port, revision]);
+  }, [enabled, recordId, port, revision, reloadKey]);
 
   const handleSelectFiles = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const chosen = Array.from(e.target.files ?? []);

@@ -14627,6 +14627,12 @@ teste, numa pré-visualização — `useRecordDialog` é inerte, como `useT` for
 A aba Documentos carregava a lista uma vez só; um anexo nascido no servidor não aparecia até reabrir o
 registro. `StoreEvents.RECORD_DOCUMENTS_UPDATED` é emitido depois da geração, e a aba aberta relê.
 
+O fluxo de uma ação também anexa (`render-document` com destino `record`, `save-mail-attachment`), e ali
+quem pede a releitura é o `refresh` que ele devolve: no detalhe, recarregar o registro inclui os documentos
+DELE (`reloadKey` de `useEntityDocuments`, #149). Não é o evento, de propósito: ele não diz qual registro
+mudou, e as abas em segundo plano continuam montadas — cada clique releria os documentos de todos os
+registros abertos. O fluxo que anexa e não devolve `refresh` deixa a aba como estava.
+
 ### A tela de modelos
 
 `document-templates` (barra lateral, grupo Personalização, `document-templates.manage`) lista a UNIÃO das chaves de pacote e

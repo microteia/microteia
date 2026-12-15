@@ -241,11 +241,13 @@ export function useEntityDetail<TRecord extends { id: string }>(
   const { can } = useAuthorization();
   const canShareInPortal = getDefinition(configScreenKey ?? entityKey)?.portal?.documents === true
     && can(collectionPermissionId(entityKey, 'update'));
+  const [documentsReloadKey, setDocumentsReloadKey] = useState(0);
   const docsController = useEntityDocuments({
     enabled: hasDocuments && !!record,
     recordId: record?.id ?? null,
     port: documentsPort,
     canShareInPortal,
+    reloadKey: documentsReloadKey,
   });
 
   // O endereço da superfície é o `sourceId` da tela que CONFIGURA o detalhe, pela mesma regra com que
@@ -338,6 +340,12 @@ export function useEntityDetail<TRecord extends { id: string }>(
     setIsDirty(false);
   }, [record, getById, recordToValues, sourceRecord, isClone]);
 
+  /** O fluxo da ação pode ter anexado um arquivo: recarregar o registro inclui os documentos dele. */
+  const refreshFromAction = useCallback(async () => {
+    setDocumentsReloadKey((current) => current + 1);
+    await refetch();
+  }, [refetch]);
+
   const viewActionIds = useMemo(
     () => getDefinition(configScreenKey ?? entityKey)?.viewActionIds ?? [],
     [getDefinition, configScreenKey, entityKey],
@@ -391,7 +399,7 @@ export function useEntityDetail<TRecord extends { id: string }>(
     save: handleSave,
     clone: chrome.handleClone,
     remove: chrome.requestDelete,
-    refresh: refetch,
+    refresh: refreshFromAction,
     close: () => closeTab(tabKey, activePanelId),
     lock: lock.status,
   });
