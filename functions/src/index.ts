@@ -108,7 +108,11 @@ export {
   runRollupBackfill,
 } from './infrastructure/handlers/rollups';
 export { seedExtensionRecords } from './infrastructure/handlers/screenSeeds';
-export { stampSchemaRevisionOnScreenChange, stampSchemaRevisionOnExtensionChange } from './infrastructure/handlers/schemaRevision';
+export {
+  stampSchemaRevisionOnScreenChange,
+  stampSchemaRevisionOnExtensionChange,
+  stampSchemaRevisionOnLookupChange,
+} from './infrastructure/handlers/schemaRevision';
 export {
   deriveRecordSearchOnEntityChange,
   runRecordSearchJob,

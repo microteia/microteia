@@ -136,7 +136,7 @@ npm run verify          # typecheck + lint + verify-schemas
 | Reserva de chave (unicidade de registro) | `tenants/{tenantId}/recordKeys/{keyId}` — o `keyId` deriva do valor, e criá-lo É a trava | Sim |
 | Adoção de chave (registros antigos) | `tenants/{tenantId}/record_key_adoptions/{coleção}` — só o servidor grava | Sim |
 | Busca de registros (backfill e propagação) | `tenants/{tenantId}/record_search_jobs/{backfill:<coleção> \| propagate:<coleção>:<id>}` — só o servidor grava | Sim |
-| Carimbo da declaração (#58) | `tenants/{tenantId}/settings/schema_revision` — `revision` sobe a cada gravação de tela; só o servidor grava (a regra de `settings` não o libera) | Sim |
+| Carimbo da declaração (#58) | `tenants/{tenantId}/settings/schema_revision` — `revision` sobe a cada gravação de tela, extensão instalada e lista; `index` guarda as listas e as máscaras já derivadas para aquele carimbo (#150); só o servidor grava (a regra de `settings` não o libera) | Sim |
 | Endereço de contato já alcançado pelo `notify` e o descadastro dele (EV-11) | `tenants/{tenantId}/notification_contacts/{bilhete}` — o id é o HMAC do endereço | Sim (só servidor; nenhuma regra a libera) |
 | Credencial do provedor de SMS | `tenants/{tenantId}/secrets/notification-sms` | Sim (só servidor; `manageNotificationSms` é a porta) |
 | Chave dos bilhetes de descadastro (da instalação) | `kernel_secrets/notification-contacts` | Não (raiz; só servidor) |
@@ -9392,7 +9392,8 @@ tela de antes: o filho gravado logo depois de a tela ganhar um agregado não rec
 backfill, que roda na gravação da tela, não o cobria, porque o pai ainda não existia), e o agente
 recusava a coleção recém-criada. O carimbo é lido ANTES das telas, nunca em paralelo, para que uma
 cópia velha nunca fique marcada com o número novo. O TTL continua sendo o teto para o que não move o
-carimbo: as listas (`lookupDefinitions`). A conferência mora em `RevisionedTenantCache`
+carimbo: as etiquetas (`tagDefinitions`) e as portas restritas, que só o catálogo de permissões lê. As
+listas (`lookupDefinitions`) o movem desde a #150 (`stampSchemaRevisionOnLookupChange`). A conferência mora em `RevisionedTenantCache`
 (`schemaRevision.ts`), e o `PermissionCatalogCache` a usa também — o catálogo de permissões deriva das
 mesmas telas. Desde a #59 (fase 3) o `InstalledExtensionCache` também: toda gravação de
 `installed_extensions` sobe o mesmo carimbo (`stampSchemaRevisionOnExtensionChange`), e a extensão
@@ -9401,6 +9402,25 @@ vale em segundos, não em até cinco minutos. Caminho que não resolve no schema
 no log (fim da falha silenciosa); documento inexistente materializa `{ id }`. O log da execução
 registra a `SCHEMA_VERSION` usada na hidratação. Profundidade além do limite é rejeitada no
 plano e também protegida no editor.
+
+**A carga a frio não relê as listas nem os pacotes (#150).** Cada gatilho por registro tem as suas
+instâncias, e cada instância que parte a frio carrega a declaração. Para saber o nome de cada lista e as
+poucas máscaras das extensões, ela lia `lookupDefinitions` e `installed_extensions` por inteiro: numa
+instalação de produção, ~105 leituras por carga, quase 500 cargas por dia, 40% de todas as leituras. O que
+se deriva das duas coleções agora fica pronto no campo `index` do documento do carimbo
+(`data/services/schemaIndex.ts`), que a carga já lia: sobram o carimbo e as telas.
+
+| Decisão | Por quê |
+|---|---|
+| O índice diz PARA QUAL carimbo vale | as coleções são lidas depois do carimbo, então o índice do carimbo N traz toda gravação que o levou a N; a seguinte move o carimbo e o índice deixa de servir no mesmo instante. Diferente do atual → a carga de sempre |
+| Quem grava é a carga que acabou de ler as coleções, numa transação que confere o carimbo | nenhuma leitura de coleção a mais, e duas instâncias juntas não deixam um índice velho por cima do novo |
+| `invalidate` (`getFreshSchemaContext`) ignora o índice | quem pede a declaração fresca age ANTES de o gatilho mover o carimbo |
+| Vence em 24 h com o carimbo parado | cura a gravação que não moveu o carimbo: o gatilho que falhou até o teto, a lista gravada no meio de um deploy |
+| Sem carimbo, ou acima de 200 KB, não há índice | criar o documento traria de volta o escritório excluído; e ele é lido a cada 5 s por instância ativa |
+| `SCHEMA_INDEX_FORMAT` | o índice sobrevive à troca de kernel: suba o número ao mudar o que ele guarda ou como é derivado |
+
+`PermissionCatalogCache` e `InstalledExtensionCache` continuam lendo os pacotes: precisam de mais do que o
+índice guarda.
 
 **As conferências da declaração rodam uma por instância e são reentregues (#106).** Os gatilhos que,
 a cada gravação de tela ou de extensão instalada, RELEEM o escritório inteiro pelo
@@ -9653,7 +9673,7 @@ Excluir um nó Condição remove seus ramos em cascata. `EditWorkflowStep` edita
 - `functions/src/domain/engine/expression/ExpressionEngine.ts` — motor de avaliação de expressões
 - `functions/src/domain/engine/expression/FunctionRegistry.ts` — registry de funções de expressão
 - `functions/src/data/services/FirestoreWorkflowRecordFetcher.ts` — fetch em lote (`db.getAll`) para a hidratação
-- `functions/src/data/services/ScreenDefinitionCache.ts` — cache de `ScreenDefinition` (TTL + carimbo de revisão, `schemaRevision.ts`)
+- `functions/src/data/services/ScreenDefinitionCache.ts` — cache de `ScreenDefinition` (TTL + carimbo de revisão, `schemaRevision.ts`; listas e máscaras pelo índice, `schemaIndex.ts`)
 - `functions/src/infrastructure/handlers/onWorkflowEventCreated.ts` — gatilho do motor (Event Bus)
 - `functions/src/infrastructure/handlers/publishWorkflowEventOnEntityChange.ts` — publica os eventos `saved`/`deleted` com payload cru
 - `functions/src/infrastructure/handlers/syncWorkflowStepCatalog.ts` — `onCall` que sincroniza `workflow_step_catalog` sob demanda (chamado pelo builder ao abrir uma automação, já que o catálogo não pode depender de um evento real ter ocorrido)
@@ -20086,7 +20106,7 @@ com o que as extensões declaram:
 |---|---|
 | Front (autoria e formulário) | `useFieldRulePresets()` lê as contribuições do `TenantKernelProvider` |
 | Front (gate de gravação) | `FieldRulePresetBridge` empurra para `setRecordRulesFieldRulePresets` |
-| Back | `ScreenDefinitionCache` lê `tenants/{id}/installed_extensions` (só as `active`) junto das telas, no mesmo cache de 5 min |
+| Back | `ScreenDefinitionCache` as traz junto das telas, no mesmo cache: do índice gravado ao lado do carimbo (#150) ou, sem ele, de `tenants/{id}/installed_extensions` (só as `active`) |
 
 **Chave já ocupada não é sobrescrita** — uma extensão não redefine o que `cpf` significa para as
 telas que já dependem dele (espelha `extensionPoint.duplicate`).

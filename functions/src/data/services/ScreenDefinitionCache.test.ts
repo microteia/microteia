@@ -122,9 +122,11 @@ const liveDb = () => {
     doc: (path: string) => ({
       get: async () => {
         state.reads.push(path.split('/').pop() ?? path);
-        return { exists: state.revision !== undefined, get: () => state.revision };
+        return { exists: state.revision !== undefined, get: (key: string) => (key === 'revision' ? state.revision : undefined) };
       },
     }),
+    // O índice gravado ao lado do carimbo tem os próprios testes (`schemaIndex.test.ts`); aqui ele nunca existe.
+    runTransaction: async () => undefined,
   } as unknown as Firestore;
   return { db, state };
 };

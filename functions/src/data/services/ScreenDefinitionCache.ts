@@ -18,12 +18,13 @@ import {
   DATA_FIELD_RULE_PRESET_POINT,
   fieldRulePresetOf,
 } from '../../domain/schema/dataExtensionPoints';
+import type { SchemaIndex } from './schemaIndex';
+import { saveSchemaIndex, usableSchemaIndex } from './schemaIndex';
+import type { SchemaStamp } from './schemaRevision';
 import { RevisionedTenantCache, SCHEMA_CACHE_TTL_MS, SCHEMA_REVISION_CHECK_MS } from './schemaRevision';
 
-interface CacheEntry {
+interface CacheEntry extends SchemaIndex {
   screens: SchemaScreen[];
-  lookups: SchemaLookup[];
-  fieldRulePresets: FieldRulePreset[];
 }
 
 /**
@@ -49,7 +50,7 @@ export class ScreenDefinitionCache implements IScreenDefinitionProvider {
     ttlMs = SCHEMA_CACHE_TTL_MS,
     checkMs = SCHEMA_REVISION_CHECK_MS,
   ) {
-    this.cache = new RevisionedTenantCache(db, (tenantId) => this.read(tenantId), ttlMs, checkMs);
+    this.cache = new RevisionedTenantCache(db, (tenantId, stamp) => this.read(tenantId, stamp), ttlMs, checkMs);
   }
 
   async getScreens(tenantId: string): Promise<SchemaScreen[]> {
@@ -70,17 +71,23 @@ export class ScreenDefinitionCache implements IScreenDefinitionProvider {
     return this.cache.get(tenantId);
   }
 
-  private async read(tenantId: string): Promise<CacheEntry> {
-    const [snapshot, lookupSnapshot, extensionSnapshot] = await Promise.all([
-      this.db.collection(`tenants/${tenantId}/screenDefinitions`).get(),
-      this.db.collection(`tenants/${tenantId}/lookupDefinitions`).get(),
-      this.db.collection(`tenants/${tenantId}/installed_extensions`).get(),
+  private async read(tenantId: string, stamp: SchemaStamp): Promise<CacheEntry> {
+    const index = usableSchemaIndex(stamp, Date.now());
+    const [screens, derived] = await Promise.all([
+      this.readScreens(tenantId),
+      index !== null && !stamp.fresh ? index : this.readDerived(tenantId),
     ]);
+    if (index === null) await saveSchemaIndex(this.db, tenantId, stamp.revision, derived);
+    return { screens, ...derived };
+  }
+
+  private async readScreens(tenantId: string): Promise<SchemaScreen[]> {
+    const snapshot = await this.db.collection(`tenants/${tenantId}/screenDefinitions`).get();
 
     // O documento inteiro vale aqui: front e back resolvem os campos com a MESMA função
     // (`resolveEntity`), então um ajuste feito no Form Design vale igualmente para a gravação por
     // automação. Descartar qualquer parte faria a tela e o workflow divergirem.
-    const screens: SchemaScreen[] = snapshot.docs.map((doc) => {
+    return snapshot.docs.map((doc) => {
       const data = doc.data();
       return {
         id: doc.id,
@@ -123,6 +130,17 @@ export class ScreenDefinitionCache implements IScreenDefinitionProvider {
         }),
       };
     });
+  }
+
+  /**
+   * As listas e as máscaras a partir das coleções: cada lista por inteiro para saber o nome dela, e cada
+   * pacote instalado por inteiro para achar as máscaras. É o que o índice gravado poupa (#150).
+   */
+  private async readDerived(tenantId: string): Promise<SchemaIndex> {
+    const [lookupSnapshot, extensionSnapshot] = await Promise.all([
+      this.db.collection(`tenants/${tenantId}/lookupDefinitions`).get(),
+      this.db.collection(`tenants/${tenantId}/installed_extensions`).get(),
+    ]);
 
     const lookups: SchemaLookup[] = lookupSnapshot.docs.map((doc) => ({
       collection: doc.id,
@@ -142,7 +160,7 @@ export class ScreenDefinitionCache implements IScreenDefinitionProvider {
         .filter((preset): preset is FieldRulePreset => preset !== undefined);
     });
 
-    return { screens, lookups, fieldRulePresets };
+    return { lookups, fieldRulePresets };
   }
 
   async getScreen(tenantId: string, screenKey: string): Promise<SchemaScreen | undefined> {
