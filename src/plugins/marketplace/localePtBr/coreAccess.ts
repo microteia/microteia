@@ -199,6 +199,9 @@ export const CORE_ACCESS: Record<string, string> = {
   'agent.input.minimum': '"{path}" precisa ser no mínimo {limit}.',
   'agent.input.maximum': '"{path}" precisa ser no máximo {limit}.',
   'agent.query.in-needs-list': 'O operador "in" precisa de uma lista de valores em "{path}".',
+  'agent.search.no-fields':
+    'Os registros de "{collection}" não podem ser buscados por texto: a tela não tem campo que a busca leia. Use "where".',
+  'agent.search.text-too-short': 'O texto da busca precisa de uma palavra com pelo menos {min} letras ou dígitos.',
   'agent.params.unknown': 'Parâmetros desconhecidos: {unknown}. Esta automação aceita: {accepted}.',
   'agent.params.unknown-none': 'Parâmetros desconhecidos: {unknown}. Esta automação não declara parâmetros.',
   'agent.prompts.unknown': 'Filtros desconhecidos: {unknown}. Este relatório aceita: {accepted}.',

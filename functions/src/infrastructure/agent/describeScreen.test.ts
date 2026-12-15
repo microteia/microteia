@@ -42,6 +42,28 @@ describe('describeScreen — o campo numerado pelo sistema', () => {
   });
 });
 
+describe('describeScreen — os campos que a busca por texto alcança (#151)', () => {
+  const screenWith = (fields: SchemaScreen['fields']) => createSchemaContext([
+    { id: 'comunicacoes', titleSingular: 'Comunicação', titleFieldKey: 'assunto', fields },
+  ]);
+  const describeIt = (fields: SchemaScreen['fields']) =>
+    describeScreen(screenWith(fields), { locale: 'en', messages: {} }, session, 'comunicacoes');
+
+  it('lista o título e os pesquisáveis, e não os demais', () => {
+    expect(describeIt([
+      { key: 'assunto', label: 'Assunto', type: 'text', required: true, order: 0, origin: 'plugin' },
+      { key: 'remetente', label: 'Remetente', type: 'text', required: false, order: 1, origin: 'plugin', searchable: true },
+      { key: 'nota', label: 'Nota', type: 'text', required: false, order: 2, origin: 'plugin' },
+    ])?.textSearchFields).toEqual(['assunto', 'remetente']);
+  });
+
+  it('a tela sem nada pesquisável não promete a busca', () => {
+    expect(describeIt([
+      { key: 'valor', label: 'Valor', type: 'number', required: false, order: 0, origin: 'plugin' },
+    ])).not.toHaveProperty('textSearchFields');
+  });
+});
+
 describe('describeScreen — o campo fora do formulário (#12)', () => {
   it('diz ao agente que ninguém o digita, sem torná-lo somente leitura', () => {
     const ctx = createSchemaContext([{

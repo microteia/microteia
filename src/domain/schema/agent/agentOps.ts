@@ -155,9 +155,11 @@ const CONTAINER = {
 const WHERE = {
   type: 'array',
   description:
-    'Filters, combined with AND. Equality filters are answered by the database; the others are '
-    + 'applied in memory over the scanned window, so prefer at least one equality filter on a '
-    + 'large collection. '
+    'Filters, combined with AND. Only eq and in on the record\'s own fields (and on "id") are answered '
+    + 'by the database. Every other operator, a date filter next to an eq, and a path into a referenced '
+    + 'record are checked in memory: the server reads every record that passes the eq filters, or the '
+    + 'whole collection when there is none, so send at least one eq whenever you can. limit and orderBy '
+    + 'do not reduce what is read. '
     + 'Operators: eq / neq (equality; on a multi-value field, "any of"), lt / lte / gt / gte '
     + '(ordering), in (value must be an array: matches any of them), contains (case-insensitive '
     + 'substring on text; membership on lists), exists (the field has a value; send no value). '
@@ -504,7 +506,9 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'search_records',
     description:
-      'Find records in a collection. Returns the matching records plus how many documents were '
+      'Find records in a collection. When you only know part of a name or a number, send "text": it uses '
+      + 'the search index and reads only the records that match, while a "contains" filter reads the '
+      + 'whole collection. Returns the matching records plus how many documents were '
       + 'scanned and whether the scan was complete — an incomplete scan means there may be more '
       + 'matches than the ones returned, so narrow the filters rather than trusting the count. '
       + 'Filter paths are checked against the screen: an unknown field or argument is refused with '
@@ -513,6 +517,17 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       {
         collection: COLLECTION,
         container: CONTAINER,
+        text: {
+          type: 'string',
+          description:
+            'Words to look for in the title and in the searchable fields of the record (describe_screen '
+            + 'lists them in textSearchFields). Every word must match the START of a word of the record; '
+            + 'accents and case are ignored, and a number matches with or without its punctuation. "where" '
+            + 'filters apply on top. To find a piece from the middle of a word, use "contains" in "where". '
+            + 'A record saved a few seconds ago may not be found by text yet. When the answer brings '
+            + '"indexing": true, older records are still being prepared for text search, so a record that '
+            + 'is missing may exist: check with "where".',
+        },
         where: WHERE,
         orderBy: ORDER_BY,
         limit: {

@@ -53,6 +53,29 @@ const searchScreenOf = (ctx: SchemaContext, collection: string): CollectionScree
   return searchFieldsOf(candidate).length > 0 ? candidate : undefined;
 };
 
+/** Os campos cujo texto acha um registro desta coleção — vazio quando a busca por texto não a alcança. */
+export const searchFieldKeysOf = (ctx: SchemaContext, collection: string): string[] => {
+  const screen = searchScreenOf(ctx, collection);
+  return screen ? searchFieldsOf(screen).map((field) => field.key) : [];
+};
+
+/**
+ * Todo registro da coleção já tem os termos do que a tela declara AGORA? Falso enquanto a passada corre, ou
+ * quando ela nunca correu — o escritório que atualizou o kernel com registros antigos. Quem busca por texto
+ * precisa saber: ali, não achar não quer dizer que não existe.
+ */
+export const recordSearchReady = async (
+  tenantId: string,
+  ctx: SchemaContext,
+  collection: string,
+  repository: Pick<IRecordSearchRepository, 'getJob'>,
+): Promise<boolean> => {
+  const screen = searchScreenOf(ctx, collection);
+  if (!screen) return false;
+  const job = await repository.getJob(tenantId, recordSearchBackfillJobId(collection));
+  return job?.status === 'done' && job.signature === signatureOf(ctx, screen);
+};
+
 /**
  * A tela de uma coleção como fonte de TÍTULO — mesmo a que não tem nada pesquisável. O título de quem é
  * apontado é lido de qualquer tela, e não só das que a busca deriva.

@@ -13,6 +13,7 @@ import type { CrudAction } from '../../domain/schema/access/permission';
 import { CRUD_ACTIONS, attachPermissionId, collectionPermissionId } from '../../domain/schema/access/permission';
 import { grants } from '../../domain/schema/access/memberPermissions';
 import { agentParameterPlaceholder } from '../../domain/schema/agent/agentOps';
+import { searchFieldKeysOf } from '../../domain/services/recordSearchEngine';
 import type { AgentSession } from './authenticateAgent';
 
 /**
@@ -64,6 +65,8 @@ export interface AgentScreenDescription {
   /** O campo que serve de título de um registro — é por ele que uma pessoa reconhece a linha. */
   titleField: string | null;
   fields: AgentField[];
+  /** Os campos que o `text` de `search_records` procura (#151). Ausente = esta tela não é buscada por texto. */
+  textSearchFields?: string[];
   /** O que não pode se repetir. Gravar um valor repetido é recusado, não sobrescrito. */
   uniqueKeys: { name: string; fields: string[]; primary: boolean }[];
   /**
@@ -259,12 +262,14 @@ export const describeScreen = (
   const recordLock = resolveRecordLock(ctx, collection);
   const parentLock = resolveParentRecordLock(ctx, collection);
   const visibility = resolveMemberVisibility(ctx, collection);
+  const textSearchFields = searchFieldKeysOf(ctx, collection);
   return {
     collection,
     labelSingular: resolveLabel(catalog, entity.labelSingular),
     labelPlural: resolveLabel(catalog, entity.labelPlural),
     titleField: screen?.titleFieldKey || entity.displayNameFields[0] || null,
     fields: flatten(entity.fields).map((field) => describeField(catalog, field)),
+    ...(textSearchFields.length > 0 ? { textSearchFields } : {}),
     uniqueKeys: (entity.keys ?? []).map((key) => ({
       name: key.name,
       fields: [...key.fields],

@@ -14895,7 +14895,7 @@ dito duas vezes:
 
 | Operação | Executor reusado |
 |---|---|
-| `search_records` | `runWorkflowQuery` (índice-free; só igualdade desce ao Firestore) |
+| `search_records` | `runWorkflowQuery` (índice-free; só igualdade desce ao Firestore — e o `text`, pelos termos de busca: ver "Texto em `search_records`") |
 | `create_record` / `update_record` | `runWorkflowUpsert` — a porta de gravação do backend |
 | `delete_record` | `runWorkflowRemove` |
 | `list_documents` / `attach_document` | `agentDocuments.ts` — a subcoleção `documents` e o bucket, no MESMO formato do upload da tela (ver "Anexos pela aba Documentos") |
@@ -15012,6 +15012,29 @@ O avaliador é compartilhado, então relatório e passo "Buscar Registros" ganha
 
 O texto de data só conta como data com forma ISO: `Date.parse` aceita `"1"`, e um campo de texto
 qualquer não pode virar data só porque o filtro trouxe um dia.
+
+#### Texto em `search_records` (#151)
+
+Quem procura um registro por parte do nome ou do número pedia `contains`, que o Firestore não responde: cada
+busca lia a coleção inteira, até o teto de varredura. O argumento `text` procura pelos **termos de busca** que o
+servidor já grava em cada registro (ver "A busca é do servidor — `searchTerms`"), e lê só os que têm a palavra mais longa.
+
+- **`contains` não mudou.** Ele acha o meio da palavra, e os termos são prefixos: trocar um pelo outro em
+  silêncio perderia resultado. São duas perguntas, e a descrição da ferramenta diz o custo de cada uma.
+- **É uma FONTE de registros do `runRecordQuery`** (`textScan.ts`), ao lado da leitura por id. O termo vai
+  sozinho ao banco — com outro filtro pediria índice composto —, e filtros, campos derivados e ordem são
+  conferidos em memória sobre o que voltou. O que seria atalho do banco fica desligado ali, inclusive a
+  igualdade de `visibilityRoot` de quem supervisiona preso a UM container: sem levá-la, quem estreita é a
+  conferência registro a registro (`visibleRowsOf`).
+- **O que não dá para afirmar é dito.** Janela cheia (`RECORD_SEARCH_AGENT_WINDOW`) é `complete: false`. Com a
+  passada dos termos em andamento, nunca feita ou de outra declaração (`recordSearchReady`), a resposta leva
+  também `indexing: true`: um registro antigo pode existir e não ter sido achado. Tela sem campo pesquisável e
+  texto sem palavra de duas letras são recusa.
+- `describe_screen` lista os campos alcançados em `textSearchFields`.
+- **Cada busca deixa uma linha de log** (`[agent] search_records ...`) com os caminhos, os operadores e quantos
+  documentos leu — nunca os valores, que são dado do escritório. É por ela que se acha a busca cara.
+
+Só o agente tem `text`: ele não entra na `QuerySpec`, que automações e relatórios também declaram.
 
 #### O que mais a revisão encontrou
 

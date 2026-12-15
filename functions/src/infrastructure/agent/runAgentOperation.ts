@@ -31,6 +31,9 @@ import { isEmptyRuleValue } from '../../domain/schema/fieldRules';
 import { resolveLabel } from '../../domain/schema/i18n/messageRef';
 import type { WorkflowQueryLimits } from '../workflow/query/runWorkflowQuery';
 import { runWorkflowQuery } from '../workflow/query/runWorkflowQuery';
+import { recordTextQuery } from '../workflow/query/textScan';
+import { RECORD_SEARCH_AGENT_WINDOW, SEARCH_MIN_TERM_LENGTH } from '../../domain/schema/recordSearch';
+import { recordSearchReady, searchFieldKeysOf } from '../../domain/services/recordSearchEngine';
 import { runWorkflowRemove, runWorkflowUpsert } from '../workflow/mutation/runWorkflowMutation';
 import { runReportQuery } from '../report/runReportQuery';
 import { workingContainerChoice } from '../report/workingContainer';
@@ -185,6 +188,23 @@ const queryDeps = () => ({
   screenProvider: getDI().getScreenDefinitionCache(),
 });
 
+/**
+ * O rastro do custo de cada busca (#151): que campos foram filtrados, com que operador, e quantos documentos
+ * isso leu. O VALOR nunca entra — é dado do escritório. Os caminhos já passaram pela validação da tela.
+ */
+const logAgentSearch = (
+  tenantId: string,
+  spec: QuerySpec,
+  byText: boolean,
+  { count, scanned, complete }: { count: number; scanned: number; complete: boolean },
+): void => {
+  const filters = [...(byText ? ['text'] : []), ...spec.where.map(({ path, op }) => `${path} ${op}`)];
+  console.log(
+    `[agent] search_records ${tenantId}/${spec.table} [${filters.join(', ')}]: `
+    + `scanned ${scanned}, returned ${count}${complete ? '' : ', incomplete'}`,
+  );
+};
+
 const mutationRepository = () => new FirestoreWorkflowMutationRepository(getDb());
 
 const mutationDeps = () => ({
@@ -279,6 +299,17 @@ export const runAgentOperation = async (
         return refuse(catalog, '@core.access/agent.query.in-needs-list', { path: `where[${notList}].value` });
       }
 
+      const collection = resolveQueryTable(asText(input.collection), schema)?.physicalCollection;
+      const text = typeof input.text === 'string' ? recordTextQuery(input.text, RECORD_SEARCH_AGENT_WINDOW) : undefined;
+      if (text !== undefined && collection !== undefined) {
+        if (searchFieldKeysOf(schema, collection).length === 0) {
+          return refuse(catalog, '@core.access/agent.search.no-fields', { collection: asText(input.collection) });
+        }
+        if (text === null) {
+          return refuse(catalog, '@core.access/agent.search.text-too-short', { min: String(SEARCH_MIN_TERM_LENGTH) });
+        }
+      }
+
       const spec: QuerySpec = {
         table: asText(input.collection),
         where: asPredicates(input.where),
@@ -287,20 +318,27 @@ export const runAgentOperation = async (
         projections: [],
       };
       const { context } = await agentRun(session, tool.name);
-      const outcome = await runWorkflowQuery(spec, context, queryDeps(), AGENT_QUERY_LIMITS);
-      return outcome.ok
-        ? {
-          ok: true,
-          value: {
-            records: outcome.value.results.map(withoutBookkeeping),
-            count: outcome.value.count,
-            scanned: outcome.value.scanned,
-            // O modelo precisa saber que a resposta pode estar incompleta. Sem isto ele trata 200 de
-            // talvez 5000 como "todos", e responde uma contagem errada com toda a confiança.
-            complete: outcome.value.complete,
-          },
-        }
-        : refuse(catalog, outcome.error, outcome.errorParams);
+      const outcome = await runWorkflowQuery(spec, context, queryDeps(), AGENT_QUERY_LIMITS, text ? { text } : {});
+      if (!outcome.ok) return refuse(catalog, outcome.error, outcome.errorParams);
+
+      const { results, count, scanned } = outcome.value;
+      const indexing = text && collection !== undefined
+        ? !(await recordSearchReady(session.tenantId, schema, collection, getDI().getRecordSearchDeps().repository))
+        : false;
+      const complete = outcome.value.complete && !indexing;
+      logAgentSearch(session.tenantId, spec, Boolean(text), { count, scanned, complete });
+      return {
+        ok: true,
+        value: {
+          records: results.map(withoutBookkeeping),
+          count,
+          scanned,
+          // O modelo precisa saber que a resposta pode estar incompleta. Sem isto ele trata 200 de
+          // talvez 5000 como "todos", e responde uma contagem errada com toda a confiança.
+          complete,
+          ...(indexing ? { indexing } : {}),
+        },
+      };
     }
 
     case 'get_record': {

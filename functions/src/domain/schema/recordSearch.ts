@@ -134,6 +134,12 @@ export const RECORD_SEARCH_WINDOW = 50;
  */
 export const RECORD_SEARCH_RESTRICTED_WINDOW = 200;
 
+/**
+ * A janela da busca por texto de um AGENTE (#151). Maior que a das telas: o agente soma ao texto os próprios
+ * filtros, conferidos em memória sobre ela, e pede até 200 registros. Cheia, a resposta diz que é parcial.
+ */
+export const RECORD_SEARCH_AGENT_WINDOW = 500;
+
 /** O teto de resultados que uma busca devolve, por coleção. */
 export const RECORD_SEARCH_MAX_RESULTS = 20;
 

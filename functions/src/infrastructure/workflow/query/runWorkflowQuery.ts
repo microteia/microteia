@@ -28,6 +28,8 @@ import { compareDocumentIds } from './documentIdOrder';
 import { pushableList } from './equalityPushdown';
 import { PARENT_JOIN_MAX_PARENTS, parentJoinOf, rangePushdownOf, readChildrenOfParents } from './parentJoin';
 import type { ChildScan, ParentJoin } from './parentJoin';
+import { scanByText } from './textScan';
+import type { RecordTextQuery } from './textScan';
 
 /**
  * Os tetos da consulta, fornecidos por quem chama.
@@ -145,6 +147,11 @@ export interface RecordQueryOptions {
    * usa FALHA: só quem sabe repetir a leitura sem ele — o documento — o passa.
    */
   declaredIndexes?: readonly FirestoreIndexSpec[];
+  /**
+   * De onde vêm os registros: só os que têm estas palavras nos termos de busca (#151). Todo predicado é
+   * conferido em memória sobre eles, e a visibilidade, registro a registro. Não se combina com `page`.
+   */
+  text?: RecordTextQuery;
 }
 
 type PageCursor = { ok: true; after: string | undefined } | { ok: false };
@@ -336,6 +343,7 @@ export async function runWorkflowQuery(
   context: WorkflowContext,
   deps: WorkflowQueryDeps,
   limits: WorkflowQueryLimits = DEFAULT_WORKFLOW_QUERY_LIMITS,
+  options: Pick<RecordQueryOptions, 'text'> = {},
 ): Promise<WorkflowQueryOutcome> {
   const values = spec.where.map((predicate) => (predicate.value ? resolveMapping(predicate.value, context) : undefined));
   const pageAfter = spec.page?.after ? resolveMapping(spec.page.after, context) : undefined;
@@ -351,7 +359,7 @@ export async function runWorkflowQuery(
     },
     deps,
     limits,
-    { pageAfter },
+    { ...options, pageAfter },
   );
 }
 
@@ -401,6 +409,7 @@ export async function runRecordQuery(
   }
   const after = cursor.after;
   const page = paging ? { after } : undefined;
+  const text = options.text ?? null;
 
   // Campo derivado (`logic.derive`) não existe no documento: ele é avaliado na leitura, logo abaixo.
   // Um predicado sobre ele NUNCA pode virar filtro de igualdade no Firestore — a consulta voltaria
@@ -423,7 +432,7 @@ export async function runRecordQuery(
     const resolution = resolvePath(ctx, resolved.root, parsePath(predicate.path));
     resolutions.set(predicate, resolution);
     if (isDocumentIdPath(resolution, predicate.path)) {
-      const ids = requestedDocumentIds(predicate);
+      const ids = text ? null : requestedDocumentIds(predicate);
       if (ids !== null) documentIds = intersectIds(documentIds, ids);
       memoryPredicates.push(predicate);
       continue;
@@ -460,7 +469,8 @@ export async function runRecordQuery(
   // Quem supervisiona estreitado a UM container (#107) pergunta só `visibilityRoot == container`: é uma
   // igualdade como outra, e é ela que deixa o banco somar o total exato quando a varredura não cabe no
   // teto — a varredura restrita não desce, e o total do mês da empresa grande sairia parcial.
-  const singleRoot = governing?.root && seesAll && ceiling?.length === 1 ? ceiling[0] : null;
+  // Na busca por texto a igualdade não vai ao banco: lá quem estreita é a conferência registro a registro.
+  const singleRoot = !text && governing?.root && seesAll && ceiling?.length === 1 ? ceiling[0] : null;
   if (singleRoot !== null) equalityFilters.push({ path: VISIBILITY_ROOT_FIELD, value: singleRoot });
   // Restringe quem não supervisiona, e também quem tem teto de containers (#74) — que a supervisão não supera.
   const restriction = governing && scope.reader && singleRoot === null && (!seesAll || ceiling !== null)
@@ -474,7 +484,7 @@ export async function runRecordQuery(
 
   // O filtro sobre um campo do PAI (`order.company`) escolhe os filhos pelos ids dos pais (#128). A
   // leitura em páginas e por id ficam fora: a primeira segue o cursor por id, a segunda já é direta.
-  const join = !paging && !byId && !options.withoutParentJoin
+  const join = !paging && !byId && !text && !options.withoutParentJoin
     ? parentJoinOf(memoryPredicates, resolutionOf, isDerivedPath)
     : null;
   let joined = join
@@ -491,7 +501,7 @@ export async function runRecordQuery(
 
   // A faixa de datas desce SOZINHA (#128): ao lado de qualquer igualdade — inclusive a do container que o
   // próprio kernel acrescenta — pediria índice composto. Com a igualdade, ela fica em memória, como sempre.
-  const range = !paging && !byId && !joined && restriction === null && equalityFilters.length === 0
+  const range = !paging && !byId && !text && !joined && restriction === null && equalityFilters.length === 0
     ? rangePushdownOf(memoryPredicates, resolutionOf, isDerivedPath)
     : null;
   if (range) {
@@ -501,7 +511,7 @@ export async function runRecordQuery(
   // Ao lado das igualdades, a faixa desce pelo índice composto que uma extensão instalada DECLARA para
   // exatamente essas igualdades com essa faixa (#147). É ela que faz a leitura crescer com o período, e não
   // com o histórico da âncora.
-  const indexedCandidate = !range && !byId && !joined && (options.declaredIndexes?.length ?? 0) > 0
+  const indexedCandidate = !range && !byId && !text && !joined && (options.declaredIndexes?.length ?? 0) > 0
     && equalityFilters.length > 0 && equalityFilters.every((filter) => filter.op !== 'array-contains')
     ? rangePushdownOf(memoryPredicates, resolutionOf, isDerivedPath)
     : null;
@@ -519,7 +529,7 @@ export async function runRecordQuery(
   }
   // Com a faixa no banco, quem a visibilidade restringe lê o PERÍODO e perde depois o que não vê. A
   // varredura restrita perguntaria pelo que o nomeia em toda a história — justamente o que cresce sem fim.
-  const visibleAfterRead = options.visibleAfterRead === true || indexedRange !== null;
+  const visibleAfterRead = options.visibleAfterRead === true || indexedRange !== null || text !== null;
   const scanPage = page && indexedRange ? { ...page, orderField: indexedRange.filters[0].path } : page;
   // Sem o `in` do filtro: a raiz herdada já pergunta `visibilityRoot in [...]`, e os dois juntos
   // passariam do teto de disjunções. Esta varredura confere todo predicado em memória, então nada se perde.
@@ -537,7 +547,7 @@ export async function runRecordQuery(
     : null;
   // Na junção, TODO predicado é conferido de novo em memória: o que desceu só poupou leitura, e a resposta
   // é a mesma da varredura — nunca um registro que ela não traria.
-  if (byId || restrictedScan || joined) {
+  if (byId || restrictedScan || joined || text) {
     memoryPredicates.push(...predicates.filter((predicate) => !memoryPredicates.includes(predicate)));
   }
   // Em páginas, os ids pedidos seguem a mesma ordem da varredura, e só os depois do cursor contam.
@@ -547,14 +557,16 @@ export async function runRecordQuery(
       .sort(compareDocumentIds)
     : documentIds;
   const requestedIds = pendingIds?.slice(0, limits.maxScan) ?? [];
+  const textScan = text ? await scanByText(deps.queryRepository, tenantId, resolved.physicalCollection, text) : null;
   const scannedRows = byId
     ? await rowsByDocumentId(requestedIds, tenantId, resolved.physicalCollection, fetcher)
-    : joined?.rows
+    : textScan?.rows
+      ?? joined?.rows
       ?? restrictedScan?.rows
       ?? await deps.queryRepository.queryByEquality(tenantId, resolved.physicalCollection, equalityFilters, limits.maxScan, scanPage);
   const complete = byId
     ? (pendingIds?.length ?? 0) <= limits.maxScan
-    : joined?.complete ?? restrictedScan?.complete ?? scannedRows.length < limits.maxScan;
+    : textScan?.complete ?? joined?.complete ?? restrictedScan?.complete ?? scannedRows.length < limits.maxScan;
   // O cursor e o "completo" seguem o que foi VARRIDO; só a resposta perde o que o leitor não vê.
   const rows = visibleAfterRead && restriction !== null && scope.reader && !byId && !joined
     ? await visibleRowsOf(deps.fetcher, ctx, scope.reader, tenantId, resolved.physicalCollection, scannedRows)
@@ -614,11 +626,11 @@ export async function runRecordQuery(
       results: limited,
       count: limited.length,
       first: limited[0] ?? null,
-      scanned: scannedRows.length,
+      scanned: textScan?.read ?? scannedRows.length,
       complete,
       hasMore: paging ? nextCursor !== null : truncated || !complete,
       cursor: nextCursor,
-      ...(!paging && !byId && !restrictedScan && !joined && rows === scannedRows && memoryPredicates.length === 0
+      ...(!paging && !byId && !text && !restrictedScan && !joined && rows === scannedRows && memoryPredicates.length === 0
         ? { pushdown: { collection: resolved.physicalCollection, filters: equalityFilters } }
         : {}),
     },

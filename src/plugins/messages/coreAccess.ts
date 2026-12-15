@@ -199,6 +199,9 @@ export const CORE_ACCESS_MESSAGES: Record<string, string> = {
   'agent.input.minimum': '"{path}" must be at least {limit}.',
   'agent.input.maximum': '"{path}" must be at most {limit}.',
   'agent.query.in-needs-list': 'The "in" operator needs a list of values at "{path}".',
+  'agent.search.no-fields':
+    'Records of "{collection}" cannot be searched by text: the screen has no field that text search reads. Use "where" instead.',
+  'agent.search.text-too-short': 'The text to search needs a word with at least {min} letters or digits.',
   'agent.params.unknown': 'Unknown parameters: {unknown}. This automation accepts: {accepted}.',
   'agent.params.unknown-none': 'Unknown parameters: {unknown}. This automation declares no parameters.',
   'agent.prompts.unknown': 'Unknown report filters: {unknown}. This report accepts: {accepted}.',
