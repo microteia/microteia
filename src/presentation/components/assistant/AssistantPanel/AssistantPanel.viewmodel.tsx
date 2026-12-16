@@ -13,6 +13,7 @@ import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import type { AssistantConversation } from '../../../../domain/repositories/IAssistantRepository';
 import type {
   AssistantMessageRecord,
+  AssistantPendingCall,
   AssistantStreamChunk,
   AssistantTurnRequest,
 } from '../../../../domain/schema/assistant/assistantConversation';
@@ -36,6 +37,7 @@ import {
   type AssistantItem,
   type AssistantToolStatus,
 } from '../assistantItems';
+import { useAssistantView } from '../useAssistantView';
 import type { AssistantMessageLabels } from '../AssistantMessage';
 import type { AssistantComposerCommand } from '../AssistantComposer/AssistantComposer.viewmodel';
 
@@ -45,10 +47,9 @@ export interface AssistantConversationOption {
   active: boolean;
 }
 
-export interface AssistantApprovalCall {
-  id: string;
+export interface AssistantApprovalItem {
+  call: AssistantPendingCall;
   label: string;
-  input: string;
 }
 
 export interface AssistantPanelViewModel {
@@ -66,10 +67,14 @@ export interface AssistantPanelViewModel {
   compacting: boolean;
   showThinking: boolean;
   readOnly: boolean;
-  approvals: AssistantApprovalCall[];
+  approvals: AssistantApprovalItem[];
+  /** O que vai junto da próxima pergunta, pelo nome; `null` quando nada vai. */
+  viewLabel: string | null;
+  dismissView: () => void;
   commands: AssistantComposerCommand[];
   /** Callback ref da lista: o elemento fica num ref interno, lido só em efeito e em handler. */
   attachList: (element: HTMLDivElement | null) => void;
+  attachApproval: (element: HTMLDivElement | null) => void;
   renameOpen: boolean;
   renameValue: string;
   deleteOpen: boolean;
@@ -115,14 +120,6 @@ interface PanelError {
   setup: boolean;
 }
 
-const prettyInput = (input: Record<string, unknown>): string => {
-  try {
-    return JSON.stringify(input, null, 2);
-  } catch {
-    return '';
-  }
-};
-
 export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const { assistantRepository } = useDI();
   const { user } = useAuth();
@@ -165,6 +162,10 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const listRef = useRef<HTMLDivElement | null>(null);
   const attachList = useCallback((element: HTMLDivElement | null) => {
     listRef.current = element;
+  }, []);
+  const approvalRef = useRef<HTMLDivElement | null>(null);
+  const attachApproval = useCallback((element: HTMLDivElement | null) => {
+    approvalRef.current = element;
   }, []);
   const stickRef = useRef(true);
 
@@ -241,6 +242,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   // A escolha da barra do topo viaja em CADA pergunta (#111): trocar de container no meio da conversa
   // vale a partir da próxima, como na lista e no relatório ao lado.
   const { selectedId: workingContainer } = useWorkingContainer();
+  const { view: openView, label: openViewLabel, dismiss: dismissView } = useAssistantView();
 
   const runTurn = useCallback(async (request: Omit<AssistantTurnRequest, 'tenantId'>, pendingUser: string | null) => {
     if (!tenantId || abortRef.current) return;
@@ -302,7 +304,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const send = useCallback((text: string) => {
     const parsed = parseSlashCommand(text);
     if (!parsed) {
-      void runTurn({ conversationId: selectedId ?? undefined, message: text }, text);
+      void runTurn({ conversationId: selectedId ?? undefined, message: text, ...(openView ? { view: openView } : {}) }, text);
       return;
     }
     switch (parsed.command) {
@@ -319,7 +321,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       default:
         setNotices([t('command.unknown', { command: parsed.name })]);
     }
-  }, [runTurn, selectedId, newConversation, t]);
+  }, [runTurn, selectedId, newConversation, openView, t]);
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
 
@@ -364,14 +366,30 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   );
 
   // Acompanha o fim da conversa enquanto ela cresce — a menos que a pessoa tenha subido para ler.
+  const follow = useCallback(() => {
+    const element = listRef.current;
+    if (!element || !stickRef.current || element.clientHeight === 0) return;
+    const approval = approvalRef.current;
+    // O pedido de aprovação se lê do COMEÇO: parar no fim poria a pessoa no botão, com as alterações acima.
+    element.scrollTop = approval
+      ? element.scrollTop + approval.getBoundingClientRect().top - element.getBoundingClientRect().top
+      : element.scrollHeight;
+  }, []);
+  useEffect(follow, [follow, items, notices, compacting, pendingApprovals]);
+
+  // O que chegou com o painel escondido não rolou nada, e o teclado do celular encolhe a lista por baixo.
   useEffect(() => {
     const element = listRef.current;
-    if (element && stickRef.current) element.scrollTop = element.scrollHeight;
-  }, [items, notices, compacting]);
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(follow);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [follow]);
 
   const onListScroll = useCallback(() => {
     const element = listRef.current;
-    if (!element) return;
+    // Escondido, o painel não tem altura: o que ele diz da rolagem não é a vontade de ninguém.
+    if (!element || element.clientHeight === 0) return;
     stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX;
   }, []);
 
@@ -437,9 +455,12 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     compacting,
     showThinking,
     readOnly: writeMode === 'off',
-    approvals: pendingApprovals.map((call) => ({ id: call.id, label: toolLabel(call.name), input: prettyInput(call.input) })),
+    approvals: pendingApprovals.map((call) => ({ call, label: toolLabel(call.name) })),
+    viewLabel: openView ? openViewLabel : null,
+    dismissView,
     commands,
     attachList,
+    attachApproval,
     renameOpen: renameState.open,
     renameValue: renameState.value,
     deleteOpen: deleteState.open,

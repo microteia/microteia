@@ -21,6 +21,7 @@ import {
   assistantContextTokens,
   assistantTitleFrom,
   assistantWriteMode,
+  readAssistantView,
 } from '../../domain/schema/assistant/assistantConversation';
 import { ASSISTANT_CHAT_FUNCTION } from '../../domain/schema/assistant/assistantBackend';
 import type { AgentToolDefinition } from '../../domain/schema/agent/agentOps';
@@ -38,6 +39,7 @@ import { agentCatalog } from '../agent/agentMessages';
 import { agentLocale } from '../agent/agentLocale';
 import { tenantTimeZone } from '../settings/tenantTimeZone';
 import { assistantContainer } from '../agent/assistantContainer';
+import { assistantView } from '../agent/assistantView';
 import { FirestoreWorkflowRecordFetcher } from '../../data/services/FirestoreWorkflowRecordFetcher';
 import { getDb } from '../firebase/initFirebase';
 
@@ -67,7 +69,8 @@ const parseRequest = (data: unknown): AssistantTurnRequest => {
   }
   if (!conversationId && !message) throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');
   const container = typeof raw.container === 'string' && raw.container.trim() ? raw.container.trim() : undefined;
-  return { tenantId, conversationId, message, approvals, command, ...(container ? { container } : {}) };
+  const view = message ? readAssistantView(raw.view) : undefined;
+  return { tenantId, conversationId, message, approvals, command, ...(container ? { container } : {}), ...(view ? { view } : {}) };
 };
 
 /**
@@ -208,14 +211,17 @@ export const assistantChat = onCall(
       const catalog = agentCatalog(bundles, locale);
       // A escolha da barra do topo (#111) é o escopo PADRÃO do turno, nunca um teto: a sessão continua
       // sem container, e a chamada que diz outro — ou `""` — é atendida como a pessoa pediu.
-      const workingContainer = await assistantContainer({
+      const reading = {
         tenantId,
-        container: input.container,
         person: { uid, permissions },
         schema: await getDI().getScreenDefinitionCache().getSchemaContext(tenantId),
         fetcher: new FirestoreWorkflowRecordFetcher(getDb()),
         catalog,
-      });
+      };
+      const [workingContainer, userContext] = await Promise.all([
+        assistantContainer({ ...reading, container: input.container }),
+        assistantView({ ...reading, view: input.view }),
+      ]);
       const token = request.auth.token as Record<string, unknown>;
       const userName = typeof token.name === 'string' && token.name ? token.name : typeof token.email === 'string' ? token.email : uid;
 
@@ -254,6 +260,7 @@ export const assistantChat = onCall(
         {
           history,
           userText: input.message,
+          userContext,
           // Uma pergunta nova com chamadas esperando conta como recusa delas: a pessoa seguiu adiante.
           resume,
         },

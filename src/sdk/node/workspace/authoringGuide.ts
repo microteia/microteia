@@ -88,7 +88,7 @@ import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/rep
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL,
 } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -945,6 +945,8 @@ It is the same \`ui.slot\`: \`surfaceSlot\` / \`surfaceSlotSpec\` with \`surface
 when an installed extension claims that function in \`manifest.backend.functions\` AND its backend is
 applied in the project — so a panel that talks to your function is never shown with nothing behind it.
 Name the FUNCTION, not your package id: a fork of your package keeps working.
+
+On a phone there is no dock: a panel appears there only if it declares \`mobile: true\` (see "On the phone").
 
 Both need \`kernel: "^${SLOT_DOCK_SINCE_KERNEL}"\` (or later). An older kernel would install the package and show
 nothing, so validation refuses the range below it.
@@ -2137,6 +2139,7 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
 | \`mobile: { enabled: true, actions: ['complete'] }\` | a screen | which record actions the phone offers, by \`key\`, in this order; from kernel ${MOBILE_ACTIONS_SINCE_KERNEL} |
 | \`mobile: true\` | \`page()\` | the page opens on the phone as it is; without it, the page is offered only in the full version |
 | \`mobile: true\` | \`surfaceTab()\` on a record | your tab shows in the record's phone reading |
+| \`mobile: true\`, \`shortTitle?\` | \`surfaceSlot()\` on \`${WORKSPACE_SLOT_SURFACES.dockRight}\` | the panel opens as a full screen on the phone; from kernel ${SLOT_MOBILE_SINCE_KERNEL} |
 
 - **\`enabled\` decides the menu, not access.** A notification, a link or a reference field opens any
   record the person may read, whatever the screen declares. Choose the few screens people look up away from
@@ -2155,6 +2158,10 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
   record in the workflow.
 - **Attaching and noting work there** for whoever may do it: \`<collection>.update\`, or \`.attach\` and
   \`.annotate\`.
+- **A dock panel is one tap away.** The first panel that declares \`mobile: true\` gets the middle of the phone's
+  bottom bar, with \`shortTitle\` (or \`title\`) under its icon; the others are listed under "More". The screen it
+  was opened over stays mounted, and so does the panel when the person goes back. While the keyboard is open
+  the panel fills what is left of the screen, so let its content scroll and keep the text field at the bottom.
 - **The organization has the last word.** Form Design has a "Phone" tab, and what it decides survives the
   updates of your package: a screen switched off stays off, and an action taken out does not come back. An
   action your new version puts on the record enters the list if you declare it. \`order\` follows the package.

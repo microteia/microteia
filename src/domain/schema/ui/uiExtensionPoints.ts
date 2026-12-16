@@ -356,6 +356,14 @@ export interface UiSlotMetadata {
    * ligado por extensão não pode nomear o pacote, e um pacote bifurcado continua funcionando.
    */
   requiresFunction?: string;
+  /**
+   * O painel do dock cabe no CELULAR: lá ele é uma tela inteira, aberta pela barra de baixo (o primeiro) ou
+   * por "Mais" (os outros). Só vale em `dock.right` — as outras regiões não existem na casca móvel. Ausente,
+   * o painel só aparece na versão completa, como a página sem `mobile`.
+   */
+  mobile?: boolean;
+  /** O título onde o espaço é curto — hoje, a barra de baixo do celular. Ausente = `title`. */
+  shortTitle?: string;
 }
 
 /**
@@ -428,6 +436,12 @@ export const WORKSPACE_SLOT_SURFACES = {
  * região desenha, ou visível sem a function no ar. Por isso o portão do pacote exige a faixa.
  */
 export const SLOT_DOCK_SINCE_KERNEL = '2.129.0';
+
+/**
+ * O primeiro kernel que mostra um painel do dock no celular. Um anterior ignora a chave e o painel segue só
+ * na versão completa — por isso não há portão no pacote, como em `MOBILE_SINCE_KERNEL`.
+ */
+export const SLOT_MOBILE_SINCE_KERNEL = '2.180.0';
 
 /**
  * As regiões da TELA DE ENTRADA. Estão separadas das do workspace porque vivem sob outra regra: ali

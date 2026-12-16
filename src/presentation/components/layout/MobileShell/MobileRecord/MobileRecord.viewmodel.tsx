@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useViewDynamicRecordViewModel } from '../../../../pages/ViewDynamicRecord/ViewDynamicRecord.viewmodel';
 import type { ViewDynamicRecordViewModel } from '../../../../pages/ViewDynamicRecord/ViewDynamicRecord.viewmodel';
 import { useCustomFieldsSectionViewModel } from '../../../ui/CustomFieldsSection/CustomFieldsSection.viewmodel';
@@ -66,12 +66,21 @@ const idsOf = (value: unknown): string[] =>
  * mesmos do formulário do computador — vêm dos mesmos view models —; o que muda é só a forma: texto
  * formatado em vez de controle, e campo vazio não ocupa linha.
  */
-export const useMobileRecordViewModel = (tabKey: string): MobileRecordViewModel => {
+export const useMobileRecordViewModel = (tabKey: string, active: boolean): MobileRecordViewModel => {
   const detail = useViewDynamicRecordViewModel(tabKey, { readOnly: true });
   const { can } = useAuthorization();
   const t = useT('core.ui');
   const label = useLabel();
-  const { definition, record, sortedFields, formValues, collection } = detail;
+  const { definition, record, sortedFields, formValues, collection, reread } = detail;
+
+  // Quem volta a esta tela pode ter acabado de pedir a alteração ao assistente: o que estava embaixo,
+  // montado, mostra o valor de antes. Uma leitura, e só na volta.
+  const wasActiveRef = useRef(active);
+  useEffect(() => {
+    const returned = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (returned) reread().catch((error: unknown) => console.warn('[MobileRecord reread]', error));
+  }, [active, reread]);
 
   const section = useCustomFieldsSectionViewModel({
     entity: collection,

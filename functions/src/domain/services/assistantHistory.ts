@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatPart } from '../repositories/IAIChatProviderService';
-import type { AssistantMessageRecord } from '../schema/assistant/assistantConversation';
+import type { AssistantContextPart, AssistantMessageRecord, AssistantPart } from '../schema/assistant/assistantConversation';
 
 /**
  * O resumo entra na conversa como fala do USUÁRIO, porque é o único papel que todo provedor aceita
@@ -94,10 +94,28 @@ export const toModelMessages = (history: ChatMessage[]): ChatMessage[] => pairTo
  */
 export const toModelHistory = (records: AssistantMessageRecord[]): ChatMessage[] =>
   records.map((record) => {
-    if (record.kind !== 'summary') return { role: record.role, parts: record.parts };
+    if (record.kind !== 'summary') return { role: record.role, parts: toChatParts(record.parts) };
     const text = record.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
     return { role: 'user', parts: [{ type: 'text', text: `${SUMMARY_LABEL}\n${text}` }] };
   });
+
+/** A marca que o prompt de sistema explica ao modelo — ver `SCREEN_CONTEXT_RULE`. */
+export const CONTEXT_LABEL = 'On screen';
+
+/**
+ * A tela aberta como o modelo a lê. O título vai entre aspas de JSON: é dado digitado por alguém, e uma
+ * quebra de linha ali não pode se passar por outra fala.
+ */
+const contextText = (part: AssistantContextPart): string => {
+  const screen = `screen ${JSON.stringify(part.screen)} (collection ${part.collection})`;
+  return part.recordId
+    ? `[${CONTEXT_LABEL}: record ${JSON.stringify(part.title ?? part.recordId)}, id ${part.recordId}, of the ${screen}]`
+    : `[${CONTEXT_LABEL}: the list of the ${screen}]`;
+};
+
+/** As partes gravadas na forma que um provedor aceita. */
+export const toChatParts = (parts: AssistantPart[]): ChatPart[] =>
+  parts.map((part): ChatPart => (part.type === 'context' ? { type: 'text', text: contextText(part) } : part));
 
 /** O corte de cada resultado de ferramenta dentro da transcrição que vai ser resumida. */
 const TRANSCRIPT_TOOL_RESULT_CHARS = 2_000;

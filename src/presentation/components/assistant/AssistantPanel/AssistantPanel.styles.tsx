@@ -61,6 +61,11 @@ export const S = {
       opacity: 0.4;
       cursor: default;
     }
+
+    @media (max-width: 720px) {
+      width: 44px;
+      height: 44px;
+    }
   `,
 
   HistoryList: styled.ul`
@@ -197,30 +202,23 @@ export const S = {
     color: ${({ theme }) => theme.colors.textSecondary};
   `,
 
-  ApprovalCall: styled.div`
+  /** A tela que vai junto da pergunta, colada ao campo em que se pergunta. */
+  Context: styled.div`
     display: flex;
-    flex-direction: column;
+    align-items: center;
     gap: ${({ theme }) => theme.spacing.xs};
-  `,
-
-  ApprovalLabel: styled.div`
-    font-size: ${({ theme }) => theme.fontSizes.xs};
-    font-weight: 600;
-    color: ${({ theme }) => theme.colors.text};
-  `,
-
-  ApprovalInput: styled.pre`
-    margin: 0;
-    padding: ${({ theme }) => theme.spacing.sm};
-    max-height: 200px;
-    overflow: auto;
-    border-radius: ${({ theme }) => theme.borderRadius.sm};
-    background: ${({ theme }) => theme.colors.surface};
-    font-family: ${({ theme }) => theme.fonts.mono};
+    padding: 0 ${({ theme }) => theme.spacing.sm} 0 ${({ theme }) => theme.spacing.md};
     font-size: ${({ theme }) => theme.fontSizes.xs};
     color: ${({ theme }) => theme.colors.textSecondary};
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    border-top: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  `,
+
+  ContextText: styled.span`
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   `,
 
   ApprovalActions: styled.div`
@@ -240,6 +238,11 @@ export const S = {
 
     &:hover {
       background: ${({ theme, $primary }) => ($primary ? theme.colors.primaryHover : theme.colors.surfaceHover)};
+    }
+
+    @media (max-width: 720px) {
+      flex: 1;
+      min-height: 44px;
     }
   `,
 };

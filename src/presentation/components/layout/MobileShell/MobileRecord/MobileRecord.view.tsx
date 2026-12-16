@@ -46,9 +46,9 @@ const FieldContent: React.FC<{ content: MobileFieldContent }> = ({ content }) =>
 };
 
 /** A leitura de um registro no celular (#157), com as ações dele embaixo (#158). */
-export const MobileRecord: React.FC<{ tabKey: string }> = ({ tabKey }) => {
+export const MobileRecord: React.FC<{ tabKey: string; active: boolean }> = ({ tabKey, active }) => {
   const t = useT('core.records');
-  const vm = useMobileRecordViewModel(tabKey);
+  const vm = useMobileRecordViewModel(tabKey, active);
   const { detail } = vm;
   const { definition } = detail;
 

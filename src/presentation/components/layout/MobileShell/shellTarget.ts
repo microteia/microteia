@@ -3,6 +3,7 @@ import type { QualifiedContribution } from '../../../../domain/schema/plugin/con
 import { parseRecordLinkTabKey } from '../../../../domain/schema/recordLink';
 import { screenDataCollection } from '../../../../domain/services/screenDataCollection';
 import { buildListTabKey, buildViewTabKey, parseDynamicTabKey } from '../../../../shared/constants/dynamicScreenKeys';
+import { recordOfOwnTab } from '../../../shared/openTabScreen';
 import { pageMetadataOf, resolvePageContribution } from '../../../shared/resolveUiContributions';
 
 /** O que o celular desenha para uma aba do espaço de trabalho. */
@@ -15,17 +16,6 @@ export type MobileTarget =
   | { kind: 'redirect'; tabKey: string }
   /** Só existe na versão completa: um formulário de registro novo, uma tela de administração. */
   | { kind: 'unavailable' };
-
-/** A tela cuja aba própria de registro (`recordTabPrefix`) é esta, e o registro que ela abriria. */
-const recordOfOwnTab = (tabKey: string, screens: readonly ScreenDefinition[]): string | null => {
-  let best: { screen: ScreenDefinition; prefix: string } | null = null;
-  for (const screen of screens) {
-    const prefix = screen.recordTabPrefix?.trim();
-    if (!prefix || !tabKey.startsWith(prefix) || tabKey.length === prefix.length) continue;
-    if (!best || prefix.length > best.prefix.length) best = { screen, prefix };
-  }
-  return best ? buildViewTabKey(best.screen.id, tabKey.slice(best.prefix.length)) : null;
-};
 
 /**
  * Traduz uma aba para o celular. A página que se declarou pronta vem PRIMEIRO, inclusive sobre a lista e o
@@ -58,5 +48,5 @@ export const resolveMobileTarget = (
   if (screens.some((screen) => screen.id === tabKey)) return { kind: 'redirect', tabKey: buildListTabKey(tabKey) };
 
   const own = recordOfOwnTab(tabKey, screens);
-  return own ? { kind: 'redirect', tabKey: own } : { kind: 'unavailable' };
+  return own ? { kind: 'redirect', tabKey: buildViewTabKey(own.screen.id, own.recordId) } : { kind: 'unavailable' };
 };

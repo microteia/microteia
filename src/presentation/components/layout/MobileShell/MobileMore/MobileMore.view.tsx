@@ -4,11 +4,19 @@ import { Spinner } from '../../../ui/Spinner';
 import { UserAvatar } from '../../../ui/UserAvatar';
 import { WorkingContainerSelector } from '../../WorkingContainerSelector';
 import { useT } from '../../../../shared/i18n/useT';
+import { getScreenIcon } from '../../../../shared/screenIcons';
+import type { SurfaceSlotDescriptor } from '../../../../shared/settings/useSettingsCatalog';
 import { useMobileMoreViewModel } from './MobileMore.viewmodel';
 import { S } from './MobileMore.styles';
 
+export interface MobileMoreProps {
+  /** Os painéis do dock prontos para o celular que não couberam na barra de baixo. */
+  panels: SurfaceSlotDescriptor[];
+  onOpenPanel: (key: string) => void;
+}
+
 /** O que no computador mora na barra do alto e no menu do usuário: conta, escritório, versão e saída. */
-export const MobileMore: React.FC = () => {
+export const MobileMore: React.FC<MobileMoreProps> = ({ panels, onOpenPanel }) => {
   const t = useT('core.ui');
   const vm = useMobileMoreViewModel();
 
@@ -50,6 +58,18 @@ export const MobileMore: React.FC = () => {
           <S.SectionTitle>{vm.containerLabel}</S.SectionTitle>
           <WorkingContainerSelector />
         </section>
+      )}
+
+      {panels.length > 0 && (
+        <S.Card>
+          {panels.map((panel) => (
+            <S.Row key={panel.key} type="button" onClick={() => onOpenPanel(panel.key)}>
+              {getScreenIcon(panel.icon ?? 'sparkling', 20)}
+              <S.Label>{panel.title}</S.Label>
+              <RiArrowRightSLine size={20} />
+            </S.Row>
+          ))}
+        </S.Card>
       )}
 
       <S.Card>

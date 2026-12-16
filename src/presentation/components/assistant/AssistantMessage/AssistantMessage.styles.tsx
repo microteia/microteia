@@ -13,7 +13,25 @@ const spin = keyframes`
 export const S = {
   UserRow: styled.div`
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: ${({ theme }) => theme.spacing.xs};
+  `,
+
+  UserContext: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.xs};
+    max-width: 88%;
+    font-size: ${({ theme }) => theme.fontSizes.xs};
+    color: ${({ theme }) => theme.colors.textMuted};
+  `,
+
+  UserContextText: styled.span`
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   `,
 
   UserBubble: styled.div`

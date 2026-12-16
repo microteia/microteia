@@ -54,6 +54,9 @@ export interface SurfaceSlotDescriptor extends UiSlotMetadata {
   spec?: WidgetSpec;
 }
 
+/** O que o leitor comum devolve: a aba e o trecho, com o que só o trecho declara. */
+type SurfaceItemDescriptor = SurfaceTabDescriptor & Pick<UiSlotMetadata, 'requiresFunction' | 'shortTitle'>;
+
 export interface SurfaceMenuItemDescriptor extends UiMenuItemMetadata {
   pluginId: string;
 }
@@ -104,7 +107,7 @@ const asWidgetMetadata = (metadata: Record<string, unknown>): UiWidgetMetadata |
  * e por isso passam pelo mesmo leitor. O que os separa é onde são renderizados, não o que declaram;
  * dois leitores idênticos só garantiriam que uma checagem nova entrasse em um deles.
  */
-const asSurfaceItem = (metadata: Record<string, unknown>): (UiTabMetadata & Pick<UiSlotMetadata, 'requiresFunction'>) | null => {
+const asSurfaceItem = (metadata: Record<string, unknown>): (UiTabMetadata & Pick<UiSlotMetadata, 'requiresFunction' | 'shortTitle'>) | null => {
   const { surface, key, title } = metadata;
   if (typeof surface !== 'string' || typeof key !== 'string' || typeof title !== 'string') return null;
   return {
@@ -117,6 +120,7 @@ const asSurfaceItem = (metadata: Record<string, unknown>): (UiTabMetadata & Pick
     order: typeof metadata.order === 'number' ? metadata.order : undefined,
     requiredPermissions: asPermissionList(metadata.requiredPermissions),
     mobile: metadata.mobile === true,
+    shortTitle: typeof metadata.shortTitle === 'string' && metadata.shortTitle ? metadata.shortTitle : undefined,
     requiresFunction: typeof metadata.requiresFunction === 'string' && metadata.requiresFunction
       ? metadata.requiresFunction
       : undefined,
@@ -225,14 +229,14 @@ export const useSurfaceWidgets = (surface: string): SurfaceWidgetDescriptor[] =>
  * O título é resolvido AQUI, e não na View, pelo mesmo motivo das seções de configuração: é por ele
  * que a lista é ordenada, e ordenar pela referência `@ns/chave` ordenaria por um texto que ninguém lê.
  */
-const useSurfaceItems = (point: string, surface: string): SurfaceTabDescriptor[] => {
+const useSurfaceItems = (point: string, surface: string): SurfaceItemDescriptor[] => {
   const { host } = useKernel();
   const contributions = useContributions(point);
   const label = useLabel();
   const { compareText } = useLocaleFormat();
 
   return useMemo(() => {
-    const byKey = new Map<string, SurfaceTabDescriptor>();
+    const byKey = new Map<string, SurfaceItemDescriptor>();
 
     for (const contribution of contributions) {
       const metadata = asSurfaceItem(contribution.metadata);
@@ -259,6 +263,7 @@ const useSurfaceItems = (point: string, surface: string): SurfaceTabDescriptor[]
       .map((item) => ({
         ...item,
         title: label(item.title),
+        shortTitle: item.shortTitle === undefined ? undefined : label(item.shortTitle),
         description: item.description === undefined ? undefined : label(item.description),
       }))
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || compareText(a.title, b.title));

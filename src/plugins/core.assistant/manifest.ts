@@ -40,6 +40,8 @@ export const coreAssistantPlugin: PluginRecord = {
         order: 10,
         requiredPermissions: [ASSISTANT_USE_PERMISSION],
         requiresFunction: ASSISTANT_CHAT_FUNCTION,
+        mobile: true,
+        shortTitle: '@core.assistant/panel.short-title',
       }, 'AssistantPanelView'),
       command('assistant', { group: '@core.workspace/command.group.panels' }, 'AssistantCommandProvider'),
     ],

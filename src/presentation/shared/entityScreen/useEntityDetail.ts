@@ -346,9 +346,12 @@ export function useEntityDetail<TRecord extends { id: string }>(
     const targetId = record?.id ?? null;
     const fresh = targetId && getById ? await getById(targetId) : null;
     if (fresh) setFetchedRecord(fresh);
+    // A leitura do celular não acompanha a coleção: o registro que outra pessoa (ou o assistente) excluiu
+    // continuaria na tela como se existisse.
+    else if (readOnly && targetId && getById) setFetchedRecord(null);
     setValues(recordToValues(fresh ?? sourceRecord, { clone: isClone }));
     setIsDirty(false);
-  }, [record, getById, recordToValues, sourceRecord, isClone]);
+  }, [record, getById, recordToValues, sourceRecord, isClone, readOnly]);
 
   /** O fluxo da ação pode ter anexado um arquivo: recarregar o registro inclui os documentos dele. */
   const refreshFromAction = useCallback(async () => {

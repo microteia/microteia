@@ -115,6 +115,8 @@ export interface ViewDynamicRecordViewModel {
   confirmDelete: () => Promise<void>;
   isDeleting: boolean;
   recordNotFound: boolean;
+  /** Relê o registro — para a leitura do celular, que não acompanha a coleção. */
+  reread: () => Promise<void>;
   /** Título do REGISTRO (campo-título). Vazio → o cabeçalho cai no nome da tela. */
   recordTitle: string;
   /** Subtítulo do registro (`subtitleFieldKey`), abaixo do título. Vazio → sem subtítulo. */
@@ -497,6 +499,7 @@ export const useViewDynamicRecordViewModel = (
     confirmDelete: detail.confirmDelete,
     isDeleting: detail.isDeleting,
     recordNotFound: detail.recordNotFound,
+    reread: refetch,
     recordTitle,
     recordSubtitle,
     recordImageUrl,

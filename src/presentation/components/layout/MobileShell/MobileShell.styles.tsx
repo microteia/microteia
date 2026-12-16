@@ -1,4 +1,5 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
+import { phoneVisibleArea } from '../../../shared/phoneDialog';
 
 export const S = {
   /**
@@ -6,13 +7,14 @@ export const S = {
    * escondida. O campo de texto tem 16px porque abaixo disso o iPhone amplia a página ao focá-lo, e não
    * desfaz depois.
    */
-  Root: styled.div`
+  Root: styled.div<{ $typing: boolean }>`
     display: flex;
     flex-direction: column;
     height: 100dvh;
     overflow: hidden;
     background: ${({ theme }) => theme.colors.background};
     -webkit-tap-highlight-color: transparent;
+    ${({ $typing }) => $typing && css`${phoneVisibleArea}`}
 
     input, textarea, select { font-size: ${({ theme }) => theme.fontSizes.md}; }
   `,
@@ -71,8 +73,8 @@ export const S = {
     padding: ${({ theme }) => theme.spacing.md};
   `,
 
-  Bar: styled.nav`
-    display: flex;
+  Bar: styled.nav<{ $hidden: boolean }>`
+    display: ${({ $hidden }) => ($hidden ? 'none' : 'flex')};
     flex-shrink: 0;
     padding-bottom: env(safe-area-inset-bottom);
     background: ${({ theme }) => theme.colors.surface};

@@ -1,4 +1,5 @@
 import type {
+  AssistantContextPart,
   AssistantConversationStatus,
   AssistantMessageRecord,
   AssistantPendingCall,
@@ -15,7 +16,8 @@ export type AssistantToolStatus = 'running' | 'done' | 'failed' | 'declined' | '
 
 /** O que a conversa mostra, já desmontado em itens de tela. */
 export type AssistantItem =
-  | { kind: 'user'; id: string; text: string }
+  /** `context`: a tela que acompanhou a pergunta, só quando não é a mesma da pergunta anterior. */
+  | { kind: 'user'; id: string; text: string; context?: AssistantContextPart }
   | { kind: 'assistant'; id: string; markdown: string; interrupted: boolean; streaming: boolean }
   | { kind: 'tool'; id: string; name: string; status: AssistantToolStatus; input: string }
   | { kind: 'summary'; id: string; markdown: string };
@@ -63,6 +65,10 @@ export const applyAssistantChunk = (draft: AssistantDraft, chunk: AssistantStrea
   }
 };
 
+/** O nome do que estava aberto: a tela e, quando há, o registro. */
+export const contextLabel = ({ screen, title }: { screen: string; title?: string }): string =>
+  (title ? `${screen} · ${title}` : screen);
+
 const DECLINED_MARK = '"declined":true';
 
 const resultStatus = (content: string, isError: boolean): AssistantToolStatus => {
@@ -70,7 +76,7 @@ const resultStatus = (content: string, isError: boolean): AssistantToolStatus =>
   return content.includes(DECLINED_MARK) ? 'declined' : 'failed';
 };
 
-const prettyInput = (input: Record<string, unknown>): string => {
+export const prettyInput = (input: Record<string, unknown>): string => {
   try {
     return JSON.stringify(input, null, 2);
   } catch {
@@ -102,7 +108,9 @@ export const buildAssistantItems = ({ records, draft, status, pendingCalls, busy
   );
 
   const items: AssistantItem[] = [];
+  let shownContext = '';
   for (const record of records) {
+    const context = record.parts.find((part): part is AssistantContextPart => part.type === 'context');
     if (record.kind === 'summary') {
       const text = record.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
       items.push({ kind: 'summary', id: `s${record.seq}`, markdown: text });
@@ -111,8 +119,12 @@ export const buildAssistantItems = ({ records, draft, status, pendingCalls, busy
     record.parts.forEach((part, index) => {
       const id = `${record.seq}-${index}`;
       if (part.type === 'text' && part.text) {
+        // Dez perguntas sobre o mesmo registro não repetem dez vezes o nome dele.
+        const contextKey = context ? `${context.collection}/${context.recordId ?? ''}` : '';
+        const news = context && contextKey !== shownContext ? { context } : {};
+        if (record.role === 'user') shownContext = contextKey;
         items.push(record.role === 'user'
-          ? { kind: 'user', id, text: part.text }
+          ? { kind: 'user', id, text: part.text, ...news }
           : { kind: 'assistant', id, markdown: part.text, interrupted: !!record.interrupted, streaming: false });
       } else if (part.type === 'tool_call') {
         const live = draft.tools[part.id];

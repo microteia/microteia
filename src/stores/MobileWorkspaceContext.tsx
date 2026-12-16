@@ -27,6 +27,7 @@ export const MobileWorkspaceProvider: React.FC<{ children: React.ReactNode }> = 
   const active = isMobilePath(location.pathname);
   const current = parseMobilePath(location.pathname);
   const currentKey = active && current.kind === 'tab' ? current.tabKey : null;
+  const overPanel = active && current.kind === 'panel';
   const { stack, depth } = useMemo(() => readMobileHistory(location.state), [location.state]);
 
   // A navegação já pedida e ainda não desenhada. Fechar a aba atual logo depois de abrir outra é o que o
@@ -57,7 +58,8 @@ export const MobileWorkspaceProvider: React.FC<{ children: React.ReactNode }> = 
   }, []);
 
   const phone = useMemo<WorkspaceContextValue>(() => {
-    const tabKeys = currentKey === null ? [] : pushMobileTab(stack, currentKey);
+    // Um painel cobre a aba sem fechá-la: ela segue montada por baixo, e é dela que o assistente fala.
+    const tabKeys = currentKey !== null ? pushMobileTab(stack, currentKey) : overPanel ? stack : [];
     return {
       panels: { [PANEL_ID]: { id: PANEL_ID, tabKeys, activeTabKey: currentKey } },
       layout: { type: 'panel', panelId: PANEL_ID },
@@ -79,7 +81,7 @@ export const MobileWorkspaceProvider: React.FC<{ children: React.ReactNode }> = 
       hydrate: nothing,
       setPersist: nothing,
     };
-  }, [currentKey, stack, titles, openTab, openTabs, closeTab, setTabTitle]);
+  }, [currentKey, overPanel, stack, titles, openTab, openTabs, closeTab, setTabTitle]);
 
   return (
     <WorkspaceDeviceContext.Provider value={active ? 'phone' : 'desktop'}>

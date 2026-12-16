@@ -15662,6 +15662,24 @@ visibilidade por registro e o carimbo `via: 'agent'` são os mesmos, porque o c�
 - Toda mensagem é gravada assim que termina: quem fecha a aba no meio de uma busca longa encontra, ao
   voltar, tudo o que já tinha acontecido.
 
+### A tela aberta vai junto da pergunta (#160)
+
+"Adie este prazo" só faz sentido para quem sabe qual é "este". A tela manda `view: { collection, recordId? }`
+com a pergunta — a aba ativa no computador, a de cima da pilha no celular (`useAssistantView`) —, e uma tarja
+sobre o campo diz o que vai junto, com um × para não mandar. Tirar vale para aquela tela.
+
+- **O servidor confere** (`assistantView.ts`, no molde do container de trabalho): a tela existe, a pessoa tem
+  `<coleção>.read` e o registro está no recorte dela (`readerFetcher`). O que não passa some calado — um
+  título ali contaria que o registro existe —, e o registro recusado **não vira "a lista"**: a pergunta sobre
+  "este" passaria a falar de todos.
+- **Vai na PERGUNTA, e não no prompt de sistema:** o prompt é prefixo do cache do provedor, e mudá-lo a cada
+  tela o jogaria fora. É uma parte `context` da mensagem gravada, que `toChatParts` troca por uma nota em
+  texto ("[On screen: record …]") — nenhum provedor tem um bloco para isso. O prompt tem só a linha FIXA que
+  explica a nota. O título entra como texto de JSON: é dado digitado por alguém, e uma quebra de linha nele
+  não pode se passar por outra fala.
+- **Só o nome vai, não os valores.** O modelo lê o registro pela ferramenta, com as permissões da pessoa.
+- **Na conversa, a tela aparece acima da pergunta só quando muda.**
+
 ### Escrita: `assistant.writeMode`
 
 Ajuste do escritório, declarado pela extensão: `confirm` (padrão), `auto` ou `off`.
@@ -15722,7 +15740,15 @@ Ajuste do escritório, declarado pela extensão: `confirm` (padrão), `auto` ou 
 - **Cada ferramenta é um cartão** recolhível com o rótulo traduzido (`core.assistant/tool.<nome>`), o
   estado (em andamento, concluída, falhou, recusada, aguardando aprovação) e os argumentos.
 - **Aprovação:** com a conversa em `awaiting-approval`, o painel mostra as chamadas de escrita e os
-  botões Aprovar/Recusar, que mandam `approvals` numa chamada nova.
+  botões Aprovar/Recusar, que mandam `approvals` numa chamada nova. Cada chamada é descrita por
+  `AssistantApprovalCall` (#160): o registro pelo título, e cada campo pelo rótulo, com o valor de hoje e o
+  novo. O conteúdo exato fica a um toque, e já nasce aberto quando nada o descreve.
+  - **É montado na TELA, e não no servidor:** é lá que estão o nome do registro apontado, o rótulo da opção
+    e o formato do valor, e a leitura passa pelas regras de quem vai aprovar. O servidor não confia em nada
+    disso — o que roda é o `input` gravado em `pendingCalls`.
+  - **Nada do que a chamada grava é omitido** (`approvalDescription.ts`): o campo escondido no formulário
+    aparece, a chave que tela nenhuma declara aparece pela chave, e o valor que a tela não sabe mostrar
+    aparece cru. Um traço no lugar dele pareceria "vazio", e a pessoa aprovaria sem ver.
 - **Comandos de barra:** `/new` (e `/clear`), `/compact`, `/help` — tratados na tela; só o `/compact`
   vai ao servidor (`command: 'compact'`). No ⌘K, "Nova conversa com o assistente de IA"
   (`AssistantCommandProvider`) abre o painel com a intenção `new-conversation`.
@@ -18123,10 +18149,10 @@ apontar para `@core.tenant/…` nas duas pontas.
 
 ---
 
-## Casca móvel — `/m` (#157, #158)
+## Casca móvel — `/m` (#157, #158, #160)
 
 No telefone o espaço de trabalho abre numa casca própria (`layout/MobileShell`): uma tela por vez, **leitura**,
-um menu só com as telas escolhidas e a barra de baixo (Telas, Tarefas, Avisos, Mais). Não é o computador
+um menu só com as telas escolhidas e a barra de baixo (Telas, Tarefas, Assistente, Avisos, Mais). Não é o computador
 encolhido: abas, divisões e dock não cabem, e torná-los responsivos mexeria no que já funciona. O que se
 reaproveita são os view models — a busca, os campos escondidos, as travas e as permissões são os mesmos.
 
@@ -18143,7 +18169,8 @@ reaproveita são os view models — a busca, os campos escondidos, as travas e a
 | `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão |
 
 **O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions? }`), e `mobile: true` numa página (`ui.page`)
-ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`.
+ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
+`dock.right`) declara `mobile: true` e, se o título for comprido, `shortTitle` (`SLOT_MOBILE_SINCE_KERNEL`).
 
 | Decisão | Por quê |
 |---|---|
@@ -18158,6 +18185,10 @@ ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `
 | **A filha só entra no menu por um atalho** (`nav({ screen })`) | solta, seria uma lista sem o pai |
 | **Um link é um só** (`/microteia/<aba>?tenant=`) | quem o recebe decide em que casca abrir, e o escritório do link é trocado antes (`useTenantLink`, comum às duas). Depois da troca ele sai do endereço: guardado, o voltar trocaria de escritório outra vez |
 | **A leitura do registro não assina a coleção** (`readOnly` no view model) | abrir UM registro lia até 500 |
+| **O painel do dock é uma tela inteira, em `/m/p/<chave>`, e não uma aba** | ele cobre a tela sem fechá-la: a pilha segue no histórico, o registro continua montado e nenhuma aba está ativa — é dele que o assistente fala, e é a ele que o voltar leva. Sem painel pronto, a barra é a de antes; do segundo em diante, "Mais" |
+| **O painel aberto uma vez continua montado** (`WorkspaceDockProvider`, `DockPanel`) | o mesmo do computador: sair da conversa para conferir um registro não pode interromper a resposta |
+| **Com o teclado aberto num painel, o cabeçalho e a barra saem** (`usePhoneViewport` → `typing`) | o teclado cobre a página sem encolhê-la; a tela se prende à parte à vista (`phoneVisibleArea`), senão o campo em que se escreve fica atrás dele |
+| **Voltar a um registro o relê** (`MobileRecord`, `active`) | ele não está assinado, e quem volta pode ter acabado de pedir a alteração ao assistente. É uma leitura; o registro excluído vira "não encontrado" |
 | **O selo conta só os itens que o menu mostra** (`useNavBadgeCount(shown)`) | contar os outros assinaria no telefone coleções que ninguém vê |
 
 Os textos da casca usam o prefixo `phone.*` em `core.ui`.
@@ -18179,7 +18210,7 @@ escrito à mão. Duas consequências, e a segunda é a que doía:
 
 | Ponto | Metadata | `impl` |
 |---|---|---|
-| `ui.slot` | `surface`, `key`, `title`, `icon`, `defaultEnabled`, `order`, `requiredPermissions` | `code` (interno/confiável) ou `widget` (Widget DSL) |
+| `ui.slot` | `surface`, `key`, `title`, `icon`, `defaultEnabled`, `order`, `requiredPermissions`, `requiresFunction`, `mobile`, `shortTitle` | `code` (interno/confiável) ou `widget` (Widget DSL) |
 | `ui.menu` | `surface`, `key`, `title`, `icon`, `group`, `order`, `danger`, `defaultEnabled`, `requiredPermissions`, `requiresSystemAdmin`, `action` | **nenhuma** |
 
 Um TRECHO é conteúdo; um ITEM é um rótulo com uma ação. É essa diferença que impediu de serem um

@@ -68,6 +68,29 @@ export const ASSISTANT_CONVERSATION_LIST_LIMIT = 30;
  */
 export const ASSISTANT_MESSAGE_LOAD_LIMIT = 400;
 
+/** O corte do título de um registro levado à conversa: ele identifica, não descreve. */
+export const ASSISTANT_CONTEXT_TITLE_MAX_CHARS = 200;
+
+/** A tela, e o registro, que a pessoa tinha aberto ao perguntar (#160). O que a tela manda ao servidor. */
+export interface AssistantOpenView {
+  collection: string;
+  /** Ausente = a lista da tela. */
+  recordId?: string;
+}
+
+/**
+ * O que estava aberto, já conferido contra o que a pessoa lê. Fica gravado ANTES do texto da pergunta que
+ * o levou, e não no prompt de sistema: o prompt é prefixo do cache do provedor, e mudar a cada tela o
+ * jogaria fora. A tela o mostra junto da pergunta, para quem relê a conversa saber do que ela falava.
+ */
+export interface AssistantContextPart extends AssistantOpenView {
+  type: 'context';
+  /** O rótulo da tela, no idioma da pessoa. */
+  screen: string;
+  /** O título do registro, ou o id quando ele não tem. Ausente sem `recordId`. */
+  title?: string;
+}
+
 /**
  * Uma parte de mensagem. O mesmo formato neutro que os provedores de `ai.chat` falam — ver
  * `IAIChatProviderService` —, gravado como veio para que a próxima pergunta reenvie a conversa sem
@@ -75,6 +98,7 @@ export const ASSISTANT_MESSAGE_LOAD_LIMIT = 400;
  */
 export type AssistantPart =
   | { type: 'text'; text: string }
+  | AssistantContextPart
   | { type: 'tool_call'; id: string; name: string; input: Record<string, unknown>; meta?: Record<string, unknown> }
   | { type: 'tool_result'; callId: string; content: string; isError: boolean }
   | { type: 'opaque'; provider: string; block: Record<string, unknown> };
@@ -133,6 +157,8 @@ export interface AssistantTurnRequest {
   command?: 'compact';
   /** O container de trabalho escolhido na barra do topo (#111); ausente = "todos os meus". */
   container?: string;
+  /** A tela aberta, quando a pessoa a deixou acompanhar a pergunta (#160). Só vale junto de `message`. */
+  view?: AssistantOpenView;
 }
 
 export interface AssistantTurnResult {
@@ -160,6 +186,17 @@ export type AssistantStreamChunk =
   | { t: 'compacting' }
   | { t: 'saved'; seq: number }
   | { t: 'notice'; message: string; params?: Record<string, string> };
+
+/** A tela aberta como veio no pedido, ou `undefined` quando não diz qual é. */
+export const readAssistantView = (raw: unknown): AssistantOpenView | undefined => {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { collection, recordId } = raw as Record<string, unknown>;
+  const name = typeof collection === 'string' ? collection.trim() : '';
+  const id = typeof recordId === 'string' ? recordId.trim() : '';
+  // A barra mudaria o documento lido: `a/b/c` é um caminho, e não o nome de uma coleção.
+  if (!name || name.includes('/') || id.includes('/')) return undefined;
+  return { collection: name, ...(id ? { recordId: id } : {}) };
+};
 
 /** O id do documento de uma mensagem: o `seq` com zeros à esquerda, para a ordem do id ser a do `seq`. */
 export const assistantMessageId = (seq: number): string => String(seq).padStart(6, '0');

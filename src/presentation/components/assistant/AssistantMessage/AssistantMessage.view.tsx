@@ -1,6 +1,7 @@
 import React from 'react';
-import { RiCheckLine, RiCloseLine, RiForbidLine, RiLoader4Line, RiStackLine, RiTimeLine, RiToolsLine } from 'react-icons/ri';
+import { RiCheckLine, RiCloseLine, RiFileList2Line, RiForbidLine, RiLoader4Line, RiStackLine, RiTimeLine, RiToolsLine } from 'react-icons/ri';
 import { MarkdownContent } from '../../ui/MarkdownContent';
+import { contextLabel } from '../assistantItems';
 import type { AssistantItem, AssistantToolStatus } from '../assistantItems';
 import { S } from './AssistantMessage.styles';
 
@@ -44,6 +45,12 @@ export const AssistantMessage: React.FC<{ item: AssistantItem; labels: Assistant
     case 'user':
       return (
         <S.UserRow>
+          {item.context && (
+            <S.UserContext>
+              <RiFileList2Line size={13} />
+              <S.UserContextText>{contextLabel(item.context)}</S.UserContextText>
+            </S.UserContext>
+          )}
           <S.UserBubble>{item.text}</S.UserBubble>
         </S.UserRow>
       );

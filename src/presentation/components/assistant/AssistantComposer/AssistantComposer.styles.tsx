@@ -61,6 +61,11 @@ export const S = {
       opacity: 0.4;
       cursor: default;
     }
+
+    @media (max-width: 720px) {
+      width: 44px;
+      height: 44px;
+    }
   `,
 
   Suggestions: styled.ul`
@@ -85,6 +90,11 @@ export const S = {
     border-radius: ${({ theme }) => theme.borderRadius.sm};
     font-size: ${({ theme }) => theme.fontSizes.sm};
     cursor: pointer;
+
+    @media (max-width: 720px) {
+      align-items: center;
+      min-height: 44px;
+    }
 
     &:hover {
       background: ${({ theme }) => theme.colors.surfaceHover};

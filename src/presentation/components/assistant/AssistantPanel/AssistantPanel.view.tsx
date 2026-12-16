@@ -1,9 +1,10 @@
 import React from 'react';
-import { RiAddLine, RiArrowDownSLine, RiDeleteBinLine, RiEditLine, RiSparkling2Line } from 'react-icons/ri';
+import { RiAddLine, RiArrowDownSLine, RiCloseLine, RiDeleteBinLine, RiEditLine, RiFileList2Line, RiSparkling2Line } from 'react-icons/ri';
 import { useAssistantPanelViewModel } from './AssistantPanel.viewmodel';
 import { S } from './AssistantPanel.styles';
 import { AssistantMessage } from '../AssistantMessage';
 import { AssistantComposer } from '../AssistantComposer';
+import { AssistantApprovalCall } from '../AssistantApprovalCall';
 import { InfoBanner } from '../../ui/InfoBanner';
 import { ConfirmModal } from '../../ui/ConfirmModal';
 import { Spinner } from '../../ui/Spinner';
@@ -15,7 +16,7 @@ import { useT } from '../../../shared/i18n/useT';
  * o dock fecha, e o que já terminou está gravado — fechar a aba não perde nada.
  */
 export const AssistantPanelView: React.FC = () => {
-  const { attachList, ...vm } = useAssistantPanelViewModel();
+  const { attachList, attachApproval, ...vm } = useAssistantPanelViewModel();
   const t = useT('core.assistant');
 
   return (
@@ -83,14 +84,11 @@ export const AssistantPanelView: React.FC = () => {
           <S.Notice key={`${index}-${notice}`}>{notice}</S.Notice>
         ))}
         {vm.approvals.length > 0 && (
-          <S.Approval>
+          <S.Approval ref={attachApproval}>
             <S.ApprovalTitle>{t('approval.title')}</S.ApprovalTitle>
             <S.ApprovalHint>{t('approval.hint')}</S.ApprovalHint>
-            {vm.approvals.map((call) => (
-              <S.ApprovalCall key={call.id}>
-                <S.ApprovalLabel>{call.label}</S.ApprovalLabel>
-                <S.ApprovalInput>{call.input}</S.ApprovalInput>
-              </S.ApprovalCall>
+            {vm.approvals.map(({ call, label }) => (
+              <AssistantApprovalCall key={call.id} call={call} toolLabel={label} />
             ))}
             <S.ApprovalActions>
               <S.Button onClick={vm.reject}>{t('approval.reject')}</S.Button>
@@ -100,6 +98,15 @@ export const AssistantPanelView: React.FC = () => {
         )}
       </S.Messages>
 
+      {vm.viewLabel !== null && (
+        <S.Context>
+          <RiFileList2Line size={14} />
+          <S.ContextText title={t('context.hint')}>{t('context.label', { name: vm.viewLabel })}</S.ContextText>
+          <S.IconButton onClick={vm.dismissView} title={t('context.remove')} aria-label={t('context.remove')}>
+            <RiCloseLine size={15} />
+          </S.IconButton>
+        </S.Context>
+      )}
       <AssistantComposer
         busy={vm.busy}
         placeholder={t('composer.placeholder')}

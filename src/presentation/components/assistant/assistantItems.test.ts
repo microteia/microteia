@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantMessageRecord } from '../../../domain/schema/assistant/assistantConversation';
-import { EMPTY_DRAFT, applyAssistantChunk, buildAssistantItems, parseSlashCommand } from './assistantItems';
+import { EMPTY_DRAFT, applyAssistantChunk, buildAssistantItems, contextLabel, parseSlashCommand } from './assistantItems';
 
 const record = (seq: number, role: 'user' | 'assistant', parts: AssistantMessageRecord['parts'], extra: Partial<AssistantMessageRecord> = {}): AssistantMessageRecord =>
   ({ seq, role, kind: 'message', parts, createdAt: 0, ...extra });
@@ -47,6 +47,20 @@ describe('buildAssistantItems', () => {
       ['user', null], ['tool', 'done'], ['assistant', null],
     ]);
     expect(items[2]).toMatchObject({ markdown: 'Três.', interrupted: true, streaming: false });
+  });
+
+  it('a tela que acompanhou a pergunta aparece uma vez, até ela mudar (#160)', () => {
+    const open = { type: 'context' as const, collection: 'pedidos', screen: 'Pedido', recordId: 'p1', title: '1042' };
+    const ask = (seq: number, context: typeof open | null) =>
+      record(seq, 'user', [...(context ? [context] : []), { type: 'text', text: `pergunta ${seq}` }]);
+    const items = buildAssistantItems({
+      ...base,
+      draft: EMPTY_DRAFT,
+      records: [ask(0, open), ask(1, open), ask(2, { ...open, recordId: 'p2', title: '1043' }), ask(3, null), ask(4, open)],
+    });
+    expect(items.map((item) => (item.kind === 'user' ? item.context?.title ?? null : undefined)))
+      .toEqual(['1042', null, '1043', null, '1042']);
+    expect(contextLabel(open)).toBe('Pedido · 1042');
   });
 
   it('recusa da pessoa vira estado próprio, e a chamada pendente espera aprovação', () => {

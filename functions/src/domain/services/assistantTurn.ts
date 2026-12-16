@@ -6,13 +6,15 @@ import type {
   ChatTool,
 } from '../repositories/IAIChatProviderService';
 import type {
+  AssistantContextPart,
   AssistantMessageRecord,
+  AssistantPart,
   AssistantPendingCall,
   AssistantStreamChunk,
 } from '../schema/assistant/assistantConversation';
 import { ASSISTANT_TOOL_RESULT_MAX_CHARS } from '../schema/assistant/assistantConversation';
 import { COMPACTION_REQUEST, COMPACTION_SYSTEM_PROMPT } from './assistantPrompt';
-import { toModelMessages, transcriptOf } from './assistantHistory';
+import { toChatParts, toModelMessages, transcriptOf } from './assistantHistory';
 
 /** O que a pessoa recusou volta ao modelo como resultado com erro — ele precisa saber que não rodou. */
 const DECLINED_RESULT = JSON.stringify({ declined: true, reason: 'declined-by-user' });
@@ -45,6 +47,8 @@ export interface AssistantTurnDeps {
 export interface AssistantTurnStart {
   history: ChatMessage[];
   userText?: string;
+  /** A tela que a pessoa tinha aberta ao perguntar (#160). Só acompanha `userText`. */
+  userContext?: AssistantContextPart | null;
   /** A retomada depois de um pedido de aprovação: as chamadas que esperavam, e o que a pessoa decidiu. */
   resume?: { pending: AssistantPendingCall[]; approvals: Record<string, boolean> };
 }
@@ -106,22 +110,27 @@ export const runAssistantTurn = async (
   let lastInputTokens: number | null = null;
   const idle = (): AssistantTurnOutcome => ({ status: 'idle', pendingCalls: [], lastInputTokens });
 
-  const save = async (message: ChatMessage, interrupted = false): Promise<void> => {
-    if (message.parts.length === 0) return;
+  const save = async (recorded: { role: ChatMessage['role']; parts: AssistantPart[] }, interrupted = false): Promise<void> => {
+    if (recorded.parts.length === 0) return;
     const seq = await deps.append({
-      role: message.role,
+      role: recorded.role,
       kind: 'message',
-      parts: message.parts,
+      parts: recorded.parts,
       ...(interrupted ? { interrupted: true } : {}),
     });
     deps.emit({ t: 'saved', seq });
-    history.push(message);
+    history.push({ role: recorded.role, parts: toChatParts(recorded.parts) });
   };
 
   if (start.resume && start.resume.pending.length > 0) {
     await save({ role: 'user', parts: await executeCalls(deps, start.resume.pending, start.resume.approvals) });
   }
-  if (start.userText) await save({ role: 'user', parts: [{ type: 'text', text: start.userText }] });
+  if (start.userText) {
+    await save({
+      role: 'user',
+      parts: [...(start.userContext ? [start.userContext] : []), { type: 'text', text: start.userText }],
+    });
+  }
   if (deps.signal.aborted) return idle();
 
   for (let step = 0; step < deps.maxSteps; step += 1) {

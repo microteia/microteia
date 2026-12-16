@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MOBILE_STACK_LIMIT, pushMobileTab, readMobileHistory, replaceMobileTab } from './mobileNavigation';
-import { isMobilePath, mobileTabPath, parseMobilePath } from '../shared/constants/mobilePaths';
+import { isMobilePath, mobilePanelPath, mobileTabPath, parseMobilePath } from '../shared/constants/mobilePaths';
 
 describe('histórico do celular', () => {
   it('lê só o que entende: o estado pode ter sido escrito por outra parte do app', () => {
@@ -36,7 +36,12 @@ describe('endereço do celular', () => {
     expect(parseMobilePath('/m')).toEqual({ kind: 'menu' });
     expect(parseMobilePath('/m/more')).toEqual({ kind: 'more' });
     expect(parseMobilePath('/m/t/')).toEqual({ kind: 'menu' });
+    expect(parseMobilePath('/m/p/')).toEqual({ kind: 'menu' });
     expect(isMobilePath('/microteia/profile')).toBe(false);
+  });
+
+  it('o painel do dock tem endereço próprio (#160)', () => {
+    expect(parseMobilePath(mobilePanelPath('notas/1'))).toEqual({ kind: 'panel', panelKey: 'notas/1' });
   });
 
   it('um endereço mal codificado não derruba o app', () => {

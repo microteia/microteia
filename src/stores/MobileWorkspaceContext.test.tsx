@@ -55,6 +55,19 @@ describe('MobileWorkspaceProvider', () => {
     expect(openKeys(result)).toEqual(['lista']);
   });
 
+  it('um painel cobre a tela sem fechá-la: ela segue na pilha, e nenhuma está ativa (#160)', () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('lista'));
+    act(() => result.current.workspace.openTab('registro:1'));
+    const { state } = result.current.location;
+    act(() => { void result.current.navigate('/m/p/assistant', { state }); });
+    expect(openKeys(result)).toEqual(['lista', 'registro:1']);
+    expect(result.current.workspace.panels[result.current.workspace.activePanelId].activeTabKey).toBeNull();
+    // O link da resposta abre por cima, e o que estava embaixo continua lá.
+    act(() => result.current.workspace.openTab('registro:2'));
+    expect(openKeys(result)).toEqual(['lista', 'registro:1', 'registro:2']);
+  });
+
   it('fechar a aba aberta por um link leva ao menu, e não para fora do app', () => {
     const { result } = at('/m/t/registro%3A1');
     act(() => result.current.workspace.closeTab('registro:1', 'phone'));

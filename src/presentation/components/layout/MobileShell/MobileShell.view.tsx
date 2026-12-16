@@ -12,6 +12,9 @@ import { DynamicRecordListView } from '../../../pages/DynamicRecordList/DynamicR
 import { InstallAppBanner } from '../InstallAppBanner';
 import { NotificationBanner } from '../NotificationBanner';
 import { RecordDialogOutlet } from '../RecordDialogOutlet';
+import { DockPanel } from '../DockPanel';
+import { WorkspaceDockProvider } from '../../../../stores/WorkspaceDockContext';
+import { getScreenIcon } from '../../../shared/screenIcons';
 import { useT } from '../../../shared/i18n/useT';
 import { MobileMenu } from './MobileMenu';
 import { MobileMore } from './MobileMore';
@@ -35,7 +38,7 @@ const PaneContent: React.FC<{ pane: MobilePane }> = ({ pane }) => {
     case 'list':
       return <DynamicRecordListView tabKey={pane.tabKey} />;
     case 'record':
-      return <MobileRecord tabKey={pane.tabKey} />;
+      return <MobileRecord tabKey={pane.tabKey} active={pane.active} />;
     case 'page':
       return pane.Component ? <pane.Component tabKey={pane.tabKey} /> : null;
     case 'redirect':
@@ -45,17 +48,13 @@ const PaneContent: React.FC<{ pane: MobilePane }> = ({ pane }) => {
   }
 };
 
-/**
- * A casca do espaço de trabalho no celular (#157): uma tela por vez, leitura, e as quatro portas embaixo.
- * As abas de trás na pilha ficam montadas e escondidas, como no painel do computador.
- */
-export const MobileShell: React.FC = () => {
+const MobileShellContent: React.FC = () => {
   const t = useT('core.ui');
   const vm = useMobileShellViewModel();
 
   return (
-    <S.Root>
-      {vm.title !== null && (
+    <S.Root $typing={vm.typing}>
+      {vm.title !== null && !vm.typing && (
         <S.Header>
           {vm.goBack && (
             <S.Back type="button" onClick={vm.goBack} aria-label={t('phone.back')}>
@@ -73,17 +72,23 @@ export const MobileShell: React.FC = () => {
         {!vm.initError && vm.ready && (
           <>
             <S.Pane $active={vm.view === 'menu'}><MobileMenu barPageKeys={vm.barPageKeys} /></S.Pane>
-            {vm.view === 'more' && <S.Pane $active><MobileMore /></S.Pane>}
+            {vm.view === 'more' && <S.Pane $active><MobileMore panels={vm.morePanels} onOpenPanel={vm.openPanel} /></S.Pane>}
             {vm.panes.map((pane) => (
               <S.Pane key={pane.tabKey} $active={pane.active}>
                 <React.Suspense fallback={<Loading />}><PaneContent pane={pane} /></React.Suspense>
               </S.Pane>
             ))}
+            {vm.view === 'panel' && !vm.activePanel && (
+              <S.Notice><InfoBanner variant="info" message={t('phone.unavailable')} /></S.Notice>
+            )}
+            {vm.panels.map(({ panel, instanceKey }) => (
+              <DockPanel key={instanceKey} panel={panel} hidden={vm.activePanel?.key !== panel.key} />
+            ))}
           </>
         )}
       </S.Body>
 
-      <S.Bar>
+      <S.Bar $hidden={vm.typing}>
         {vm.bar.map((item) => (
           <S.BarItem
             key={item.key}
@@ -93,7 +98,7 @@ export const MobileShell: React.FC = () => {
             onClick={() => vm.openBarItem(item.key)}
           >
             <S.BarIcon>
-              {BAR_ICONS[item.key]}
+              {item.key === 'panel' ? getScreenIcon(item.icon ?? '', 24) : BAR_ICONS[item.key]}
               {item.badge && <S.BarBadge>{item.badge}</S.BarBadge>}
             </S.BarIcon>
             {item.label}
@@ -106,3 +111,14 @@ export const MobileShell: React.FC = () => {
     </S.Root>
   );
 };
+
+/**
+ * A casca do espaço de trabalho no celular (#157): uma tela por vez, leitura, e as portas embaixo. As abas
+ * de trás na pilha ficam montadas e escondidas, como no painel do computador — e os painéis do dock também
+ * (#160): sair da conversa para conferir um registro não pode interrompê-la.
+ */
+export const MobileShell: React.FC = () => (
+  <WorkspaceDockProvider>
+    <MobileShellContent />
+  </WorkspaceDockProvider>
+);
