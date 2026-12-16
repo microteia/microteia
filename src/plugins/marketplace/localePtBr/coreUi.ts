@@ -292,6 +292,10 @@ export const CORE_UI: Record<string, string> = {
   'status.command-palette': '⌘K Paleta de comandos',
   'status.terms': 'Termos e Privacidade',
   'workspace.empty': 'Clique em um item do menu para abrir',
+  'install-app.prompt': 'Instale {name} neste celular para abrir pela tela de início e receber notificações.',
+  'install-app.manual': 'Para instalar {name} neste iPhone, abra o menu Compartilhar do navegador e escolha "Adicionar à Tela de Início". As notificações só chegam no app instalado.',
+  'install-app.install': 'Instalar app',
+  'install-app.dismiss': 'Agora não',
   'workspace.missing-page.title': 'Nada desenha esta aba',
   'workspace.missing-page':
     'Nenhuma página está registrada para a aba "{key}". O item que a abriu aponta para uma página que não está instalada neste escritório.',

@@ -3571,7 +3571,7 @@ uma tem um dono:
 **Por que é da instalação, e não do escritório:** a tela de entrada roda acima de qualquer tenant — é
 o mesmo vão do SSO, e a mesma saída: o que se mostra antes do login é o que quem instala carimbou.
 
-**O carimbo tem três partes, cada uma por um leitor** (`cli/src/console/brand.ts`):
+**O carimbo tem quatro partes, cada uma por um leitor** (`cli/src/console/brand.ts`):
 
 - `hosting/brand.js` → `window.__MICROTEIA_BRAND__`, lido por `infrastructure/boot/stampedBrand.ts`
   (síncrono no `<head>`, como o `firebase-config.js`). O pacote traz o arquivo VAZIO
@@ -3583,6 +3583,8 @@ o mesmo vão do SSO, e a mesma saída: o que se mostra antes do login é o que q
   roda JavaScript: a prévia do WhatsApp e o buscador. É reescrito sempre a partir do ORIGINAL do
   pacote, guardado em `install/index.pristine.html` no primeiro deploy; reescrever o já reescrito
   deixava o nome anterior no ar quando o bloco era esvaziado.
+- o `manifest.webmanifest` reescrito, com a mesma regra do original guardado
+  (`install/manifest.pristine.webmanifest`) — para o sistema do celular. Ver "O app instalado no celular".
 
 **A prévia de link precisa de endereço COMPLETO.** O padrão do Open Graph exige a imagem em URL
 absoluta, e o WhatsApp, o LinkedIn e o X descartam a relativa — o `/logo.png` que o pacote sempre
@@ -3607,8 +3609,31 @@ navegador reinstalar o worker quando a identidade muda. Com identidade própria 
 branco; o navegador põe o dele, neutro.
 
 Fica da plataforma, de propósito, o `/favicon.ico` da raiz: só o pede quem ignora o `<link>`, e
-trocá-lo exigiria gerar `.ico`. Não há `site.webmanifest`: nenhuma página o referenciava, e o
-"instalar como aplicativo" exigiria um por identidade.
+trocá-lo exigiria gerar `.ico`.
+
+#### O app instalado no celular (#155)
+
+A aplicação web se instala pelo navegador, sem loja: "Instalar app" no Android, "Adicionar à Tela de Início"
+no iPhone. O `public/manifest.webmanifest` é o da plataforma, e o deploy carimba sobre ele o nome, a cor e o
+ícone da instalação. Abre em tela cheia, em `/app`.
+
+| Decisão | Por quê |
+|---|---|
+| **O ícone é o primeiro PNG quadrado de 144 px ou mais**, entre `brand.icon` e `brand.logo` | fora disso o Chrome não mostra um ícone ruim: deixa de oferecer a instalação, calado. Sem nenhum que sirva, fica o da plataforma e o deploy avisa (`BrandStamp.notes`). É mais exigente que o `appIcon` do atalho e da notificação |
+| **O ícone da instalação nunca é `maskable`** | quem não o desenhou com margem teria as bordas cortadas pelo Android. O da plataforma tem a versão própria |
+| **Sem `brand.accent`, a cor é branca**, e não a da plataforma | a barra do app é a primeira coisa que se vê do produto de quem instala |
+| **Nenhum cache offline** | o `notification-sw.js` continua o único service worker. Um segundo no mesmo escopo tomaria o lugar dele, e o push pararia |
+| **O `pack` exige o manifesto do repositório, byte a byte** | é JSON, sem o global que denuncia um `brand.js` carimbado |
+
+O kernel e o Console são versionados à parte, e as duas faltas são inofensivas: com o Console anterior o app
+se instala com a identidade da plataforma; com o kernel anterior não há manifesto, e o carimbo não cria um.
+
+**O convite** (`layout/InstallAppBanner`, sob a barra do topo) aparece só em telefone — ponteiro de toque e lado
+menor abaixo de 600 px —, fora do app instalado e até ser dispensado naquele aparelho. `IAppInstallService`
+responde `prompt` (o navegador deixa abrir o diálogo dele), `manual` (iPhone: só a pessoa pode, pelo menu
+Compartilhar) ou `none`. O serviço ouve `beforeinstallprompt` desde o carregamento do módulo: o navegador o
+dispara uma vez, em geral antes de o espaço de trabalho montar. No iPhone a notificação só chega no app
+instalado, e o texto diz isso.
 
 **A leitura no navegador é desconfiada** (`domain/schema/brand.ts`): o logo só vale como caminho da
 própria origem (nem `//host`, nem `javascript:`), e a cor só como `#rrggbb`.

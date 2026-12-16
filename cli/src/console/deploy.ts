@@ -122,6 +122,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
   // lê-la.
   await applyBrandStamp(install, brand);
   success(`hosting/${BRAND_STAMP_FILE} → ${brand.summary ?? 'Microteia identity (no "brand:" declared)'}`);
+  for (const note of brand.notes) warn(note);
 
   // As extensões que valem ANTES do login. Carimbadas no mesmo passo da configuração porque são a
   // mesma coisa: o que o navegador precisa saber antes de o bundle subir. Escrito sempre, mesmo vazio

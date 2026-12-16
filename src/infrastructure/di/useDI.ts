@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { IAppInstallService } from '../../domain/repositories/IAppInstallService';
 import type { IAuthRepository } from '../../domain/repositories/IAuthRepository';
 import type { IUserRepository } from '../../domain/repositories/IUserRepository';
 import type { IRegistrationPolicyRepository } from '../../domain/repositories/IRegistrationPolicyRepository';
@@ -94,6 +95,7 @@ export interface DIContainer {
   auditLogService: IAuditLogService;
   notificationInboxRepository: INotificationInboxRepository;
   devicePushService: IDevicePushService;
+  appInstallService: IAppInstallService;
   notificationEmailService: INotificationEmailService;
   mailboxService: IMailboxService;
   notificationSmsService: INotificationSmsService;

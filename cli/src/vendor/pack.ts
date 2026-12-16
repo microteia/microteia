@@ -32,7 +32,7 @@ import {
 } from '../kernel/backendShape.js';
 import type { BackendClaim, FirestoreIndexSpec } from '../kernel/backendShape.js';
 import { declarationsWithComments, environmentSecrets, findBundleLeaks } from './bundleAudit.js';
-import { BRAND_ASSETS_DIR, BRAND_STAMP_FILE, carriesBrandStamp } from '../console/brand.js';
+import { APP_MANIFEST_FILE, BRAND_ASSETS_DIR, BRAND_STAMP_FILE, carriesBrandStamp } from '../console/brand.js';
 import { KERNEL_CHANGELOG, readChangelog } from './changelogs.js';
 import { assertInsideRepository } from './repository.js';
 import { SDK_TARBALL } from './pluginWorkspaceTemplates.js';
@@ -314,6 +314,16 @@ export const pack = async (args: ParsedArgs): Promise<void> => {
     throw new Error(
       `The built frontend carries an installation brand (dist/${BRAND_STAMP_FILE} or dist/${BRAND_ASSETS_DIR}/).\n`
       + 'The package must ship without one: the brand is stamped by "microteia deploy" at the installation.',
+    );
+  }
+  // O manifesto do app é JSON, sem o global que denuncia o `brand.js`: a prova é ser o do repositório.
+  const [builtManifest, ownManifest] = await Promise.all(
+    ['dist', 'public'].map((dir) => readFile(join(root, dir, APP_MANIFEST_FILE), 'utf8').catch(() => null)),
+  );
+  if (builtManifest === null || builtManifest !== ownManifest) {
+    throw new Error(
+      `dist/${APP_MANIFEST_FILE} is missing or is not the one in public/. The package must ship the platform's `
+      + 'app manifest: the installation\'s name, color and icon are stamped by "microteia deploy".',
     );
   }
 

@@ -7,7 +7,7 @@ import type { YamlSections } from '../shared/yaml.js';
  * A identidade da INSTALAÇÃO — o produto que ela é para quem a usa — e o carimbo dela no hosting.
  *
  * Uma instalação costuma ser um produto de um ramo só, e sem isto toda instalação se chamava Microteia,
- * que é a plataforma que a executa. O carimbo tem três partes, e cada uma existe por um leitor:
+ * que é a plataforma que a executa. O carimbo tem quatro partes, e cada uma existe por um leitor:
  *
  * - `brand.js` — para o bundle, que desenha a tela de entrada e o menu com ela, e para o service
  *   worker das notificações, que tira dele o ícone.
@@ -15,6 +15,8 @@ import type { YamlSections } from '../shared/yaml.js';
  *   `max-age` de um dia: trocar o logo sob o mesmo nome deixaria o antigo no ar até amanhã.
  * - o `index.html` reescrito — para quem NÃO roda o JavaScript: a prévia de link do WhatsApp, o
  *   buscador, e o título da aba antes de o bundle subir.
+ * - o `manifest.webmanifest` reescrito — para o sistema do celular, que tira dele o nome, o ícone e a
+ *   cor do app instalado (#155).
  *
  * Este módulo não importa nada do Console além de tipos: o `vite.config.ts` do repositório o usa
  * para a pasta `brand/`, e o carimbo de lá tem de ser o mesmo daqui.
@@ -67,6 +69,20 @@ export const BRAND_ASSETS_DIR = 'brand';
 /** O `index.html` como o pacote o trouxe. Fica FORA de `hosting/` para não ser servido. */
 export const PRISTINE_INDEX_FILE = 'index.pristine.html';
 
+export const APP_MANIFEST_FILE = 'manifest.webmanifest';
+
+/** O manifesto do app como o pacote o trouxe — fora de `hosting/`, como o `index.html`. */
+export const PRISTINE_MANIFEST_FILE = 'manifest.pristine.webmanifest';
+
+/**
+ * O menor ícone que o Chrome aceita para oferecer a instalação, e ele exige quadrado. Um ícone fora
+ * disso não deixa o app com um desenho ruim: deixa o celular sem oferecer a instalação, calado.
+ */
+export const APP_ICON_MIN_SIZE = 144;
+
+/** A cor de fundo da abertura do app. Branca: o tema é de cada pessoa, e o manifesto é um só. */
+const APP_BACKGROUND = '#ffffff';
+
 /**
  * O logo é baixado em toda visita à tela de entrada, antes de qualquer outra coisa. Um arquivo de
  * vários megabytes ali é quase sempre a exportação errada do designer, não uma escolha.
@@ -95,6 +111,8 @@ export interface BrandAsset {
   /** Caminho relativo à raiz do hosting: `brand/logo-1a2b3c4d.png`. */
   target: string;
   contentType: string;
+  /** Largura e altura de um PNG, lidas do cabeçalho. Nulo noutro formato, ou num cabeçalho ilegível. */
+  pngSize: { width: number; height: number } | null;
 }
 
 export interface BrandStamp {
@@ -103,6 +121,10 @@ export interface BrandStamp {
   assets: BrandAsset[];
   /** Reescreve o `index.html` ORIGINAL do pacote. Sem identidade, devolve-o intacto. */
   rewriteHtml: (html: string) => string;
+  /** Reescreve o `manifest.webmanifest` ORIGINAL do pacote. Sem identidade, devolve-o intacto. */
+  rewriteManifest: (manifest: string) => string;
+  /** O que a identidade declarada não alcançou, para a saída do deploy dizer em vez de calar. */
+  notes: string[];
   /** Uma linha para a saída do deploy; nulo quando a instalação mantém a identidade da plataforma. */
   summary: string | null;
 }
@@ -116,6 +138,19 @@ export const carriesBrandStamp = (contents: string): boolean =>
   contents.split('\n').some((line) => !line.trimStart().startsWith('//') && /__MICROTEIA_BRAND__\s*=/.test(line));
 
 const NO_BRAND_JS = '// No "brand:" declared for this installation: it shows the Microteia identity.\n';
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** O IHDR é sempre o primeiro bloco do PNG: a largura e a altura ficam em posição fixa. */
+const readPngSize = (bytes: Buffer): BrandAsset['pngSize'] =>
+  bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)
+    ? { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+    : null;
+
+const servesAsAppIcon = (asset: BrandAsset | null): asset is BrandAsset =>
+  asset?.pngSize != null
+  && asset.pngSize.width === asset.pngSize.height
+  && asset.pngSize.width >= APP_ICON_MIN_SIZE;
 
 const loadImage = async (
   baseDir: string,
@@ -143,7 +178,12 @@ const loadImage = async (
     );
   }
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
-  return { source, target: `${BRAND_ASSETS_DIR}/${field}-${digest}${extension}`, contentType };
+  return {
+    source,
+    target: `${BRAND_ASSETS_DIR}/${field}-${digest}${extension}`,
+    contentType,
+    pngSize: readPngSize(bytes),
+  };
 };
 
 const escapeAttribute = (value: string): string =>
@@ -225,7 +265,14 @@ export const buildBrandStamp = async (
         + 'is set. Fill in the name, or clear the whole block to keep the Microteia identity.',
       );
     }
-    return { contents: NO_BRAND_JS, assets: [], rewriteHtml: absolutePreviewImages, summary: null };
+    return {
+      contents: NO_BRAND_JS,
+      assets: [],
+      rewriteHtml: absolutePreviewImages,
+      rewriteManifest: (manifest) => manifest,
+      notes: [],
+      summary: null,
+    };
   }
 
   if (declaration.accent !== null && !ACCENT_PATTERN.test(declaration.accent)) {
@@ -294,6 +341,29 @@ export const buildBrandStamp = async (
     return absolutePreviewImages(out);
   };
 
+  // O ícone do app INSTALADO é mais exigente que o do atalho e o da notificação (`appIcon`): precisa ser
+  // quadrado e ter tamanho. Entra só com `purpose: any` — declarar `maskable` um ícone que não foi
+  // desenhado com margem faria o Android cortar as bordas dele.
+  const installIcon = [icon, logo].find(servesAsAppIcon) ?? null;
+  const rewriteManifest = (manifest: string): string => {
+    const out = JSON.parse(manifest) as Record<string, unknown>;
+    if (name !== null) {
+      out.name = name;
+      out.short_name = name;
+    }
+    // Sem cor declarada, neutra: a cor da plataforma na barra do app seria marca nossa no produto dele.
+    out.theme_color = stamped.accent ?? APP_BACKGROUND;
+    if (installIcon?.pngSize != null) {
+      const { width, height } = installIcon.pngSize;
+      out.icons = [{ src: `/${installIcon.target}`, sizes: `${width}x${height}`, type: 'image/png', purpose: 'any' }];
+    }
+    return `${JSON.stringify(out, null, 2)}\n`;
+  };
+  const notes = installIcon !== null ? [] : [
+    'the app installed on a phone keeps the Microteia icon: brand.icon (or brand.logo) must be a square PNG '
+    + `of at least ${APP_ICON_MIN_SIZE}x${APP_ICON_MIN_SIZE} — 512x512 is recommended.`,
+  ];
+
   const details = [
     logo === null ? null : 'logo',
     icon === null ? null : 'icon',
@@ -305,12 +375,29 @@ export const buildBrandStamp = async (
     contents,
     assets: [logo, icon].filter((asset): asset is BrandAsset => asset !== null),
     rewriteHtml,
+    rewriteManifest,
+    notes,
     summary: details.length === 0 ? declaration.name : `${declaration.name} (${details.join(', ')})`,
   };
 };
 
 /**
- * Aplica o carimbo a `install/`. O HTML é reescrito a partir do ORIGINAL do pacote, guardado na
+ * O arquivo como o pacote o trouxe, guardado na primeira vez. Nulo quando o pacote não o traz: o Console
+ * é versionado à parte, e um kernel anterior ao #155 não tem manifesto de app.
+ */
+const pristineOf = async (served: string, kept: string): Promise<string | null> => {
+  const saved = await readFile(kept, 'utf8').catch(() => null);
+  if (saved !== null) return saved;
+  const original = await readFile(served, 'utf8').catch((failure: NodeJS.ErrnoException) => {
+    if (failure.code === 'ENOENT') return null;
+    throw failure;
+  });
+  if (original !== null) await writeFile(kept, original);
+  return original;
+};
+
+/**
+ * Aplica o carimbo a `install/`. O HTML (e o manifesto do app) é reescrito a partir do ORIGINAL do pacote, guardado na
  * primeira vez: reescrever o já reescrito deixava no ar o nome de um deploy anterior quando o bloco
  * era esvaziado. O `unpack` troca `install/` inteiro, e com ele o original — que é o que deve
  * acontecer, porque o kernel novo pode trazer outro `index.html`.
@@ -321,14 +408,13 @@ export const buildBrandStamp = async (
 export const applyBrandStamp = async (install: string, stamp: BrandStamp): Promise<void> => {
   const hosting = join(install, 'hosting');
   const indexPath = join(hosting, 'index.html');
-  const pristinePath = join(install, PRISTINE_INDEX_FILE);
+  const html = await pristineOf(indexPath, join(install, PRISTINE_INDEX_FILE));
+  if (html === null) throw new Error(`${indexPath} is missing: run "microteia unpack" again.`);
+  await writeFile(indexPath, stamp.rewriteHtml(html));
 
-  let pristine = await readFile(pristinePath, 'utf8').catch(() => null);
-  if (pristine === null) {
-    pristine = await readFile(indexPath, 'utf8');
-    await writeFile(pristinePath, pristine);
-  }
-  await writeFile(indexPath, stamp.rewriteHtml(pristine));
+  const manifestPath = join(hosting, APP_MANIFEST_FILE);
+  const manifest = await pristineOf(manifestPath, join(install, PRISTINE_MANIFEST_FILE));
+  if (manifest !== null) await writeFile(manifestPath, stamp.rewriteManifest(manifest));
 
   await rm(join(hosting, BRAND_ASSETS_DIR), { recursive: true, force: true });
   for (const asset of stamp.assets) {

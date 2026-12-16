@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseYamlSections } from './cli/src/shared/yaml';
-import { BRAND_STAMP_FILE, brandFromSections, buildBrandStamp, type BrandStamp } from './cli/src/console/brand';
+import { APP_MANIFEST_FILE, BRAND_STAMP_FILE, brandFromSections, buildBrandStamp, type BrandStamp } from './cli/src/console/brand';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8')) as { version: string };
 
@@ -57,6 +57,11 @@ const installationBrand = (mode: string): Plugin | null => {
             response.end(loaded.contents);
             return;
           }
+          if (path === `/${APP_MANIFEST_FILE}`) {
+            response.setHeader('Content-Type', 'application/manifest+json');
+            response.end(loaded.rewriteManifest(readFileSync(join(server.config.publicDir, APP_MANIFEST_FILE), 'utf8')));
+            return;
+          }
           const asset = loaded.assets.find((candidate) => `/${candidate.target}` === path);
           if (!asset) { next(); return; }
           response.setHeader('Content-Type', asset.contentType);
@@ -64,10 +69,12 @@ const installationBrand = (mode: string): Plugin | null => {
         }, next);
       });
     },
-    // Depois de o Vite copiar `public/`: é o que sobrepõe o `brand.js` vazio que viaja no pacote.
+    // Depois de o Vite copiar `public/`: é o que sobrepõe o `brand.js` vazio e o manifesto da plataforma.
     async writeBundle() {
       const loaded = await load();
       writeFileSync(join(outDir, BRAND_STAMP_FILE), loaded.contents);
+      const manifestPath = join(outDir, APP_MANIFEST_FILE);
+      writeFileSync(manifestPath, loaded.rewriteManifest(readFileSync(manifestPath, 'utf8')));
       for (const asset of loaded.assets) {
         const target = join(outDir, asset.target);
         mkdirSync(dirname(target), { recursive: true });

@@ -19,6 +19,7 @@ import { FirebaseMemberMfaRepository } from '../../data/repositories/FirebaseMem
 import { FirebaseAuditLogService } from '../../data/services/FirebaseAuditLogService';
 import { FirebaseNotificationInboxRepository } from '../../data/repositories/FirebaseNotificationInboxRepository';
 import { BrowserDevicePushService } from '../../data/services/BrowserDevicePushService';
+import { BrowserAppInstallService } from '../../data/services/BrowserAppInstallService';
 import { FirebaseNotificationEmailService } from '../../data/services/FirebaseNotificationEmailService';
 import { FirebaseMailboxService } from '../../data/services/FirebaseMailboxService';
 import { FirebaseNotificationSmsService } from '../../data/services/FirebaseNotificationSmsService';
@@ -95,6 +96,7 @@ export const DIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     auditLogService:          new FirebaseAuditLogService(),
     notificationInboxRepository: new FirebaseNotificationInboxRepository(),
     devicePushService:        new BrowserDevicePushService(),
+    appInstallService:        new BrowserAppInstallService(),
     notificationEmailService: new FirebaseNotificationEmailService(),
     mailboxService: new FirebaseMailboxService(),
     notificationSmsService:   new FirebaseNotificationSmsService(),

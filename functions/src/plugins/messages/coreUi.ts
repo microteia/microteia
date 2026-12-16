@@ -299,6 +299,10 @@ export const CORE_UI_MESSAGES: Record<string, string> = {
   'status.command-palette': '⌘K Command palette',
   'status.terms': 'Terms and Privacy',
   'workspace.empty': 'Click an item in the menu to open it',
+  'install-app.prompt': 'Install {name} on this phone to open it from the home screen and receive notifications.',
+  'install-app.manual': 'To install {name} on this iPhone, open the browser\'s Share menu and choose "Add to Home Screen". Notifications only arrive in the installed app.',
+  'install-app.install': 'Install app',
+  'install-app.dismiss': 'Not now',
   'workspace.missing-page.title': 'Nothing draws this tab',
   'workspace.missing-page':
     'No page is registered for the tab "{key}". The item that opened it points at a page that is not installed in this organization.',

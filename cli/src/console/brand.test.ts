@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parseStampedBrand } from '../../../src/domain/schema/brand';
 import { parseYamlSections } from '../shared/yaml.js';
 import {
+  APP_MANIFEST_FILE,
   BRAND_IMAGE_MAX_BYTES,
   EMPTY_BRAND,
   PRISTINE_INDEX_FILE,
@@ -19,6 +20,16 @@ import type { BrandDeclaration } from './brand.js';
 const repoRoot = join(__dirname, '../../..');
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+
+/** Só o cabeçalho: é de onde o carimbo lê o tamanho. */
+const pngOf = (width: number, height: number): Buffer => {
+  const bytes = Buffer.concat([PNG, Buffer.alloc(8)]);
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return bytes;
+};
+
+const platformManifest = (): Promise<string> => readFile(join(repoRoot, 'public', APP_MANIFEST_FILE), 'utf8');
 
 const workspace = async (): Promise<string> => {
   const root = await mkdtemp(join(tmpdir(), 'microteia-brand-'));
@@ -223,6 +234,73 @@ describe('identidade da instalação', () => {
     expect((await notificationFrom(legacy)).options.icon).toBe('/web-app-manifest-192x192.png');
     expect((await notificationFrom(await readFile(join(repoRoot, 'public', 'brand.js'), 'utf8'))).options.badge)
       .toBe('/favicon-96x96.png');
+  });
+
+  it('o manifesto da plataforma abre o app instalado em tela cheia, com ícones que existem no tamanho declarado', async () => {
+    const manifest = JSON.parse(await platformManifest());
+    expect(manifest).toMatchObject({ name: 'Microteia', display: 'standalone', start_url: '/app', scope: '/' });
+    expect(manifest.icons.map((icon: { sizes: string; purpose: string }) => `${icon.sizes} ${icon.purpose}`))
+      .toEqual(['192x192 any', '512x512 any', '512x512 maskable']);
+    for (const icon of manifest.icons as { src: string; sizes: string }[]) {
+      const bytes = await readFile(join(repoRoot, 'public', icon.src));
+      expect(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`).toBe(icon.sizes);
+    }
+    expect(await readFile(join(repoRoot, 'index.html'), 'utf8')).toContain(`<link rel="manifest" href="/${APP_MANIFEST_FILE}" />`);
+  });
+
+  it('o app instalado leva o nome, a cor e o ícone da instalação', async () => {
+    const root = await workspace();
+    await writeFile(join(root, 'brand', 'icon.png'), pngOf(512, 512));
+    const stamp = await buildBrandStamp(
+      root, declared({ icon: 'brand/icon.png', logo: 'brand/logo.png', accent: '#1F6FEB' }), 'microteia.yaml',
+    );
+    const manifest = JSON.parse(stamp.rewriteManifest(await platformManifest()));
+    expect(manifest).toMatchObject({
+      name: 'Acme Legal', short_name: 'Acme Legal', theme_color: '#1f6feb', display: 'standalone', start_url: '/app',
+    });
+    expect(manifest.icons).toEqual([
+      { src: expect.stringMatching(/^\/brand\/icon-[0-9a-f]{8}\.png$/), sizes: '512x512', type: 'image/png', purpose: 'any' },
+    ]);
+    expect(stamp.notes).toEqual([]);
+  });
+
+  it('ícone que o celular recusaria deixa o da plataforma, e o deploy diz', async () => {
+    const root = await workspace();
+    const platform = JSON.parse(await platformManifest());
+    for (const [width, height] of [[96, 96], [600, 200]]) {
+      await writeFile(join(root, 'brand', 'icon.png'), pngOf(width, height));
+      const stamp = await buildBrandStamp(root, declared({ icon: 'brand/icon.png' }), 'microteia.yaml');
+      const manifest = JSON.parse(stamp.rewriteManifest(await platformManifest()));
+      expect(manifest.icons).toEqual(platform.icons);
+      expect(manifest.name).toBe('Acme Legal');
+      expect(manifest.theme_color).toBe('#ffffff');
+      expect(stamp.notes).toEqual([expect.stringMatching(/square PNG of at least 144x144/)]);
+    }
+
+    // O ícone não serve, mas o logo serve: é ele, e não o da plataforma.
+    await writeFile(join(root, 'brand', 'wide-logo.png'), pngOf(256, 256));
+    const fallback = await buildBrandStamp(
+      root, declared({ icon: 'brand/icon.svg', logo: 'brand/wide-logo.png' }), 'microteia.yaml',
+    );
+    expect(JSON.parse(fallback.rewriteManifest(await platformManifest())).icons[0].src).toMatch(/^\/brand\/logo-/);
+  });
+
+  it('esvaziar a identidade devolve o manifesto da plataforma, e o kernel sem manifesto continua sem', async () => {
+    const root = await workspace();
+    const hosting = join(root, 'install', 'hosting');
+    await mkdir(hosting, { recursive: true });
+    await writeFile(join(hosting, 'index.html'), '<title>Microteia</title>');
+
+    await applyBrandStamp(join(root, 'install'), await buildBrandStamp(root, declared({}), 'microteia.yaml'));
+    expect(await readdir(hosting)).not.toContain(APP_MANIFEST_FILE);
+
+    await writeFile(join(hosting, APP_MANIFEST_FILE), await platformManifest());
+    for (const name of ['Acme Legal', 'Acme Field']) {
+      await applyBrandStamp(join(root, 'install'), await buildBrandStamp(root, declared({ name }), 'microteia.yaml'));
+      expect(JSON.parse(await readFile(join(hosting, APP_MANIFEST_FILE), 'utf8')).name).toBe(name);
+    }
+    await applyBrandStamp(join(root, 'install'), await buildBrandStamp(root, EMPTY_BRAND, 'microteia.yaml'));
+    expect(await readFile(join(hosting, APP_MANIFEST_FILE), 'utf8')).toBe(await platformManifest());
   });
 
   it('o pack distingue o brand.js vazio do pacote, com o exemplo em comentário, do carimbado', async () => {
