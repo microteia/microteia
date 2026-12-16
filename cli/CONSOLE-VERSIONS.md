@@ -22,6 +22,10 @@
 - fix(command): what was broken, and what it did to whoever hit it.
 -->
 
+#### [2.51.1] — 2026-12-16
+
+- fix(console): the check at the end of deploy no longer calls every callable at once, which used up the Cloud Run CPU quota and left production refusing calls for minutes after a deploy that went well — who may call each one is now read from the Cloud Run Admin API, which starts no instance, and a single callable gets a real preflight as a sample for the address and the CORS header; a callable without public invocation is still granted when the organization policy allows, and one that does not exist is told apart from one that refuses; a policy that cannot be read is reported with the permission it takes, never answered by calling them all; provision uses the same check (#152)
+
 #### [2.51.0] — 2026-12-14
 
 - feat(console): `alerts.reads` e-mails the alert addresses when the project's Firestore databases read more documents in any 24 hours than the declared limit — `microteia deploy` creates one managed WARNING policy over `document/read_ops_count` summed across databases, updates it in place when the limit changes and removes only it when the key is cleared; there is no default, because a normal day differs per installation, and it needs `alerts.email`; the reads climb of #131 is what this would have caught within a day (#132)
