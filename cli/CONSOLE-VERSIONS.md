@@ -22,6 +22,10 @@
 - fix(command): what was broken, and what it did to whoever hit it.
 -->
 
+#### [2.52.0] — 2026-12-16
+
+- feat(console): deploy and provision pace the functions by the project's Cloud Run CPU quota, instead of sending 20 at a time everywhere — below 100 vCPU the batch is measured in CPU (most triggers hold 0.17 vCPU, a callable holds 1) and the functions sent in any 15 minutes take at most half of the quota, 80% on a first install, leaving the rest to the application; after a refusal by the quota the next command waits 5, 10, then 15 minutes instead of repeating at once; the quota, the pace and the expected time are said at the start, about 130 minutes for a full deploy on 20 vCPU; --batch or --delay turns the pacing off, and a project with 100 vCPU or more, or whose quota cannot be read, deploys as before (#153)
+
 #### [2.51.1] — 2026-12-16
 
 - fix(console): the check at the end of deploy no longer calls every callable at once, which used up the Cloud Run CPU quota and left production refusing calls for minutes after a deploy that went well — who may call each one is now read from the Cloud Run Admin API, which starts no instance, and a single callable gets a real preflight as a sample for the address and the CORS header; a callable without public invocation is still granted when the organization policy allows, and one that does not exist is told apart from one that refuses; a policy that cannot be read is reported with the permission it takes, never answered by calling them all; provision uses the same check (#152)
