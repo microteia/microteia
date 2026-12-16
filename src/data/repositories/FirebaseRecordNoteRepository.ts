@@ -50,8 +50,11 @@ export class FirebaseRecordNoteRepository implements IRecordNoteRepository {
     recordId: string,
     data: Omit<RecordNote, 'id' | 'recordId' | 'collection' | 'tenantId' | 'createdAt'>,
   ): Promise<RecordNote> {
+    // O Firestore recusa `undefined`, e a foto de quem anota é opcional: sem esta limpeza, quem entra por
+    // e-mail e senha — sem foto — não anotava em registro nenhum.
+    const defined = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
     const ref = await addDoc(notesRef(tenantId, collection, recordId), {
-      ...data,
+      ...defined,
       createdAt: serverTimestamp(),
     });
     return { id: ref.id, recordId, collection, tenantId, ...data, createdAt: new Date() };
