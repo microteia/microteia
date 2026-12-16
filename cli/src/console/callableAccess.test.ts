@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   accessFromPreflight,
   callableEndpoint,
+  invocationIsPublic,
   invokerGrantCommand,
   invokerPolicyFrom,
+  readCallableAccess,
+  runServiceUrl,
+  sampleOf,
   settleCallables,
   type CallableCheck,
 } from './callableAccess.js';
 
 /**
- * Esta é a única verificação do Console que reproduz a chamada do NAVEGADOR. Ela existe porque um
+ * O preflight é a única verificação do Console que reproduz a chamada do NAVEGADOR. Ela existe porque um
  * deploy bem-sucedido não prova alcance: a concessão de invocação pública pode ser recusada por
  * política da organização, e aí a aplicação abre e toda chamada ao servidor falha como se fosse CORS.
  */
@@ -69,59 +73,165 @@ describe('a concessão de invocação pública, quando a política da organizaç
   const options = { projectId: 'acme', region: 'southamerica-east1', origin: 'https://acme.web.app' };
   const check = (name: string, access: CallableCheck['access']): CallableCheck => ({ name, access, status: null });
 
-  const harness = (policy: string, grantCode = 0, afterGrant: CallableCheck['access'] = 'reachable') => {
+  /** Um projeto onde `deleteOrganization` está sem a concessão. `answers` é o que cada chamada real devolve. */
+  const harness = (policy: string, grantCode = 0, answers: CallableCheck['access'][] = ['reachable']) => {
     const calls: string[][] = [];
-    let granted = false;
+    const probed: string[] = [];
     return {
       calls,
+      probed,
       dependencies: {
         gcloud: async (args: string[]) => {
           calls.push(args);
           if (args[0] === 'resource-manager') return { code: 0, stdout: policy, stderr: '' };
-          granted = grantCode === 0;
           return { code: grantCode, stdout: '', stderr: '' };
         },
-        probe: async (names: string[]) => names.map((name) =>
-          check(name, name === 'deleteOrganization' ? (granted ? afterGrant : 'blocked') : 'reachable')),
+        read: async (names: string[]) => names.map((name) => check(name, name === 'deleteOrganization' ? 'blocked' : 'reachable')),
+        probe: async (name: string) => {
+          probed.push(name);
+          return check(name, answers[Math.min(probed.length, answers.length) - 1]);
+        },
         wait: async () => undefined,
       },
     };
   };
+  const OPEN = '{"listPolicy":{"allValues":"ALLOW"}}';
 
-  it('não pergunta nada quando todas respondem', async () => {
-    const { calls, dependencies } = harness('{}');
-    const result = await settleCallables(['getUserInfo'], options, {
-      ...dependencies,
-      probe: async (names) => names.map((name) => check(name, 'reachable')),
-    });
+  it('com todas públicas, chama UMA, quantas quer que sejam, e não pergunta da política (#152)', async () => {
+    const names = [...Array.from({ length: 61 }, (_, index) => `callable${index}`), 'getUserInfo'];
+    const { calls, probed, dependencies } = harness('{}');
+    const result = await settleCallables(names, options, dependencies);
+    expect(probed).toEqual(['getUserInfo']);
     expect(calls).toEqual([]);
-    expect(result.policy).toBeNull();
+    expect(result).toMatchObject({ policy: null, granted: [], sample: 'getUserInfo' });
+    expect(result.checks.map((entry) => entry.name)).toEqual(names);
+    expect(result.checks.every((entry) => entry.access === 'reachable')).toBe(true);
   });
 
-  it('concede o que o Firebase concederia e confere de novo', async () => {
-    const { calls, dependencies } = harness('{"listPolicy":{"allValues":"ALLOW"}}');
+  it('concede o que o Firebase concederia, e a amostra é a que recebeu a concessão', async () => {
+    const { calls, probed, dependencies } = harness(OPEN, 0, ['blocked', 'reachable']);
     const result = await settleCallables(['getUserInfo', 'deleteOrganization'], options, dependencies);
     expect(calls[1]).toEqual([
       'run', 'services', 'add-iam-policy-binding', 'deleteorganization',
       '--region=southamerica-east1', '--project=acme', '--member=allUsers', '--role=roles/run.invoker',
       '--quiet', '--format=none',
     ]);
+    expect(probed).toEqual(['deleteOrganization', 'deleteOrganization']);
     expect(result.granted).toEqual(['deleteOrganization']);
     expect(result.checks.map((entry) => entry.access)).toEqual(['reachable', 'reachable']);
   });
 
-  it('com a política restringindo, não tenta conceder', async () => {
-    const { calls, dependencies } = harness('{"listPolicy":{"allowedValues":["C0abc123"]}}');
+  it('a concessão que não pega depois das tentativas continua recusando', async () => {
+    const { probed, dependencies } = harness(OPEN, 0, ['blocked']);
     const result = await settleCallables(['deleteOrganization'], options, dependencies);
+    expect(probed).toHaveLength(4);
+    expect(result).toMatchObject({ policy: 'open', granted: [] });
+    expect(result.checks[0].access).toBe('blocked');
+  });
+
+  it('com a política restringindo, não tenta conceder nem chama a que recusa', async () => {
+    const { calls, probed, dependencies } = harness('{"listPolicy":{"allowedValues":["C0abc123"]}}');
+    const result = await settleCallables(['deleteOrganization'], options, dependencies);
+    expect(calls).toHaveLength(1);
+    expect(probed).toEqual([]);
+    expect(result).toMatchObject({ policy: 'restricted', granted: [], sample: null });
+    expect(result.checks[0].access).toBe('blocked');
+  });
+
+  it('a concessão recusada continua recusando, e não é contada como feita', async () => {
+    const { dependencies } = harness(OPEN, 1);
+    const result = await settleCallables(['deleteOrganization'], options, dependencies);
+    expect(result).toMatchObject({ policy: 'open', granted: [] });
+    expect(result.checks[0].access).toBe('blocked');
+  });
+
+  it('sem poder ler as concessões, chama uma e diz que as outras não foram lidas', async () => {
+    const { probed, dependencies } = harness('{}');
+    const result = await settleCallables(['runReport', 'getUserInfo', 'runAction'], options, {
+      ...dependencies,
+      read: async (names) => names.map((name) => check(name, 'unread')),
+    });
+    expect(probed).toEqual(['getUserInfo']);
+    expect(result.checks.map((entry) => entry.access)).toEqual(['unread', 'reachable', 'unread']);
+  });
+
+  it('a recusa que só a chamada mostrou vem com a política lida, para o relatório dizer o motivo', async () => {
+    const { calls, dependencies } = harness('{"listPolicy":{"allValues":"DENY"}}', 0, ['blocked']);
+    const result = await settleCallables(['getUserInfo'], options, dependencies);
     expect(calls).toHaveLength(1);
     expect(result).toMatchObject({ policy: 'restricted', granted: [] });
     expect(result.checks[0].access).toBe('blocked');
   });
 
-  it('a concessão recusada continua recusando, e não é contada como feita', async () => {
-    const { dependencies } = harness('{"listPolicy":{"allValues":"ALLOW"}}', 1);
-    const result = await settleCallables(['deleteOrganization'], options, dependencies);
-    expect(result).toMatchObject({ policy: 'open', granted: [] });
-    expect(result.checks[0].access).toBe('blocked');
+  it('a amostra nunca é uma que já se sabe que não responde', () => {
+    expect(sampleOf([check('a', 'missing'), check('b', 'blocked')], [])).toBeNull();
+    expect(sampleOf([check('a', 'missing'), check('b', 'reachable')], [])).toBe('b');
+  });
+});
+
+/** A leitura não chama a callable: é o que deixa a conferência sem custo de CPU (#152). */
+describe('a concessão de invocação, lida na API do Cloud Run', () => {
+  const options = { projectId: 'acme', region: 'southamerica-east1', origin: 'https://acme.web.app' };
+  const PUBLIC = { bindings: [{ role: 'roles/run.invoker', members: ['allUsers'] }] };
+
+  const reading = (answers: Record<string, { status: number; body?: unknown }>) => {
+    const urls: string[] = [];
+    return {
+      urls,
+      read: async (url: string) => {
+        urls.push(url);
+        const answer = answers[url.slice(url.lastIndexOf('/') + 1)] ?? { status: 404 };
+        return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status });
+      },
+    };
+  };
+
+  it('só `allUsers` sem condição conta como pública', () => {
+    expect(invocationIsPublic(PUBLIC)).toBe(true);
+    expect(invocationIsPublic({ etag: 'ACAB' })).toBe(false);
+    expect(invocationIsPublic({ bindings: [{ role: 'roles/run.invoker', members: ['allAuthenticatedUsers'] }] })).toBe(false);
+    expect(invocationIsPublic({ bindings: [{ role: 'roles/run.viewer', members: ['allUsers'] }] })).toBe(false);
+    expect(invocationIsPublic({ bindings: [{ role: 'roles/run.invoker', members: ['allUsers'], condition: { expression: 'false' } }] })).toBe(false);
+  });
+
+  it('a pública custa uma leitura, na API de administração e nunca no endereço da function', async () => {
+    const { urls, read } = reading({ 'getuserinfo:getIamPolicy': { status: 200, body: PUBLIC } });
+    const [result] = await readCallableAccess(['getUserInfo'], options, read);
+    expect(result.access).toBe('reachable');
+    expect(urls).toEqual([`${runServiceUrl('southamerica-east1', 'acme', 'getUserInfo')}:getIamPolicy`]);
+    expect(urls[0]).not.toContain('cloudfunctions.net');
+  });
+
+  it('separa a que recusa da que não existe: o Cloud Run responde 200 vazio para as duas', async () => {
+    const { read } = reading({
+      'runaction:getIamPolicy': { status: 200, body: { etag: 'ACAB' } },
+      runaction: { status: 200, body: {} },
+      'runreport:getIamPolicy': { status: 200, body: { etag: 'ACAB' } },
+      'runscript:getIamPolicy': { status: 200, body: { etag: 'ACAB' } },
+      runscript: { status: 200, body: { invokerIamDisabled: true } },
+    });
+    const result = await readCallableAccess(['runAction', 'runReport', 'runScript'], options, read);
+    expect(result.map((entry) => entry.access)).toEqual(['blocked', 'missing', 'reachable']);
+  });
+
+  it('sem permissão ou sem rede não acusa ninguém', async () => {
+    const { read } = reading({ 'runaction:getIamPolicy': { status: 403 } });
+    expect((await readCallableAccess(['runAction'], options, read))[0].access).toBe('unread');
+    expect((await readCallableAccess(['runAction'], options, async () => { throw new Error('offline'); }))[0].access).toBe('unread');
+  });
+
+  it('lê poucas por vez, e devolve todas na ordem pedida', async () => {
+    const names = Array.from({ length: 62 }, (_, index) => `callable${index}`);
+    let open = 0;
+    let peak = 0;
+    const result = await readCallableAccess(names, options, async () => {
+      open += 1;
+      peak = Math.max(peak, open);
+      await new Promise((done) => { setTimeout(done, 1); });
+      open -= 1;
+      return new Response(JSON.stringify(PUBLIC), { status: 200 });
+    });
+    expect(result.map((entry) => entry.name)).toEqual(names);
+    expect(peak).toBeLessThanOrEqual(8);
   });
 });

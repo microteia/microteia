@@ -16,16 +16,17 @@ export interface CallableReportContext {
  * e o do `provision` contava "não deu para confirmar" como sucesso. Devolve as que continuam recusando.
  */
 export const reportCallables = (settlement: CallableSettlement, context: CallableReportContext): string[] => {
-  const { checks, granted, policy } = settlement;
+  const { checks, granted, policy, sample } = settlement;
   const total = checks.length;
   const noun = context.scope === 'new' ? 'new callable(s)' : 'callable(s)';
   const blocked = checks.filter((check) => check.access === 'blocked');
   const quota = checks.filter((check) => check.access === 'quota');
+  const unread = checks.filter((check) => check.access === 'unread');
   const unclear = checks.filter((check) => check.access === 'missing' || check.access === 'unknown');
 
   if (granted.length > 0) {
     success(`granted public invocation to ${granted.length} ${noun} that refused calls, as Firebase does`);
-    info('  when it creates a function. The organization policy allows it, and they answer now:');
+    info('  when it creates a function. The organization policy allows it:');
     bullets(granted);
   }
 
@@ -51,11 +52,17 @@ export const reportCallables = (settlement: CallableSettlement, context: Callabl
 
   if (quota.length > 0) {
     blank();
-    warn(`${quota.length} of ${total} ${noun} could not start an instance: the CPU quota of Cloud Run in`);
-    warn(`  ${context.region} is used up. They are deployed, and calls to them fail until instances go idle`);
-    warn('  (about 15 minutes). The lasting fix is a larger quota:');
+    warn(`${quota.map((check) => check.name).join(', ')} could not start an instance: the CPU quota of Cloud Run in`);
+    warn(`  ${context.region} is used up. The functions are deployed, and calls to them may fail until instances`);
+    warn('  go idle (about 15 minutes). The lasting fix is a larger quota:');
     bullets(cpuQuotaRequest(context.projectId, context.region));
     info(`  ${CPU_QUOTA_REFUSAL_NOTE}`);
+  }
+
+  if (unread.length > 0) {
+    warn(`could not read who may call ${unread.length} of ${total} ${noun}: ${unread.map((check) => check.name).join(', ')}.`);
+    warn('  Reading it takes run.services.getIamPolicy and run.services.get in this project. Open the');
+    warn('  application and watch the browser console, or re-run with an account that has them.');
   }
 
   if (unclear.length > 0) {
@@ -66,8 +73,8 @@ export const reportCallables = (settlement: CallableSettlement, context: Callabl
     );
   }
 
-  if (blocked.length === 0 && quota.length === 0 && unclear.length === 0) {
-    success(`all ${total} ${noun} answer calls from ${context.origin}`);
+  if (blocked.length === 0 && quota.length === 0 && unread.length === 0 && unclear.length === 0) {
+    success(`all ${total} ${noun} accept calls from the browser — ${sample} answered ${context.origin}`);
   }
 
   return blocked.map((check) => check.name);

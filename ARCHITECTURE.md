@@ -4748,24 +4748,39 @@ Isso manda procurar no front, que está correto, e é agravado pela região: o h
 `<region>-<projectId>.cloudfunctions.net`, então a permissão precisa existir *naquela* região — e uma
 instalação fora do `us-central1` do Google é justamente onde ninguém pensa em conferir.
 
-Por isso o `deploy` verifica de fora, pelo mesmo caminho do navegador (`cli/src/console/callableAccess.ts`):
-um preflight `OPTIONS` real contra cada callable do manifesto, com o `Origin` do hosting da instalação.
+Por isso o `deploy` e o `provision` conferem (`cli/src/console/callableAccess.ts`), em duas partes:
 
-| Resposta | Veredito | O que significa |
+| Parte | Como | De quantas |
 |---|---|---|
-| 2xx **com** `access-control-allow-origin` | `reachable` | o navegador consegue chamar |
-| 403 | `blocked` | IAM negando; ver abaixo o que o Console faz antes de imprimir o comando |
-| 404 | `missing` | não existe naquela região |
-| 429, ou 5xx cujo corpo fala de cota/instância (`CPU_QUOTA_EXHAUSTED`) | `quota` | a function existe, e o Cloud Run não achou CPU para uma instância; o aviso diz a cota e o pedido exato (#140) |
-| qualquer outra, ou rede indisponível | `unknown` | avisa sem acusar; quem instala pode estar atrás de proxy |
+| a concessão, que varia de callable para callable | leitura da política de IAM do serviço na API de administração do Cloud Run (`readCallableAccess`), oito por vez | de todas, e nenhuma é chamada |
+| o endereço da região e o cabeçalho de CORS, que saem do mesmo código para todas | um preflight `OPTIONS` real, com o `Origin` do hosting da instalação (`probeCallable`) | de UMA, a amostra |
+
+**Por que não um preflight para cada uma (#152).** Era assim, e as 62 eram chamadas ao mesmo tempo. Cada
+chamada liga uma instância de 1 vCPU que fica de pé uns 15 minutos; num projeto com a cota padrão de 20
+vCPU, a conferência do fim de um deploy que tinha dado certo deixava a produção sem CPU por vinte minutos —
+gatilho recusado, extensão que não instalava. Conferir em grupos não resolve, porque as instâncias se
+acumulam. A amostra é a callable que acabou de receber a concessão, quando houve uma, e senão a
+`getUserInfo`: pequena, com CORS, e presente em toda instalação.
+
+| Veredito | De onde vem | O que significa |
+|---|---|---|
+| `reachable` | `allUsers` com `roles/run.invoker`, ou `invokerIamDisabled` no serviço; na amostra, 2xx **com** `access-control-allow-origin` | o navegador consegue chamar |
+| `blocked` | o serviço existe e não aceita qualquer um; na amostra, 403 | IAM negando; ver abaixo o que o Console faz antes de imprimir o comando |
+| `missing` | 404 | não existe naquela região |
+| `quota` | só na amostra: 429, ou 5xx cujo corpo fala de cota/instância (`CPU_QUOTA_EXHAUSTED`) | a function existe, e o Cloud Run não achou CPU para uma instância; o aviso diz a cota e o pedido exato (#140) |
+| `unread` | a política não pôde ser lida | falta permissão a quem roda o Console, ou a rede; avisa, e **nunca** volta a chamar todas |
+| `unknown` | só na amostra: qualquer outra resposta, ou rede indisponível | avisa sem acusar; quem instala pode estar atrás de proxy |
+
+A política sem `allUsers` não basta para acusar: o Cloud Run responde 200, com a política vazia, para um
+serviço que **não existe**. Nesse caso o próprio serviço é lido, e é ele que separa `blocked` de `missing`.
 
 **O 403 nem sempre é política da organização (#140).** O Firebase só concede `allUsers` ao CRIAR a
 function: a callable que nasceu como casca `FAILED`, ou cuja concessão se perdeu, recusa para sempre com o
 deploy em sucesso, e a mensagem antiga culpava uma política que nem existia. `settleCallables` lê a
 política EFETIVA (`gcloud resource-manager org-policies describe iam.allowedPolicyMemberDomains
 --effective`): se ela não restringe (`allValues: ALLOW`, ou nenhuma), o Console faz o que o Firebase faria
-— concede `roles/run.invoker` a `allUsers`, anuncia e confere de novo, até quatro vezes, porque o IAM leva
-segundos. Se restringe, ou não deu para ler, nada é concedido e o comando por function é impresso com o
+— concede `roles/run.invoker` a `allUsers`, anuncia e chama uma das concedidas, até quatro vezes, porque o
+IAM leva segundos. Se restringe, ou não deu para ler, nada é concedido e o comando por function é impresso com o
 motivo certo. O relatório (`callableReport.ts`) é o mesmo no `deploy` e no `provision` — eram dois blocos
 escritos à parte, e o do `provision` contava "não deu para confirmar" como sucesso.
 
@@ -15138,8 +15153,8 @@ sobrevive a uma instância de Cloud Function que morre entre duas chamadas.
 > **`onRequest` passou a contar como "chamável de fora".** `callableFunctionNames`
 > (`cli/src/kernel/manifest.ts`) casa `onCall` e `onRequest`: a lista significa *o que o mundo de fora
 > chama*, não *o que é `onCall`*, e um endpoint HTTP depende da invocação pública mais que uma
-> callable. Assim o preflight de `callableAccess` o cobre sem mudar uma linha — ele pergunta `OPTIONS`
-> e confere o cabeçalho de CORS, que um `onRequest` com `cors: true` responde igual.
+> callable. Assim `callableAccess` o cobre sem mudar uma linha: a concessão é lida igual, e, se ele for a
+> amostra, um `onRequest` com `cors: true` responde o cabeçalho de CORS como uma callable.
 
 ### O backend passou a RESOLVER referência de mensagem
 
