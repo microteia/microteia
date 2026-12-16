@@ -31,6 +31,7 @@ import type { MemberVisibilitySpec } from '../schema/memberVisibility';
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
 import type { RollupSpec } from '../schema/rollupSpec';
+import type { MobileScreenDeclaration } from '../schema/ui/mobileScreen';
 import type { ContactKind } from '../schema/notificationContacts';
 
 // ─── Tipos de Campos Customizados ─────────────────────────────────────────────
@@ -419,6 +420,11 @@ export interface ScreenDefinition {
    * campos da tela já não sustentam em vez de recusar a gravação dos registros.
    */
   rollups?: RollupSpec[] | null;
+  /**
+   * A tela no celular — ver `domain/schema/ui/mobileScreen.ts`. Ausente (o normal) = fora do menu de lá,
+   * embora um link continue abrindo os registros dela.
+   */
+  mobile?: MobileScreenDeclaration | null;
   /**
    * Quando presente, a tela é FILHA de outra: sai do menu lateral e da busca ⌘K, e seus registros
    * aparecem como uma aba do registro-pai. Aceita a chave de uma tela fixa ('contracts', 'persons'…)

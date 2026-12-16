@@ -154,6 +154,7 @@ const screenToTemplate = (screen: ScreenDefinition): ScreenModuleTemplate =>
     cardTemplate: screen.cardTemplate ?? undefined,
     listOrder: screen.listOrder ?? undefined,
     rollups: screen.rollups ?? undefined,
+    mobile: screen.mobile ?? undefined,
   });
 
 const templateSourceOf = (template: ScreenModuleTemplate): string => template.sourceId ?? template.key;

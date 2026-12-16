@@ -3,15 +3,18 @@ import { appDeepLinkPath } from '../../domain/schema/recordLink';
 const HASH_PREFIX = 'tab=';
 const MICROTEIA_PATH_PREFIX = '/microteia/';
 
-export const parseDeepLink = (): string | null => {
-  const hash = window.location.hash.slice(1);
-  if (!hash.startsWith(HASH_PREFIX)) return null;
-  return decodeURIComponent(hash.slice(HASH_PREFIX.length));
+export const parseDeepLinkHash = (hash: string): string | null => {
+  const raw = hash.replace(/^#/, '');
+  return raw.startsWith(HASH_PREFIX) ? decodeURIComponent(raw.slice(HASH_PREFIX.length)) : null;
 };
+
+export const parseDeepLink = (): string | null => parseDeepLinkHash(window.location.hash);
+
+export const isAppLinkPath = (pathname: string): boolean => pathname.startsWith(MICROTEIA_PATH_PREFIX);
 
 export const parseDeepLinkFromPath = (): string | null => {
   const { pathname } = window.location;
-  if (!pathname.startsWith(MICROTEIA_PATH_PREFIX)) return null;
+  if (!isAppLinkPath(pathname)) return null;
   return decodeURIComponent(pathname.slice(MICROTEIA_PATH_PREFIX.length));
 };
 

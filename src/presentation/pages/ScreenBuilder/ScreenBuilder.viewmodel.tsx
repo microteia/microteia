@@ -56,6 +56,8 @@ import type { CardTemplatePanelField } from './components/ScreenCardTemplatePane
 import type { CardTemplateIssue } from '../../../domain/schema/ui/cardTemplateIssues';
 import { fromListOrderForm, toListOrderForm } from './components/ScreenListOrderPanel/screenListOrderForm';
 import type { ListOrderPanelField } from './components/ScreenListOrderPanel';
+import { EMPTY_MOBILE_FORM, fromMobileForm, toMobileForm } from './components/ScreenMobilePanel/screenMobileForm';
+import type { MobileFormState } from './components/ScreenMobilePanel/screenMobileForm';
 import { listOrderIssues } from '../../../domain/schema/ui/listOrder';
 import { fromRollupsForm, toRollupsForm, withPatchedRollups } from './components/ScreenRollupsPanel/screenRollupsForm';
 import type { PatchedRollupItem, RollupForm, RollupPanelField } from './components/ScreenRollupsPanel';
@@ -121,7 +123,7 @@ import type { OptionsFilterOperator, OptionsFilterSpec } from '../../../domain/s
 import { withArtifactPrefix } from '../../../domain/schema/plugin/artifactPrefix';
 import { useArtifactPrefix } from '../../shared/settings/useArtifactPrefix';
 import { RESERVED_COLLECTIONS, builtinScreenBaseline, derivedLookupCollection, derivedTagCollection, lookupIdIssue, screenIdIssue, tagListIdIssue } from '../../../domain/schema/screenEntity';
-import { isBoundScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
+import { isBoundScreen, isOwnedByParentScreen, screenDataCollection } from '../../../domain/services/screenDataCollection';
 import type { EntityKey } from '../../../domain/schema/entityRegistry';
 import { ENTITY_REGISTRY, ENTITY_REGISTRY_LIST, getEntityByCollection } from '../../../domain/schema/entityRegistry';
 import type { WorkflowVariable } from '../../components/ui/ExpressionEditor/autocompleteHelpers';
@@ -224,6 +226,8 @@ export interface ScreenFormState {
   /** A ordem da listagem, editada na mesma aba do cartão. Como ele, só é gravada quando foi tocada. */
   listOrder: QueryOrderBy[];
   listOrderTouched: boolean;
+  mobile: MobileFormState;
+  mobileTouched: boolean;
   /** Os totais por grupo (#62). Como a ordem, só são gravados quando a aba foi tocada. */
   rollups: RollupForm[];
   rollupsTouched: boolean;
@@ -432,7 +436,7 @@ const RECORD_LOCK_STATE_TYPES: ReadonlySet<string> = new Set(['text', 'number', 
 const recordLockValueKind = (type: string | undefined): RecordLockValueKind =>
   type === 'checkbox' ? 'boolean' : type === 'number' ? 'number' : 'text';
 
-export type ScreenModalTab = 'general' | 'actions' | 'card' | 'children' | 'portal' | 'editWindow' | 'memberVisibility' | 'recordLock' | 'rollups';
+export type ScreenModalTab = 'general' | 'actions' | 'card' | 'children' | 'portal' | 'editWindow' | 'memberVisibility' | 'recordLock' | 'rollups' | 'mobile';
 export type FieldModalTab = 'general' | 'options' | 'behaviour' | 'sequence' | 'rules' | 'logic' | 'provider' | 'aggregation';
 
 /** Uma aba do editor, com o ícone que a navegação vertical mostra (do conjunto curado de telas). */
@@ -541,6 +545,9 @@ export interface ScreenBuilderViewModel {
   updateEditWindowForm: (patch: Partial<EditWindowFormState>) => void;
   updateCardTemplateForm: (patch: Partial<CardTemplateFormState>) => void;
   updateListOrderForm: (keys: QueryOrderBy[]) => void;
+  updateMobileForm: (patch: Partial<MobileFormState>) => void;
+  /** A tela em edição pertence a outra: no celular, ela é uma aba do pai. */
+  screenIsOwnedChild: boolean;
   /** Os campos da tela aberta, rotulados, para a seção "Ordem dos registros" oferecer os que ordenam. */
   listOrderFields: ListOrderPanelField[];
   /** O que impede gravar a ordem, já como frase. */
@@ -815,6 +822,8 @@ const EMPTY_SCREEN_FORM: ScreenFormState = {
   cardTemplateTouched: false,
   listOrder: [],
   listOrderTouched: false,
+  mobile: EMPTY_MOBILE_FORM,
+  mobileTouched: false,
   rollups: [],
   rollupsTouched: false,
   patchedRollups: [],
@@ -1429,6 +1438,10 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     setScreenForm((prev) => ({ ...prev, cardTemplate: { ...prev.cardTemplate, ...patch }, cardTemplateTouched: true }));
   }, []);
 
+  const updateMobileForm = useCallback((patch: Partial<MobileFormState>) => {
+    setScreenForm((prev) => ({ ...prev, mobile: { ...prev.mobile, ...patch }, mobileTouched: true }));
+  }, []);
+
   const updateListOrderForm = useCallback((keys: QueryOrderBy[]) => {
     setScreenForm((prev) => ({ ...prev, listOrder: keys, listOrderTouched: true }));
   }, []);
@@ -1569,6 +1582,8 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
       cardTemplateTouched: false,
       listOrder: toListOrderForm(def.listOrder),
       listOrderTouched: false,
+      mobile: toMobileForm(def.mobile),
+      mobileTouched: false,
       rollups: toRollupsForm(screenOwnRollupsOf(def.rollups)),
       rollupsTouched: false,
       patchedRollups: patchedRollupsOf(def.rollups),
@@ -1752,6 +1767,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     ...(!screenModalIsBuiltin && !!screenModal?.screenKey
       ? [{ key: 'rollups' as const, label: t('screen.tab.rollups'), icon: 'calculator' }]
       : []),
+    ...(screenModalIsBuiltin ? [] : [{ key: 'mobile' as const, label: t('screen.tab.mobile'), icon: 'smartphone' }]),
   ], [screenModalIsBuiltin, screenModal, childCandidates, canManagePortal, canManageEditWindow, canManageMemberVisibility, canManageRecordLock, t]);
 
   /**
@@ -1760,11 +1776,11 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
    * e a do escritório, pelo id. O que a declaração já nomeia e não está mais instalado continua na lista,
    * para não sumir calado na próxima gravação.
    */
-  const recordLockDef = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;
-  const recordLockStateField = recordLockDef?.fields.find((field) => field.key === screenForm.recordLock.field);
+  const screenModalDef = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;
+  const recordLockStateField = screenModalDef?.fields.find((field) => field.key === screenForm.recordLock.field);
   const recordLockKind = recordLockValueKind(recordLockStateField?.type);
   const recordLockPanel = useMemo(() => {
-    const fields = recordLockDef?.fields ?? [];
+    const fields = screenModalDef?.fields ?? [];
     const fieldLabel = (key: string) => label(fields.find((field) => field.key === key)?.label) || key;
     const stateFieldOptions = fields
       .filter((field) => RECORD_LOCK_STATE_TYPES.has(field.type))
@@ -1788,14 +1804,14 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     const named = [...screenForm.recordLock.unlockedBy, ...screenForm.recordLock.enteredBy]
       .filter((entry, index, all) => !known.has(entry) && all.indexOf(entry) === index)
       .map((entry) => ({ value: entry, label: entry }));
-    const hasParent = !!recordLockDef?.parentEntity && !!recordLockDef.parentFieldKey;
+    const hasParent = !!screenModalDef?.parentEntity && !!screenModalDef.parentFieldKey;
     const issue = recordLockFormIssue(screenForm.recordLock, recordLockKind, hasParent);
-    const parentScreen = hasParent && recordLockDef?.parentEntity ? getDefinitionByKey(recordLockDef.parentEntity) : undefined;
+    const parentScreen = hasParent && screenModalDef?.parentEntity ? getDefinitionByKey(screenModalDef.parentEntity) : undefined;
     // Um nível só: o pai que também segue o próprio pai não trava ninguém (`readRecordLock` = `null`).
     const parentLocks = !!readRecordLock(parentScreen?.lock);
     const parentNotice = hasParent && screenForm.recordLock.fromParent && !parentLocks
       ? t('record-lock.panel.parent-unlocked', {
-        parent: parentScreen ? label(parentScreen.titleSingular) || recordLockDef?.parentEntity || '' : recordLockDef?.parentEntity ?? '',
+        parent: parentScreen ? label(parentScreen.titleSingular) || screenModalDef?.parentEntity || '' : screenModalDef?.parentEntity ?? '',
       })
       : null;
     return {
@@ -1807,7 +1823,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
       hasParent,
       parentNotice,
     };
-  }, [recordLockDef, recordLockStateField, recordLockKind, workflows, screenForm.recordLock, getDefinitionByKey, label, t]);
+  }, [screenModalDef, recordLockStateField, recordLockKind, workflows, screenForm.recordLock, getDefinitionByKey, label, t]);
 
   /**
    * As opções da aba "Visibilidade dos registros". Os campos são só os de referência a membro — é o uid
@@ -2288,6 +2304,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           ...(recordLockValue !== undefined ? { lock: recordLockValue } : {}),
           ...(cardTemplateChanged ? { cardTemplate: fromCardTemplateForm(screenForm.cardTemplate) as ScreenDefinition['cardTemplate'] } : {}),
           ...(listOrderChanged ? { listOrder: fromListOrderForm(screenForm.listOrder) } : {}),
+          ...(screenForm.mobileTouched ? { mobile: fromMobileForm(screenForm.mobile) } : {}),
           ...(rollupsChanged ? { rollups: withPatchedRollups(fromRollupsForm(screenForm.rollups, rollupFields), screenForm.patchedRollups) } : {}),
         });
 
@@ -2363,6 +2380,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           sidebarOrder: maxOrder + 1,
           enabled: true,
           ...(editWindowValue ? { editWindow: editWindowValue } : {}),
+          ...(screenForm.mobileTouched ? { mobile: fromMobileForm(screenForm.mobile) } : {}),
         });
         notify(t('screen.created'), 'success');
         setSelectedKeyState(screenKey);
@@ -3436,6 +3454,8 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     updateEditWindowForm,
     updateCardTemplateForm,
     updateListOrderForm,
+    updateMobileForm,
+    screenIsOwnedChild: !!screenModalDef && isOwnedByParentScreen(screenModalDef),
     listOrderFields,
     listOrderIssues: listOrderIssueTexts,
     updateRollupsForm,

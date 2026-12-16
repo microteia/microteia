@@ -34,16 +34,20 @@ export const countBadgeRecords = (
  * Coleção que ninguém descreve devolve zero, e não erro: uma extensão desinstalada deixa para trás
  * um item de menu que some no próximo carregamento, e um selo quebrado nesse intervalo seria pior
  * do que selo nenhum.
+ *
+ * `shown` é a lista dos selos que quem chama MOSTRA, quando não são os do menu inteiro: o menu do celular
+ * tem poucos itens, e contar os que ele não mostra assinaria no telefone coleções que ninguém vê.
  */
-export const useNavBadgeCount = (): ((badge: UiNavBadge | undefined) => number) => {
+export const useNavBadgeCount = (shown?: readonly (UiNavBadge | undefined)[]): ((badge: UiNavBadge | undefined) => number) => {
   const { recordsByCollection } = useRecords();
   const viewer = useExprViewer();
   // O selo conta os registros carregados: as coleções que algum item do menu conta ficam assinadas
   // enquanto o menu existir, que é o tempo todo.
   const navContributions = useNavContributions();
   const badgeCollections = useMemo(
-    () => navContributions.map((contribution) => navMetadataOf(contribution).badge?.collection ?? ''),
-    [navContributions],
+    () => (shown ?? navContributions.map((contribution) => navMetadataOf(contribution).badge))
+      .map((badge) => badge?.collection ?? ''),
+    [shown, navContributions],
   );
   useRecordDemand(badgeCollections);
 

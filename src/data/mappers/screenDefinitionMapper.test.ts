@@ -35,6 +35,7 @@ const persisted: PersistedKeys = {
   viewActionIds: ['a1'],
   cardActionIds: ['a2'],
   cardTemplate: { layout: 'list', body: [{ type: 'title' }, { type: 'field', field: 'apelido', variant: 'badge' }] },
+  mobile: { enabled: true, order: 2 },
   parentEntity: 'cases',
   parentFieldKey: 'caseId',
   parentRelation: 'related',

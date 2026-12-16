@@ -62,6 +62,7 @@ import {
 } from '../../../domain/services/recordListQuery';
 import { RECORD_WINDOW_DEFAULT } from '../../../domain/repositories/IRecordRepository';
 import { CARD_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/cardTemplate';
+import { MOBILE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileScreen';
 import {
   LIST_ORDER_FIELD_TYPES,
   LIST_ORDER_MAX_KEYS,
@@ -2117,10 +2118,36 @@ Two things follow from the same wiring:
   platform matches the saved tab to your page by the same \`key\`/\`keyPrefix\` that draws it, so
   \`page({ key: '', keyPrefix: 'invoice-new:', title, icon, restore: false }, 'invoice-new')\` covers
   every \`invoice-new:…\` tab. Absent, the tab comes back.
+- **\`mobile: true\`** says the page was drawn for a narrow screen too. See "On the phone" below.
 - **\`nav().badge\`** counts records without any code: \`badge: { collection: 'invoices', when: 'status
   == "open"' }\`. The expression sees each record's fields plus \`user\` (§9), which is what lets a badge
   count what *this* person has not dealt with. Give the entry the same slice as a \`filter\` (above, "The
   list the entry opens") and the click shows what the badge counted.
+
+### On the phone
+
+On a phone the workspace opens as a reading app: one column, one thing at a time, a menu with the screens
+chosen for it, and no form. From kernel ${MOBILE_SINCE_KERNEL}, three declarations say what is there; an older kernel
+ignores them, so they need no higher \`kernel\` range.
+
+| Declare | Where | Effect |
+|---|---|---|
+| \`mobile: { enabled: true, order?: 1 }\` | a screen | the screen is in the phone menu, lower \`order\` first |
+| \`mobile: true\` | \`page()\` | the page opens on the phone as it is; without it, the page is offered only in the full version |
+| \`mobile: true\` | \`surfaceTab()\` on a record | your tab shows in the record's phone reading |
+
+- **\`enabled\` decides the menu, not access.** A notification, a link or a reference field opens any
+  record the person may read, whatever the screen declares. Choose the few screens people look up away from
+  a desk.
+- **You draw nothing for a screen.** The list uses the screen's card and the record is shown field by field,
+  with the same hidden fields, sections, locks and child tabs as the form. If your \`recordTabPrefix\` page does
+  not declare \`mobile: true\`, its records open in that reading instead of yours.
+- **A menu entry of yours keeps what it has.** A \`nav({ screen, filter, badge })\` over a screen that is on the
+  phone enters the phone menu with its label, slice and count. An \`owned\` child screen enters only that way.
+- **The organization has the last word.** Form Design has a "Phone" tab, and a screen switched off there stays
+  off when your package updates. \`order\` follows the package.
+- **Before declaring \`mobile: true\` on a page**, open it at 360 px wide: no fixed widths, no side-by-side
+  panels, nothing that depends on hovering. The platform's header already shows the page's title.
 
 ### Several files, one module
 
@@ -3205,6 +3232,7 @@ older kernel would read as the whole organization.
 | \`parentRelation: 'owned' \\| 'related'\` | \`owned\` — it exists because of the parent; deleting the parent does NOT delete it (there is no cascade, see above), it is left orphaned. \`related\` — it merely points at the parent, and the gesture that fits is unlinking. A \`required\` link is treated as \`owned\` for the card gestures whatever this says: Unlink would empty a field the save refuses |
 | \`hideFromParentTabs\` | the child does not become a tab of the parent |
 | \`hideFromSidebar\`, \`sidebarOrder\` | whether a top-level screen gets its own menu entry, and where. Hide it when you declare the entry yourself with \`nav({ screen: '<screen key>', badge })\` — that is how a menu entry gets a badge, and a \`filter\` that opens the list on the slice the badge counts. Write \`screen\`, never \`key\`: a screen's key is not a tab key, and \`nav({ key: '<screen key>' })\` is refused (§4, "Where a menu entry leads"). A \`nav({ screen })\` over a screen that does NOT hide itself replaces its automatic entry instead of adding a second one |
+| \`mobile\` | whether the screen is in the phone menu, and where: \`{ enabled: true, order: 1 }\`. It chooses the menu, never who may read. See "On the phone" in section 7 |
 | \`hideRecordsFromCommandPalette\` | the records of this screen stay out of the command palette (⌘K) search. Declare it when a machine fills the collection — an ingestion, a mail feed — or its records crowd out what people are looking for. The screen itself is still offered ("Open …"), so a screen that also hides from the sidebar keeps one way in; lists, links, tabs and reference pickers are untouched |
 | \`recordTabPrefix\` | opening a record from outside (audit log, a mention, the command palette) lands on YOUR view instead of the form (§7) |
 | \`dataCollection\` | install the screen over a collection that already exists, instead of creating one. \`fields\` is still the complete schema of it |

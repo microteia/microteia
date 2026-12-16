@@ -107,7 +107,7 @@ export const coreAutomationPlugin: PluginRecord = {
       }),
       // A caixa de tarefas é de TODO membro: qualquer um pode ser designado numa aprovação, e quem não é
       // designado em nada vê a caixa vazia — não há permissão a pedir para ver o que é seu.
-      page({ key: WORKFLOW_TASKS_PAGE_KEY, title: '@core.automation/page.workflow-tasks', icon: 'checkboxCircle' }, 'WorkflowTasksView'),
+      page({ key: WORKFLOW_TASKS_PAGE_KEY, title: '@core.automation/page.workflow-tasks', icon: 'checkboxCircle', mobile: true }, 'WorkflowTasksView'),
       nav({ key: WORKFLOW_TASKS_PAGE_KEY, label: '@core.automation/page.workflow-tasks', icon: 'checkboxCircle', order: 5 }),
       notificationCategoryContribution({
         key: 'task',
@@ -116,7 +116,7 @@ export const coreAutomationPlugin: PluginRecord = {
         icon: 'checkboxCircle',
         variables: [],
       }),
-      page({ key: NOTIFICATIONS_PAGE_KEY, title: '@core.automation/page.notifications', icon: 'notification' }, 'NotificationsView'),
+      page({ key: NOTIFICATIONS_PAGE_KEY, title: '@core.automation/page.notifications', icon: 'notification', mobile: true }, 'NotificationsView'),
       settingsSection({
         key: 'notifications',
         title: '@core.automation/notifications.settings.title',

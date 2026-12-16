@@ -9,6 +9,7 @@ import { timestampToDate } from './firestoreDate';
 import type { FieldDefinition, FieldOrigin, ScreenDefinition } from '../../domain/entities';
 import { CUSTOM_FIELD_ENABLED_ENTITIES } from '../../domain/entities/entitySchemas';
 import { asPortalDeclaration, type PortalDeclaration } from '../../domain/schema/portal';
+import { readMobileScreen } from '../../domain/schema/ui/mobileScreen';
 
 const toDate = timestampToDate;
 
@@ -100,6 +101,7 @@ export const mapScreenDefinition = (
   // Como está gravado, pela mesma razão: quem mantém passa por `readRollups`. Descartar aqui faria o
   // Form Design apagar os rollups da tela na primeira gravação.
   rollups: Array.isArray(d.rollups) ? (d.rollups as ScreenDefinition['rollups']) : null,
+  mobile: readMobileScreen(d.mobile),
   parentEntity: (d.parentEntity as string | null | undefined) ?? null,
   parentFieldKey: (d.parentFieldKey as string | null | undefined) ?? null,
   parentRelation: (d.parentRelation as ScreenDefinition['parentRelation']) ?? null,

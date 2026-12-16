@@ -71,6 +71,10 @@ export interface EntityListViewProps {
    * VAZIA, e a marca do fim junto: "nada entre os trazidos" não é "nada" (#122).
    */
   footerNotice?: string | null;
+  /**
+   * A lista na casca do celular: uma coluna, margens menores, e sem o título — o alto da casca já o mostra.
+   */
+  compact?: boolean;
 }
 
 export const EntityListView: React.FC<EntityListViewProps> = ({
@@ -100,28 +104,32 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
   modals,
   loadMoreRef,
   footerNotice,
+  compact = false,
 }) => {
   const addIcon = newIcon ?? <RiAddLine size={16} />;
   const embedded = variant === 'embedded';
+  const hasHeader = !compact || !!titleExtra || !!headerExtra || canCreate;
   return (
     <S.Page $embedded={embedded}>
-      <S.Header $embedded={embedded}>
-        {!embedded && (
-          <S.TitleRow>
-            {titleIcon}
-            <S.Title>{title}</S.Title>
-            {titleExtra}
-          </S.TitleRow>
-        )}
-        <S.HeaderActions>
-          {headerExtra}
-          {canCreate && <Button onClick={onNew} title={newTitle}>{addIcon}</Button>}
-        </S.HeaderActions>
-      </S.Header>
+      {hasHeader && (
+        <S.Header $embedded={embedded} $compact={compact}>
+          {!embedded && (
+            <S.TitleRow>
+              {!compact && titleIcon}
+              {!compact && <S.Title>{title}</S.Title>}
+              {titleExtra}
+            </S.TitleRow>
+          )}
+          <S.HeaderActions>
+            {headerExtra}
+            {canCreate && <Button onClick={onNew} title={newTitle}>{addIcon}</Button>}
+          </S.HeaderActions>
+        </S.Header>
+      )}
 
       {belowHeader}
 
-      <S.Toolbar $embedded={embedded}>
+      <S.Toolbar $embedded={embedded} $compact={compact}>
         <CompositeFilter
           defs={filterDefs}
           tokens={filterTokens}
@@ -131,7 +139,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
         />
       </S.Toolbar>
 
-      <S.Content $embedded={embedded}>
+      <S.Content $embedded={embedded} $compact={compact}>
         {isLoading ? (
           <S.SpinnerWrap><Spinner /></S.SpinnerWrap>
         ) : (
@@ -148,7 +156,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 )}
               </S.EmptyState>
             ) : (
-              <S.Grid $layout={layout} $minWidth={cardMinWidth}>{children}</S.Grid>
+              <S.Grid $layout={compact ? 'list' : layout} $minWidth={cardMinWidth}>{children}</S.Grid>
             )}
             {footerNotice && (
               <S.Footer>

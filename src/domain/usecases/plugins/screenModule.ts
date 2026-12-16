@@ -204,6 +204,7 @@ export const materializeScreen = (
     cardTemplate: template.cardTemplate ?? null,
     listOrder: template.listOrder ?? null,
     rollups: template.rollups ?? null,
+    mobile: template.mobile ?? null,
     parentEntity: rewriteRef(template.parentEntity, keyMap) ?? null,
     parentFieldKey: template.parentFieldKey ?? null,
     parentRelation: template.parentRelation ?? null,

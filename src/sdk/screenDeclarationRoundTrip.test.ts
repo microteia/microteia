@@ -91,6 +91,31 @@ describe('cardTemplate atravessa build → validate → install', () => {
   });
 });
 
+describe('mobile atravessa build → validate → install', () => {
+  const noCelular: ScreenDefinition = { ...intimacoes, hideRecordsFromCommandPalette: null, mobile: { enabled: true, order: 2 } };
+
+  it('declarada, chega ao template, passa na validação e chega à tela instalada', () => {
+    const { issues, template, input } = roundTrip(noCelular);
+    expect(issues).toEqual([]);
+    expect(template.mobile).toEqual({ enabled: true, order: 2 });
+    expect(input.mobile).toEqual({ enabled: true, order: 2 });
+  });
+
+  it('ausente, não aparece no pacote e a tela instalada fica fora do menu do celular', () => {
+    const { template, input } = roundTrip({ ...noCelular, mobile: null });
+    expect('mobile' in template).toBe(false);
+    expect(input.mobile).toBeNull();
+  });
+
+  it('o portão do pacote recusa a declaração malformada', () => {
+    const { issues } = roundTrip({ ...noCelular, mobile: { enabled: 'yes' } as unknown as ScreenDefinition['mobile'] });
+    expect(issues).toContainEqual(expect.objectContaining({
+      message: '@core.records/mobile.issue.enabled',
+      messageParams: { where: 'screens[0].mobile.enabled' },
+    }));
+  });
+});
+
 describe('portal.template atravessa build → validate → install', () => {
   const template = {
     card: { layout: 'grid' as const, body: [{ type: 'field' as const, field: 'titulo', variant: 'strong' as const, size: 'xl' as const }] },

@@ -58,6 +58,7 @@ export const useRecordSurfaceTabs = (input: RecordSurfaceTabsInput): EntityDetai
         ? {
             key: item.key,
             label: item.title,
+            mobile: true,
             content: (
               <ChildRecordList
                 screenKey={item.childScreen.id}
@@ -71,6 +72,7 @@ export const useRecordSurfaceTabs = (input: RecordSurfaceTabsInput): EntityDetai
         : {
             key: `${SURFACE_TAB_PREFIX}${item.key}`,
             label: item.title,
+            mobile: item.tab?.mobile === true,
             content: <RecordSurfaceTab tab={item.tab as NonNullable<RecordTabCatalogItem['tab']>} recordProps={recordProps} />,
           }));
   }, [catalog, entries, record, collection, screenSourceId, can, canAny]);

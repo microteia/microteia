@@ -3628,7 +3628,7 @@ no iPhone. O `public/manifest.webmanifest` é o da plataforma, e o deploy carimb
 O kernel e o Console são versionados à parte, e as duas faltas são inofensivas: com o Console anterior o app
 se instala com a identidade da plataforma; com o kernel anterior não há manifesto, e o carimbo não cria um.
 
-**O convite** (`layout/InstallAppBanner`, sob a barra do topo) aparece só em telefone — ponteiro de toque e lado
+**O convite** (`layout/InstallAppBanner`, no menu da casca móvel) aparece só em telefone — ponteiro de toque e lado
 menor abaixo de 600 px —, fora do app instalado e até ser dispensado naquele aparelho. `IAppInstallService`
 responde `prompt` (o navegador deixa abrir o diálogo dele), `manual` (iPhone: só a pessoa pode, pelo menu
 Compartilhar) ou `none`. O serviço ouve `beforeinstallprompt` desde o carregamento do módulo: o navegador o
@@ -6594,6 +6594,10 @@ casa pelo título vem antes.
 `onQueryChange` (o texto digitado, zerado ao abrir e ao escolher) e `searchMatches` (os valores que o
 servidor achou, que aparecem mesmo sem o rótulo conter o texto — o registro pode ter sido achado pelo
 número ou pelo CPF). `FilterDef` ganhou `onSearch` e `searchMatches` pelo mesmo motivo, e a
+Texto digitado ANTES de escolher o filtro também busca: a lista oferece os filtros de texto já com ele
+("Busca: Maria"), depois dos filtros cujo nome casa, e Enter aplica. Sem isso, digitar um nome respondia
+"nenhum filtro disponível".
+
 `CompositeFilter` passou a ler a definição VIVA pela chave: o retrato de quando o filtro abriu não via
 as opções que chegam enquanto a pessoa digita. `useReferenceSearch` é a consulta por trás deles —
 uma por tela, a do seletor em que se está digitando —, usada pela seção de campos do formulário, pelo
@@ -18118,6 +18122,38 @@ pacote pt-BR (que subiu para `1.4.0`), e os três erros de membro que o backend 
 apontar para `@core.tenant/…` nas duas pontas.
 
 ---
+
+## Casca móvel — `/m` (#157)
+
+No telefone o espaço de trabalho abre numa casca própria (`layout/MobileShell`): uma tela por vez, **leitura**,
+um menu só com as telas escolhidas e a barra de baixo (Telas, Tarefas, Avisos, Mais). Não é o computador
+encolhido: abas, divisões e dock não cabem, e torná-los responsivos mexeria no que já funciona. O que se
+reaproveita são os view models — a busca, os campos escondidos, as travas e as permissões são os mesmos.
+
+| Peça | Papel |
+|---|---|
+| `WorkspaceEntry` | na rota `*`: `/m` → casca móvel; aparelho que prefere o celular → redireciona; senão → `WorkspaceShell`. As duas cascas são carregadas sob demanda, e só a que vai abrir é baixada |
+| `infrastructure/device/shellPreference` | a escolha DESTE aparelho (`microteia:shell`). Sem escolha, é o `isPhone()` que decide. Não fica na conta: a mesma pessoa usa as duas |
+| `stores/MobileWorkspaceContext` | em `/m`, responde no lugar do `WorkspaceStore`: `openTab(chave)` vira navegar para `/m/t/<chave>`. Por isso `useOpenRecord`, o sino, as tarefas e o voltar do aparelho funcionam sem saber da casca |
+| `stores/mobileNavigation` | a pilha de abas montadas mora em cada entrada do HISTÓRICO, com teto de 4: a lista volta com filtro e rolagem, sem ler de novo |
+| `MobileShell/shellTarget` | traduz a aba: página pronta, lista, registro, redireciona, ou "só na versão completa" |
+| `MobileShell/menuEntries` | o menu: telas com `mobile.enabled` e páginas com `mobile` |
+| `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão |
+
+**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order? }`), e `mobile: true` numa página (`ui.page`)
+ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`.
+
+| Decisão | Por quê |
+|---|---|
+| **`enabled` escolhe o MENU, e não o acesso** | um aviso ou uma referência leva a qualquer registro que a pessoa possa ler; tratá-lo como permissão deixaria link morto em toda notificação |
+| **Na atualização da extensão, o `enabled` do escritório prevalece** (`mergeMobileScreen`), e o resto vem do pacote | tirar uma tela do celular é decisão de quem usa. Por isso a aba "Celular" grava `enabled: false`, e não apaga a declaração |
+| **A página própria de um registro que não declara `mobile` cai na leitura genérica** | a alternativa era um aviso de "não disponível" em todo registro de extensão |
+| **A filha só entra no menu por um atalho** (`nav({ screen })`) | solta, seria uma lista sem o pai |
+| **Um link é um só** (`/microteia/<aba>?tenant=`) | quem o recebe decide em que casca abrir, e o escritório do link é trocado antes (`useTenantLink`, comum às duas). Depois da troca ele sai do endereço: guardado, o voltar trocaria de escritório outra vez |
+| **A leitura do registro não assina a coleção** (`readOnly` no view model) | abrir UM registro lia até 500 |
+| **O selo conta só os itens que o menu mostra** (`useNavBadgeCount(shown)`) | contar os outros assinaria no telefone coleções que ninguém vê |
+
+Os textos da casca usam o prefixo `phone.*` em `core.ui`.
 
 ## O shell vira superfície — `ui.slot` e `ui.menu`
 

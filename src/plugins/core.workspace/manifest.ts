@@ -24,7 +24,7 @@ export const coreWorkspacePlugin: PluginRecord = {
     dependencies: { 'core.ui': '^1.0.0' },
     contributes: [
       messageBundleContribution(coreMessage('core.workspace', CORE_WORKSPACE_MESSAGES)),
-      page({ key: 'profile', title: '@core.workspace/page.profile', icon: 'user' }, 'ProfileView'),
+      page({ key: 'profile', title: '@core.workspace/page.profile', icon: 'user', mobile: true }, 'ProfileView'),
       menuItem({
         surface: USER_MENU_SURFACE,
         key: 'profile',

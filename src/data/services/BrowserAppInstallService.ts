@@ -1,5 +1,6 @@
 import type { AppInstallOffer } from '../../domain/entities/AppInstall';
 import type { IAppInstallService } from '../../domain/repositories/IAppInstallService';
+import { isPhone } from '../../infrastructure/device/isPhone';
 
 /** Só o Chromium dispara; não está nos tipos do DOM porque não é padrão. */
 interface BeforeInstallPromptEvent extends Event {
@@ -7,13 +8,6 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISSED_KEY = 'microteia:installDismissed';
-
-/** O corte do Android entre telefone e tablet (`sw600dp`), medido no lado menor: vale deitado também. */
-const PHONE_MAX_SIDE = 600;
-
-const isPhone = (): boolean =>
-  window.matchMedia('(pointer: coarse)').matches
-  && Math.min(window.screen.width, window.screen.height) < PHONE_MAX_SIDE;
 
 /** Aberto pelo ícone, e não numa aba. O Safari só diz pela propriedade dele em versões antigas. */
 const isInstalled = (): boolean =>

@@ -38,6 +38,7 @@ import { packageFieldSearchIssues } from './pluginFieldSearch';
 import { packageOptionsFilterIssues } from './pluginOptionsFilter';
 import { packageCardTemplateIssues } from './pluginCardTemplates';
 import { packageListOrderIssues } from './pluginListOrder';
+import { packageMobileScreenIssues } from './pluginMobileScreen';
 import { packageRollupIssues } from './pluginRollups';
 import { packageFieldVisibilityIssues } from './pluginFieldVisibility';
 import { fieldPresetIssues } from './fieldPresetRefs';
@@ -508,6 +509,7 @@ export const packageIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => [
   ...packageOptionsFilterIssues(pkg),
   ...packageCardTemplateIssues(pkg),
   ...packageListOrderIssues(pkg),
+  ...packageMobileScreenIssues(pkg),
   ...packageRollupIssues(pkg),
   ...packageFieldVisibilityIssues(pkg),
   ...fieldPresetIssues(pkg),

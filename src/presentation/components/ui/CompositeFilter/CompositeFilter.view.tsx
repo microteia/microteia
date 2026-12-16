@@ -119,7 +119,7 @@ export const CompositeFilter: React.FC<CompositeFilterProps> = ({
               )}
 
               <S.OptionList>
-                {vm.filteredDefs.length === 0 ? (
+                {vm.filteredDefs.length === 0 && vm.textSuggestions.length === 0 ? (
                   <S.EmptyMsg>{t('filter.none-available')}</S.EmptyMsg>
                 ) : (
                   vm.filteredDefs.map((def, idx) => (
@@ -142,6 +142,16 @@ export const CompositeFilter: React.FC<CompositeFilterProps> = ({
                     </S.OptionItem>
                   ))
                 )}
+                {vm.textSuggestions.map((def, position) => (
+                  <S.OptionItem
+                    key={`text:${def.key}`}
+                    $active={vm.filteredDefs.length + position === vm.activeIdx}
+                    onClick={(e) => { e.stopPropagation(); vm.onApplyText(def); }}
+                    onMouseEnter={() => vm.onMouseEnterOption(vm.filteredDefs.length + position)}
+                  >
+                    <S.OptionLabel>{def.label}: {vm.inputValue.trim()}</S.OptionLabel>
+                  </S.OptionItem>
+                ))}
               </S.OptionList>
 
               {tokens.length > 0 && (

@@ -14,6 +14,7 @@ import type { ParentRecordLockSpec, RecordLockSpec } from '../schema/recordLock'
 import type { CardTemplate } from '../schema/ui/cardTemplate';
 import type { QueryOrderBy } from '../schema/querySpec';
 import type { RollupSpec } from '../schema/rollupSpec';
+import type { MobileScreenDeclaration } from '../schema/ui/mobileScreen';
 import type { MemberVisibilityDeclaration } from '../schema/memberVisibility';
 import type { CustomFieldOption, FieldDefinition, RecordKeySpec, ScreenListAction } from './entitySchemas';
 
@@ -122,6 +123,8 @@ export interface ScreenModuleTemplate {
   listOrder?: QueryOrderBy[] | null;
   /** Os totais por grupo que o kernel mantém. Ver `ScreenDefinition.rollups`. */
   rollups?: RollupSpec[] | null;
+  /** A tela no celular. Ver `ScreenDefinition.mobile`. */
+  mobile?: MobileScreenDeclaration | null;
   /**
    * Registros que a extensão entrega prontos — o catálogo com atributos que uma lista de opções não
    * comporta. Não é declaração da tela: viaja só no pacote, e quem o aplica é o servidor, depois da

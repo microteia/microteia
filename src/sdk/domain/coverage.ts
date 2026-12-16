@@ -364,6 +364,7 @@ const SCREEN_REACH: Record<keyof ScreenModuleTemplate, string | null> = {
   cardTemplate: null,
   listOrder: null,
   rollups: null,
+  mobile: null,
   seed: null,
 };
 
@@ -403,6 +404,8 @@ const SCREEN_NOTES: Record<string, string> = {
     + 'first is a decision about how they work, and no rule implies it',
   rollups: 'HUMAN: the exact totals per group the kernel keeps over this collection — which questions are asked of '
     + 'the data in aggregate is a reporting decision, and no rule of the model implies one',
+  mobile: 'HUMAN: whether the screen is in the menu of the phone, and where. What people look up away from the desk '
+    + 'is a fact about how they work, and no rule of the model implies it',
   seed: 'HUMAN: the records the extension delivers ready to use — a catalog. Content the author chooses, not something a '
     + 'rule implies',
 };

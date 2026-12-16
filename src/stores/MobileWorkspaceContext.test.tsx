@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { act, renderHook } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { MobileWorkspaceProvider } from './MobileWorkspaceContext';
+import { WorkspaceContext, useWorkspace } from './useWorkspace';
+import type { WorkspaceContextValue } from './useWorkspace';
+import { useWorkspaceDevice } from './useWorkspaceDevice';
+
+/** O espaço de trabalho no celular: abrir aba é navegar, e fora de `/m` nada muda. */
+
+const desktop = { openTab: vi.fn(), activePanelId: 'desktop', panels: {} } as unknown as WorkspaceContextValue;
+
+const at = (path: string) => renderHook(
+  () => ({ workspace: useWorkspace(), device: useWorkspaceDevice(), location: useLocation(), navigate: useNavigate() }),
+  {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={[path]}>
+        <WorkspaceContext.Provider value={desktop}>
+          <MobileWorkspaceProvider>{children}</MobileWorkspaceProvider>
+        </WorkspaceContext.Provider>
+      </MemoryRouter>
+    ),
+  },
+);
+
+const openKeys = (result: ReturnType<typeof at>['result']) => {
+  const { panels, activePanelId } = result.current.workspace;
+  return panels[activePanelId].tabKeys;
+};
+
+describe('MobileWorkspaceProvider', () => {
+  it('fora de `/m`, repassa o espaço de trabalho do computador', () => {
+    const { result } = at('/app');
+    expect(result.current.workspace).toBe(desktop);
+    expect(result.current.device).toBe('desktop');
+  });
+
+  it('abrir uma aba navega, e a anterior segue montada por baixo', () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('lista'));
+    act(() => result.current.workspace.openTab('registro:1'));
+    expect(result.current.device).toBe('phone');
+    expect(result.current.location.pathname).toBe('/m/t/registro%3A1');
+    expect(openKeys(result)).toEqual(['lista', 'registro:1']);
+    expect(desktop.openTab).not.toHaveBeenCalled();
+  });
+
+  it('o voltar do aparelho devolve a tela de antes', () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('lista'));
+    act(() => result.current.workspace.openTab('registro:1'));
+    act(() => { void result.current.navigate(-1); });
+    expect(openKeys(result)).toEqual(['lista']);
+  });
+
+  it('fechar a aba aberta por um link leva ao menu, e não para fora do app', () => {
+    const { result } = at('/m/t/registro%3A1');
+    act(() => result.current.workspace.closeTab('registro:1', 'phone'));
+    expect(result.current.location.pathname).toBe('/m');
+  });
+
+  it('abrir outra e fechar a atual no mesmo gesto fica na que abriu', () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('a'));
+    act(() => {
+      result.current.workspace.openTab('b');
+      result.current.workspace.closeTab('a', 'phone');
+    });
+    expect(result.current.location.pathname).toBe('/m/t/b');
+  });
+});

@@ -93,6 +93,8 @@ export interface ViewDynamicRecordViewModel {
   isEditLocked: boolean;
   screenKey: string;
   recordId: string | null;
+  /** O registro como está gravado — o que a leitura do celular mostra. `null` enquanto carrega, e num registro novo. */
+  record: EntityRecord | null;
   activeTab: EntityDetailTab;
   setActiveTab: (tab: EntityDetailTab) => void;
   sortedFields: FieldDefinition[];
@@ -132,7 +134,17 @@ export interface ViewDynamicRecordViewModel {
 
 type Values = Record<string, CustomFieldValue>;
 
-export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecordViewModel => {
+const NO_DEMAND: readonly string[] = [];
+
+/**
+ * `readOnly` é a leitura do celular: ela não gera código nem confere unicidade, e por isso não precisa da
+ * coleção na memória — abrir UM registro por um aviso lia até 500. O registro vem por id, a menos que já
+ * esteja entre os carregados.
+ */
+export const useViewDynamicRecordViewModel = (
+  tabKey: string,
+  { readOnly = false }: { readOnly?: boolean } = {},
+): ViewDynamicRecordViewModel => {
   const t = useT('core.records');
   const label = useLabel();
   const newRecordTitle = useNewRecordTitle();
@@ -172,7 +184,7 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
   const collection = definition ? screenDataCollection(definition) : screenKey;
   // O registro é procurado entre os carregados (o fora da janela vem por id), e o código gerado
   // (`autoValue`) confere a unicidade contra eles: a tela aberta pede a coleção.
-  const collectionDemand = useMemo(() => (collection ? [collection] : []), [collection]);
+  const collectionDemand = useMemo(() => (collection && !readOnly ? [collection] : NO_DEMAND), [collection, readOnly]);
   useRecordDemand(collectionDemand);
   const canDeleteRecords = can(`${collection}.delete`);
   // Anexar e anotar completam o registro sem alterá-lo: quem altera faz os dois, e quem só tem
@@ -461,6 +473,7 @@ export const useViewDynamicRecordViewModel = (tabKey: string): ViewDynamicRecord
     isEditLocked,
     screenKey,
     recordId,
+    record: detail.record,
     activeTab: detail.activeTab,
     setActiveTab: detail.setActiveTab,
     sortedFields: formFields,

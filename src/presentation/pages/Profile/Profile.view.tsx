@@ -145,12 +145,14 @@ export const ProfileView: React.FC = () => {
 
   return (
     <S.Page>
-      <S.PageHeader>
-        <S.PageTitle>
-          <RiUserLine size={22} style={{ marginRight: 8, verticalAlign: 'middle' }} />
-          {t('page.profile')}
-        </S.PageTitle>
-      </S.PageHeader>
+      {!vm.onPhone && (
+        <S.PageHeader>
+          <S.PageTitle>
+            <RiUserLine size={22} style={{ marginRight: 8, verticalAlign: 'middle' }} />
+            {t('page.profile')}
+          </S.PageTitle>
+        </S.PageHeader>
+      )}
 
       <S.Content>
         <S.Section>

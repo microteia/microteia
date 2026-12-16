@@ -907,6 +907,21 @@ export const CORE_RECORDS: Record<string, string> = {
   'rollup.panel.where.equals': 'É igual a',
   'rollup.panel.where.add': 'Adicionar condição',
   'rollup.panel.invalid': 'Os totais desta tela têm um problema. Veja a aba Totais.',
+  'screen.tab.mobile': 'Celular',
+  'mobile.record.empty': 'Este registro não tem nenhum campo preenchido.',
+  'mobile.panel.title': 'No celular',
+  'mobile.panel.child':
+    'Esta tela pertence a outra: no celular, os registros dela aparecem numa aba do registro pai. Ligada, ela só entra no menu por um atalho declarado por uma extensão.',
+  'mobile.panel.enabled': 'Mostrar esta tela no menu do celular',
+  'mobile.panel.hint':
+    'A versão para celular mostra a lista e os registros desta tela para leitura. Desligada, a tela sai do menu de lá, mas um aviso ou um link continua abrindo os registros dela para quem pode lê-los.',
+  'mobile.panel.order': 'Posição no menu do celular',
+  'mobile.panel.order.hint': 'Os números menores vêm primeiro. Vazio, a tela vem depois das que têm posição.',
+  'mobile.panel.from-extension':
+    'Esta tela veio de uma extensão. Mostrá-la ou não no celular é escolha sua e continua valendo nas atualizações; a posição segue a extensão quando uma versão nova declara uma.',
+  'mobile.issue.not-object': '{where}: a declaração deve ser um objeto com "enabled" e, se quiser, "order".',
+  'mobile.issue.enabled': '{where}: deve ser true ou false.',
+  'mobile.issue.order': '{where}: deve ser um número.',
   'list-order.panel.title': 'Ordem dos registros',
   'list-order.panel.description':
     'A ordem dos registros na lista desta tela e na aba que ela vira dentro do registro-pai. A primeira chave decide; as seguintes desempatam. Registros com a chave vazia vão para o fim.',

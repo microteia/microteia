@@ -26,6 +26,8 @@ export interface EntityDetailExtraTab {
   key: string;
   label: string;
   content: React.ReactNode;
+  /** Cabe no celular: a lista de uma tela-filha, ou a aba contribuída que declara `mobile`. */
+  mobile?: boolean;
 }
 
 export interface EntityDetailTag {

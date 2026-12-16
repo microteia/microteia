@@ -16,6 +16,7 @@ import { useCardTemplateResolvers } from '../../../shared/entityScreen/useCardTe
 import { readCardTemplate } from '../../../../domain/schema/ui/cardTemplate';
 import { useLabel, useT } from '../../../shared/i18n/useT';
 import { useNewRecordTitle } from '../../../shared/entityScreen/useNewRecordTitle';
+import { useListSurfaceViewModel } from './RecordListSurface.viewmodel';
 import type { RecordListViewModel } from '../../../shared/entityScreen/useRecordListViewModel';
 import type { EntityRecord, ScreenDefinition } from '../../../../domain/entities';
 
@@ -72,8 +73,9 @@ interface RecordListSurfaceProps {
  * Listagem de registros de uma tela customizada. A mesma superfície serve à janela própria da tela
  * e à aba de registros filhos dentro do pai — só muda a variante do `EntityListView`.
  */
-export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm, definition, variant = 'page', renderSubtitle, renderBelowHeader, renderMetaRows, accentColor, onOpenRecord, onNewRecord, canCreate, emptyTitle, emptyActionLabel, headerActions, summary }) => {
+export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm: source, definition, variant = 'page', renderSubtitle, renderBelowHeader, renderMetaRows, accentColor, onOpenRecord, onNewRecord, canCreate, emptyTitle, emptyActionLabel, headerActions, summary }) => {
   const t = useT('core.records');
+  const { vm, onPhone } = useListSurfaceViewModel(source);
   // O título da tela é DECLARATIVO: referência numa tela de extensão, texto digitado numa do
   // escritório. `resolveLabel` atende os dois.
   const label = useLabel();
@@ -125,7 +127,8 @@ export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm, defini
       title={label(definition.titlePlural)}
       titleIcon={getScreenIcon(definition.icon, 22)}
       onNew={openNewRecord}
-      canCreate={canCreate ?? vm.canCreate}
+      compact={onPhone}
+      canCreate={onPhone ? false : canCreate ?? vm.canCreate}
       newTitle={newRecordTitle(definition)}
       filterDefs={vm.filterDefs}
       filterTokens={vm.filterTokens}

@@ -7,6 +7,8 @@ export const S = {
     height: 100%;
     overflow: auto;
     padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.xl};
+
+    @media (max-width: 720px) { padding: ${({ theme }) => theme.spacing.md}; }
     gap: ${({ theme }) => theme.spacing.md};
   `,
   Header: styled.div`

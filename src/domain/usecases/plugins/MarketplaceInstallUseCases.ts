@@ -9,6 +9,7 @@ import { CUSTOM_FIELD_ENABLED_ENTITIES } from '../../entities/entitySchemas';
 import { builtinScreenBaseline } from '../../schema/screenEntity';
 import { patchedRollupsOf, screenOwnRollupsOf } from '../../schema/rollupSpec';
 import type { RollupSpec } from '../../schema/rollupSpec';
+import { mergeMobileScreen } from '../../schema/ui/mobileScreen';
 import type { LifecycleActor } from '../../services/pluginLifecycle';
 import { buildScreenKeyMap, isAdoptedScreen, materializeScreen, ownerSet } from './screenModule';
 import {
@@ -453,6 +454,7 @@ const upsertPluginScreens = async (
           // um total que relatórios leem não pode ser efeito colateral de atualizar a extensão. Os que outra
           // extensão acrescentou por complemento (#104) não são da declaração da tela e ficam sempre.
           rollups: mergedOwnerRollups(input.rollups, existing.rollups, pluginId),
+          mobile: mergeMobileScreen(input.mobile, existing.mobile),
         }
       : input;
     await deps.screenRepository.upsert(tenantId, screenKey, merged);

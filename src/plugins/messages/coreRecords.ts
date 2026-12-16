@@ -909,6 +909,21 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'rollup.panel.where.equals': 'Is equal to',
   'rollup.panel.where.add': 'Add condition',
   'rollup.panel.invalid': 'The totals of this screen have a problem. See the Totals tab.',
+  'screen.tab.mobile': 'Phone',
+  'mobile.record.empty': 'This record has no field filled in.',
+  'mobile.panel.title': 'On the phone',
+  'mobile.panel.child':
+    'This screen belongs to another one: on the phone its records appear in a tab of the parent record. Turned on, it enters the menu only through a shortcut an extension declares.',
+  'mobile.panel.enabled': 'Show this screen in the phone menu',
+  'mobile.panel.hint':
+    'The phone version shows the list and the records of this screen for reading. Off, the screen leaves the menu there, but a notification or a link still opens its records for whoever may read them.',
+  'mobile.panel.order': 'Position in the phone menu',
+  'mobile.panel.order.hint': 'Lower numbers come first. Empty, the screen comes after the ones with a position.',
+  'mobile.panel.from-extension':
+    'This screen came from an extension. Showing it or not on the phone is your choice and survives its updates; the position follows the extension when a new version declares one.',
+  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order".',
+  'mobile.issue.enabled': '{where}: it must be true or false.',
+  'mobile.issue.order': '{where}: it must be a number.',
   'list-order.panel.title': 'Record order',
   'list-order.panel.description':
     'The order of the records in this screen\'s list and in the tab it becomes inside the parent record. The first key decides; the next ones break ties. Records with an empty key go last.',

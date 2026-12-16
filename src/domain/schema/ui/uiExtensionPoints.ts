@@ -52,6 +52,14 @@ export interface UiPageMetadata {
    * mesmo `key`/`keyPrefix` que a desenha e lê este campo dela.
    */
   restore?: boolean;
+  /**
+   * A página foi desenhada também para o CELULAR: cabe numa coluna estreita e funciona com o toque.
+   * Ausente = na casca móvel ela não abre; no lugar dela vem o aviso de que só existe na versão completa.
+   *
+   * É o autor que declara porque só ele sabe: uma página feita para a tela grande abriria cortada, e o
+   * kernel não tem como medir isso antes de mostrá-la.
+   */
+  mobile?: boolean;
 /**
  * As PERMISSÕES exigidas para esta contribuição aparecer. Ausente = aparece para todo membro.
  *
@@ -313,6 +321,8 @@ export interface UiTabMetadata {
   order?: number;
   /** Ver `UiPageMetadata.requiredPermissions`. */
   requiredPermissions?: string[];
+  /** A aba também foi desenhada para o celular. Ausente = só aparece no computador. Ver `UiPageMetadata.mobile`. */
+  mobile?: boolean;
 }
 
 /**

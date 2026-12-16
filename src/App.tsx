@@ -33,6 +33,7 @@ import { AuditLogStoreProvider } from './stores/AuditLogStore';
 import { AuditLogAlertStoreProvider } from './stores/AuditLogAlertStore';
 import { HttpConnectionStoreProvider } from './stores/HttpConnectionStore';
 import { WorkspaceStoreProvider } from './stores/WorkspaceStore';
+import { MobileWorkspaceProvider } from './stores/MobileWorkspaceContext';
 import { NotificationProvider } from './stores/NotificationContext';
 import { CommandPaletteProvider } from './stores/CommandPaletteContext';
 import { TextAnnotationStoreProvider } from './stores/TextAnnotationStore';
@@ -43,7 +44,7 @@ import { SecondFactorFlowHost, TenantEntryGate } from './presentation/components
 import { DefaultExtensionsGate } from './presentation/components/layout/DefaultExtensionsGate';
 import { LoginView } from './presentation/pages/Login/Login.view';
 import { LicenseView } from './presentation/pages/License/License.view';
-import { WorkspaceShell } from './presentation/components/layout/WorkspaceShell';
+import { WorkspaceEntry } from './presentation/components/layout/WorkspaceEntry';
 import { ExtensionStartupHost } from './presentation/shared/extensions/ExtensionStartupHost';
 import { FieldRulePresetBridge } from './presentation/shared/FieldRulePresetBridge';
 import { BusinessCalendarBridge } from './presentation/shared/BusinessCalendarBridge';
@@ -139,6 +140,7 @@ const App: React.FC = () => {
                                           <RecordDialogProvider>
                                           <AuditLogStoreProvider>
                                           <WorkspaceStoreProvider>
+                                          <MobileWorkspaceProvider>
                                             <NotificationProvider>
                                               <StepCatalogProvider>
                                               <CommandPaletteProvider>
@@ -170,7 +172,7 @@ const App: React.FC = () => {
                                                             path={OAUTH_CONSENT_PATH}
                                                             element={<OAuthConsentView />}
                                                           />
-                                                          <Route path="*" element={<WorkspaceShell />} />
+                                                          <Route path="*" element={<WorkspaceEntry />} />
                                                         </Routes>
                                                         </DefaultExtensionsGate>
                                                       </TenantLocaleProvider>
@@ -183,6 +185,7 @@ const App: React.FC = () => {
                                               </CommandPaletteProvider>
                                               </StepCatalogProvider>
                                             </NotificationProvider>
+                                          </MobileWorkspaceProvider>
                                           </WorkspaceStoreProvider>
                                           </AuditLogStoreProvider>
                                           </RecordDialogProvider>

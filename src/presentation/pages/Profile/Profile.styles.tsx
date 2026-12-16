@@ -47,6 +47,8 @@ export const S = {
     flex: 1;
     overflow-y: auto;
     padding: ${({ theme }) => theme.spacing.xl};
+
+    @media (max-width: 560px) { padding: ${({ theme }) => theme.spacing.md}; }
   `,
 
   Section: styled.div`
@@ -56,6 +58,8 @@ export const S = {
     padding: ${({ theme }) => theme.spacing.xl};
     margin-bottom: ${({ theme }) => theme.spacing.lg};
     max-width: 680px;
+
+    @media (max-width: 560px) { padding: ${({ theme }) => theme.spacing.md}; }
   `,
 
   SectionTitle: styled.h2`

@@ -116,6 +116,7 @@ const asSurfaceItem = (metadata: Record<string, unknown>): (UiTabMetadata & Pick
     defaultEnabled: typeof metadata.defaultEnabled === 'boolean' ? metadata.defaultEnabled : undefined,
     order: typeof metadata.order === 'number' ? metadata.order : undefined,
     requiredPermissions: asPermissionList(metadata.requiredPermissions),
+    mobile: metadata.mobile === true,
     requiresFunction: typeof metadata.requiresFunction === 'string' && metadata.requiresFunction
       ? metadata.requiresFunction
       : undefined,

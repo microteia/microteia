@@ -4,14 +4,14 @@ import { useAuth } from '../../../../stores/useAuth';
 import { useTenant } from '../../../../stores/useTenant';
 import { useWorkspace } from '../../../../stores/useWorkspace';
 import { useOpenLink } from '../../../shared/useOpenLink';
+import { useUnreadNotifications } from '../../../shared/useUnreadNotifications';
 import { recordLinkTabKey } from '../../../../domain/schema/recordLink';
 import { NOTIFICATIONS_PAGE_KEY } from '../../../../domain/schema/notifications';
 import { useNotification } from '../../../../stores/useNotification';
 import { useLabel, useLocaleFormat } from '../../../shared/i18n/useT';
 import type { DevicePushStatus, InboxNotification } from '../../../../domain/entities/InboxNotification';
-import { NOTIFICATION_INBOX_PAGE_SIZE, NOTIFICATION_UNREAD_CAP } from '../../../../domain/schema/notifications';
+import { NOTIFICATION_INBOX_PAGE_SIZE } from '../../../../domain/schema/notifications';
 import { makeSubscribeToNotificationInboxUseCase } from '../../../../domain/usecases/notifications/SubscribeToNotificationInboxUseCase';
-import { makeSubscribeToUnreadNotificationsUseCase } from '../../../../domain/usecases/notifications/SubscribeToUnreadNotificationsUseCase';
 import { makeMarkNotificationsReadUseCase } from '../../../../domain/usecases/notifications/MarkNotificationsReadUseCase';
 import { makeMarkAllNotificationsReadUseCase } from '../../../../domain/usecases/notifications/MarkAllNotificationsReadUseCase';
 import { makeManageDevicePushUseCase } from '../../../../domain/usecases/notifications/ManageDevicePushUseCase';
@@ -55,30 +55,24 @@ export const useNotificationBellViewModel = (): NotificationBellViewModel => {
 
   const uc = useMemo(() => ({
     subscribeInbox: makeSubscribeToNotificationInboxUseCase(notificationInboxRepository),
-    subscribeUnread: makeSubscribeToUnreadNotificationsUseCase(notificationInboxRepository),
     markRead: makeMarkNotificationsReadUseCase(notificationInboxRepository),
     markAllRead: makeMarkAllNotificationsReadUseCase(notificationInboxRepository),
     push: makeManageDevicePushUseCase(devicePushService),
   }), [notificationInboxRepository, devicePushService]);
 
   const [notifications, setNotifications] = useState<InboxNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<DevicePushStatus>('unsupported');
   const [pushBusy, setPushBusy] = useState(false);
   const [panel, attachPanel] = useState<HTMLDivElement | null>(null);
 
+  const { count: unreadCount, label: unreadLabel } = useUnreadNotifications();
   const userId = user?.id ?? '';
   const tenantId = currentTenant?.id ?? '';
 
   useEffect(() => {
     if (!userId || !tenantId) return;
-    const stopInbox = uc.subscribeInbox.execute(tenantId, userId, NOTIFICATION_INBOX_PAGE_SIZE, setNotifications);
-    const stopUnread = uc.subscribeUnread.execute(tenantId, userId, NOTIFICATION_UNREAD_CAP, setUnreadCount);
-    return () => {
-      stopInbox();
-      stopUnread();
-    };
+    return uc.subscribeInbox.execute(tenantId, userId, NOTIFICATION_INBOX_PAGE_SIZE, setNotifications);
   }, [uc, userId, tenantId]);
 
   useEffect(() => {
@@ -161,7 +155,7 @@ export const useNotificationBellViewModel = (): NotificationBellViewModel => {
     open,
     items,
     unreadCount,
-    unreadLabel: unreadCount >= NOTIFICATION_UNREAD_CAP ? `${NOTIFICATION_UNREAD_CAP}+` : String(unreadCount),
+    unreadLabel,
     pushStatus,
     pushBusy,
     attachPanel,

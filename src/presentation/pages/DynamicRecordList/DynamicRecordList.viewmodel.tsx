@@ -9,6 +9,7 @@ import { useRecordSearchReconcile } from '../../shared/entityScreen/useRecordSea
 import { useRecordKeyAdoptionNotice } from '../../shared/entityScreen/useRecordKeyAdoptionNotice';
 import { useMemberVisibilityNotice } from '../../shared/entityScreen/useMemberVisibilityNotice';
 import { useAuthorization } from '../../../stores/useAuthorization';
+import { useWorkspaceDevice } from '../../../stores/useWorkspaceDevice';
 import { PERMISSION_RECORD_IMPORT_RUN, importPermissionId } from '../../../domain/schema/access';
 
 export interface DynamicRecordListNotice {
@@ -60,6 +61,8 @@ export const useDynamicRecordListViewModel = (tabKey: string): DynamicRecordList
   }, [definition, tabKey, setTabTitle, label]);
 
   const { can } = useAuthorization();
+  // Importar é gravação em lote, com um mapeamento que não cabe no celular.
+  const onPhone = useWorkspaceDevice() === 'phone';
   const [importOpen, setImportOpen] = useState(false);
   const openImport = useCallback(() => setImportOpen(true), []);
   const closeImport = useCallback(() => setImportOpen(false), []);
@@ -67,7 +70,8 @@ export const useDynamicRecordListViewModel = (tabKey: string): DynamicRecordList
   return {
     ...vm,
     notices,
-    canImport: !vm.recordImport
+    canImport: !onPhone
+      && !vm.recordImport
       && definition?.allowImport === true
       && can(PERMISSION_RECORD_IMPORT_RUN)
       && can(importPermissionId(vm.collection))

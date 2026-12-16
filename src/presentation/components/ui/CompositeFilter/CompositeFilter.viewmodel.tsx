@@ -48,6 +48,11 @@ export interface CompositeFilterViewModel {
   pendingMulti: string[];
   activeIdx: number;
   filteredDefs: FilterDef[];
+  /**
+   * Os filtros de texto que podem receber o que já foi digitado, sem escolher o filtro antes. Vêm DEPOIS dos
+   * filtros cujo nome casa: quem digita "situ" e tecla Enter continua escolhendo "Situação".
+   */
+  textSuggestions: FilterDef[];
   filteredOptions: FilterOption[];
   inputRef: React.RefObject<HTMLInputElement | null>;
   dateInputRef: React.RefObject<HTMLInputElement | null>;
@@ -63,6 +68,7 @@ export interface CompositeFilterViewModel {
   onInputChange: (v: string) => void;
   onInputKeyDown: (e: React.KeyboardEvent) => void;
   onSelectDef: (def: FilterDef) => void;
+  onApplyText: (def: FilterDef) => void;
   onToggleMulti: (value: string) => void;
   onDateChange: (value: string) => void;
   onConfirmMulti: () => void;
@@ -119,6 +125,8 @@ export const useCompositeFilterViewModel = (
   const filteredDefs = defs.filter((d) =>
     d.label.toLowerCase().includes(inputValue.toLowerCase()),
   );
+  const hasTyped = inputValue.trim() !== '';
+  const textSuggestions = useMemo(() => (hasTyped ? defs.filter((d) => d.type === 'text') : []), [hasTyped, defs]);
 
   // A definição VIVA, e não o retrato de quando o filtro abriu: as opções de uma referência crescem
   // enquanto a pessoa digita, conforme a busca no servidor responde.
@@ -200,6 +208,11 @@ export const useCompositeFilterViewModel = (
 
   const onSelectDef = enterValueSelect;
 
+  const onApplyText = useCallback((def: FilterDef) => {
+    upsertToken(def.key, [inputValue.trim()]);
+    close();
+  }, [upsertToken, inputValue, close]);
+
   const onEditToken = useCallback(
     (key: string) => {
       const def = defs.find((d) => d.key === key);
@@ -267,13 +280,15 @@ export const useCompositeFilterViewModel = (
       if (phase === 'filter-select') {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
-          setActiveIdx((i) => Math.min(i + 1, filteredDefs.length - 1));
+          setActiveIdx((i) => Math.min(i + 1, filteredDefs.length + textSuggestions.length - 1));
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           setActiveIdx((i) => Math.max(i - 1, 0));
         } else if (e.key === 'Enter') {
           e.preventDefault();
+          const suggestion = textSuggestions[activeIdx - filteredDefs.length];
           if (filteredDefs[activeIdx]) onSelectDef(filteredDefs[activeIdx]);
+          else if (suggestion) onApplyText(suggestion);
         } else if (e.key === 'Backspace' && inputValue === '' && tokens.length > 0) {
           onChange(tokens.slice(0, -1));
         }
@@ -314,8 +329,8 @@ export const useCompositeFilterViewModel = (
     },
     [
       phase, activeDef, inputValue, activeIdx,
-      filteredDefs, filteredOptions, tokens,
-      close, onChange, onSelectDef, onToggleMulti, upsertToken, applyPending,
+      filteredDefs, textSuggestions, filteredOptions, tokens,
+      close, onChange, onSelectDef, onApplyText, onToggleMulti, upsertToken, applyPending,
     ],
   );
 
@@ -409,6 +424,7 @@ export const useCompositeFilterViewModel = (
     pendingMulti,
     activeIdx,
     filteredDefs,
+    textSuggestions,
     filteredOptions,
     inputRef,
     dateInputRef,
@@ -424,6 +440,7 @@ export const useCompositeFilterViewModel = (
     onInputChange,
     onInputKeyDown,
     onSelectDef,
+    onApplyText,
     onToggleMulti,
     onDateChange,
     onConfirmMulti,

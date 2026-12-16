@@ -35,6 +35,7 @@ import { ScreenEditWindowPanel } from './components/ScreenEditWindowPanel';
 import { ScreenRecordLockPanel } from './components/ScreenRecordLockPanel';
 import { ScreenCardTemplatePanel } from './components/ScreenCardTemplatePanel';
 import { ScreenListOrderPanel } from './components/ScreenListOrderPanel';
+import { ScreenMobilePanel } from './components/ScreenMobilePanel';
 import { ScreenRollupsPanel } from './components/ScreenRollupsPanel';
 import { ScreenMemberVisibilityPanel } from './components/ScreenMemberVisibilityPanel';
 import { FieldSequencePanel } from './components/FieldSequencePanel';
@@ -539,6 +540,16 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               issues={vm.rollupIssues}
               fromExtension={vm.editWindowFromExtension}
               onChange={vm.updateRollupsForm}
+            />
+          </S.ModalForm>
+        )}
+        {vm.screenModalTab === 'mobile' && (
+          <S.ModalForm>
+            <ScreenMobilePanel
+              form={vm.screenForm.mobile}
+              fromExtension={vm.editWindowFromExtension}
+              ownedChild={vm.screenIsOwnedChild}
+              onChange={vm.updateMobileForm}
             />
           </S.ModalForm>
         )}

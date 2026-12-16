@@ -12,13 +12,13 @@ export const S = {
     `)}
   `,
 
-  Header: styled.div<{ $embedded?: boolean }>`
+  Header: styled.div<{ $embedded?: boolean; $compact?: boolean }>`
     display: flex;
     align-items: center;
     justify-content: ${({ $embedded }) => ($embedded ? 'flex-end' : 'space-between')};
-    padding: ${({ theme, $embedded }) => ($embedded
+    padding: ${({ theme, $embedded, $compact }) => ($embedded
     ? `0 0 ${theme.spacing.md} 0`
-    : `${theme.spacing.lg} ${theme.spacing.xl}`)};
+    : $compact ? `${theme.spacing.sm} ${theme.spacing.md}` : `${theme.spacing.lg} ${theme.spacing.xl}`)};
     border-bottom: 1px solid ${({ theme }) => theme.colors.borderSubtle};
     flex-shrink: 0;
   `,
@@ -43,32 +43,32 @@ export const S = {
     color: ${({ theme }) => theme.colors.text};
   `,
 
-  Toolbar: styled.div<{ $embedded?: boolean }>`
+  Toolbar: styled.div<{ $embedded?: boolean; $compact?: boolean }>`
     display: flex;
     gap: ${({ theme }) => theme.spacing.sm};
-    padding: ${({ theme, $embedded }) => ($embedded
+    padding: ${({ theme, $embedded, $compact }) => ($embedded
     ? `${theme.spacing.md} 0`
-    : `${theme.spacing.md} ${theme.spacing.xl}`)};
+    : $compact ? `${theme.spacing.sm} ${theme.spacing.md}` : `${theme.spacing.md} ${theme.spacing.xl}`)};
     border-bottom: 1px solid ${({ theme }) => theme.colors.borderSubtle};
     flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
   `,
 
-  Content: styled.div<{ $embedded?: boolean }>`
+  Content: styled.div<{ $embedded?: boolean; $compact?: boolean }>`
     ${({ $embedded }) => ($embedded ? '' : `
       flex: 1;
       overflow-y: auto;
     `)}
-    padding: ${({ theme, $embedded }) => ($embedded
+    padding: ${({ theme, $embedded, $compact }) => ($embedded
     ? `${theme.spacing.lg} 0 0 0`
-    : `${theme.spacing.lg} ${theme.spacing.xl}`)};
+    : $compact ? theme.spacing.md : `${theme.spacing.lg} ${theme.spacing.xl}`)};
   `,
 
   Grid: styled.div<{ $layout?: 'grid' | 'list'; $minWidth?: 'sm' | 'md' | 'lg' }>`
     display: grid;
     grid-template-columns: ${({ $layout, $minWidth, theme }) => ($layout === 'list'
-    ? '1fr'
+    ? 'minmax(0, 1fr)'
     : `repeat(auto-fill, minmax(${theme.listCard.minWidth[$minWidth ?? 'md']}, 1fr))`)};
     gap: ${({ theme }) => theme.spacing.md};
   `,

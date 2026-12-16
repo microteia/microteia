@@ -6,7 +6,7 @@ import { WorkspaceSidebar } from '../WorkspaceSidebar';
 import { WorkspacePanelNode } from '../WorkspacePanelNode';
 import { NotificationBanner } from '../NotificationBanner';
 import { TopBar } from '../TopBar';
-import { InstallAppBanner } from '../InstallAppBanner';
+import { PhoneVersionBanner } from '../PhoneVersionBanner';
 import { WorkspaceStatusBar } from '../WorkspaceStatusBar';
 import { PlatformWatermark } from '../PlatformWatermark';
 import { CommandPalette } from '../../ui/CommandPalette';
@@ -27,12 +27,12 @@ export const WorkspaceShell: React.FC = () => {
   return (
     <WorkspaceDockProvider>
       <S.Shell>
+        <PhoneVersionBanner />
         <S.Root>
           <WorkspaceSidebar />
 
           <S.WorkspaceArea>
             <TopBar />
-            <InstallAppBanner />
             {initError ? (
               <S.ErrorBanner>
                 <S.ErrorTitle>{t('error.db-connect')}</S.ErrorTitle>

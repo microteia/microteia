@@ -138,6 +138,7 @@ const LACUNAS_CONFERIDAS = [
   'screen-property\tcardTemplate',
   'screen-property\tlistOrder',
   'screen-property\trollups',
+  'screen-property\tmobile',
   'screen-property\tseed',
 
   // As propriedades da ação. `title` é a família da descrição da transição, ainda aberta: o modelo diz

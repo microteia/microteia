@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useAuth } from '../../../stores/useAuth';
+import { useWorkspaceDevice } from '../../../stores/useWorkspaceDevice';
 import { useDI } from '../../../infrastructure/di/useDI';
 import { useNotification } from '../../../stores/useNotification';
 import { makeGetUserProfileUseCase } from '../../../domain/usecases/profile/GetUserProfileUseCase';
@@ -21,6 +22,8 @@ export interface ProfileForm {
 }
 
 export interface ProfileViewModel {
+  /** Na casca do celular, o título já está no alto da tela. */
+  onPhone: boolean;
   effectivePhotoURL: string | null;
   hasCustomPhoto: boolean;
   userDisplayName: string;
@@ -70,6 +73,7 @@ export const useProfileViewModel = (): ProfileViewModel => {
   const t = useT('core.workspace');
   const { user, reloadUserProfile } = useAuth();
   const { userProfileRepository } = useDI();
+  const onPhone = useWorkspaceDevice() === 'phone';
   const { notify } = useNotification();
 
   const getProfileUC = useMemo(() => makeGetUserProfileUseCase(userProfileRepository), [userProfileRepository]);
@@ -263,6 +267,7 @@ export const useProfileViewModel = (): ProfileViewModel => {
   }, [user, saveProfileUC, reloadUserProfile, t]);
 
   return {
+    onPhone,
     effectivePhotoURL,
     hasCustomPhoto,
     userDisplayName: user?.displayName ?? '',

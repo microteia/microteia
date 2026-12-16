@@ -642,6 +642,19 @@ describe('Upgrade — atualização de versão', () => {
     expect(screens.store.get(KEY_A)!.editWindow).toEqual({ minutes: 15 });
   });
 
+  it('a tela que o escritório tirou do celular continua fora, mesmo que a versão nova a declare ligada', async () => {
+    const onPhone = { ...screenT('a'), mobile: { enabled: true, order: 1 } };
+    await applyPackageArtifacts(deps(), version('1.0.0', [onPhone]), actor);
+    expect(screens.store.get(KEY_A)!.mobile).toEqual({ enabled: true, order: 1 });
+    screens.store.set(KEY_A, { ...screens.store.get(KEY_A)!, mobile: { enabled: false } });
+
+    await applyPackageArtifacts(deps(), version('1.1.0', [{ ...onPhone, mobile: { enabled: true, order: 5 } }]), actor);
+    expect(screens.store.get(KEY_A)!.mobile).toEqual({ enabled: false, order: 5 });
+
+    await applyPackageArtifacts(deps(), version('1.2.0', [screenT('a')]), actor);
+    expect(screens.store.get(KEY_A)!.mobile).toEqual({ enabled: false, order: 5 });
+  });
+
   it('a visibilidade por registro segue a regra da janela: o pacote declara e vence; a ausência não retira', async () => {
     const restricted = { ...screenT('a'), memberVisibility: { userFields: ['dono'] } };
     await applyPackageArtifacts(deps(), version('1.0.0', [restricted]), actor);
