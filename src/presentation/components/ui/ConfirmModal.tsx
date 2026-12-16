@@ -1,12 +1,14 @@
 import React from 'react';
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 import { RiAlertLine, RiInformationLine } from 'react-icons/ri';
 import { Button } from './Button';
 import { useT } from '../../shared/i18n/useT';
+import { phoneOverlay, phoneSheet } from '../../shared/phoneDialog';
+import { useWorkspaceDevice } from '../../../stores/useWorkspaceDevice';
 
 type ConfirmVariant = 'danger' | 'default';
 
-const Overlay = styled.div`
+const Overlay = styled.div<{ $phone: boolean }>`
   position: fixed;
   inset: 0;
   background: ${({ theme }) => theme.colors.overlay};
@@ -18,9 +20,14 @@ const Overlay = styled.div`
   backdrop-filter: blur(4px);
   animation: fadeIn 150ms ease;
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+  ${({ $phone }) => $phone && css`
+    ${phoneOverlay}
+    align-items: flex-end;
+  `}
 `;
 
-const Box = styled.div`
+const Box = styled.div<{ $phone: boolean }>`
   background: ${({ theme }) => theme.colors.surface};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.borderRadius.lg};
@@ -33,6 +40,11 @@ const Box = styled.div`
     from { transform: translateY(12px); opacity: 0; }
     to   { transform: translateY(0); opacity: 1; }
   }
+
+  ${({ $phone }) => $phone && css`
+    padding: ${({ theme }) => theme.spacing.lg};
+    ${phoneSheet}
+  `}
 `;
 
 const IconRow = styled.div<{ $variant: ConfirmVariant }>`
@@ -75,10 +87,14 @@ const Input = styled.input`
   &:focus { border-color: ${({ theme }) => theme.colors.primary}; }
 `;
 
-const Actions = styled.div`
+const Actions = styled.div<{ $phone: boolean }>`
   display: flex;
   gap: ${({ theme }) => theme.spacing.sm};
   justify-content: flex-end;
+
+  ${({ $phone }) => $phone && css`
+    & > button { flex: 1; min-height: 48px; }
+  `}
 `;
 
 export interface ConfirmModalProps {
@@ -111,11 +127,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onCancel,
 }) => {
   const t = useT('core.ui');
+  const phone = useWorkspaceDevice() === 'phone';
   if (!isOpen) return null;
 
   return (
-    <Overlay onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <Box>
+    <Overlay $phone={phone} onClick={(e) => e.target === e.currentTarget && onCancel()}>
+      <Box $phone={phone}>
         <IconRow $variant={variant}>
           {variant === 'danger'
             ? <RiAlertLine size={24} />
@@ -131,7 +148,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             autoFocus
           />
         )}
-        <Actions>
+        <Actions $phone={phone}>
           <Button variant="secondary" onClick={onCancel} disabled={loading}>
             {cancelLabel ?? t('action.cancel')}
           </Button>

@@ -917,19 +917,32 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'rollup.panel.invalid': 'The totals of this screen have a problem. See the Totals tab.',
   'screen.tab.mobile': 'Phone',
   'mobile.record.empty': 'This record has no field filled in.',
+  'mobile.action.needs-form': 'The rest of this action needs the form. To finish it, open the record in the full version, in "More".',
   'mobile.panel.title': 'On the phone',
   'mobile.panel.child':
     'This screen belongs to another one: on the phone its records appear in a tab of the parent record. Turned on, it enters the menu only through a shortcut an extension declares.',
   'mobile.panel.enabled': 'Show this screen in the phone menu',
   'mobile.panel.hint':
-    'The phone version shows the list and the records of this screen for reading. Off, the screen leaves the menu there, but a notification or a link still opens its records for whoever may read them.',
+    'The phone version shows the list and the records of this screen for reading, with the actions of the record. Off, the screen leaves the menu there, but a notification or a link still opens its records for whoever may read them.',
   'mobile.panel.order': 'Position in the phone menu',
   'mobile.panel.order.hint': 'Lower numbers come first. Empty, the screen comes after the ones with a position.',
+  'mobile.panel.actions': 'Actions of the record on the phone',
+  'mobile.panel.actions.all': 'All the actions the record has in the "Actions" tab',
+  'mobile.panel.actions.hint':
+    'The first two appear as buttons at the bottom of the record, and the others in a list. Duplicating, unlinking and deleting are never offered on the phone.',
+  'mobile.panel.actions.empty': 'The record of this screen has no action to offer on the phone. Choose its actions in the "Actions" tab.',
+  'mobile.panel.actions.up': 'Move up',
+  'mobile.panel.actions.down': 'Move down',
   'mobile.panel.from-extension':
-    'This screen came from an extension. Showing it or not on the phone is your choice and survives its updates; the position follows the extension when a new version declares one.',
-  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order".',
+    'This screen came from an extension. Showing it or not on the phone, and which actions it offers there, are your choices and survive its updates. The position follows the extension when a new version declares one, and an action the new version brings may be added.',
+  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order" and "actions".',
   'mobile.issue.enabled': '{where}: it must be true or false.',
   'mobile.issue.order': '{where}: it must be a number.',
+  'mobile.issue.actions': '{where}: it must be a list of action keys, without repetition.',
+  'mobile.issue.action-unknown':
+    '{where}: "{action}" is not the key of an action of the package that this screen places on the record. List the keys of actions that are in "viewActionIds".',
+  'mobile.issue.action-excluded':
+    '{where}: "{action}" never appears on the phone. An action that is off, or that duplicates, unlinks or deletes the record, is not offered there.',
   'list-order.panel.title': 'Record order',
   'list-order.panel.description':
     'The order of the records in this screen\'s list and in the tab it becomes inside the parent record. The first key decides; the next ones break ties. Records with an empty key go last.',

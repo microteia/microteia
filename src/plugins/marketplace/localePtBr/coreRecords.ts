@@ -909,19 +909,32 @@ export const CORE_RECORDS: Record<string, string> = {
   'rollup.panel.invalid': 'Os totais desta tela têm um problema. Veja a aba Totais.',
   'screen.tab.mobile': 'Celular',
   'mobile.record.empty': 'Este registro não tem nenhum campo preenchido.',
+  'mobile.action.needs-form': 'O restante desta ação precisa do formulário. Para terminar, abra o registro na versão completa, em "Mais".',
   'mobile.panel.title': 'No celular',
   'mobile.panel.child':
     'Esta tela pertence a outra: no celular, os registros dela aparecem numa aba do registro pai. Ligada, ela só entra no menu por um atalho declarado por uma extensão.',
   'mobile.panel.enabled': 'Mostrar esta tela no menu do celular',
   'mobile.panel.hint':
-    'A versão para celular mostra a lista e os registros desta tela para leitura. Desligada, a tela sai do menu de lá, mas um aviso ou um link continua abrindo os registros dela para quem pode lê-los.',
+    'A versão para celular mostra a lista e os registros desta tela para leitura, com as ações do registro. Desligada, a tela sai do menu de lá, mas um aviso ou um link continua abrindo os registros dela para quem pode lê-los.',
   'mobile.panel.order': 'Posição no menu do celular',
   'mobile.panel.order.hint': 'Os números menores vêm primeiro. Vazio, a tela vem depois das que têm posição.',
+  'mobile.panel.actions': 'Ações do registro no celular',
+  'mobile.panel.actions.all': 'Todas as ações que o registro tem na aba "Ações"',
+  'mobile.panel.actions.hint':
+    'As duas primeiras aparecem como botões embaixo do registro, e as outras numa lista. Duplicar, desvincular e excluir nunca são oferecidos no celular.',
+  'mobile.panel.actions.empty': 'O registro desta tela não tem ação para oferecer no celular. Escolha as ações dele na aba "Ações".',
+  'mobile.panel.actions.up': 'Mover para cima',
+  'mobile.panel.actions.down': 'Mover para baixo',
   'mobile.panel.from-extension':
-    'Esta tela veio de uma extensão. Mostrá-la ou não no celular é escolha sua e continua valendo nas atualizações; a posição segue a extensão quando uma versão nova declara uma.',
-  'mobile.issue.not-object': '{where}: a declaração deve ser um objeto com "enabled" e, se quiser, "order".',
+    'Esta tela veio de uma extensão. Mostrá-la ou não no celular, e quais ações ela oferece lá, são escolhas suas e continuam valendo nas atualizações. A posição segue a extensão quando uma versão nova declara uma, e uma ação que a versão nova traz pode ser acrescentada.',
+  'mobile.issue.not-object': '{where}: a declaração deve ser um objeto com "enabled" e, se quiser, "order" e "actions".',
   'mobile.issue.enabled': '{where}: deve ser true ou false.',
   'mobile.issue.order': '{where}: deve ser um número.',
+  'mobile.issue.actions': '{where}: deve ser uma lista de chaves de ação, sem repetição.',
+  'mobile.issue.action-unknown':
+    '{where}: "{action}" não é a chave de uma ação do pacote que esta tela põe no registro. Liste as chaves das ações que estão em "viewActionIds".',
+  'mobile.issue.action-excluded':
+    '{where}: "{action}" nunca aparece no celular. A ação desligada, ou que duplica, desvincula ou exclui o registro, não é oferecida lá.',
   'list-order.panel.title': 'Ordem dos registros',
   'list-order.panel.description':
     'A ordem dos registros na lista desta tela e na aba que ela vira dentro do registro-pai. A primeira chave decide; as seguintes desempatam. Registros com a chave vazia vão para o fim.',

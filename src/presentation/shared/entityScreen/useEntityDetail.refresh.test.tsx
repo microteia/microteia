@@ -13,13 +13,14 @@ const h = vi.hoisted(() => {
   const vazio: never[] = [];
   const texto = (chave: string): string => chave;
   const servidor: Record<string, { id: string; name: string }[]> = {};
-  const fluxo = { comandos: ['refresh'] as string[] };
+  const fluxo = { comandos: ['refresh'] as string[], resultado: null as Record<string, unknown> | null };
+  const avisos: string[] = [];
   const acao = { id: 'a1', key: 'pdf', title: 'PDF', icon: '', danger: false, enabled: true, workflowId: 'w' };
   const tela = { id: 's1', viewActionIds: ['a1'] };
   return {
-    noop, vazio, texto, servidor, fluxo,
+    noop, vazio, texto, servidor, fluxo, avisos,
     workspace: { openTab: noop, closeTab: noop, setTabTitle: noop, activePanelId: 'p' },
-    notification: { notify: noop },
+    notification: { notify: (mensagem: string) => { avisos.push(mensagem); } },
     tenant: { currentTenant: { id: 't1' } },
     dialog: { open: noop },
     screens: { getDefinition: () => tela },
@@ -27,12 +28,13 @@ const h = vi.hoisted(() => {
     records: { updateRecord: noop },
     lookups: { getOptions: () => vazio, addOption: noop, removeOption: noop },
     actions: {
+      actions: [acao],
       getActionsByIds: () => [acao],
       runAction: async ({ recordId }: { recordId: string }) => {
         servidor[recordId] = [...(servidor[recordId] ?? []), { id: 'd1', name: 'gerado.pdf' }];
         return {
           error: null,
-          outcome: { result: null, status: { code: 'SUCCESS', message: '' }, commands: fluxo.comandos },
+          outcome: { result: fluxo.resultado, status: { code: 'SUCCESS', message: '' }, commands: fluxo.comandos },
         };
       },
     },
@@ -65,11 +67,12 @@ vi.mock('../i18n/useT', () => ({ useT: () => h.texto, useLabel: () => h.texto })
 
 const { useEntityDetail } = await import('./useEntityDetail');
 
-const abrir = async (recordId: string) => {
+const abrir = async (recordId: string, { readOnly = false } = {}) => {
   const registro: Registro = { id: recordId };
   const valores = {};
   const lerDocumentos = vi.fn(async () => (h.servidor[recordId] ?? []) as EntityDocument[]);
   const lerRegistro = vi.fn(async () => registro);
+  const gravar = vi.fn(async () => {});
   const config: EntityDetailConfig<Registro> = {
     tabKey: recordId,
     entityKey: 'acme_register',
@@ -81,7 +84,8 @@ const abrir = async (recordId: string) => {
     resolveTitleFromValues: () => '',
     validate: () => null,
     create: async () => ({ id: recordId, title: '' }),
-    update: async () => {},
+    update: gravar,
+    readOnly,
     messages: { created: '', updated: '', error: '' },
     deepLinkKey: h.texto,
     cloneKey: h.texto,
@@ -94,7 +98,7 @@ const abrir = async (recordId: string) => {
   await waitFor(() => expect(result.current.docsController.docsLoading).toBe(false));
   await waitFor(() => expect(lerDocumentos).toHaveBeenCalledTimes(1));
   lerRegistro.mockClear();
-  return { result, lerDocumentos, lerRegistro };
+  return { result, lerDocumentos, lerRegistro, gravar };
 };
 
 const executarAcao = async (aberto: Awaited<ReturnType<typeof abrir>>): Promise<void> => {
@@ -105,6 +109,8 @@ const executarAcao = async (aberto: Awaited<ReturnType<typeof abrir>>): Promise<
 beforeEach(() => {
   for (const recordId of Object.keys(h.servidor)) delete h.servidor[recordId];
   h.fluxo.comandos = ['refresh'];
+  h.fluxo.resultado = null;
+  h.avisos.length = 0;
 });
 
 /**
@@ -143,5 +149,36 @@ describe('refresh devolvido por uma ação do registro', () => {
 
     expect(aberto.lerDocumentos).toHaveBeenCalledTimes(1);
     expect(aberto.lerRegistro).not.toHaveBeenCalled();
+  });
+});
+
+/** No celular o registro não está assinado nem há formulário na tela (#158). */
+describe('ação executada na leitura do celular', () => {
+  it('relê o registro mesmo quando o fluxo não pede', async () => {
+    h.fluxo.comandos = [];
+    const aberto = await abrir('r1', { readOnly: true });
+    await executarAcao(aberto);
+    await waitFor(() => expect(aberto.lerRegistro).toHaveBeenCalledTimes(1));
+    expect(h.avisos).not.toContain('mobile.action.needs-form');
+  });
+
+  it('a que preenche e grava, grava', async () => {
+    h.fluxo.comandos = ['merge', 'save'];
+    h.fluxo.resultado = { situacao: 'feita' };
+    const aberto = await abrir('r1', { readOnly: true });
+    await executarAcao(aberto);
+    expect(aberto.gravar).toHaveBeenCalledWith('r1', { situacao: 'feita' });
+    expect(h.avisos).not.toContain('mobile.action.needs-form');
+  });
+
+  it('a que só preenche não altera nada, e diz que termina na versão completa', async () => {
+    h.fluxo.comandos = ['merge'];
+    h.fluxo.resultado = { situacao: 'feita' };
+    const aberto = await abrir('r1', { readOnly: true });
+    await executarAcao(aberto);
+    expect(aberto.gravar).not.toHaveBeenCalled();
+    expect(aberto.result.current.values).toEqual({});
+    expect(aberto.result.current.isDirty).toBe(false);
+    expect(h.avisos).toContain('mobile.action.needs-form');
   });
 });

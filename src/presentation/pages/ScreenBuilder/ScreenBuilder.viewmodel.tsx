@@ -56,6 +56,8 @@ import type { CardTemplatePanelField } from './components/ScreenCardTemplatePane
 import type { CardTemplateIssue } from '../../../domain/schema/ui/cardTemplateIssues';
 import { fromListOrderForm, toListOrderForm } from './components/ScreenListOrderPanel/screenListOrderForm';
 import type { ListOrderPanelField } from './components/ScreenListOrderPanel';
+import { mobileOfferableActions } from '../../../domain/schema/ui/mobileActions';
+import type { MobileActionOption } from './components/ScreenMobilePanel';
 import { EMPTY_MOBILE_FORM, fromMobileForm, toMobileForm } from './components/ScreenMobilePanel/screenMobileForm';
 import type { MobileFormState } from './components/ScreenMobilePanel/screenMobileForm';
 import { listOrderIssues } from '../../../domain/schema/ui/listOrder';
@@ -548,6 +550,8 @@ export interface ScreenBuilderViewModel {
   updateMobileForm: (patch: Partial<MobileFormState>) => void;
   /** A tela em edição pertence a outra: no celular, ela é uma aba do pai. */
   screenIsOwnedChild: boolean;
+  /** As ações que o registro pode oferecer no celular: as escolhidas primeiro, na ordem delas. */
+  mobileActionOptions: MobileActionOption[];
   /** Os campos da tela aberta, rotulados, para a seção "Ordem dos registros" oferecer os que ordenam. */
   listOrderFields: ListOrderPanelField[];
   /** O que impede gravar a ordem, já como frase. */
@@ -1483,6 +1487,14 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     [actions, label],
   );
 
+  const mobileActionOptions = useMemo<MobileActionOption[]>(() => {
+    const chosen = screenForm.mobile.actions ?? [];
+    const rank = (key: string): number => (chosen.includes(key) ? chosen.indexOf(key) : chosen.length);
+    return mobileOfferableActions({ viewActionIds: screenForm.viewActionIds }, actions)
+      .map((action) => ({ key: action.key, label: label(action.title) }))
+      .sort((left, right) => rank(left.key) - rank(right.key));
+  }, [screenForm.mobile.actions, screenForm.viewActionIds, actions, label]);
+
   const setScreenViewActionIds = useCallback(
     (ids: string[]) => setScreenForm((prev) => ({ ...prev, viewActionIds: ids })),
     [],
@@ -2304,7 +2316,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           ...(recordLockValue !== undefined ? { lock: recordLockValue } : {}),
           ...(cardTemplateChanged ? { cardTemplate: fromCardTemplateForm(screenForm.cardTemplate) as ScreenDefinition['cardTemplate'] } : {}),
           ...(listOrderChanged ? { listOrder: fromListOrderForm(screenForm.listOrder) } : {}),
-          ...(screenForm.mobileTouched ? { mobile: fromMobileForm(screenForm.mobile) } : {}),
+          ...(screenForm.mobileTouched ? { mobile: fromMobileForm(screenForm.mobile, def.mobile) } : {}),
           ...(rollupsChanged ? { rollups: withPatchedRollups(fromRollupsForm(screenForm.rollups, rollupFields), screenForm.patchedRollups) } : {}),
         });
 
@@ -3455,6 +3467,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     updateCardTemplateForm,
     updateListOrderForm,
     updateMobileForm,
+    mobileActionOptions,
     screenIsOwnedChild: !!screenModalDef && isOwnedByParentScreen(screenModalDef),
     listOrderFields,
     listOrderIssues: listOrderIssueTexts,

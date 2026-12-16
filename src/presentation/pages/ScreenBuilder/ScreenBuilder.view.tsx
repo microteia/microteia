@@ -549,6 +549,7 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               form={vm.screenForm.mobile}
               fromExtension={vm.editWindowFromExtension}
               ownedChild={vm.screenIsOwnedChild}
+              actionOptions={vm.mobileActionOptions}
               onChange={vm.updateMobileForm}
             />
           </S.ModalForm>

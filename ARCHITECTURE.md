@@ -18123,7 +18123,7 @@ apontar para `@core.tenant/…` nas duas pontas.
 
 ---
 
-## Casca móvel — `/m` (#157)
+## Casca móvel — `/m` (#157, #158)
 
 No telefone o espaço de trabalho abre numa casca própria (`layout/MobileShell`): uma tela por vez, **leitura**,
 um menu só com as telas escolhidas e a barra de baixo (Telas, Tarefas, Avisos, Mais). Não é o computador
@@ -18137,16 +18137,23 @@ reaproveita são os view models — a busca, os campos escondidos, as travas e a
 | `stores/MobileWorkspaceContext` | em `/m`, responde no lugar do `WorkspaceStore`: `openTab(chave)` vira navegar para `/m/t/<chave>`. Por isso `useOpenRecord`, o sino, as tarefas e o voltar do aparelho funcionam sem saber da casca |
 | `stores/mobileNavigation` | a pilha de abas montadas mora em cada entrada do HISTÓRICO, com teto de 4: a lista volta com filtro e rolagem, sem ler de novo |
 | `MobileShell/shellTarget` | traduz a aba: página pronta, lista, registro, redireciona, ou "só na versão completa" |
+| `MobileShell/MobileActionBar` | as ações do registro: duas à vista, o resto numa lista. São os botões de `useScreenActions`, com a mesma permissão, condição, confirmação e parâmetros |
+| `shared/phoneDialog` | os diálogos em tela inteira e o tamanho da parte que o teclado deixa à vista (`visualViewport`, que o `dvh` não acompanha) |
 | `MobileShell/menuEntries` | o menu: telas com `mobile.enabled` e páginas com `mobile` |
 | `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão |
 
-**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order? }`), e `mobile: true` numa página (`ui.page`)
-ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`.
+**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions? }`), e `mobile: true` numa página (`ui.page`)
+ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`.
 
 | Decisão | Por quê |
 |---|---|
 | **`enabled` escolhe o MENU, e não o acesso** | um aviso ou uma referência leva a qualquer registro que a pessoa possa ler; tratá-lo como permissão deixaria link morto em toda notificação |
 | **Na atualização da extensão, o `enabled` do escritório prevalece** (`mergeMobileScreen`), e o resto vem do pacote | tirar uma tela do celular é decisão de quem usa. Por isso a aba "Celular" grava `enabled: false`, e não apaga a declaração |
+| **`actions` lista `key`, e não id** (`mobileRecordActions`) | a chave atravessa a instalação intacta, como em `portal.actions`; ausente = todas as do registro |
+| **Duplicar, excluir e desvincular nunca aparecem** (`MOBILE_EXCLUDED_COMMANDS`) | duplicar termina num formulário que lá não existe, e os outros dois são o toque errado sem volta |
+| **Na atualização, a lista de ações do escritório fica, e só entra a ação que a versão nova pôs no registro** | a que ele tirou não volta calada; a nova ele não teve como recusar. "Todas" escolhido sobre uma lista é gravado como `null`, e não como ausência |
+| **A ação que só preenche o formulário não altera nada, e diz isso** (`outcomeNeedsForm`) | o `merge` sem `save` deixaria valores num formulário que ninguém vê |
+| **Depois de toda ação o registro é relido** (`onSettled`) | ele foi lido uma vez por id, e não está assinado |
 | **A página própria de um registro que não declara `mobile` cai na leitura genérica** | a alternativa era um aviso de "não disponível" em todo registro de extensão |
 | **A filha só entra no menu por um atalho** (`nav({ screen })`) | solta, seria uma lista sem o pai |
 | **Um link é um só** (`/microteia/<aba>?tenant=`) | quem o recebe decide em que casca abrir, e o escritório do link é trocado antes (`useTenantLink`, comum às duas). Depois da troca ele sai do endereço: guardado, o voltar trocaria de escritório outra vez |

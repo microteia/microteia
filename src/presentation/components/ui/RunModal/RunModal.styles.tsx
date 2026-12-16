@@ -1,4 +1,5 @@
-import styled, { keyframes } from 'styled-components';
+import styled, { css, keyframes } from 'styled-components';
+import { phoneFullScreen, phoneOverlay } from '../../../shared/phoneDialog';
 
 const fadeIn = keyframes`
   from { opacity: 0; }
@@ -11,7 +12,7 @@ const slideUp = keyframes`
 `;
 
 export const S = {
-  Overlay: styled.div`
+  Overlay: styled.div<{ $phone: boolean }>`
     position: fixed;
     inset: 0;
     background: ${({ theme }) => theme.colors.overlay};
@@ -22,9 +23,11 @@ export const S = {
     padding: ${({ theme }) => theme.spacing.md};
     backdrop-filter: blur(4px);
     animation: ${fadeIn} 150ms ease;
+
+    ${({ $phone }) => $phone && phoneOverlay}
   `,
 
-  Box: styled.div`
+  Box: styled.div<{ $phone: boolean }>`
     background: ${({ theme }) => theme.colors.surface};
     border: 1px solid ${({ theme }) => theme.colors.border};
     border-radius: ${({ theme }) => theme.borderRadius.lg};
@@ -35,15 +38,22 @@ export const S = {
     flex-direction: column;
     box-shadow: 0 24px 64px ${({ theme }) => theme.colors.shadow};
     animation: ${slideUp} 200ms ease;
+
+    ${({ $phone }) => $phone && phoneFullScreen}
   `,
 
-  Header: styled.div`
+  Header: styled.div<{ $phone: boolean }>`
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: ${({ theme }) => theme.spacing.md};
     padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.xl};
     border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+
+    ${({ $phone }) => $phone && css`
+      flex-shrink: 0;
+      padding: ${({ theme }) => theme.spacing.md};
+    `}
   `,
 
   Title: styled.h3`
@@ -72,21 +82,32 @@ export const S = {
     }
   `,
 
-  Body: styled.div`
+  Body: styled.div<{ $phone: boolean }>`
     padding: ${({ theme }) => theme.spacing.xl};
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: ${({ theme }) => theme.spacing.lg};
+
+    ${({ $phone }) => $phone && css`
+      flex: 1;
+      padding: ${({ theme }) => theme.spacing.md};
+    `}
   `,
 
-  Footer: styled.div`
+  Footer: styled.div<{ $phone: boolean }>`
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: ${({ theme }) => theme.spacing.sm};
     padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.xl};
     border-top: 1px solid ${({ theme }) => theme.colors.border};
+
+    ${({ $phone }) => $phone && css`
+      flex-shrink: 0;
+      padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+      & > button { flex: 1; min-height: 48px; }
+    `}
   `,
 
   ModeTabs: styled.div`

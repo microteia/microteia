@@ -5,10 +5,12 @@ import { Button } from '../../../ui/Button';
 import { InfoBanner } from '../../../ui/InfoBanner';
 import { MarkdownContent } from '../../../ui/MarkdownContent';
 import { Spinner } from '../../../ui/Spinner';
+import { TagManager } from '../../../ui/TagManager';
 import { UserAvatar } from '../../../ui/UserAvatar';
 import { DocumentsPanel, NotesPanel } from '../../EntityDetailPanels';
 import { getScreenIcon } from '../../../../shared/screenIcons';
 import { useT } from '../../../../shared/i18n/useT';
+import { MobileActionBar } from '../MobileActionBar';
 import { useMobileRecordViewModel } from './MobileRecord.viewmodel';
 import type { MobileFieldContent } from './MobileRecord.viewmodel';
 import { S } from './MobileRecord.styles';
@@ -43,7 +45,7 @@ const FieldContent: React.FC<{ content: MobileFieldContent }> = ({ content }) =>
   }
 };
 
-/** A leitura de um registro no celular (#157). */
+/** A leitura de um registro no celular (#157), com as ações dele embaixo (#158). */
 export const MobileRecord: React.FC<{ tabKey: string }> = ({ tabKey }) => {
   const t = useT('core.records');
   const vm = useMobileRecordViewModel(tabKey);
@@ -134,18 +136,28 @@ export const MobileRecord: React.FC<{ tabKey: string }> = ({ tabKey }) => {
           </>
         )}
         {detail.activeTab === 'notes' && definition.hasNotes && (
-          <NotesPanel controller={detail.notesController} canDelete={false} canAdd={false} />
+          <S.Panel>
+            <NotesPanel controller={detail.notesController} canDelete={false} canAdd={detail.canAddNotes} />
+          </S.Panel>
         )}
         {detail.activeTab === 'documents' && definition.hasDocuments && (
-          <DocumentsPanel
-            controller={vm.docsController}
-            canDelete={false}
-            canManageTypes={false}
-            canAttach={false}
-          />
+          <S.Panel>
+            <DocumentsPanel
+              controller={vm.docsController}
+              canDelete={false}
+              isLocked={detail.isEditLocked}
+              canManageTypes={false}
+              canAttach={detail.canAttachDocuments}
+            />
+          </S.Panel>
         )}
         {detail.childTabs.find((tab) => tab.key === detail.activeTab)?.content}
       </S.Content>
+
+      <MobileActionBar actions={detail.screenActions} />
+      {detail.isTagManagerOpen && detail.recordId && (
+        <TagManager entityId={detail.recordId} onClose={detail.closeTagManager} adapter={detail.tagAdapter} />
+      )}
     </S.Page>
   );
 };

@@ -13,6 +13,7 @@ import { usePageContributions, useResolvePage } from '../../../shared/useUiContr
 import type { PageComponent } from '../../../shared/useUiContributions';
 import { pageMetadataOf, resolvePageContribution } from '../../../shared/resolveUiContributions';
 import { usePortalOnlyRedirect, useWorkspaceReady } from '../../../shared/useWorkspaceReady';
+import { usePhoneViewport } from '../../../shared/phoneDialog';
 import { useTenantLink } from '../../../shared/useTenantLink';
 import { useUnreadNotifications } from '../../../shared/useUnreadNotifications';
 import { useLabel, useT } from '../../../shared/i18n/useT';
@@ -57,6 +58,7 @@ const BAR_PAGES: readonly { key: MobileBarKey; tabKey: string }[] = [
 
 export const useMobileShellViewModel = (): MobileShellViewModel => {
   usePortalOnlyRedirect();
+  usePhoneViewport();
   const { initError } = useTenant();
   const { dynamicScreens, isLoaded: screensLoaded } = useScreenDefinitions();
   const { panels, activePanelId, tabTitleOverrides } = useWorkspace();

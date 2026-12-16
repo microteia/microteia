@@ -1,11 +1,13 @@
 import React, { useEffect } from 'react';
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 import { Button } from './Button';
 import { RiCloseLine, RiFullscreenLine, RiFullscreenExitLine } from 'react-icons/ri';
 
 import { useT } from '../../shared/i18n/useT';
+import { phoneFullScreen, phoneOverlay } from '../../shared/phoneDialog';
+import { useWorkspaceDevice } from '../../../stores/useWorkspaceDevice';
 
-const Overlay = styled.div`
+const Overlay = styled.div<{ $phone: boolean }>`
   position: fixed;
   inset: 0;
   background: ${({ theme }) => theme.colors.overlay};
@@ -21,6 +23,8 @@ const Overlay = styled.div`
     from { opacity: 0; }
     to { opacity: 1; }
   }
+
+  ${({ $phone }) => $phone && phoneOverlay}
 `;
 
 const SIZE_WIDTHS = {
@@ -36,7 +40,7 @@ const SIZE_WIDTHS = {
  */
 const FIXED_HEIGHT = 'min(780px, 90vh)';
 
-const Container = styled.div<{ $size: keyof typeof SIZE_WIDTHS; $maximized?: boolean; $fixedHeight?: boolean }>`
+const Container = styled.div<{ $size: keyof typeof SIZE_WIDTHS; $maximized?: boolean; $fixedHeight?: boolean; $phone: boolean }>`
   background: ${({ theme }) => theme.colors.surface};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ $maximized, theme }) => ($maximized ? '0' : theme.borderRadius.lg)};
@@ -53,15 +57,19 @@ const Container = styled.div<{ $size: keyof typeof SIZE_WIDTHS; $maximized?: boo
     from { transform: translateY(16px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
   }
+
+  ${({ $phone }) => $phone && phoneFullScreen}
 `;
 
-const Header = styled.div`
+const Header = styled.div<{ $phone: boolean }>`
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: ${({ theme }) => theme.spacing.xl};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   flex-shrink: 0;
+
+  ${({ $phone }) => $phone && css`padding: ${({ theme }) => theme.spacing.md};`}
 `;
 
 const HeaderActions = styled.div`
@@ -70,10 +78,12 @@ const HeaderActions = styled.div`
   gap: ${({ theme }) => theme.spacing.xs};
 `;
 
-const Content = styled.div`
+const Content = styled.div<{ $phone: boolean }>`
   padding: ${({ theme }) => theme.spacing.xl};
   overflow-y: auto;
   flex: 1;
+
+  ${({ $phone }) => $phone && css`padding: ${({ theme }) => theme.spacing.md};`}
 `;
 
 const Title = styled.h2`
@@ -113,6 +123,7 @@ export const Modal: React.FC<ModalProps> = ({
   onToggleMaximize,
 }) => {
   const t = useT('core.ui');
+  const phone = useWorkspaceDevice() === 'phone';
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', handler);
@@ -120,13 +131,13 @@ export const Modal: React.FC<ModalProps> = ({
   }, [onClose]);
 
   return (
-    <Overlay onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <Container $size={size} $maximized={maximized} $fixedHeight={fixedHeight}>
-        <Header>
+    <Overlay $phone={phone} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <Container $size={size} $maximized={maximized} $fixedHeight={fixedHeight} $phone={phone}>
+        <Header $phone={phone}>
           <Title>{title}</Title>
           <HeaderActions>
             {actions}
-            {maximizable && onToggleMaximize && (
+            {maximizable && !phone && onToggleMaximize && (
               <CloseButton variant="ghost" onClick={onToggleMaximize} title={t(maximized ? 'modal.restore' : 'modal.maximize')}>
                 {maximized ? <RiFullscreenExitLine size={20} /> : <RiFullscreenLine size={20} />}
               </CloseButton>
@@ -136,7 +147,7 @@ export const Modal: React.FC<ModalProps> = ({
             </CloseButton>
           </HeaderActions>
         </Header>
-        <Content>
+        <Content $phone={phone}>
           {children}
         </Content>
       </Container>

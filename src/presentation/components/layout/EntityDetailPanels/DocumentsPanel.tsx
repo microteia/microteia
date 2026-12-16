@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import {
+  RiCameraLine,
   RiCloseLine,
   RiDeleteBinLine,
   RiExternalLinkLine,
@@ -15,6 +16,7 @@ import { DynamicSelect } from '../../ui/DynamicSelect';
 import { InfoBanner } from '../../ui/InfoBanner';
 import type { EntityDocumentsController } from '../../../shared/entityScreen/types';
 import { useT, useLocaleFormat } from '../../../shared/i18n/useT';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 
 interface DocumentsPanelProps {
   controller: EntityDocumentsController;
@@ -36,6 +38,8 @@ interface DocumentsPanelProps {
 
 export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({ controller: vm, canDelete, isLocked = false, canManageTypes, canAttach = true }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const phone = useWorkspaceDevice() === 'phone';
   const t = useT('core.ui');
   const { formatLongDate } = useLocaleFormat();
 
@@ -48,14 +52,31 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({ controller: vm, 
         style={{ display: 'none' }}
         onChange={vm.handleSelectFiles}
       />
+      {/* O seletor de arquivo do Android nem sempre oferece a câmera; `capture` abre direto nela. */}
+      {phone && (
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          style={{ display: 'none' }}
+          onChange={vm.handleSelectFiles}
+        />
+      )}
 
       {isLocked && <InfoBanner variant="info" message={t('documents.locked')} />}
 
       {canAttach && (
         <S.TabSectionHeader>
+          {phone && (
+            <Button variant="secondary" size="md" onClick={() => cameraInputRef.current?.click()} disabled={vm.isUploadingDoc}>
+              <RiCameraLine size={16} />
+              {t('documents.take-photo')}
+            </Button>
+          )}
           <Button
             variant="secondary"
-            size="sm"
+            size={phone ? 'md' : 'sm'}
             onClick={() => fileInputRef.current?.click()}
             disabled={vm.isUploadingDoc}
           >

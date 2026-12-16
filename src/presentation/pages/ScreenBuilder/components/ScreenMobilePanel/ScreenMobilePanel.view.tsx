@@ -1,10 +1,18 @@
 import React from 'react';
+import { RiArrowDownLine, RiArrowUpLine } from 'react-icons/ri';
 import { S } from './ScreenMobilePanel.styles';
 import { Checkbox } from '../../../../components/ui/Checkbox';
+import { Button } from '../../../../components/ui/Button';
 import { InfoBanner } from '../../../../components/ui/InfoBanner';
 import { Input, InputGroup, Label } from '../../../../components/ui/Input';
 import { useT } from '../../../../shared/i18n/useT';
+import { moveMobileAction, toggleMobileAction } from './screenMobileForm';
 import type { MobileFormState } from './screenMobileForm';
+
+export interface MobileActionOption {
+  key: string;
+  label: string;
+}
 
 export interface ScreenMobilePanelProps {
   form: MobileFormState;
@@ -12,12 +20,16 @@ export interface ScreenMobilePanelProps {
   fromExtension: boolean;
   /** Tela filha: no celular ela é uma aba do pai, e só entra no menu por um atalho declarado. */
   ownedChild: boolean;
+  /** As ações que o registro desta tela pode oferecer no celular: primeiro as escolhidas, na ordem delas. */
+  actionOptions: MobileActionOption[];
   onChange: (patch: Partial<MobileFormState>) => void;
 }
 
 /** A aba "Celular" da tela: se ela entra no menu do celular, e em que posição. Só desenha o que recebe. */
-export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({ form, fromExtension, ownedChild, onChange }) => {
+export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({ form, fromExtension, ownedChild, actionOptions, onChange }) => {
   const t = useT('core.records');
+  // A chave cuja ação saiu do registro não conta: ela não tem linha, e as setas pulariam um lugar vazio.
+  const chosen = (form.actions ?? []).filter((key) => actionOptions.some((option) => option.key === key));
   return (
     <S.Panel>
       <InfoBanner variant="info" message={t('mobile.panel.hint')} />
@@ -35,6 +47,53 @@ export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({ form, from
           <S.Hint>{t('mobile.panel.order.hint')}</S.Hint>
         </InputGroup>
       )}
+      <S.Section>
+        <Label>{t('mobile.panel.actions')}</Label>
+        {actionOptions.length === 0 ? <S.Hint>{t('mobile.panel.actions.empty')}</S.Hint> : (
+          <>
+            <Checkbox
+              label={t('mobile.panel.actions.all')}
+              checked={form.actions === null}
+              onChange={(all) => onChange({ actions: all ? null : actionOptions.map((option) => option.key) })}
+            />
+            {form.actions !== null && actionOptions.map((option) => {
+              const position = chosen.indexOf(option.key);
+              return (
+                <S.ActionRow key={option.key}>
+                  <Checkbox
+                    label={option.label}
+                    checked={position >= 0}
+                    onChange={() => onChange({ actions: toggleMobileAction(chosen, option.key) })}
+                  />
+                  {position >= 0 && (
+                    <S.Moves>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={position === 0}
+                        title={t('mobile.panel.actions.up')}
+                        onClick={() => onChange({ actions: moveMobileAction(chosen, option.key, -1) })}
+                      >
+                        <RiArrowUpLine size={14} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={position === chosen.length - 1}
+                        title={t('mobile.panel.actions.down')}
+                        onClick={() => onChange({ actions: moveMobileAction(chosen, option.key, 1) })}
+                      >
+                        <RiArrowDownLine size={14} />
+                      </Button>
+                    </S.Moves>
+                  )}
+                </S.ActionRow>
+              );
+            })}
+            <S.Hint>{t('mobile.panel.actions.hint')}</S.Hint>
+          </>
+        )}
+      </S.Section>
     </S.Panel>
   );
 };

@@ -19,6 +19,7 @@
 
 import { evaluateFieldBoolean, extractFieldExpressionPaths, fieldExpressionSyntaxError } from './fieldExpression';
 import { ACTION_RESERVED_VARIABLES, PORTAL_ACTION_SURFACE, actionFieldContext } from './actionScope';
+import { headerActionsByKey } from './recordHeaderActions';
 import type { RecordLockStatus } from './recordLock';
 import { RECORD_CREATED_VIA_FIELD, SYSTEM_MANAGED_KEYS } from './mutationSpec';
 import { isSequenceField } from './recordSequence';
@@ -480,28 +481,11 @@ const portalActionProblem = (action: PortalActionLike): PortalActionProblem | nu
 };
 
 /**
- * As ações do cabeçalho do registro (`viewActionIds`), na ordem dele, indexadas pela `key`. Duas com a
- * mesma chave: vale a primeira, como no cabeçalho do escritório, que as desenha nessa ordem.
- */
-const attachedActionsByKey = <T extends PortalActionLike>(
-  screen: PortalScreenLike,
-  actions: readonly T[],
-): Map<string, T> => {
-  const byId = new Map(actions.map((action) => [action.id, action]));
-  const byKey = new Map<string, T>();
-  for (const id of screen.viewActionIds ?? []) {
-    const action = byId.get(id);
-    if (action && !byKey.has(action.key)) byKey.set(action.key, action);
-  }
-  return byKey;
-};
-
-/**
  * As ações que a tela PODE oferecer no portal — as do cabeçalho do registro, na ordem dele, que estão
  * ligadas, rodam uma automação e não perguntam nada. É a lista de onde o escritório escolhe.
  */
 export const portalOfferableActions = <T extends PortalActionLike>(screen: PortalScreenLike, actions: readonly T[]): T[] =>
-  [...attachedActionsByKey(screen, actions).values()].filter((action) => !portalActionProblem(action));
+  [...headerActionsByKey(screen, actions).values()].filter((action) => !portalActionProblem(action));
 
 /**
  * As ações que o convidado pode ver no registro aberto, na ordem da declaração: das que a tela põe no
@@ -509,7 +493,7 @@ export const portalOfferableActions = <T extends PortalActionLike>(screen: Porta
  * nada. A declaração que ficou para trás — a ação saiu da tela, virou comando — simplesmente some.
  */
 export const portalRecordActions = <T extends PortalActionLike>(screen: PortalScreenLike, actions: readonly T[]): T[] => {
-  const attached = attachedActionsByKey(screen, actions);
+  const attached = headerActionsByKey(screen, actions);
   return (screen.portal?.actions ?? []).flatMap((key) => {
     const action = attached.get(key);
     return action && !portalActionProblem(action) ? [action] : [];
@@ -597,7 +581,7 @@ export const portalActionIssues = (
   screen: PortalScreenLike,
   actions: readonly PortalActionLike[],
 ): PortalDeclarationIssue[] => {
-  const attached = attachedActionsByKey(screen, actions);
+  const attached = headerActionsByKey(screen, actions);
   return (screen.portal?.actions ?? []).flatMap((key): PortalDeclarationIssue[] => {
     const action = attached.get(key);
     if (!action) return [{ message: '@core.records/portal.issue.action.unknown', messageParams: { action: key } }];

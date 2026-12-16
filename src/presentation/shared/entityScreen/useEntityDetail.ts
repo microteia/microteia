@@ -7,14 +7,16 @@ import { useScreenDefinitions } from '../../../stores/useScreenDefinitions';
 import { useAuthorization } from '../../../stores/useAuthorization';
 import { collectionPermissionId } from '../../../domain/schema/access/permission';
 import { useRecords } from '../../../stores/useRecords';
+import { useActions } from '../../../stores/useActions';
+import { mobileRecordActions } from '../../../domain/schema/ui/mobileActions';
 import { useRecordActions } from '../recordActions/useRecordActions';
-import { applyResult, useScreenActions } from './useScreenActions';
+import { applyResult, outcomeNeedsForm, useScreenActions } from './useScreenActions';
 import type { ScreenActions } from './useScreenActions';
 import { useRecordLockState } from './useRecordLockState';
 import type { RecordLockStates } from './useRecordLockState';
 import type { RecordLockScreen } from '../../../domain/schema/recordLock';
 import { setValueByPath } from '../../../domain/services/customFieldValues';
-import type { CustomFieldValue, EntityRecord } from '../../../domain/entities';
+import type { ActionOutcome, CustomFieldValue, EntityRecord } from '../../../domain/entities';
 import type { EntityDetailExtraTab, EntityDetailTab } from '../../components/layout/EntityDetailView';
 import { useRecordSurfaceTabs } from './useRecordSurfaceTabs';
 import { useEntityDetailChrome } from './useEntityDetailChrome';
@@ -88,6 +90,11 @@ export interface EntityDetailConfig<TRecord extends { id: string }> {
    * é o caso das telas que não declaram trava nenhuma.
    */
   lockScreen?: RecordLockScreen | null;
+  /**
+   * A leitura do celular: sem formulário na tela. As ações são as que a tela oferece lá, o que elas gravam
+   * vale, e o que só preencheria campos é dito à pessoa em vez de ficar num formulário que ninguém vê.
+   */
+  readOnly?: boolean;
   /** Na criação a partir da aba do pai, o vínculo com ele (`{ <campo>: <id> }`): a trava do pai vale já ali. */
   newRecordParentLink?: Record<string, unknown> | null;
 }
@@ -133,6 +140,8 @@ export interface EntityDetail<TRecord extends { id: string }> {
   childTabs: EntityDetailExtraTab[];
   /** Ações customizadas configuradas para o cabeçalho desta tela. */
   screenActions: ScreenActions;
+  /** Relê o registro aberto — para quem o alterou por fora do formulário. */
+  refetch: () => Promise<void>;
   /** As travas do registro — as mesmas que o escopo das ações do cabeçalho lê como `lock`. */
   lock: RecordLockStates;
 }
@@ -144,7 +153,7 @@ export function useEntityDetail<TRecord extends { id: string }>(
     tabKey, entityKey, configScreenKey, parse, findInStore, getById, recordToValues, resolveTabTitle, resolveTitleFromValues,
     validate, create, update, messages, deepLinkKey, cloneKey, remove, removedMessage,
     removeErrorMessage, notesPort, documentsPort, hasNotes, hasDocuments, newId,
-    afterCreate = 'reopen', returnTabKey, lockScreen, newRecordParentLink,
+    afterCreate = 'reopen', returnTabKey, lockScreen, newRecordParentLink, readOnly = false,
   } = config;
 
   const { setTabTitle, closeTab, openTab, activePanelId } = useWorkspace();
@@ -155,6 +164,7 @@ export function useEntityDetail<TRecord extends { id: string }>(
   const { getDefinition } = useScreenDefinitions();
   const { updateRecord } = useRecords();
   const recordActions = useRecordActions();
+  const { actions } = useActions();
 
   const { isNew, recordId, cloneSourceId } = useMemo(() => parse(tabKey), [parse, tabKey]);
   const isClone = cloneSourceId !== null;
@@ -346,10 +356,19 @@ export function useEntityDetail<TRecord extends { id: string }>(
     await refetch();
   }, [refetch]);
 
-  const viewActionIds = useMemo(
-    () => getDefinition(configScreenKey ?? entityKey)?.viewActionIds ?? [],
-    [getDefinition, configScreenKey, entityKey],
-  );
+  const viewActionIds = useMemo(() => {
+    const screen = getDefinition(configScreenKey ?? entityKey);
+    if (!screen) return [];
+    return readOnly ? mobileRecordActions(screen, actions).map((action) => action.id) : screen.viewActionIds;
+  }, [getDefinition, configScreenKey, entityKey, readOnly, actions]);
+
+  const settleReading = useCallback(async (outcome: ActionOutcome) => {
+    if (outcomeNeedsForm(outcome)) notify(t('mobile.action.needs-form'), 'warning');
+    if (outcome.commands.includes('close')) return;
+    // A ação já terminou: não conseguir reler (ela pode ter tirado o registro do alcance de quem a
+    // executou) não é falha dela.
+    await refreshFromAction().catch((error: unknown) => console.warn('[useEntityDetail reread]', error));
+  }, [notify, t, refreshFromAction]);
 
   /**
    * O host das ações de registro no CABEÇALHO. Um ponto só para todas as telas de detalhe: os
@@ -394,12 +413,16 @@ export function useEntityDetail<TRecord extends { id: string }>(
     recordId: record?.id ?? null,
     isNew,
     isDirty,
-    applyValues,
-    setFieldErrors,
     save: handleSave,
-    clone: chrome.handleClone,
-    remove: chrome.requestDelete,
-    refresh: refreshFromAction,
+    ...(readOnly
+      ? { onSettled: settleReading }
+      : {
+        applyValues,
+        setFieldErrors,
+        clone: chrome.handleClone,
+        remove: chrome.requestDelete,
+        refresh: refreshFromAction,
+      }),
     close: () => closeTab(tabKey, activePanelId),
     lock: lock.status,
   });
@@ -434,5 +457,6 @@ export function useEntityDetail<TRecord extends { id: string }>(
     docsController,
     childTabs,
     screenActions,
+    refetch,
   };
 }

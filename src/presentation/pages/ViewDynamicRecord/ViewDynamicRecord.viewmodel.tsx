@@ -368,7 +368,9 @@ export const useViewDynamicRecordViewModel = (
     documentsPort,
     hasNotes: !!definition?.hasNotes,
     hasDocuments: !!definition?.hasDocuments,
-    returnTabKey,
+    // No celular a ação que grava deixa a pessoa no registro: quem a leva ao pai é o voltar.
+    returnTabKey: readOnly ? undefined : returnTabKey,
+    readOnly,
     newId,
     lockScreen: definition,
     newRecordParentLink,
@@ -410,10 +412,12 @@ export const useViewDynamicRecordViewModel = (
   const recordImageUrl = resolveRecordImageUrl(sourceRecord, sortedFields, definition?.imageFieldKey);
 
   const tagIdsOf = useCallback(() => sourceRecord?.tagIds ?? [], [sourceRecord]);
-  const setRecordTags = useCallback(
-    (entityId: string, tagIds: string[]) => updateRecord(collection, entityId, { tagIds }),
-    [updateRecord, collection],
-  );
+  const { refetch } = detail;
+  const setRecordTags = useCallback(async (entityId: string, tagIds: string[]) => {
+    await updateRecord(collection, entityId, { tagIds });
+    // A leitura do celular não assina a coleção, e sem reler mostraria as etiquetas de antes.
+    if (readOnly) await refetch();
+  }, [updateRecord, collection, readOnly, refetch]);
   const tagAdapter = useTagAdapter(collection, tagIdsOf, setRecordTags, definition?.tagCollection);
 
   // Excluir exige a permissão de exclusão DESTA coleção, salvo onde a tela declara que a autoria é a

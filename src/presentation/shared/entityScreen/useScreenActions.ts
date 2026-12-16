@@ -32,6 +32,11 @@ export interface ActionCommandTarget {
 
 export interface ScreenActionTarget extends ActionCommandTarget {
   /**
+   * Depois de CADA resposta, com os comandos dela já aplicados. É por onde a leitura do celular relê o
+   * registro e diz que o resto só termina no formulário.
+   */
+  onSettled?: (outcome: ActionOutcome) => void | Promise<void>;
+  /**
    * Executa um COMANDO do sistema (`copyLink`, `delete`, `manageTags`…) sobre o registro aberto.
    * Ausente, a tela não sabe executar comandos e as ações que dependem de um simplesmente não
    * aparecem — mesma tolerância dos demais callbacks: capacidade que falta é botão que não existe,
@@ -178,10 +183,21 @@ export const dispatchActionOutcome = async (
   }
 };
 
+/**
+ * A resposta pede algo que só existe num FORMULÁRIO aberto: preencher campos sem gravá-los, duplicar ou
+ * excluir. O `refresh` depois de um `merge` relê o registro por cima do que foi preenchido — ali nada ficou
+ * por terminar, no computador também não.
+ */
+export const outcomeNeedsForm = ({ status, commands }: Pick<ActionOutcome, 'status' | 'commands'>): boolean => {
+  if (status.code === 'ERROR') return false;
+  const has = (...wanted: ActionOutcome['commands']): boolean => commands.some((command) => wanted.includes(command));
+  return has('clone', 'delete') || (has('replace', 'merge') && !has('save', 'refresh'));
+};
+
 export const useScreenActions = (target: ScreenActionTarget): ScreenActions => {
   const {
     screenKey, collection: targetCollection, actionIds, values, record, recordId, isNew, isDirty, lock,
-    applyValues, setFieldErrors, save, clone, remove, refresh, close, runRecordCommand,
+    applyValues, setFieldErrors, save, clone, remove, refresh, close, runRecordCommand, onSettled,
   } = target;
 
   const { getActionsByIds, runAction } = useActions();
@@ -247,13 +263,14 @@ export const useScreenActions = (target: ScreenActionTarget): ScreenActions => {
       await dispatchActionOutcome(outcome, values as Values, {
         applyValues, setFieldErrors, save, clone, remove, refresh, close,
       });
+      await onSettled?.(outcome);
     } catch (error) {
       console.error('[useScreenActions]', error);
       notify(t('action.run-failed'), 'error');
     } finally {
       setRunningActionId(null);
     }
-  }, [runAction, screenKey, values, recordId, isNew, notify, setFieldErrors, applyValues, save, refresh, clone, remove, close, runRecordCommand, t, label]);
+  }, [runAction, screenKey, values, recordId, isNew, notify, setFieldErrors, applyValues, save, refresh, clone, remove, close, runRecordCommand, onSettled, t, label]);
 
   const parameterPrompt = useActionParameterPrompt();
 

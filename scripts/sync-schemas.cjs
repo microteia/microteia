@@ -57,6 +57,8 @@ const SHARED_FILES = [
   'domain/schema/ui/cardTemplate.ts',
   'domain/schema/ui/listOrder.ts',
   'domain/schema/ui/mobileScreen.ts',
+  'domain/schema/ui/mobileActions.ts',
+  'domain/schema/recordHeaderActions.ts',
   'domain/schema/ui/portalTemplate.ts',
   'domain/schema/ui/portalWidget.ts',
   'domain/schema/portal.ts',

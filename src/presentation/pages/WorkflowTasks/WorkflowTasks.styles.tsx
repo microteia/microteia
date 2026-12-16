@@ -84,6 +84,8 @@ export const S = {
     flex-wrap: wrap;
     gap: ${({ theme }) => theme.spacing.sm};
     align-items: center;
+
+    @media (max-width: 720px) { > button { min-height: 44px; min-width: 44px; } }
   `,
   Empty: styled.p`
     margin: 0;

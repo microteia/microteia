@@ -30,4 +30,17 @@ describe('mobile no pacote', () => {
       messageParams: { where: 'screens[0].mobile.enabled' },
     }));
   });
+
+  it('a ação que a tela não põe no registro é recusa, com o lugar e o nome dela', () => {
+    const base = pkg({ enabled: true, actions: ['call', 'ghost'] });
+    const withAction: MarketplacePlugin = {
+      ...base,
+      actions: [{ templateId: 'act-call', key: 'call', title: 'Call', icon: 'phone', workflowId: 'wf', danger: false, enabled: true, order: 0 }],
+      screens: base.screens?.map((screen) => ({ ...screen, viewActionIds: ['act-call'] })),
+    };
+    expect(packageMobileScreenIssues(withAction)).toEqual([{
+      message: '@core.records/mobile.issue.action-unknown',
+      messageParams: { where: 'screens[0].mobile.actions[1]', action: 'ghost' },
+    }]);
+  });
 });

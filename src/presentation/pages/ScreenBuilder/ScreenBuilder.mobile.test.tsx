@@ -107,7 +107,7 @@ describe('ScreenBuilder — aba "Celular"', () => {
     state.definitions = [screen({ id: 'mensagens', mobile: { enabled: true } })];
     const { result } = renderHook(() => useScreenBuilderViewModel());
     act(() => result.current.openEditScreen('mensagens'));
-    expect(result.current.screenForm.mobile).toEqual({ enabled: true, order: '' });
+    expect(result.current.screenForm.mobile).toEqual({ enabled: true, order: '', actions: null });
     act(() => result.current.updateMobileForm({ enabled: false }));
     await act(async () => { await result.current.handleSaveScreen(); });
     expect(savedFor('mensagens')?.mobile).toEqual({ enabled: false });

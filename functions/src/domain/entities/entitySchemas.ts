@@ -422,7 +422,7 @@ export interface ScreenDefinition {
   rollups?: RollupSpec[] | null;
   /**
    * A tela no celular — ver `domain/schema/ui/mobileScreen.ts`. Ausente (o normal) = fora do menu de lá,
-   * embora um link continue abrindo os registros dela.
+   * embora um link continue abrindo os registros dela, com todas as ações.
    */
   mobile?: MobileScreenDeclaration | null;
   /**

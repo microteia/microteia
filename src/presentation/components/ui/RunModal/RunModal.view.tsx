@@ -6,6 +6,7 @@ import { Button } from '../Button';
 import { InfoBanner } from '../InfoBanner';
 import { ParameterField } from '../ParameterField';
 import { useT } from '../../../shared/i18n/useT';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 
 const levelTone = (level: RunModalLogLevel): RunModalTone => {
   if (level === 'ERROR') return 'danger';
@@ -17,11 +18,12 @@ const levelTone = (level: RunModalLogLevel): RunModalTone => {
 export const RunModal: React.FC<RunModalProps> = (props) => {
   const vm = useRunModalViewModel(props);
   const t = useT('core.ui');
+  const phone = useWorkspaceDevice() === 'phone';
 
   return (
-    <S.Overlay onClick={(e) => e.target === e.currentTarget && vm.handleClose()}>
-      <S.Box>
-        <S.Header>
+    <S.Overlay $phone={phone} onClick={(e) => e.target === e.currentTarget && vm.handleClose()}>
+      <S.Box $phone={phone}>
+        <S.Header $phone={phone}>
           <S.Title>
             <RiPlayLine size={18} />
             {props.title}
@@ -31,7 +33,7 @@ export const RunModal: React.FC<RunModalProps> = (props) => {
           </S.CloseBtn>
         </S.Header>
 
-        <S.Body>
+        <S.Body $phone={phone}>
           {vm.phase === 'input' ? (
             <>
               {vm.hasParameters ? (
@@ -126,7 +128,7 @@ export const RunModal: React.FC<RunModalProps> = (props) => {
           )}
         </S.Body>
 
-        <S.Footer>
+        <S.Footer $phone={phone}>
           {vm.phase === 'input' ? (
             <>
               <Button variant="secondary" onClick={vm.handleClose} disabled={vm.running}>

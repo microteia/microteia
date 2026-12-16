@@ -21,10 +21,18 @@ export interface MobileScreenDeclaration {
   enabled: boolean;
   /** A posição no menu do celular, do menor para o maior. Ausente = depois das que declaram. */
   order?: number | null;
+  /**
+   * As ações do registro (`viewActionIds`) que o celular oferece, pela `key` e nesta ordem. Ausente ou
+   * `null` = todas; vazia = nenhuma. A chave, e não o id: ela atravessa a instalação intacta.
+   */
+  actions?: string[] | null;
 }
 
 /** O primeiro kernel com a casca móvel. Um anterior ignora a chave e só tem o espaço de trabalho do computador. */
 export const MOBILE_SINCE_KERNEL = '2.178.0';
+
+/** O primeiro kernel que executa ações no celular. Um anterior ignora `mobile.actions` e só mostra o registro. */
+export const MOBILE_ACTIONS_SINCE_KERNEL = '2.179.0';
 
 export interface MobileScreenIssue {
   message: string;
@@ -36,6 +44,7 @@ const ISSUE_KEYS = {
   'not-object': '@core.records/mobile.issue.not-object',
   'enabled': '@core.records/mobile.issue.enabled',
   'order': '@core.records/mobile.issue.order',
+  'actions': '@core.records/mobile.issue.actions',
 } as const;
 
 const issue = (code: keyof typeof ISSUE_KEYS, where: string): MobileScreenIssue => ({
@@ -46,6 +55,11 @@ const issue = (code: keyof typeof ISSUE_KEYS, where: string): MobileScreenIssue 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const isActionKey = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
+const isActionList = (value: unknown): boolean =>
+  Array.isArray(value) && value.every(isActionKey) && new Set(value).size === value.length;
+
 const isOrder = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** O que está ERRADO na declaração, para o `check` do pacote. A leitura é tolerante e nunca recusa. */
@@ -55,6 +69,7 @@ export const mobileScreenIssues = (raw: unknown, where = 'mobile'): MobileScreen
   return [
     ...(typeof raw.enabled === 'boolean' ? [] : [issue('enabled', `${where}.enabled`)]),
     ...(raw.order === undefined || raw.order === null || isOrder(raw.order) ? [] : [issue('order', `${where}.order`)]),
+    ...(raw.actions === undefined || raw.actions === null || isActionList(raw.actions) ? [] : [issue('actions', `${where}.actions`)]),
   ];
 };
 
@@ -64,19 +79,46 @@ export const readMobileScreen = (raw: unknown): MobileScreenDeclaration | null =
   return {
     enabled: raw.enabled === true,
     ...(isOrder(raw.order) ? { order: raw.order } : {}),
+    ...(Array.isArray(raw.actions) ? { actions: raw.actions.filter(isActionKey) } : raw.actions === null ? { actions: null } : {}),
   };
 };
 
 /**
- * A declaração depois de a extensão se ATUALIZAR. O `enabled` que já estava na tela prevalece sobre o do
- * pacote: quem tirou uma tela do celular decidiu isso para a própria equipe, e a versão seguinte, que
- * continua declarando `enabled: true`, a devolveria calada. O resto vem do pacote, e a ausência dele não
+ * As ações depois da atualização: a lista que a tela já tinha fica, e só entra a ação que a versão nova pôs
+ * no registro — essa o escritório não teve como recusar. A que ele tirou e o pacote continua declarando não
+ * volta. `null` gravado é "todas" escolhido no Form Design, e também fica.
+ */
+const mergeMobileActions = (
+  declared: MobileScreenDeclaration,
+  existing: MobileScreenDeclaration,
+  addedActionKeys: ReadonlySet<string>,
+): Pick<MobileScreenDeclaration, 'actions'> => {
+  if (existing.actions === undefined) return declared.actions === undefined ? {} : { actions: declared.actions };
+  if (existing.actions === null) return { actions: null };
+  const kept = new Set(existing.actions);
+  const added = (declared.actions ?? []).filter((key) => addedActionKeys.has(key) && !kept.has(key));
+  return { actions: [...existing.actions, ...added] };
+};
+
+const NO_KEYS: ReadonlySet<string> = new Set();
+
+/**
+ * A declaração depois de a extensão se ATUALIZAR. O `enabled` e as ações que já estavam na tela prevalecem
+ * sobre os do pacote: quem tirou uma tela do celular decidiu isso para a própria equipe, e a versão seguinte,
+ * que continua declarando `enabled: true`, a devolveria calada. O resto vem do pacote, e a ausência dele não
  * apaga o que o escritório ligou.
  */
 export const mergeMobileScreen = (
   declared: MobileScreenDeclaration | null | undefined,
   existing: MobileScreenDeclaration | null | undefined,
+  /** As `key`s das ações que esta versão acrescenta ao registro. */
+  addedActionKeys: ReadonlySet<string> = NO_KEYS,
 ): MobileScreenDeclaration | null => {
   if (!declared) return existing ?? null;
-  return existing ? { ...declared, enabled: existing.enabled === true } : declared;
+  if (!existing) return declared;
+  return {
+    enabled: existing.enabled === true,
+    ...(declared.order === undefined ? {} : { order: declared.order }),
+    ...mergeMobileActions(declared, existing, addedActionKeys),
+  };
 };

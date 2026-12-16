@@ -5,6 +5,8 @@ export const S = {
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: ${({ theme }) => theme.spacing.sm};
     margin-bottom: ${({ theme }) => theme.spacing.md};
     flex-shrink: 0;
   `,

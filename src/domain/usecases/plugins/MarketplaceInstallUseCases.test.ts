@@ -655,6 +655,20 @@ describe('Upgrade — atualização de versão', () => {
     expect(screens.store.get(KEY_A)!.mobile).toEqual({ enabled: false, order: 5 });
   });
 
+  it('as ações do celular que o escritório escolheu ficam, e a que a versão nova põe no registro entra', async () => {
+    const withActions = (v: string, keys: string[]): MarketplacePlugin => ({
+      ...version(v, [{ ...screenT('a'), viewActionIds: keys.map((key) => `act-${key}`), mobile: { enabled: true, actions: keys } }]),
+      actions: keys.map((key, order) => ({ templateId: `act-${key}`, key, title: key, icon: 'apps', workflowId: 'wf-1', danger: false, enabled: true, order })),
+    });
+    await applyPackageArtifacts(deps(), withActions('1.0.0', ['concluir', 'adiar']), actor);
+    const installed = screens.store.get(KEY_A)!;
+    expect(installed.mobile).toEqual({ enabled: true, actions: ['concluir', 'adiar'] });
+    screens.store.set(KEY_A, { ...installed, mobile: { enabled: true, actions: ['adiar'] } });
+
+    await applyPackageArtifacts(deps(), withActions('1.1.0', ['concluir', 'adiar', 'ligar']), actor);
+    expect(screens.store.get(KEY_A)!.mobile).toEqual({ enabled: true, actions: ['adiar', 'ligar'] });
+  });
+
   it('a visibilidade por registro segue a regra da janela: o pacote declara e vence; a ausência não retira', async () => {
     const restricted = { ...screenT('a'), memberVisibility: { userFields: ['dono'] } };
     await applyPackageArtifacts(deps(), version('1.0.0', [restricted]), actor);

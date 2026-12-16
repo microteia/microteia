@@ -96,6 +96,11 @@ export const S = {
     padding: ${({ theme }) => theme.spacing.md};
   `,
 
+  /** Não encolhe: num contêiner flex, o cartão do editor de anotação, que corta o excesso, sumia até a barra. */
+  Panel: styled.div`
+    flex-shrink: 0;
+  `,
+
   Group: styled.section`
     display: flex;
     flex-direction: column;
