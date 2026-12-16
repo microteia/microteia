@@ -49,6 +49,9 @@ import type { DeployedFunction } from './regionOrphans.js';
 import { outdatedByStamp } from './functionsUpToDate.js';
 import type { OutdatedFunctions } from './functionsUpToDate.js';
 import { settleCallables } from './callableAccess.js';
+import { readCpuQuota } from './cpuQuota.js';
+import { paceFor } from './deployPace.js';
+import type { DeployPace } from './deployPace.js';
 import { reportCallables } from './callableReport.js';
 import { clearFailedShells } from './failedShells.js';
 import { gcloudCapture } from './sessionSigning.js';
@@ -218,6 +221,8 @@ export interface ProvisionOptions {
   delaySeconds: number;
   /** Quantas functions por `firebase deploy`. Ausente: `DEFAULT_FUNCTION_BATCH`. */
   batchSize?: number;
+  /** O ritmo pela cota de CPU, o MESMO do `deploy` quando é ele que chama. Ausente: o lote de sempre. */
+  pace?: DeployPace;
   prune: boolean;
   /** `--all`: ignora o carimbo e sobe toda function que as extensões instaladas exigem. */
   all?: boolean;
@@ -679,6 +684,7 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
     const standingCopies = await clearRegionOrphans(projectId, toDeploy, region, options.prune, await projectFunctions());
     const shells = { projectId, region, gcloud: gcloudCapture };
     await clearFailedShells(toDeploy, await projectFunctions(), shells);
+    options.pace?.learn(await projectFunctions(), region);
 
     const deployOptions = {
       projectId,
@@ -688,6 +694,7 @@ export const provisionBackend = async (options: ProvisionOptions): Promise<Provi
       standingCopies,
       config,
       batchSize: options.batchSize,
+      pace: options.pace,
       shells,
     };
     if (!probing) info(`  deploying ${toDeploy.length} function(s)…`);
@@ -1432,6 +1439,7 @@ export const provision = async (args: ParsedArgs): Promise<void> => {
     manifest,
     delaySeconds,
     batchSize,
+    pace: paceFor(args, await readCpuQuota(projectId, region), false),
     prune: hasFlag(args, 'prune'),
     all: hasFlag(args, 'all'),
     environmentFile: file,

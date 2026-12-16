@@ -4525,6 +4525,33 @@ escritório não é a nossa e não foi medida: 20 deixa margem, e o lote que esb
 caminho de uma a uma as functions que não subiram. `--batch 40` é o que usamos nos nossos projetos
 quando há pressa.
 
+#### O ritmo pela cota de CPU (#153)
+
+Com a cota padrão de 20 vCPU, um lote de 20 callables pede a cota inteira, e o que falhava era repetido na
+hora, contra uma cota ainda cheia. Numa instalação de produção, um deploy completo falhou em 37
+atualizações, deixou cinco functions na versão anterior e derrubou gatilhos no caminho. O aumento da cota
+foi negado. `deployPace.ts` mede o lote em CPU e espera a vez, quando a cota lida fica abaixo de
+`CPU_QUOTA_FLOOR_VCPU`.
+
+**Medido em 16/12/2026:** 181 revisões novas que não receberam chamada nenhuma (95 na instalação de
+produção, 86 em `microteia-dev`) mantiveram a instância de pé de 14 a 16 minutos, com mediana de 15. É o que
+torna a conta possível: o que o deploy toma da cota volta em `INSTANCE_IDLE_MINUTES` (16).
+
+| Decisão | Por quê |
+|---|---|
+| o peso de cada function é a `cpu` da listagem que o comando já fez (`DeployedFunction.cpu`); a que ainda não existe conta como 1, e a de 1ª geração como 0 | vinte gatilhos de 0,17 ocupam o mesmo que três callables; contar functions trataria os dois igual. A 1ª geração não é serviço do Cloud Run |
+| o deploy toma no máximo METADE da cota em cada janela (`LIVE_SHARE`), e 80% na primeira instalação (`FIRST_INSTALL_SHARE`) | o resto é de quem está usando o sistema; na primeira, ninguém está |
+| cada lote leva no máximo metade desse orçamento | um lote do tamanho do orçamento inteiro seria um pico só, e depois quinze minutos parado |
+| a function mais pesada que o orçamento sobe com a janela vazia | a alternativa era esperar para sempre |
+| depois de uma recusa pela cota, o próximo comando espera 5, 10 e 15 minutos, e volta a 5 quando algo sobe | quem tomou a CPU pode ter sido o uso do sistema, que esta conta não vê |
+| o `deploy` e os backends de extensão que ele aplica no fim usam o MESMO ritmo | o que as functions do kernel tomaram ainda está de pé quando as das extensões sobem |
+| `--batch` ou `--delay` desliga tudo isto; cota de 100 ou mais, ou ilegível, também | a escolha de quem roda vence, e sem número não há conta a fazer |
+| a espera confere o relógio a cada 30 s | o `setTimeout` para quando a máquina dorme |
+
+O custo é tempo, e ele é dito no começo: 117 functions somam ~74 vCPU, cerca de 130 minutos com 20 vCPU (76
+na primeira instalação). Um deploy em que poucas mudaram não espera. O que isto **não** resolve é a falta
+de CPU no uso normal.
+
 A segunda passada endereça a armadilha 2 da seção anterior: numa instalação nova, as identidades de
 serviço do Pub/Sub e do Eventarc são criadas **durante** o primeiro deploy e não propagam a tempo,
 então toda function de gatilho falha enquanto as callables sobem. Sem repetir, a primeira instalação

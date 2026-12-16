@@ -20,12 +20,13 @@ vi.mock('../shared/ui.js', () => ({
 }));
 
 const {
-  batchesOf,
+  batchSizeOf,
   deployFunctionList,
   newlyRetried,
   succeededIn,
   withoutFunctionsPredeploy,
 } = await import('./deployFunctions.js');
+const { makeDeployPace } = await import('./deployPace.js');
 
 const options = {
   projectId: 'acme',
@@ -98,13 +99,14 @@ describe('as functions que a recusa da política de repetição nomeia', () => {
 });
 
 describe('a divisão em lotes', () => {
-  it('corta na ordem, com o resto no último', () => {
-    expect(batchesOf(['a', 'b', 'c', 'd', 'e'], 2)).toEqual([['a', 'b'], ['c', 'd'], ['e']]);
+  it('corta na ordem, com o resto no último', async () => {
+    await deployFunctionList(['a', 'b', 'c', 'd', 'e'], { ...options, batchSize: 2 });
+    expect(calls.map(onlyOf)).toEqual([['a', 'b'], ['c', 'd'], ['e']]);
   });
 
   it('trata tamanho inválido como uma a uma', () => {
-    expect(batchesOf(['a', 'b'], 0)).toEqual([['a'], ['b']]);
-    expect(batchesOf(['a', 'b'], Number.NaN)).toEqual([['a'], ['b']]);
+    expect(batchSizeOf(0)).toBe(1);
+    expect(batchSizeOf(Number.NaN)).toBe(1);
   });
 });
 
@@ -274,5 +276,61 @@ describe('o deploy em lotes', () => {
 
     expect(calls).toHaveLength(1);
     expect(report.failed.map((entry) => [entry.name, entry.terminal])).toEqual([['p', true]]);
+  });
+});
+
+/** Um relógio que só anda com a espera, e com cada comando do `firebase`. */
+const paced = (quota: number) => {
+  let clock = 0;
+  const waits: number[] = [];
+  const pace = makeDeployPace({
+    quota,
+    share: 0.5,
+    now: () => clock,
+    pause: async (seconds) => { clock += seconds * 1000; waits.push(seconds); },
+    say: () => undefined,
+  });
+  return { pace, waits, minute: () => clock / 60_000 };
+};
+
+describe('o deploy no ritmo da cota de CPU (#153)', () => {
+  it('depois de uma recusa pela cota, espera antes de tentar de novo', async () => {
+    const { pace, minute } = paced(20);
+    const at: number[] = [];
+    respond = () => {
+      at.push(minute());
+      return at.length === 1
+        ? { code: 1, stdout: `${successLine('a')}\nQuota exceeded for total allowable CPU per project per region.`, stderr: '' }
+        : { code: 0, stdout: '', stderr: '' };
+    };
+    const report = await deployFunctionList(['a', 'b'], { ...options, pace });
+    expect(report).toMatchObject({ deployed: ['a', 'b'], failed: [] });
+    expect(at).toEqual([0, 5]);
+  });
+
+  it('outra falha é repetida na hora, como sempre', async () => {
+    const { pace, waits } = paced(20);
+    respond = () => (calls.length === 1
+      ? { code: 1, stdout: `${successLine('a')}\nError: build failed`, stderr: '' }
+      : { code: 0, stdout: '', stderr: '' });
+    await deployFunctionList(['a', 'b'], { ...options, pace });
+    expect(waits).toEqual([]);
+  });
+
+  it('corta o lote pela CPU, e não passa da metade da cota em quinze minutos', async () => {
+    const { pace, minute } = paced(20);
+    const names = Array.from({ length: 30 }, (_, index) => `callable${index}`);
+    const sent: { at: number; count: number }[] = [];
+    respond = (args) => {
+      sent.push({ at: minute(), count: onlyOf(args).length });
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const report = await deployFunctionList(names, { ...options, pace });
+    expect(report.deployed).toEqual(names);
+    expect(sent.every((entry) => entry.count <= 5)).toBe(true);
+    for (const entry of sent) {
+      const standing = sent.filter((other) => other.at <= entry.at && other.at > entry.at - 15);
+      expect(standing.reduce((sum, other) => sum + other.count, 0)).toBeLessThanOrEqual(10);
+    }
   });
 });

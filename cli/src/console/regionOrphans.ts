@@ -21,6 +21,8 @@ export interface DeployedFunction {
   state: string;
   /** `gcfv1` e `gcfv2` empacotam fontes diferentes, então carimbam hashes diferentes. */
   platform: string;
+  /** A vCPU de cada instância, e `null` quando a listagem não a traz (1ª geração). É o peso dela no ritmo do deploy. */
+  cpu: number | null;
 }
 
 /**
@@ -59,6 +61,7 @@ const readListing = async (projectId: string): Promise<ListingAttempt> => {
           hash: typeof entry.hash === 'string' && entry.hash !== '' ? entry.hash : null,
           state: typeof entry.state === 'string' ? entry.state : '',
           platform: typeof entry.platform === 'string' ? entry.platform : '',
+          cpu: typeof entry.cpu === 'number' && entry.cpu > 0 ? entry.cpu : null,
         }))
         .filter((entry) => entry.name !== '' && entry.region !== ''),
     };

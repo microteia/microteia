@@ -7,6 +7,7 @@ import { FIREBASE_BIN, firebaseDeployEnv } from './firebaseCli.js';
 import { CPU_QUOTA_EXHAUSTED, cpuQuotaNotice } from './cpuQuota.js';
 import { HTTPS_TO_BACKGROUND, removeShell } from './failedShells.js';
 import type { ShellContext } from './failedShells.js';
+import type { DeployPace } from './deployPace.js';
 
 export interface FunctionDeployOptions {
   projectId: string;
@@ -26,6 +27,11 @@ export interface FunctionDeployOptions {
   config?: string;
   /** Quantas functions por comando. Ausente: `DEFAULT_FUNCTION_BATCH`. */
   batchSize?: number;
+  /**
+   * O ritmo pela cota de CPU do projeto (`deployPace.ts`). Com ele, o lote é medido em CPU e cada comando
+   * espera a vez; ausente, valem `batchSize` e `delaySeconds`.
+   */
+  pace?: DeployPace;
   /**
    * Como conferir e apagar a casca que a recusa "HTTPS → gatilho" denuncia (`failedShells.ts`).
    * Ausente: a recusa vira falha definitiva com a dica, sem tocar no projeto.
@@ -301,7 +307,8 @@ export const writeFunctionsDeployConfig = async (directory: string): Promise<str
  *
  * O lote não é o `--only functions` inteiro porque é ESSE que estoura a quota de CPU do projeto — o
  * motivo de o deploy ter sido uma a uma desde o início. O número abaixo foi medido no `microteia-dev`
- * (ver "Deploy das functions — em lotes" no `ARCHITECTURE.md`), e `--batch` o troca.
+ * (ver "Deploy das functions — em lotes" no `ARCHITECTURE.md`), e `--batch` o troca. Num projeto com
+ * pouca cota ele é só o teto: quem corta o lote é a CPU (`deployPace.ts`).
  */
 export const DEFAULT_FUNCTION_BATCH = 20;
 
@@ -318,6 +325,7 @@ const deployCommand = async (
   options: FunctionDeployOptions,
   force = options.force,
 ): Promise<{ ok: boolean; succeeded: string[]; output: string; notices: string[]; seconds: number }> => {
+  await options.pace?.waitFor(names);
   const args = ['deploy', '--only', names.map((name) => `functions:${name}`).join(','), '--project', options.projectId];
   if (options.config !== undefined) args.push('--config', options.config);
   if (force) args.push('--force');
@@ -331,11 +339,14 @@ const deployCommand = async (
   if (policyGap !== null) notices.push(cleanupPolicyNotice(policyGap, options.projectId));
   // A cota esgotada é dita UMA vez no fim, e não por function: é um estado do projeto, não um defeito
   // de cada uma — e o motivo impresso na hora já cita a recusa do Google.
-  if (!ok && CPU_QUOTA_EXHAUSTED.test(stripVTControlCharacters(cleaned.text))) notices.push(cpuQuotaNotice(options.projectId));
+  const refusedByQuota = !ok && CPU_QUOTA_EXHAUSTED.test(stripVTControlCharacters(cleaned.text));
+  if (refusedByQuota) notices.push(cpuQuotaNotice(options.projectId));
+  const succeeded = ok ? [...names] : succeededIn(cleaned.text, names);
+  options.pace?.settle(succeeded, refusedByQuota);
 
   return {
     ok,
-    succeeded: ok ? [...names] : succeededIn(cleaned.text, names),
+    succeeded,
     output: cleaned.text.trim(),
     notices,
     seconds: Math.round((Date.now() - startedAt) / 1000),
@@ -421,13 +432,6 @@ export const splitRetryPolicyRefusal = (
 /** Tamanho que não é um inteiro positivo (`--batch abc`, `--batch 0`) vira uma a uma. */
 export const batchSizeOf = (size: number | undefined): number =>
   size !== undefined && Number.isFinite(size) && size >= 1 ? Math.floor(size) : 1;
-
-export const batchesOf = <T>(items: readonly T[], size: number): T[][] => {
-  const step = batchSizeOf(size);
-  const batches: T[][] = [];
-  for (let index = 0; index < items.length; index += step) batches.push(items.slice(index, index + step));
-  return batches;
-};
 
 /**
  * O deploy de uma lista de functions: em lotes de `batchSize`, e o que um lote não subiu é tentado
@@ -518,9 +522,11 @@ export const deployFunctionList = async (
       }
     };
 
-    const batches = batchesOf(remaining, batchSize);
-    for (let index = 0; index < batches.length; index += 1) {
-      const batch = batches[index];
+    options.pace?.announce(remaining, batchSize);
+    let queue = remaining;
+    while (queue.length > 0) {
+      const batch = options.pace?.take(queue, batchSize) ?? queue.slice(0, batchSize);
+      queue = queue.slice(batch.length);
 
       if (batch.length === 1) {
         position += 1;
@@ -571,7 +577,7 @@ export const deployFunctionList = async (
         }
       }
 
-      if (index < batches.length - 1 && options.delaySeconds > 0) {
+      if (queue.length > 0 && options.pace === undefined && options.delaySeconds > 0) {
         await sleep(options.delaySeconds);
       }
     }

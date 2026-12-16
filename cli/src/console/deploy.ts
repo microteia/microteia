@@ -16,6 +16,8 @@ import { settleCallables } from './callableAccess.js';
 import { reportCallables } from './callableReport.js';
 import { clearFailedShells } from './failedShells.js';
 import { cpuQuotaWarning, readCpuQuota } from './cpuQuota.js';
+import { paceFor } from './deployPace.js';
+import type { DeployPace } from './deployPace.js';
 import { checkSessionSigning, gcloudCapture } from './sessionSigning.js';
 import { checkHostingServed, htmlIsRevalidated } from './hostingCheck.js';
 import { provisionBackend } from './provision.js';
@@ -94,8 +96,12 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
 
   // ANTES de subir qualquer coisa: com a cota de um projeto novo, o deploy das functions é o que falha
   // primeiro, e a falha chega como health check de uma function qualquer.
+  // Um ritmo só para o comando inteiro: o que as functions do kernel tomaram ainda está de pé quando as das
+  // extensões sobem, no fim.
+  let pace: DeployPace | undefined;
   if (components.includes('functions')) {
     const vcpu = await readCpuQuota(projectId, region);
+    pace = paceFor(args, vcpu, firstInstall);
     const lines = vcpu === null ? [] : cpuQuotaWarning(vcpu, projectId, region);
     if (lines.length > 0) {
       warn(lines[0]);
@@ -225,7 +231,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
         );
       }
 
-      step(current, total, `Cloud Functions (${own.length}, one at a time)`);
+      step(current, total, `Cloud Functions (${own.length})`);
 
       if (gathered.sources.length > 0) {
         success(
@@ -268,6 +274,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
       // abandonada, e o que ele já roda. Perguntar duas vezes não é caro, é ambíguo — as duas
       // respostas podem divergir, e aí a decisão passa a depender de qual delas o código olhou.
       const deployedNow = await listDeployedFunctions(projectId);
+      pace?.learn(deployedNow, region);
 
       // ANTES de deployar: uma cópia da mesma function numa região que o pacote abandonou faz o
       // `firebase` recusar o deploy dela, tentativa após tentativa, e faz um gatilho de Firestore
@@ -287,6 +294,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
         standingCopies,
         config: functionsConfig,
         batchSize,
+        pace,
         shells,
       }, { deployed: deployedNow, region, all: hasFlag(args, 'all') });
       refreshedStamps = report.refreshed;
@@ -420,6 +428,7 @@ export const deploy = async (args: ParsedArgs): Promise<void> => {
       manifest,
       delaySeconds,
       batchSize,
+      pace,
       prune: hasFlag(args, 'prune'),
       all: hasFlag(args, 'all'),
       refreshedStamps,

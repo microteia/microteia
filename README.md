@@ -309,11 +309,13 @@ which is exactly when you find out it exists.
 `unpack` replaces the package and writes the missing settings to the root `.env.<projectId>`,
 **appending** and never overwriting. `deploy` stamps `hosting/firebase-config.js` with the office's
 project, copies `.env.<projectId>` to where `firebase-functions` reads it, and publishes in order:
-rules → indexes → functions → hosting. Functions go up **one at a time** (in a batch they exceed the
-project's CPU quota), with a second pass for trigger functions, which on a fresh installation fail
-because of service identity propagation. At the end it checks, through the same path the browser uses,
-whether the callables respond — and, if the invocation permission was refused, it prints the exact
-command for each one.
+rules → indexes → functions → hosting. Functions go up **in batches**, with a second pass for trigger
+functions, which on a fresh installation fail because of service identity propagation. On a project with
+a small Cloud Run CPU quota (a new one has 20 vCPU), the batches are sized by CPU and spaced out, so the
+deploy leaves room for the application: a full one takes about two hours, and it says so at the start.
+`--batch <n>` and `--delay <seconds>` choose another pace. At the end it checks whether the browser may
+call every callable — and, if the invocation permission was refused, it prints the exact command for
+each one.
 
 What goes up here is the **baseline**: what every installation needs. Functions and indexes that belong
 to an extension are left out until the extension is installed — see the next step.
