@@ -658,7 +658,7 @@ export const useMarketplaceViewModel = (): MarketplaceViewModel => {
     rate: ratePublic,
     clearRating,
     setPublisherVerified,
-  } = usePublicExtensions();
+  } = usePublicExtensions({ reputation: true });
   const { can } = useAuthorization();
   const { user, userRole } = useAuth();
   const { notify } = useNotification();

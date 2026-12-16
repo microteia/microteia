@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { PublicExtensionStoreContext } from './usePublicExtensions';
+import type { PublicExtensionsNeed } from './usePublicExtensions';
 import { useTenant } from './useTenant';
 import { useAuth } from './useAuth';
 import { useDI } from '../infrastructure/di/useDI';
@@ -20,7 +21,16 @@ export const PublicExtensionStoreProvider: React.FC<{ children: React.ReactNode 
   const [stats, setStats] = useState<ExtensionStats[]>([]);
   const [verifiedIds, setVerifiedIds] = useState<string[]>([]);
 
+  const [catalogWanted, setCatalogWanted] = useState(false);
+  const [reputationWanted, setReputationWanted] = useState(false);
+
+  const request = useCallback((need: Required<PublicExtensionsNeed>) => {
+    if (need.catalog) setCatalogWanted(true);
+    if (need.reputation) setReputationWanted(true);
+  }, []);
+
   useEffect(() => {
+    if (!catalogWanted) return undefined;
     // isLoading já inicia true; a assinatura zera ao chegar o primeiro snapshot (setState em callback,
     // não no corpo do efeito — evita renders em cascata).
     const unsubscribe = publicExtensionRepository.subscribe((list) => {
@@ -28,16 +38,17 @@ export const PublicExtensionStoreProvider: React.FC<{ children: React.ReactNode 
       setIsLoading(false);
     });
     return () => unsubscribe();
-  }, [publicExtensionRepository]);
+  }, [catalogWanted, publicExtensionRepository]);
 
   useEffect(() => {
+    if (!reputationWanted) return undefined;
     const unsubscribeStats = extensionReputationRepository.subscribeStats(setStats);
     const unsubscribePublishers = extensionReputationRepository.subscribeVerifiedPublishers(setVerifiedIds);
     return () => {
       unsubscribeStats();
       unsubscribePublishers();
     };
-  }, [extensionReputationRepository]);
+  }, [reputationWanted, extensionReputationRepository]);
 
   const statsById = useMemo(() => new Map(stats.map((entry) => [entry.id, entry])), [stats]);
   const verifiedPublishers = useMemo(() => new Set(verifiedIds), [verifiedIds]);
@@ -96,11 +107,11 @@ export const PublicExtensionStoreProvider: React.FC<{ children: React.ReactNode 
 
   const value = useMemo(
     () => ({
-      publicExtensions, isLoading, publish, approve, deprecate, unpublish, publicOf,
+      request, publicExtensions, isLoading, publish, approve, deprecate, unpublish, publicOf,
       statsById, verifiedPublishers, myRatingOf, rate, clearRating, setPublisherVerified,
     }),
     [
-      publicExtensions, isLoading, publish, approve, deprecate, unpublish, publicOf,
+      request, publicExtensions, isLoading, publish, approve, deprecate, unpublish, publicOf,
       statsById, verifiedPublishers, myRatingOf, rate, clearRating, setPublisherVerified,
     ],
   );

@@ -12678,6 +12678,12 @@ leitura (`ratingAverage`), da soma e da quantidade, e a tela arredonda à meia e
 de quem lê só é buscado quando o modal de detalhes abre — perguntar por todas as linhas custaria uma
 leitura por extensão para algo que só o modal desenha.
 
+**O marketplace é assinado sob demanda** (#156). Ele é global e cresce com a plataforma, e não com o
+escritório: `usePublicExtensions({ catalog, reputation })` diz o que vai mostrar, e só isso é assinado. As
+avaliações, só a página de Extensões; a lista, também o selo de pendências do menu do computador. O celular
+não mostra nenhum dos dois, e não lê nada dali. Uma vez pedida, a assinatura fica: reabrir a página não lê
+tudo de novo.
+
 **O selo é do PUBLICADOR, não da versão.** Republicar não o apaga, e o dono não o concede a si mesmo.
 Primeira parte (`first-party`) é verificada pela procedência: o pacote do sistema, ou o embutido cuja
 cópia em uso é a do bundle — a mesma identidade vinda de outra origem responde pela origem dela

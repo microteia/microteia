@@ -62,7 +62,6 @@ export const useDefaultExtensionsGateViewModel = (): DefaultExtensionsGateViewMo
   const { currentTenant } = useTenant();
   const { user } = useAuth();
   const { can } = useAuthorization();
-  const { publicExtensions } = usePublicExtensions();
   const { extensionOnboardingRepository } = useDI();
 
   const tenantId = currentTenant?.id ?? null;
@@ -110,6 +109,8 @@ export const useDefaultExtensionsGateViewModel = (): DefaultExtensionsGateViewMo
   }, [installing, tenantId, resume]);
 
   const seenIds = useMemo(() => [...(current?.seen ?? [])], [current]);
+  // O catálogo só serve para nomear o que está sendo instalado: fora da primeira entrada, não há o que ler.
+  const { publicExtensions } = usePublicExtensions({ catalog: seenIds.length > 0 });
   const packageOf = useCallback((id: string): MarketplacePlugin | undefined =>
     publicExtensions.find((entry) => entry.domain === id)?.package ?? BUILTIN_BY_ID.get(id), [publicExtensions]);
   const seenPackages = useMemo(
