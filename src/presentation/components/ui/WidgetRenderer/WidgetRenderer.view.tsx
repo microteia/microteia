@@ -35,6 +35,9 @@ export const WidgetRenderer: React.FC<WidgetRendererProps> = ({ spec, pluginId }
   );
 };
 
+const narrowColumnsOf = (columns: number, children: WidgetSpec[]): number =>
+  (Array.isArray(children) && children.every((child) => child?.type === 'metric') ? Math.min(Math.max(1, columns), 2) : 1);
+
 const WidgetNode: React.FC<{ node: WidgetSpec }> = ({ node }) => {
   const label = useLabel();
 
@@ -47,7 +50,7 @@ const WidgetNode: React.FC<{ node: WidgetSpec }> = ({ node }) => {
       );
     case 'grid':
       return (
-        <S.Grid $columns={Math.max(1, node.columns ?? 2)}>
+        <S.Grid $columns={Math.max(1, node.columns ?? 2)} $narrowColumns={narrowColumnsOf(node.columns ?? 2, node.children)}>
           <Children nodes={node.children} />
         </S.Grid>
       );

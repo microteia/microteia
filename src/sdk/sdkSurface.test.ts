@@ -33,6 +33,9 @@ const PUBLISHED = [
   // declara deixa o item solto, então não mudam a forma do pacote instalado.
   'AUTOMATION_NAV_GROUP', 'CUSTOMIZATION_NAV_GROUP',
   'LOGIN_SLOT_SURFACES',
+  // A tela inicial do celular (#163). MOVE o KERNEL_VERSION (2.181.0): um widget nela é forma nova de pacote
+  // instalado — um kernel anterior o aceitaria e nunca o desenharia.
+  'MOBILE_HOME_SURFACE',
   'UI_MENU_POINT', 'UI_SETTINGS_POINT', 'UI_SLOT_POINT', 'UI_TAB_POINT', 'UI_WIDGET_POINT',
   'USER_MENU_SURFACE', 'WORKSPACE_SLOT_SURFACES', 'WIDGET_NODE_TYPES',
   // A faixa de abas do DETALHE de um registro, endereçada pelo `sourceId` da tela. MOVE o

@@ -9,10 +9,18 @@ export const S = {
     gap: ${({ theme, $gap }) => theme.spacing[$gap]};
   `,
 
-  Grid: styled.div<{ $columns: number }>`
+  /**
+   * Na largura de um telefone a grade de N colunas espremeria o conteúdo: só números cabem lado a lado, dois a
+   * dois; o resto vai um por linha.
+   */
+  Grid: styled.div<{ $columns: number; $narrowColumns: number }>`
     display: grid;
     grid-template-columns: repeat(${({ $columns }) => $columns}, minmax(0, 1fr));
     gap: ${({ theme }) => theme.spacing.md};
+
+    @media (max-width: 480px) {
+      grid-template-columns: repeat(${({ $narrowColumns }) => $narrowColumns}, minmax(0, 1fr));
+    }
   `,
 
   Heading: styled.h2`

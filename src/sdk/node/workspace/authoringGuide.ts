@@ -88,7 +88,7 @@ import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/rep
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL,
 } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -2137,6 +2137,7 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
 |---|---|---|
 | \`mobile: { enabled: true, order?: 1 }\` | a screen | the screen is in the phone menu, lower \`order\` first |
 | \`mobile: { enabled: true, actions: ['complete'] }\` | a screen | which record actions the phone offers, by \`key\`, in this order; from kernel ${MOBILE_ACTIONS_SINCE_KERNEL} |
+| \`surface: MOBILE_HOME_SURFACE\` | \`surfaceWidgetSpec()\` or \`surfaceWidget()\` | the widget shows on the phone's first screen, above the list of screens; from kernel ${MOBILE_HOME_SINCE_KERNEL} |
 | \`mobile: true\` | \`page()\` | the page opens on the phone as it is; without it, the page is offered only in the full version |
 | \`mobile: true\` | \`surfaceTab()\` on a record | your tab shows in the record's phone reading |
 | \`mobile: true\`, \`shortTitle?\` | \`surfaceSlot()\` on \`${WORKSPACE_SLOT_SURFACES.dockRight}\` | the panel opens as a full screen on the phone; from kernel ${SLOT_MOBILE_SINCE_KERNEL} |
@@ -2158,6 +2159,12 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
   record in the workflow.
 - **Attaching and noting work there** for whoever may do it: \`<collection>.update\`, or \`.attach\` and
   \`.annotate\`.
+- **The first screen is looked at many times a day, so a widget there has to be cheap.** Show one answer: a
+  number (\`metric\` with \`report\`) or a short table (\`report\` with \`view: 'table'\`). Widgets go one per line,
+  whatever \`defaultSpan\` says. A report there runs when the screen is in view and its number is older than
+  ${MOBILE_HOME_FRESH_MINUTES} minutes, or when a record was changed from that phone; a view in code gets the same through \`useReport\`,
+  while one that loads a whole collection reads it on every opening. A widget for the computer's dashboard is
+  another contribution, with its own \`key\`, over the same report.
 - **A dock panel is one tap away.** The first panel that declares \`mobile: true\` gets the middle of the phone's
   bottom bar, with \`shortTitle\` (or \`title\`) under its icon; the others are listed under "More". The screen it
   was opened over stays mounted, and so does the panel when the person goes back. While the keyboard is open

@@ -4,7 +4,12 @@ import { NavigationCommandProvider } from '../../presentation/components/ui/Comm
 import { SystemCommandProvider } from '../../presentation/components/ui/CommandPalette/providers/SystemCommandProvider';
 import { DockCommandProvider } from '../../presentation/components/ui/CommandPalette/providers/DockCommandProvider';
 import { messageBundleContribution } from '../../domain/schema/i18n/extensionPoints';
-import { USER_MENU_SURFACE, WORKSPACE_RESTORE_TABS_SETTING } from '../../domain/schema/ui/uiExtensionPoints';
+import {
+  MOBILE_HOME_SURFACE,
+  MOBILE_HOME_WIDGETS_SETTING,
+  USER_MENU_SURFACE,
+  WORKSPACE_RESTORE_TABS_SETTING,
+} from '../../domain/schema/ui/uiExtensionPoints';
 import { coreMessage, CORE_WORKSPACE_MESSAGES } from '../coreMessages';
 
 export const coreWorkspacePlugin: PluginRecord = {
@@ -49,6 +54,15 @@ export const coreWorkspacePlugin: PluginRecord = {
             description: '@core.workspace/settings.restore-tabs.description',
             type: 'boolean',
             default: true,
+            scopes: ['tenant', 'user'],
+          },
+          {
+            key: MOBILE_HOME_WIDGETS_SETTING,
+            label: '@core.workspace/settings.mobile-home.label',
+            description: '@core.workspace/settings.mobile-home.description',
+            type: 'widgets',
+            surface: MOBILE_HOME_SURFACE,
+            default: [],
             scopes: ['tenant', 'user'],
           },
         ],

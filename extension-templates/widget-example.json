@@ -1,7 +1,7 @@
 {
   "manifest": {
     "id": "com.microteia.widget-example",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "kernel": "^2.0.0",
     "name": "@com.microteia.widget-example/package.name",
     "description": "@com.microteia.widget-example/package.description",
@@ -27,6 +27,8 @@
             "package.summary": "How an extension shows up in places it does not own. It installs two cards on the dashboard surface, two marks in the workspace shell and one tab in the organization settings, and every one of them is a Widget DSL tree: data the kernel renders with its own components. Nothing here executes in the browser, so nothing here needs the office to review code before it runs.",
             "widget.glance": "At a glance",
             "widget.glance.description": "A card on the dashboard, drawn from a declared tree.",
+            "widget.phone": "At a glance, on the phone",
+            "widget.phone.description": "The same card on the first screen of the phone.",
             "widget.how": "How this card got here",
             "widget.how.description": "What a Widget DSL tree can say, and where it stops.",
             "slot.badge": "Top bar mark",
@@ -67,6 +69,8 @@
             "package.summary": "Como uma extensão aparece em lugares que não são dela. Instala dois cartões na superfície do painel, duas marcas no shell da área de trabalho e uma aba nas configurações do escritório, e cada um deles é uma árvore do Widget DSL: dado que o kernel renderiza com os componentes dele. Nada aqui executa no navegador, então nada aqui exige que o escritório revise código antes de rodar.",
             "widget.glance": "Num relance",
             "widget.glance.description": "Um cartão no painel, desenhado a partir de uma árvore declarada.",
+            "widget.phone": "Visão geral, no celular",
+            "widget.phone.description": "O mesmo cartão na tela inicial do celular.",
             "widget.how": "Como este cartão chegou aqui",
             "widget.how.description": "O que uma árvore do Widget DSL consegue dizer, e onde ela para.",
             "slot.badge": "Marca na barra superior",
@@ -171,6 +175,61 @@
               {
                 "type": "markdown",
                 "content": "@com.microteia.widget-example/how.body"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "point": "ui.widget",
+        "id": "mobile-home-widget-example-phone",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "surface": "mobile.home",
+          "key": "widget-example.phone",
+          "title": "@com.microteia.widget-example/widget.phone",
+          "description": "@com.microteia.widget-example/widget.phone.description",
+          "icon": "layoutGrid",
+          "order": 10
+        },
+        "impl": {
+          "kind": "widget",
+          "spec": {
+            "type": "stack",
+            "gap": "md",
+            "children": [
+              {
+                "type": "heading",
+                "text": "@com.microteia.widget-example/glance.heading"
+              },
+              {
+                "type": "grid",
+                "columns": 3,
+                "children": [
+                  {
+                    "type": "metric",
+                    "label": "@com.microteia.widget-example/glance.installed",
+                    "value": "@com.microteia.widget-example/glance.installed.value"
+                  },
+                  {
+                    "type": "metric",
+                    "label": "@com.microteia.widget-example/glance.code",
+                    "value": "@com.microteia.widget-example/glance.code.value"
+                  },
+                  {
+                    "type": "metric",
+                    "label": "@com.microteia.widget-example/glance.surface",
+                    "value": "@com.microteia.widget-example/glance.surface.value"
+                  }
+                ]
+              },
+              {
+                "type": "divider"
+              },
+              {
+                "type": "banner",
+                "message": "@com.microteia.widget-example/glance.note",
+                "variant": "info"
               }
             ]
           }

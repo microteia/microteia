@@ -10,17 +10,19 @@ interface WidgetSurfaceProps {
   surface: string;
   /** Texto do vazio, quando nada está registrado ou tudo está desligado. */
   emptyMessage?: string;
+  /** Um widget por linha, na largura toda: a largura configurada não vale. */
+  singleColumn?: boolean;
 }
 
 const logWidgetFailure = (key: string) => (error: Error): void => {
   console.error(`[widget ${key}]`, error);
 };
 
-const SurfaceWidgetSlot: React.FC<{ slot: SurfaceSlot }> = ({ slot }) => {
+const SurfaceWidgetSlot: React.FC<{ slot: SurfaceSlot; singleColumn: boolean }> = ({ slot, singleColumn }) => {
   const t = useT('core.ui');
   const Component = slot.widget.component;
   return (
-    <S.Slot $span={slot.span}>
+    <S.Slot $span={singleColumn ? 1 : slot.span}>
       <ErrorBoundary
         fallback={<S.Failure>{t('widget.render-failed', { title: slot.widget.title })}</S.Failure>}
         onError={logWidgetFailure(slot.key)}
@@ -39,7 +41,7 @@ const SurfaceWidgetSlot: React.FC<{ slot: SurfaceSlot }> = ({ slot }) => {
  * espaço, e a tela continua de pé. Com dezenas de extensões, essa é a diferença entre um painel com
  * um cartão a menos e um painel em branco.
  */
-export const WidgetSurface: React.FC<WidgetSurfaceProps> = ({ surface, emptyMessage }) => {
+export const WidgetSurface: React.FC<WidgetSurfaceProps> = ({ surface, emptyMessage, singleColumn = false }) => {
   const vm = useWidgetSurfaceViewModel(surface);
   const t = useT('core.ui');
 
@@ -54,9 +56,9 @@ export const WidgetSurface: React.FC<WidgetSurfaceProps> = ({ surface, emptyMess
   }
 
   return (
-    <S.Grid>
+    <S.Grid $single={singleColumn}>
       {vm.slots.map((slot) => (
-        <SurfaceWidgetSlot key={slot.key} slot={slot} />
+        <SurfaceWidgetSlot key={slot.key} slot={slot} singleColumn={singleColumn} />
       ))}
     </S.Grid>
   );

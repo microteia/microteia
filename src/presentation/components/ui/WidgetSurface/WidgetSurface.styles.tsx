@@ -1,14 +1,16 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 
 export const S = {
-  Grid: styled.div`
+  Grid: styled.div<{ $single: boolean }>`
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
     gap: ${({ theme }) => theme.spacing.md};
     align-items: start;
 
-    @media (max-width: 1100px) { grid-template-columns: repeat(2, 1fr); }
-    @media (max-width: 760px)  { grid-template-columns: 1fr; }
+    ${({ $single }) => ($single ? css`grid-template-columns: minmax(0, 1fr);` : css`
+      grid-template-columns: repeat(3, 1fr);
+      @media (max-width: 1100px) { grid-template-columns: repeat(2, 1fr); }
+      @media (max-width: 760px)  { grid-template-columns: 1fr; }
+    `)}
   `,
 
   Slot: styled.div<{ $span: number }>`

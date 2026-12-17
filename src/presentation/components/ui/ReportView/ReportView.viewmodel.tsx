@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
 import { useReportDefinitions } from '../../../../stores/useReportDefinitions';
 import { useWorkspace } from '../../../../stores/useWorkspace';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 import type { ReportDefinition } from '../../../../domain/entities/Report';
 import type { ReportResult } from '../../../../domain/schema/report/reportResult';
 import type { ReportPrompt, ReportSpec } from '../../../../domain/schema/report/reportSpec';
@@ -180,6 +181,7 @@ export const useReportViewViewModel = (
     loading: boolean;
   } | null>(null);
   const openRecord = useOpenRecord();
+  const onPhone = useWorkspaceDevice() === 'phone';
   const { can } = useAuthorization();
   const [subscribeOpen, setSubscribeOpen] = useState(false);
   const [lastPayload, setLastPayload] = useState<Record<string, unknown>>({});
@@ -491,6 +493,18 @@ export const useReportViewViewModel = (
     }
   }, [report, groupLabel, t, runReport, currentPayload, label]);
 
+  // O detalhamento aberto é DESTE número: quando o relatório roda de novo, é refeito junto, ou mostraria os
+  // registros do número anterior. Depois do efeito que atualiza a ref, para perguntar já com o `runReport` novo.
+  const redrillRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    redrillRef.current = () => {
+      if (!drillState) return;
+      if (unansweredRef.current) setDrillState(null);
+      else void drill(drillState.target);
+    };
+  }, [drillState, drill]);
+  useEffect(() => { redrillRef.current(); }, [runReport, report, openingKey, fixed]);
+
   const exportAs = useReportExport(spec ?? EMPTY_SPEC, result, report ? label(report.title) : '');
   const offered = spec?.presentation?.export;
 
@@ -538,9 +552,10 @@ export const useReportViewViewModel = (
     exportXlsxLabel: t('toolbar.export-xlsx'),
     printLabel: t('toolbar.print'),
     canExport: result !== null,
-    offersCsv: offered?.csv !== false,
-    offersXlsx: offered?.xlsx !== false,
-    offersPrint: offered?.pdf !== false,
+    // No celular o relatório é para ler: exportar, imprimir e assinar são da versão completa.
+    offersCsv: !onPhone && offered?.csv !== false,
+    offersXlsx: !onPhone && offered?.xlsx !== false,
+    offersPrint: !onPhone && offered?.pdf !== false,
     exportCsv: () => exportAs('csv'),
     exportXlsx: () => exportAs('xlsx'),
     // O navegador compõe a página e oferece "Salvar como PDF". A folha de impressão está no
@@ -561,7 +576,7 @@ export const useReportViewViewModel = (
     showChart: view !== 'table',
     showTable: view !== 'chart',
     // O pessoal fica fora das automações: a assinatura roda como sistema e avisa outras pessoas.
-    canSubscribe: report !== undefined && !report.ownerId && can(PERMISSION_AUTOMATION_MANAGE),
+    canSubscribe: !onPhone && report !== undefined && !report.ownerId && can(PERMISSION_AUTOMATION_MANAGE),
     subscribeLabel: t('subscribe.action'),
     subscribeOpen,
     openSubscribe: () => setSubscribeOpen(true),

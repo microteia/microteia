@@ -24,6 +24,7 @@ import { useEntityNotes } from './useEntityNotes';
 import { useEntityDocuments } from './useEntityDocuments';
 import { useLabel, useT } from '../i18n/useT';
 import { LocalizedError } from '../../../domain/errors/LocalizedError';
+import { storeEvents, StoreEvents } from '../../../infrastructure/events/StoreEventEmitter';
 import { RecordRulesError } from '../../../data/utils/recordRulesGate';
 
 import type {
@@ -366,6 +367,8 @@ export function useEntityDetail<TRecord extends { id: string }>(
   }, [getDefinition, configScreenKey, entityKey, readOnly, actions]);
 
   const settleReading = useCallback(async (outcome: ActionOutcome) => {
+    // O celular não assina a coleção: é por aqui que os números da tela inicial sabem que envelheceram (#163).
+    storeEvents.emit(StoreEvents.RECORDS_UPDATED);
     if (outcomeNeedsForm(outcome)) notify(t('mobile.action.needs-form'), 'warning');
     if (outcome.commands.includes('close')) return;
     // A ação já terminou: não conseguir reler (ela pode ter tirado o registro do alcance de quem a

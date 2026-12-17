@@ -18198,7 +18198,7 @@ apontar para `@core.tenant/…` nas duas pontas.
 
 ---
 
-## Casca móvel — `/m` (#157, #158, #160)
+## Casca móvel — `/m` (#157, #158, #160, #163)
 
 No telefone o espaço de trabalho abre numa casca própria (`layout/MobileShell`): uma tela por vez, **leitura**,
 um menu só com as telas escolhidas e a barra de baixo (Telas, Tarefas, Assistente, Avisos, Mais). Não é o computador
@@ -18215,11 +18215,14 @@ reaproveita são os view models — a busca, os campos escondidos, as travas e a
 | `MobileShell/MobileActionBar` | as ações do registro: duas à vista, o resto numa lista. São os botões de `useScreenActions`, com a mesma permissão, condição, confirmação e parâmetros |
 | `shared/phoneDialog` | os diálogos em tela inteira e o tamanho da parte que o teclado deixa à vista (`visualViewport`, que o `dvh` não acompanha) |
 | `MobileShell/menuEntries` | o menu: telas com `mobile.enabled` e páginas com `mobile` |
+| `MobileShell/MobileHome` | os widgets de `mobile.home` acima da lista de telas, um por linha; com algum, a porta "Telas" vira "Início" |
 | `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão |
 
 **O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions? }`), e `mobile: true` numa página (`ui.page`)
 ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
-`dock.right`) declara `mobile: true` e, se o título for comprido, `shortTitle` (`SLOT_MOBILE_SINCE_KERNEL`).
+`dock.right`) declara `mobile: true` e, se o título for comprido, `shortTitle` (`SLOT_MOBILE_SINCE_KERNEL`). Um widget (`ui.widget`) na superfície `mobile.home` (`MOBILE_HOME_SURFACE`,
+`MOBILE_HOME_SINCE_KERNEL`) aparece na tela inicial; quais e em que ordem é a configuração `mobile.home.widgets`, declarada por
+`core.workspace`.
 
 | Decisão | Por quê |
 |---|---|
@@ -18240,6 +18243,19 @@ ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `
 | **Com o teclado aberto num painel, o cabeçalho e a barra saem** (`usePhoneViewport` → `typing`) | o teclado cobre a página sem encolhê-la; a tela se prende à parte à vista (`phoneVisibleArea`), senão o campo em que se escreve fica atrás dele |
 | **Voltar a um registro o relê** (`MobileRecord`, `active`) | ele não está assinado, e quem volta pode ter acabado de pedir a alteração ao assistente. É uma leitura; o registro excluído vira "não encontrado" |
 | **O selo conta só os itens que o menu mostra** (`useNavBadgeCount(shown)`) | contar os outros assinaria no telefone coleções que ninguém vê |
+
+**Os números da tela inicial não são buscados a cada volta ao app** (`useFreshReports`, #163). O servidor não guarda
+resultado: cada execução relê as coleções do relatório. E voltar ao app relê o catálogo de relatórios, o que dá
+identidade nova a cada um e faz todo relatório montado rodar de novo — no computador isso é raro; no telefone,
+dezenas de vezes por dia, inclusive com um registro aberto por cima. Por isso a tela inicial entrega aos widgets um
+`ReportDefinitionContext` próprio: o relatório que não mudou mantém o objeto, e `runReport` só troca de identidade
+(que é o que faz a view rodar) com a tela à vista **e** o número com mais de `MOBILE_HOME_FRESH_MINUTES`, ou depois de
+um `RECORDS_UPDATED` deste aparelho — a ação do registro, a tarefa decidida e o assistente que gravou o emitem. Para
+isso valer, o `runReport` do store depende dos IDS (escritório, relatórios pessoais), nunca das listas: uma lista nova
+com o mesmo conteúdo trocava a identidade dele a cada volta ao app. A mesma pergunta feita por dois indicadores ao
+mesmo tempo vai uma vez ao servidor, e o detalhamento aberto é refeito quando o número dele é. A hora dos números fica
+escrita embaixo, com "Atualizar". Aberto direto num registro, por um aviso, o app nem monta os widgets.
+A view em código que assina uma coleção inteira fica fora dessa conta, e o guia de autoria diz isso.
 
 Os textos da casca usam o prefixo `phone.*` em `core.ui`.
 

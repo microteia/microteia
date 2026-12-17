@@ -38,6 +38,7 @@ export const S = {
   `,
   Actions: styled.div`
     display: flex;
+    flex-wrap: wrap;
     gap: ${({ theme }) => theme.spacing.sm};
     align-items: center;
   `,

@@ -36,19 +36,21 @@ export const WidgetLayoutEditor: React.FC<WidgetLayoutEditorProps> = (props) => 
             {item.description && <S.Description>{item.description}</S.Description>}
           </S.Info>
           <S.Controls>
-            <S.SpanGroup>
-              {vm.spanOptions.map((span) => (
-                <S.SpanButton
-                  key={span}
-                  type="button"
-                  $active={item.span === span}
-                  disabled={props.disabled}
-                  onClick={() => vm.setSpan(item.key, span)}
-                >
-                  {span}
-                </S.SpanButton>
-              ))}
-            </S.SpanGroup>
+            {vm.spanOptions.length > 0 && (
+              <S.SpanGroup>
+                {vm.spanOptions.map((span) => (
+                  <S.SpanButton
+                    key={span}
+                    type="button"
+                    $active={item.span === span}
+                    disabled={props.disabled}
+                    onClick={() => vm.setSpan(item.key, span)}
+                  >
+                    {span}
+                  </S.SpanButton>
+                ))}
+              </S.SpanGroup>
+            )}
             <S.IconButton
               type="button"
               disabled={props.disabled || item.isFirst}

@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { MOBILE_HOME_SURFACE } from '../../../../domain/schema/ui/uiExtensionPoints';
 import { useSurfaceWidgets } from '../../../shared/settings/useSettingsCatalog';
 import {
   MAX_WIDGET_SPAN,
@@ -24,6 +25,7 @@ export interface WidgetLayoutItem extends WidgetLayoutEntry {
 
 export interface WidgetLayoutEditorViewModel {
   items: WidgetLayoutItem[];
+  /** As larguras a escolher. Vazia onde a superfície tem uma coluna só. */
   spanOptions: number[];
   toggle: (key: string) => void;
   move: (key: string, direction: -1 | 1) => void;
@@ -75,8 +77,10 @@ export const useWidgetLayoutEditorViewModel = (
   }, [entries, commit]);
 
   const spanOptions = useMemo(
-    () => Array.from({ length: MAX_WIDGET_SPAN - MIN_WIDGET_SPAN + 1 }, (_, i) => MIN_WIDGET_SPAN + i),
-    [],
+    () => (surface === MOBILE_HOME_SURFACE
+      ? []
+      : Array.from({ length: MAX_WIDGET_SPAN - MIN_WIDGET_SPAN + 1 }, (_, i) => MIN_WIDGET_SPAN + i)),
+    [surface],
   );
 
   return { items, spanOptions, toggle, move, setSpan };

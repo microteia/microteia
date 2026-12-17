@@ -65,7 +65,7 @@ vi.mock('../../../shared/report/useReportSchema', async () => {
 vi.mock('../../../shared/report/useReportGroupLabels', () => ({ useReportGroupLabels: () => () => '' }));
 vi.mock('../../../shared/report/useEnsureReportReferences', () => ({ useEnsureReportReferences: () => {} }));
 vi.mock('../../../shared/report/useReportCsv', () => ({ useReportExport: () => () => {} }));
-vi.mock('../ReportTable', () => ({ ReportTable: () => <span>standard-table</span> }));
+vi.mock('../ReportTable', () => ({ ReportTable: (props: { onDrill: (target: unknown) => void }) => <button onClick={() => props.onDrill({ keys: [] })}>standard-table</button> }));
 vi.mock('../ReportChart', () => ({ ReportChart: () => <span>standard-chart</span> }));
 vi.mock('../ReportMatrix', () => ({ ReportMatrix: () => <span>standard-matrix</span> }));
 vi.mock('../ReportDrill', () => ({ ReportDrill: () => null }));
@@ -178,6 +178,22 @@ describe('ReportView — o container de trabalho', () => {
     await act(async () => { view.rerender(tree(CustomerBody)); });
 
     expect(outroContainer).toHaveBeenCalledWith({ reportId: 'r1', prompts: { customer: ['c1'] } });
+  });
+
+  it('o detalhamento aberto é refeito junto com o número, já com a função nova (#163)', async () => {
+    store.report = semFiltros;
+    const view = renderView();
+    await act(async () => {});
+    await act(async () => { fireEvent.click(screen.getByText('standard-table')); });
+    runReport.mockClear();
+
+    const outroContainer = vi.fn(async () => ({ result, issues: [] }));
+    store.runReport = outroContainer;
+    await act(async () => { view.rerender(tree()); });
+
+    expect(outroContainer).toHaveBeenCalledWith({ reportId: 'r1', prompts: {}, drill: { keys: [] } });
+    expect(outroContainer).toHaveBeenCalledTimes(2);
+    expect(runReport).not.toHaveBeenCalled();
   });
 
   it('o relatório que ainda espera a resposta de quem o abre não roda com a troca', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../../../stores/useAuth';
 import { useAuthorization } from '../../../../../stores/useAuthorization';
 import { useScreenDefinitions } from '../../../../../stores/useScreenDefinitions';
@@ -20,7 +20,17 @@ export interface MobileMenuItem {
   badge: number;
 }
 
+export interface MobileMenuProps {
+  barPageKeys: ReadonlySet<string>;
+  /** A tela inicial é a que está à vista, e não um registro ou um painel por cima dela. */
+  active: boolean;
+  hasHomeWidgets: boolean;
+}
+
 export interface MobileMenuViewModel {
+  tenantId: string;
+  /** Já foi vista nesta sessão: aberto por um aviso, o app não busca os números de uma tela que ninguém viu. */
+  showsHome: boolean;
   brandName: string;
   brandLogo: string;
   tenantName: string;
@@ -30,7 +40,7 @@ export interface MobileMenuViewModel {
   open: (key: string) => void;
 }
 
-export const useMobileMenuViewModel = (barPageKeys: ReadonlySet<string>): MobileMenuViewModel => {
+export const useMobileMenuViewModel = ({ barPageKeys, active, hasHomeWidgets }: MobileMenuProps): MobileMenuViewModel => {
   const { userRole } = useAuth();
   const { can, canAny } = useAuthorization();
   const { currentTenant } = useTenant();
@@ -72,7 +82,15 @@ export const useMobileMenuViewModel = (barPageKeys: ReadonlySet<string>): Mobile
     if (item) openEntry(item.entry);
   }, [entries, openEntry]);
 
+  const [seen, setSeen] = useState(active);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- trava de uma via: registra que a tela já foi vista
+    if (active) setSeen(true);
+  }, [active]);
+
   return {
+    tenantId: currentTenant?.id ?? '',
+    showsHome: hasHomeWidgets && seen,
     brandName: name,
     brandLogo: logo,
     tenantName: currentTenant?.name ?? '',

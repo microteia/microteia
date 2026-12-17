@@ -450,6 +450,21 @@ export const SLOT_DOCK_SINCE_KERNEL = '2.129.0';
 export const SLOT_MOBILE_SINCE_KERNEL = '2.180.0';
 
 /**
+ * A tela inicial do CELULAR: os widgets (`ui.widget`) desta superfície aparecem acima da lista de telas, um por
+ * linha — a largura declarada não vale lá. É do kernel, e não de uma extensão, porque a casca do celular é.
+ */
+export const MOBILE_HOME_SURFACE = 'mobile.home';
+
+/** O primeiro kernel que a desenha. Um anterior instala o pacote e não mostra o widget, sem portão. */
+export const MOBILE_HOME_SINCE_KERNEL = '2.181.0';
+
+/** Por quanto tempo o número de um relatório vale ali antes de ser buscado de novo, quando a pessoa volta a olhar. */
+export const MOBILE_HOME_FRESH_MINUTES = 5;
+
+/** A configuração que liga, desliga e ordena os widgets dela (a chave que `surfaceLayoutProperty` deduziria). */
+export const MOBILE_HOME_WIDGETS_SETTING = `${MOBILE_HOME_SURFACE}.widgets`;
+
+/**
  * As regiões da TELA DE ENTRADA. Estão separadas das do workspace porque vivem sob outra regra: ali
  * não há escritório, não há configuração e não há permissão — o que aparece é o que foi declarado, e
  * um trecho não pode depender de nada que só exista depois de alguém entrar.

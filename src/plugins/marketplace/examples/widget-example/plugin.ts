@@ -1,6 +1,6 @@
 import type { MarketplacePlugin } from '../../../../domain/entities/MarketplacePlugin';
 import type { WidgetSpec } from '../../../../domain/schema/ui/widgetSpec';
-import { WORKSPACE_SLOT_SURFACES } from '../../../../domain/schema/ui/uiExtensionPoints';
+import { MOBILE_HOME_SURFACE, WORKSPACE_SLOT_SURFACES } from '../../../../domain/schema/ui/uiExtensionPoints';
 import { surfaceSlotSpec, surfaceTabSpec, surfaceWidgetSpec } from '../../../contributionBuilders';
 import { widgetMessagesContribution } from './widgetMessages';
 import { widgetPtBrContribution } from './widgetMessagesPtBr';
@@ -99,7 +99,7 @@ const ABOUT: WidgetSpec = {
 export const widgetExamplePlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.widget-example',
-    version: '1.0.0',
+    version: '1.1.0',
     kernel: '^2.0.0',
     name: message('package.name'),
     description: message('package.description'),
@@ -139,6 +139,21 @@ export const widgetExamplePlugin: MarketplacePlugin = {
           order: 20,
         },
         HOW_IT_WORKS,
+      ),
+      /**
+       * The same drawing on the phone's first screen — another contribution, with its own `key`, because the
+       * office switches the two on and off separately. Widgets go one per line there, so no `defaultSpan`.
+       */
+      surfaceWidgetSpec(
+        {
+          surface: MOBILE_HOME_SURFACE,
+          key: 'widget-example.phone',
+          title: message('widget.phone'),
+          description: message('widget.phone.description'),
+          icon: 'layoutGrid',
+          order: 10,
+        },
+        AT_A_GLANCE,
       ),
       surfaceSlotSpec(
         {

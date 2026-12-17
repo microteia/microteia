@@ -12,7 +12,7 @@ import { useMobileShellViewModel } from './MobileShell.viewmodel';
 
 const slot = (key: string, extra: Partial<SurfaceSlotDescriptor> = {}): SurfaceSlotDescriptor =>
   ({ surface: 'dock.right', key, title: `Painel ${key}`, pluginId: 'p', mobile: true, ...extra });
-const state = vi.hoisted(() => ({ panels: [] as unknown[], ready: true, tenant: { initError: null, currentTenant: { id: 't1' } } }));
+const state = vi.hoisted(() => ({ homeWidgets: [] as unknown[], panels: [] as unknown[], ready: true, tenant: { initError: null, currentTenant: { id: 't1' } } }));
 const SCREENS = [{ id: 'pedidos', titleSingular: 'Pedido', titlePlural: 'Pedidos', fields: [] }];
 const NO_PAGES: never[] = [];
 
@@ -25,6 +25,7 @@ vi.mock('../../../shared/useUiContributions', () => {
 vi.mock('../../../shared/useWorkspaceReady', () => ({ usePortalOnlyRedirect: () => undefined, useWorkspaceReady: () => state.ready }));
 vi.mock('../../../shared/useTenantLink', () => ({ useTenantLink: () => ({ linkTenant: null, switchingTenant: false }) }));
 vi.mock('../../../shared/useUnreadNotifications', () => ({ useUnreadNotifications: () => ({ count: 0, label: '' }) }));
+vi.mock('../../ui/WidgetSurface/WidgetSurface.viewmodel', () => ({ useWidgetSurfaceViewModel: () => ({ slots: state.homeWidgets }) }));
 vi.mock('../../../shared/useDockPanels', () => ({ useDockPanels: () => state.panels }));
 
 const desktop = { openTab: vi.fn(), activePanelId: 'desktop', panels: {} } as unknown as WorkspaceContextValue;
@@ -103,5 +104,21 @@ describe('painel do dock no celular (#160)', () => {
     expect(vm.view).toBe('panel');
     expect(vm.activePanel).toBeNull();
     expect(vm.goBack).not.toBeNull();
+  });
+});
+
+describe('tela inicial com widgets (#163)', () => {
+  beforeEach(() => {
+    state.ready = true;
+    state.panels = [];
+    state.homeWidgets = [];
+  });
+
+  it('com widget, a primeira porta da barra é "Início"; sem nenhum, é a de sempre', () => {
+    const label = () => at('/m').current.vm.bar[0].label;
+    const plain = label();
+    state.homeWidgets = [{ key: 'visits' }];
+    expect(label()).not.toBe(plain);
+    expect(at('/m').current.vm.hasHomeWidgets).toBe(true);
   });
 });

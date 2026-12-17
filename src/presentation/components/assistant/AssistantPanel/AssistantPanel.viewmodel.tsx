@@ -44,6 +44,7 @@ import {
 import { useAssistantFiles } from '../useAssistantFiles';
 import type { AssistantFilesController } from '../useAssistantFiles';
 import { useAssistantView } from '../useAssistantView';
+import { storeEvents, StoreEvents } from '../../../../infrastructure/events/StoreEventEmitter';
 import type { AssistantMessageLabels } from '../AssistantMessage';
 import type { AssistantComposerCommand } from '../AssistantComposer/AssistantComposer.viewmodel';
 
@@ -338,10 +339,12 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       // Um pedido de parar ainda a caminho pararia a PRÓXIMA pergunta desta conversa.
       await turnRef.current.stopRequest;
       abortRef.current = null;
+      // A gravação é do servidor: sem isto, o que soma registros nesta tela continuaria com o número de antes.
+      if (request.approvals || writeMode === 'auto') storeEvents.emit(StoreEvents.RECORDS_UPDATED);
       setBusy(false);
       setCompacting(false);
     }
-  }, [tenantId, uc, onChunk, describeFailure, flushText, workingContainer, restoreFiles]);
+  }, [tenantId, uc, onChunk, describeFailure, flushText, workingContainer, restoreFiles, writeMode]);
 
   const resetView = useCallback(() => {
     setDraft(EMPTY_DRAFT);

@@ -97,10 +97,13 @@ export const ReportDefinitionStoreProvider: React.FC<{ children: React.ReactNode
   }, [currentTenant, userId, uc.subscribePersonal]);
 
   const reports = useMemo(() => [...tenantReports, ...personalReports], [tenantReports, personalReports]);
-  const isPersonal = useCallback(
-    (reportId: string | undefined) => !!reportId && personalReports.some((report) => report.id === reportId),
-    [personalReports],
-  );
+  // Pelos IDS, e não pela lista: voltar ao app relê o catálogo, e a lista nova com os mesmos relatórios trocaria a
+  // identidade de `runReport` — que é o que faz todo relatório montado rodar de novo no servidor (#163).
+  const personalIds = JSON.stringify(personalReports.map((report) => report.id));
+  const isPersonal = useMemo(() => {
+    const ids = new Set(JSON.parse(personalIds) as string[]);
+    return (reportId: string | undefined) => !!reportId && ids.has(reportId);
+  }, [personalIds]);
 
   useEffect(() => {
     const unsub = storeEvents.on(StoreEvents.REPORTS_UPDATED, () => void refresh());
@@ -166,15 +169,16 @@ export const ReportDefinitionStoreProvider: React.FC<{ children: React.ReactNode
    * de container muda a identidade desta função, o que faz quem depende dela rodar de novo.
    */
   const { selectedId: workingContainer } = useWorkingContainer();
+  const tenantId = currentTenant?.id;
   const runReport = useCallback(async (input: Omit<RunReportInput, 'tenantId'>) => {
-    if (!currentTenant) throw new LocalizedError('@core.ui/tenant.none-selected');
+    if (!tenantId) throw new LocalizedError('@core.ui/tenant.none-selected');
     return uc.run.execute({
       ...input,
-      tenantId: currentTenant.id,
+      tenantId,
       ...(isPersonal(input.reportId) ? { personal: true } : {}),
       ...(workingContainer ? { container: workingContainer } : {}),
     });
-  }, [currentTenant, isPersonal, uc.run, workingContainer]);
+  }, [tenantId, isPersonal, uc.run, workingContainer]);
 
   return (
     <ReportDefinitionContext.Provider value={{

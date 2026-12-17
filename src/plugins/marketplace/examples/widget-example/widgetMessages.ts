@@ -14,6 +14,8 @@ export const WIDGET_MESSAGES: Record<string, string> = {
 
   'widget.glance': 'At a glance',
   'widget.glance.description': 'A card on the dashboard, drawn from a declared tree.',
+  'widget.phone': 'At a glance, on the phone',
+  'widget.phone.description': 'The same card on the first screen of the phone.',
   'widget.how': 'How this card got here',
   'widget.how.description': 'What a Widget DSL tree can say, and where it stops.',
 

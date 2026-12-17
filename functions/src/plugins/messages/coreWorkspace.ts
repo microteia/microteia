@@ -9,10 +9,13 @@ export const CORE_WORKSPACE_MESSAGES: Record<string, string> = {
   'page.profile': 'My Profile',
 
   'settings.section.title': 'Workspace',
-  'settings.section.description': 'How the workspace opens when you enter the organization.',
+  'settings.section.description': 'How the workspace opens when you enter the organization, on the computer and on the phone.',
   'settings.restore-tabs.label': 'Reopen the tabs from the last session',
   'settings.restore-tabs.description':
     'On entering the organization, the tabs left open last time on this device come back. When turned off, nothing is kept on the device and the start pages open.',
+  'settings.mobile-home.label': 'First screen on the phone',
+  'settings.mobile-home.description':
+    'The widgets that extensions place above the list of screens, on the phone: which ones appear and in which order. With none, only the screens are shown.',
   'action.back': 'Back',
 
   'login.tagline':

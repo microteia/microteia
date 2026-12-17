@@ -6,6 +6,7 @@ import { useNotification } from '../../../stores/useNotification';
 import { useLabel, useLocaleFormat, useT } from '../../shared/i18n/useT';
 import { useOpenRecord } from '../../shared/useOpenRecord';
 import { errorParamsOf } from '../../../domain/errors/LocalizedError';
+import { storeEvents, StoreEvents } from '../../../infrastructure/events/StoreEventEmitter';
 import type { WorkflowTask } from '../../../domain/schema/workflowTask';
 
 /** Uma tarefa como a caixa a mostra: o pedido, o prazo e os desfechos que a pessoa pode escolher. */
@@ -108,6 +109,7 @@ export const useWorkflowTasksViewModel = (): WorkflowTasksViewModel => {
     setDecidingId(taskId);
     try {
       const status = await workflowTaskRepository.completeTask(currentTenant.id, taskId, outcome, comments[taskId] ?? '');
+      storeEvents.emit(StoreEvents.RECORDS_UPDATED);
       notify(t(status === 'voted' ? 'task.voted' : 'task.decided'), 'success');
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);

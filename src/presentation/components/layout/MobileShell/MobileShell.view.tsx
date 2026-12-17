@@ -2,6 +2,7 @@ import React from 'react';
 import {
   RiArrowLeftLine,
   RiCheckboxCircleLine,
+  RiHome5Line,
   RiLayoutGridLine,
   RiMenuLine,
   RiNotification3Line,
@@ -24,6 +25,7 @@ import type { MobileBarIcons, MobilePane } from './MobileShell.viewmodel';
 import { S } from './MobileShell.styles';
 
 const BAR_ICONS: MobileBarIcons = {
+  home: <RiHome5Line />,
   menu: <RiLayoutGridLine />,
   tasks: <RiCheckboxCircleLine />,
   notifications: <RiNotification3Line />,
@@ -71,7 +73,7 @@ const MobileShellContent: React.FC = () => {
         {!vm.initError && !vm.ready && <Loading />}
         {!vm.initError && vm.ready && (
           <>
-            <S.Pane $active={vm.view === 'menu'}><MobileMenu barPageKeys={vm.barPageKeys} /></S.Pane>
+            <S.Pane $active={vm.view === 'menu'}><MobileMenu barPageKeys={vm.barPageKeys} active={vm.view === 'menu'} hasHomeWidgets={vm.hasHomeWidgets} /></S.Pane>
             {vm.view === 'more' && <S.Pane $active><MobileMore panels={vm.morePanels} onOpenPanel={vm.openPanel} /></S.Pane>}
             {vm.panes.map((pane) => (
               <S.Pane key={pane.tabKey} $active={pane.active}>
@@ -98,7 +100,7 @@ const MobileShellContent: React.FC = () => {
             onClick={() => vm.openBarItem(item.key)}
           >
             <S.BarIcon>
-              {item.key === 'panel' ? getScreenIcon(item.icon ?? '', 24) : BAR_ICONS[item.key]}
+              {item.key === 'panel' ? getScreenIcon(item.icon ?? '', 24) : BAR_ICONS[item.key === 'menu' && vm.hasHomeWidgets ? 'home' : item.key]}
               {item.badge && <S.BarBadge>{item.badge}</S.BarBadge>}
             </S.BarIcon>
             {item.label}

@@ -17,6 +17,8 @@ import { usePortalOnlyRedirect, useWorkspaceReady } from '../../../shared/useWor
 import { usePhoneViewport } from '../../../shared/phoneDialog';
 import { useDockPanels } from '../../../shared/useDockPanels';
 import type { SurfaceSlotDescriptor } from '../../../shared/settings/useSettingsCatalog';
+import { MOBILE_HOME_SURFACE } from '../../../../domain/schema/ui/uiExtensionPoints';
+import { useWidgetSurfaceViewModel } from '../../ui/WidgetSurface/WidgetSurface.viewmodel';
 import { mountDockPanels } from '../WorkspaceDock/WorkspaceDock.viewmodel';
 import type { MountedDockPanel } from '../WorkspaceDock/WorkspaceDock.viewmodel';
 import { useTenantLink } from '../../../shared/useTenantLink';
@@ -63,6 +65,8 @@ export interface MobileShellViewModel {
   typing: boolean;
   bar: MobileBarItem[];
   barPageKeys: ReadonlySet<string>;
+  /** A primeira tela traz widgets além das telas: a barra a chama de "Início". */
+  hasHomeWidgets: boolean;
   openBarItem: (key: MobileBarKey) => void;
 }
 
@@ -201,8 +205,9 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
     : view === 'panel' ? 'panel'
     : barPages.find((page) => page.tabKey === activeTabKey)?.key ?? 'menu';
 
+  const hasHomeWidgets = useWidgetSurfaceViewModel(MOBILE_HOME_SURFACE).slots.length > 0;
   const bar = useMemo<MobileBarItem[]>(() => [
-    { key: 'menu', label: t('phone.bar.menu'), active: activeBarKey === 'menu', badge: '' },
+    { key: 'menu', label: t(hasHomeWidgets ? 'phone.bar.home' : 'phone.bar.menu'), active: activeBarKey === 'menu', badge: '' },
     ...barPages.filter(({ key }) => key === 'tasks').map(({ key }): MobileBarItem => (
       { key, label: t('phone.bar.tasks'), active: activeBarKey === key, badge: '' }
     )),
@@ -217,7 +222,7 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
       { key, label: t('phone.bar.notifications'), active: activeBarKey === key, badge: unread.count > 0 ? unread.label : '' }
     )),
     { key: 'more', label: t('phone.bar.more'), active: activeBarKey === 'more', badge: '' },
-  ], [t, barPages, barPanel, activeBarKey, unread.count, unread.label]);
+  ], [t, hasHomeWidgets, barPages, barPanel, activeBarKey, unread.count, unread.label]);
 
   return {
     ready,
@@ -233,8 +238,9 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
     typing: view === 'panel' && keyboardOpen,
     bar,
     barPageKeys,
+    hasHomeWidgets,
     openBarItem,
   };
 };
 
-export type MobileBarIcons = Record<Exclude<MobileBarKey, 'panel'>, React.ReactNode>;
+export type MobileBarIcons = Record<Exclude<MobileBarKey, 'panel'> | 'home', React.ReactNode>;

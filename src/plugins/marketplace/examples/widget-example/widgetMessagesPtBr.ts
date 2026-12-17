@@ -13,6 +13,8 @@ const WIDGET_PT_BR: Record<string, string> = {
 
   'widget.glance': 'Num relance',
   'widget.glance.description': 'Um cartão no painel, desenhado a partir de uma árvore declarada.',
+  'widget.phone': 'Visão geral, no celular',
+  'widget.phone.description': 'O mesmo cartão na tela inicial do celular.',
   'widget.how': 'Como este cartão chegou aqui',
   'widget.how.description': 'O que uma árvore do Widget DSL consegue dizer, e onde ela para.',
 
