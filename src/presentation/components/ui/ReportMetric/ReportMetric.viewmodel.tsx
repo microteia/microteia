@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
+import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { useReportDefinitions } from '../../../../stores/useReportDefinitions';
 import { useWidgetFilterValues } from '../../../shared/widgetFilterContext';
 import { formatMeasureValue } from '../../../shared/report/reportFormatting';
@@ -103,7 +104,7 @@ export const useReportMetricViewModel = ({
       })
       .catch((caught: unknown) => {
         if (active) {
-          setState({ current: null, previous: null, container: null, loading: false, error: caught instanceof Error ? label(caught.message) : String(caught) });
+          setState({ current: null, previous: null, container: null, loading: false, error: caught instanceof Error ? label(caught.message, errorParamsOf(caught)) : String(caught) });
         }
       });
     return () => { active = false; };

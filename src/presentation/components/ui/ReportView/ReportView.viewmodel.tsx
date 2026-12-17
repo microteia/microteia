@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
+import { errorParamsOf } from '../../../../domain/errors/LocalizedError';
 import { useReportDefinitions } from '../../../../stores/useReportDefinitions';
 import { useWorkspace } from '../../../../stores/useWorkspace';
 import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
@@ -299,7 +300,7 @@ export const useReportViewViewModel = (
     } catch (caught) {
       setResult(null);
       setNarrowedId(null);
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(caught instanceof Error ? label(caught.message, errorParamsOf(caught)) : String(caught));
     } finally {
       setIsLoading(false);
     }
@@ -489,7 +490,7 @@ export const useReportViewViewModel = (
       });
     } catch (caught) {
       setDrillState(null);
-      setError(caught instanceof Error ? label(caught.message) : String(caught));
+      setError(caught instanceof Error ? label(caught.message, errorParamsOf(caught)) : String(caught));
     }
   }, [report, groupLabel, t, runReport, currentPayload, label]);
 

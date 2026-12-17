@@ -37,8 +37,10 @@ const store = { report, runReport };
 /** A escolha da barra do topo (#74); `null` = "todos os meus". */
 const working = { selectedId: null as string | null };
 
+const label = vi.hoisted(() => (value: string | null | undefined, params?: Record<string, string>) =>
+  `${value ?? ''}${params ? ` ${JSON.stringify(params)}` : ''}`);
 vi.mock('../../../shared/i18n/useT', () => ({
-  useLabel: () => (value: string | null | undefined) => value ?? '',
+  useLabel: () => label,
   useT: () => (key: string) => key,
   useLocaleFormat: () => ({ formatNumber: String, formatDate: String, formatDateTime: String }),
 }));
@@ -146,6 +148,19 @@ describe('ReportView — o corpo desenhado pela extensão', () => {
 
     expect(screen.getByText('view.failed')).toBeDefined();
     expect(screen.getByText('prompts.required')).toBeDefined();
+  });
+});
+
+/** A recusa do servidor é uma REFERÊNCIA com os valores dela em `details` — crua, quem lê vê a chave (#163). */
+describe('ReportView — sem permissão', () => {
+  it('a recusa é dita por extenso, com a permissão que faltou', async () => {
+    store.report = { ...report, spec: { ...report.spec, presentation: {} } } as unknown as ReportDefinition;
+    store.runReport = vi.fn(async () => {
+      throw Object.assign(new Error('@core.access/permission.denied'), { details: { permission: 'orders.read' } });
+    });
+    await act(async () => { renderView(); });
+
+    expect(screen.getByText('@core.access/permission.denied {"permission":"orders.read"}')).toBeDefined();
   });
 });
 

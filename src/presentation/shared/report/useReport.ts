@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { errorParamsOf } from '../../../domain/errors/LocalizedError';
 import { useReportDefinitions } from '../../../stores/useReportDefinitions';
 import type { ReportDefinition } from '../../../domain/entities/Report';
 import type { ReportResult } from '../../../domain/schema/report/reportResult';
@@ -49,6 +50,7 @@ export const useReport = (
     } catch (caught) {
       setResult(null);
       setError(caught instanceof Error ? caught.message : String(caught));
+      setErrorParams(errorParamsOf(caught));
     } finally {
       setIsLoading(false);
     }
