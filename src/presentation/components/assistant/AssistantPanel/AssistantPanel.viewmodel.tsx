@@ -6,6 +6,8 @@ import { useWorkspaceDock } from '../../../../stores/useWorkspaceDock';
 import { useWorkspace } from '../../../../stores/useWorkspace';
 import { useWorkingContainer } from '../../../../stores/useWorkingContainer';
 import { useAuthorization } from '../../../../stores/useAuthorization';
+import { loadOpenConversation, saveOpenConversation } from '../../../../stores/assistantSession';
+import { workspaceSessionScope } from '../../../../stores/workspaceSession';
 import { PERMISSION_AI_MANAGE } from '../../../../domain/schema/access';
 import { useLabel, useT } from '../../../shared/i18n/useT';
 import { useSettingValue } from '../../../shared/settings/useSettingValue';
@@ -65,6 +67,8 @@ export interface AssistantPanelViewModel {
   openAISettings: (() => void) | null;
   busy: boolean;
   compacting: boolean;
+  /** A conversa escolhida ainda não chegou: nem vazia, nem nova. */
+  opening: boolean;
   showThinking: boolean;
   readOnly: boolean;
   approvals: AssistantApprovalItem[];
@@ -134,6 +138,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
 
   const tenantId = currentTenant?.id ?? '';
   const userId = user?.id ?? '';
+  const sessionScope = workspaceSessionScope(user?.id, currentTenant?.id);
 
   const uc = useMemo(() => ({
     subscribeConversations: makeSubscribeToAssistantConversationsUseCase(assistantRepository),
@@ -143,9 +148,13 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     remove: makeDeleteAssistantConversationUseCase(assistantRepository),
   }), [assistantRepository]);
 
-  const [conversationsState, setConversationsState] = useState<{ tenantId: string; list: AssistantConversation[] }>({ tenantId: '', list: [] });
+  const [conversationsState, setConversationsState] = useState<{ tenantId: string; list: AssistantConversation[]; at: number }>({ tenantId: '', list: [], at: 0 });
   // A conversa escolhida vale para o escritório em que foi escolhida: trocar de escritório volta à vazia.
-  const [selection, setSelection] = useState<{ tenantId: string; id: string } | null>(null);
+  // `restored` é a lembrada pelo aparelho, que só vale se ainda existir.
+  const [selection, setSelection] = useState<{ tenantId: string; id: string; restored?: true } | null>(() => {
+    const id = loadOpenConversation(sessionScope, Date.now());
+    return id ? { tenantId, id, restored: true } : null;
+  });
   const [messagesState, setMessagesState] = useState<{ id: string; records: AssistantMessageRecord[] } | null>(null);
   const [draft, setDraft] = useState<AssistantDraft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
@@ -185,13 +194,22 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
 
   useEffect(() => {
     if (!tenantId || !userId) return;
-    return uc.subscribeConversations.execute(tenantId, userId, (list) => setConversationsState({ tenantId, list }));
+    return uc.subscribeConversations.execute(tenantId, userId, (list) => {
+      setConversationsState({ tenantId, list, at: Date.now() });
+      // Apagada em outro aparelho: a próxima pergunta iria para uma conversa que não existe.
+      setSelection((current) => (current?.restored && !list.some((one) => one.id === current.id) ? null : current));
+    });
   }, [tenantId, userId, uc]);
 
   useEffect(() => {
     if (!tenantId || !selectedId) return;
     return uc.subscribeMessages.execute(tenantId, selectedId, (list) => setMessagesState({ id: selectedId, records: list }));
   }, [tenantId, selectedId, uc]);
+
+  // `busy` entra para o prazo contar da última pergunta, e não de quando a conversa foi aberta.
+  useEffect(() => {
+    saveOpenConversation(sessionScope, selectedId, Date.now());
+  }, [sessionScope, selectedId, busy]);
 
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -394,7 +412,10 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   }, []);
 
   const lastItem = items[items.length - 1];
-  const showThinking = busy && !compacting && !(lastItem?.kind === 'assistant' && lastItem.streaming)
+  // A pergunta feita antes de o app ser recarregado continua no servidor: sem este aviso, a tela mostraria só a
+  // pergunta, como se ninguém fosse responder. A trava vencida é de uma execução que morreu.
+  const answeringElsewhere = !busy && conversation?.status === 'running' && (conversation.leaseUntil ?? 0) > conversationsState.at;
+  const showThinking = answeringElsewhere || busy && !compacting && !(lastItem?.kind === 'assistant' && lastItem.streaming)
     && !(lastItem?.kind === 'tool' && lastItem.status === 'running');
 
   const openRename = useCallback(() => {
@@ -453,6 +474,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     openAISettings: error?.setup && canManageAI ? openAISettings : null,
     busy,
     compacting,
+    opening: !!selectedId && messagesState?.id !== selectedId && !busy,
     showThinking,
     readOnly: writeMode === 'off',
     approvals: pendingApprovals.map((call) => ({ call, label: toolLabel(call.name) })),

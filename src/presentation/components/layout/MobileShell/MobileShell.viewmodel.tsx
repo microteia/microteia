@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useScreenDefinitions } from '../../../../stores/useScreenDefinitions';
 import { useTenant } from '../../../../stores/useTenant';
@@ -89,7 +89,16 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
   const label = useLabel();
   const t = useT('core.ui');
 
-  const ready = workspaceReady && screensLoaded && !switchingTenant;
+  const tenantId = currentTenant?.id ?? '';
+  const loaded = workspaceReady && screensLoaded && !switchingTenant;
+  // Pronta uma vez neste escritório, a casca não volta atrás: o que é relido com ela aberta (a confiança de
+  // uma extensão atualizada, os perfis) apagaria a tela inteira, e com ela a conversa e a rolagem da lista.
+  const [readyTenantId, setReadyTenantId] = useState<string | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- trava de uma via: registra que este escritório já carregou
+    if (loaded && tenantId) setReadyTenantId(tenantId);
+  }, [loaded, tenantId]);
+  const ready = loaded || (!switchingTenant && tenantId !== '' && readyTenantId === tenantId);
   const { pathname, state } = location;
   const target = useMemo(() => parseMobilePath(pathname), [pathname]);
   const view = target.kind;
@@ -113,7 +122,6 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
   useEffect(() => {
     if (panelKey) openDockPanel(panelKey);
   }, [panelKey, openDockPanel]);
-  const tenantId = currentTenant?.id ?? '';
   const mountedPanels = useMemo(
     () => (everOpened ? mountDockPanels(phonePanels, tenantId) : []),
     [everOpened, phonePanels, tenantId],

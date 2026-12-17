@@ -12,24 +12,23 @@ import { useMobileShellViewModel } from './MobileShell.viewmodel';
 
 const slot = (key: string, extra: Partial<SurfaceSlotDescriptor> = {}): SurfaceSlotDescriptor =>
   ({ surface: 'dock.right', key, title: `Painel ${key}`, pluginId: 'p', mobile: true, ...extra });
-const state = vi.hoisted(() => ({ panels: [] as unknown[] }));
-const TENANT = { initError: null, currentTenant: { id: 't1' } };
+const state = vi.hoisted(() => ({ panels: [] as unknown[], ready: true, tenant: { initError: null, currentTenant: { id: 't1' } } }));
 const SCREENS = [{ id: 'pedidos', titleSingular: 'Pedido', titlePlural: 'Pedidos', fields: [] }];
 const NO_PAGES: never[] = [];
 
-vi.mock('../../../../stores/useTenant', () => ({ useTenant: () => TENANT }));
+vi.mock('../../../../stores/useTenant', () => ({ useTenant: () => state.tenant }));
 vi.mock('../../../../stores/useScreenDefinitions', () => ({ useScreenDefinitions: () => ({ dynamicScreens: SCREENS, isLoaded: true }) }));
 vi.mock('../../../shared/useUiContributions', () => {
   const resolve = () => undefined;
   return { usePageContributions: () => NO_PAGES, useResolvePage: () => resolve };
 });
-vi.mock('../../../shared/useWorkspaceReady', () => ({ usePortalOnlyRedirect: () => undefined, useWorkspaceReady: () => true }));
+vi.mock('../../../shared/useWorkspaceReady', () => ({ usePortalOnlyRedirect: () => undefined, useWorkspaceReady: () => state.ready }));
 vi.mock('../../../shared/useTenantLink', () => ({ useTenantLink: () => ({ linkTenant: null, switchingTenant: false }) }));
 vi.mock('../../../shared/useUnreadNotifications', () => ({ useUnreadNotifications: () => ({ count: 0, label: '' }) }));
 vi.mock('../../../shared/useDockPanels', () => ({ useDockPanels: () => state.panels }));
 
 const desktop = { openTab: vi.fn(), activePanelId: 'desktop', panels: {} } as unknown as WorkspaceContextValue;
-const at = (path: string) => renderHook(
+const mountAt = (path: string) => renderHook(
   () => ({ vm: useMobileShellViewModel(), workspace: useWorkspace(), path: useLocation().pathname }),
   {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -40,16 +39,36 @@ const at = (path: string) => renderHook(
       </MemoryRouter>
     ),
   },
-).result;
+);
+const at = (path: string) => mountAt(path).result;
 
 describe('painel do dock no celular (#160)', () => {
-  beforeEach(() => { state.panels = [slot('assistant', { shortTitle: 'Assistente' }), slot('notes'), slot('wide', { mobile: false })]; });
+  beforeEach(() => {
+    state.ready = true;
+    state.tenant = { initError: null, currentTenant: { id: 't1' } };
+    state.panels = [slot('assistant', { shortTitle: 'Assistente' }), slot('notes'), slot('wide', { mobile: false })];
+  });
 
   it('o primeiro painel pronto fica no centro da barra, pelo título curto; o outro vai para "Mais"', () => {
     const result = at('/m');
     expect(result.current.vm.bar.map((item) => item.key)).toEqual(['menu', 'panel', 'more']);
     expect(result.current.vm.bar[1].label).toBe('Assistente');
     expect(result.current.vm.morePanels.map((panel) => panel.key)).toEqual(['notes']);
+  });
+
+  it('pronta uma vez, a casca não volta a carregar: voltar ao app não pode apagar a conversa nem a lista', () => {
+    state.ready = false;
+    const { result, rerender } = mountAt('/m');
+    expect(result.current.vm.ready).toBe(false);
+    state.ready = true;
+    rerender();
+    expect(result.current.vm.ready).toBe(true);
+    state.ready = false;
+    rerender();
+    expect(result.current.vm.ready).toBe(true);
+    state.tenant = { initError: null, currentTenant: { id: 't2' } };
+    rerender();
+    expect(result.current.vm.ready).toBe(false);
   });
 
   it('sem painel pronto, a barra é a de antes', () => {

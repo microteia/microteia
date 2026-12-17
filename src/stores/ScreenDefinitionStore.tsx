@@ -23,6 +23,7 @@ export const ScreenDefinitionStoreProvider: React.FC<{ children: React.ReactNode
   // De QUAL escritório são as telas em mãos. `isLoading` começa `false` e só vira `true` quando o
   // efeito roda: no primeiro render, "não carregando" com a lista vazia parecia "carregado e vazio".
   const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
+  const isLoaded = !!currentTenant && loadedTenantId === currentTenant.id;
 
   const uc = useMemo(() => ({
     get: makeGetScreenDefinitionsUseCase(screenDefinitionRepository),
@@ -131,8 +132,10 @@ export const ScreenDefinitionStoreProvider: React.FC<{ children: React.ReactNode
       sidebarScreens,
       getDefinition,
       getScreenFieldsFor,
-      isLoading,
-      isLoaded: !!currentTenant && loadedTenantId === currentTenant.id,
+      // Reler o que já está em mãos não é "carregando": quem espera por este sinal troca a tela por um
+      // indicador, e voltar ao app (`visibilitychange`) desmontaria o registro e a conversa abertos.
+      isLoading: isLoading && !isLoaded,
+      isLoaded,
       saveDefinition,
       deleteDefinition,
       refresh,

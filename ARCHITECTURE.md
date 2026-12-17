@@ -15731,6 +15731,10 @@ Ajuste do escritório, declarado pela extensão: `confirm` (padrão), `auto` ou 
 
 - **Leitura:** `onSnapshot` das conversas da pessoa (`ownerId ==` + `updatedAt desc`, a consulta que a
   regra exige) e das últimas mensagens da conversa aberta. **Escrita:** só pelas duas callables.
+- **A conversa aberta é lembrada no aparelho** (`stores/assistantSession.ts`), por pessoa e por escritório e só
+  pelo id: o celular descarta o app em segundo plano e o recarrega na volta. Vale por 12 horas desde a última
+  pergunta — depois disso a pessoa voltou para outro assunto, e continuar mandaria ao modelo tudo o que veio
+  antes. Começar outra ou apagar esquece, e a que foi apagada em outro aparelho dá lugar à conversa nova.
 - **O stream vira um RASCUNHO** (`assistantItems.ts`, puro e testado): o texto em segmentos, que ganham
   o `seq` no pedaço `saved` e saem da tela quando o snapshot entrega aquela mensagem — sem isso, a
   resposta piscaria entre o `saved` e o snapshot. Os pedaços de texto são agrupados por
@@ -18187,6 +18191,7 @@ ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `
 | **A leitura do registro não assina a coleção** (`readOnly` no view model) | abrir UM registro lia até 500 |
 | **O painel do dock é uma tela inteira, em `/m/p/<chave>`, e não uma aba** | ele cobre a tela sem fechá-la: a pilha segue no histórico, o registro continua montado e nenhuma aba está ativa — é dele que o assistente fala, e é a ele que o voltar leva. Sem painel pronto, a barra é a de antes; do segundo em diante, "Mais" |
 | **O painel aberto uma vez continua montado** (`WorkspaceDockProvider`, `DockPanel`) | o mesmo do computador: sair da conversa para conferir um registro não pode interromper a resposta |
+| **Pronta uma vez no escritório, a casca não volta a carregar** (`ready` em `MobileShell.viewmodel`) | voltar ao app relê as telas; trocar tudo por um indicador desmontava a conversa, o registro e a rolagem da lista. Pela mesma razão `useScreenDefinitions().isLoading` só vale na PRIMEIRA leitura do escritório |
 | **Com o teclado aberto num painel, o cabeçalho e a barra saem** (`usePhoneViewport` → `typing`) | o teclado cobre a página sem encolhê-la; a tela se prende à parte à vista (`phoneVisibleArea`), senão o campo em que se escreve fica atrás dele |
 | **Voltar a um registro o relê** (`MobileRecord`, `active`) | ele não está assinado, e quem volta pode ter acabado de pedir a alteração ao assistente. É uma leitura; o registro excluído vira "não encontrado" |
 | **O selo conta só os itens que o menu mostra** (`useNavBadgeCount(shown)`) | contar os outros assinaria no telefone coleções que ninguém vê |

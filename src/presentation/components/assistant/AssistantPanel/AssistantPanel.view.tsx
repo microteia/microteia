@@ -64,7 +64,8 @@ export const AssistantPanelView: React.FC = () => {
       )}
 
       <S.Messages ref={attachList} onScroll={vm.onListScroll}>
-        {vm.items.length === 0 && !vm.busy && vm.notices.length === 0 && (
+        {vm.opening && <S.Empty><Spinner size={20} /></S.Empty>}
+        {vm.items.length === 0 && !vm.opening && !vm.busy && vm.notices.length === 0 && (
           <S.Empty>
             <S.EmptyIcon><RiSparkling2Line size={28} /></S.EmptyIcon>
             <S.EmptyTitle>{t('panel.empty.title')}</S.EmptyTitle>
