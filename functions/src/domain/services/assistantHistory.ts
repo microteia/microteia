@@ -1,5 +1,7 @@
 import type { ChatMessage, ChatPart } from '../repositories/IAIChatProviderService';
 import type { AssistantContextPart, AssistantMessageRecord, AssistantPart } from '../schema/assistant/assistantConversation';
+import type { AssistantFilePart } from '../schema/assistant/assistantFile';
+import { fileNote } from './assistantFiles';
 
 /**
  * O resumo entra na conversa como fala do USUÁRIO, porque é o único papel que todo provedor aceita
@@ -92,9 +94,9 @@ export const toModelMessages = (history: ChatMessage[]): ChatMessage[] => pairTo
  * O histórico que o modelo vê, a partir do que está gravado. A tela mostra os mesmos registros; o
  * modelo só precisa do rótulo do resumo. O par de ferramenta NÃO é fechado aqui — ver `pairToolResults`.
  */
-export const toModelHistory = (records: AssistantMessageRecord[]): ChatMessage[] =>
+export const toModelHistory = (records: AssistantMessageRecord[], fileParts?: AssistantFileParts): ChatMessage[] =>
   records.map((record) => {
-    if (record.kind !== 'summary') return { role: record.role, parts: toChatParts(record.parts) };
+    if (record.kind !== 'summary') return { role: record.role, parts: toChatParts(record.parts, fileParts) };
     const text = record.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
     return { role: 'user', parts: [{ type: 'text', text: `${SUMMARY_LABEL}\n${text}` }] };
   });
@@ -113,9 +115,18 @@ const contextText = (part: AssistantContextPart): string => {
     : `[${CONTEXT_LABEL}: the list of the ${screen}]`;
 };
 
+/** Um arquivo da conversa na forma que o modelo recebe (`prepareFiles`). */
+export type AssistantFileParts = (file: AssistantFilePart) => ChatPart[];
+
+/** Sem o conteúdo: é o que vai para o resumo de uma compactação, que precisa do id e não da foto. */
+const onlyNote: AssistantFileParts = (file) => [{ type: 'text', text: fileNote(file) }];
+
 /** As partes gravadas na forma que um provedor aceita. */
-export const toChatParts = (parts: AssistantPart[]): ChatPart[] =>
-  parts.map((part): ChatPart => (part.type === 'context' ? { type: 'text', text: contextText(part) } : part));
+export const toChatParts = (parts: AssistantPart[], fileParts: AssistantFileParts = onlyNote): ChatPart[] =>
+  parts.flatMap((part): ChatPart[] => {
+    if (part.type === 'context') return [{ type: 'text', text: contextText(part) }];
+    return part.type === 'file' ? fileParts(part) : [part];
+  });
 
 /** O corte de cada resultado de ferramenta dentro da transcrição que vai ser resumida. */
 const TRANSCRIPT_TOOL_RESULT_CHARS = 2_000;
@@ -138,6 +149,7 @@ export const transcriptOf = (messages: ChatMessage[]): string =>
             return [`Assistant called ${part.name} ${JSON.stringify(part.input)}`];
           case 'tool_result':
             return [`Tool result${part.isError ? ' (error)' : ''}: ${clip(part.content, TRANSCRIPT_TOOL_RESULT_CHARS)}`];
+          case 'file':
           case 'opaque':
             return [];
         }

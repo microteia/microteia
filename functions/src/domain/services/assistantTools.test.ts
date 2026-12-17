@@ -35,6 +35,19 @@ describe('assistantTools', () => {
   });
 });
 
+describe('attach_document no assistente (#162)', () => {
+  it('pede o id do arquivo enviado, e não o conteúdo — que o modelo não tem como escrever', () => {
+    const attach = assistantTools(['*'], 'confirm').find((tool) => tool.name === 'attach_document')!;
+    const schema = attach.inputSchema as { properties: Record<string, unknown>; required: string[] };
+    expect(schema.required).toEqual(['collection', 'recordId', 'uploadId']);
+    expect(Object.keys(schema.properties)).toEqual(expect.arrayContaining(['uploadId', 'fileName', 'type', 'description']));
+    expect(schema.properties).not.toHaveProperty('content');
+    expect(schema.properties).not.toHaveProperty('contentType');
+    // O do MCP continua com o arquivo na chamada.
+    expect((agentToolByName('attach_document')!.inputSchema as { properties: object }).properties).toHaveProperty('content');
+  });
+});
+
 describe('toolNeedsApproval', () => {
   it('só confirm, e só para o que grava', () => {
     expect(toolNeedsApproval(agentToolByName('create_record'), 'confirm')).toBe(true);

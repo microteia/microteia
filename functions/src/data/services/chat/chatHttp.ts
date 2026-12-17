@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatPart, ChatUsage } from '../../../domain/repositories/IAIChatProviderService';
+import type { ChatFilePart, ChatMessage, ChatPart, ChatReply, ChatReplyPart, ChatUsage } from '../../../domain/repositories/IAIChatProviderService';
 
 /**
  * Teto de uma resposta em streaming. Nenhuma chamada de IA do backend tinha timeout: um provedor que
@@ -79,7 +79,7 @@ export const parseToolArguments = (raw: string): Record<string, unknown> => {
  * imediatamente antes dele.
  */
 export class ChatMessageBuilder {
-  private readonly parts: ChatPart[] = [];
+  private readonly parts: ChatReplyPart[] = [];
 
   text(delta: string): void {
     if (!delta) return;
@@ -88,7 +88,7 @@ export class ChatMessageBuilder {
     else this.parts.push({ type: 'text', text: delta });
   }
 
-  push(part: ChatPart): void {
+  push(part: ChatReplyPart): void {
     this.parts.push(part);
   }
 
@@ -96,7 +96,7 @@ export class ChatMessageBuilder {
     return this.parts.some((part) => part.type === 'tool_call');
   }
 
-  build(): ChatMessage {
+  build(): ChatReply {
     return { role: 'assistant', parts: this.parts.map((part) => ({ ...part })) };
   }
 }
@@ -121,3 +121,24 @@ export const toolNamesById = (messages: ChatMessage[]): Map<string, string> => {
 
 export const textOf = (parts: ChatPart[]): string =>
   parts.filter((part): part is Extract<ChatPart, { type: 'text' }> => part.type === 'text').map((part) => part.text).join('');
+
+export const dataUrlOf = (file: ChatFilePart): string => `data:${file.contentType};base64,${file.data}`;
+
+/**
+ * A fala da pessoa onde o conteúdo é texto OU uma lista de partes. A lista só quando há arquivo: um modelo sem
+ * visão recusa a forma de lista mesmo quando ela só tem texto.
+ */
+export const userContent = (
+  parts: ChatPart[],
+  filePart: (file: ChatFilePart) => Record<string, unknown>,
+): string | Record<string, unknown>[] => {
+  if (!parts.some((part) => part.type === 'file')) return textOf(parts);
+  return parts.flatMap((part): Record<string, unknown>[] => {
+    if (part.type === 'file') return [filePart(part)];
+    return part.type === 'text' && part.text ? [{ type: 'text', text: part.text }] : [];
+  });
+};
+
+/** O provedor recusou o que lhe foi mandado — e não a credencial, a cota, ou uma queda dele. */
+export const isRequestRefusal = (error: unknown): error is ChatProviderError =>
+  error instanceof ChatProviderError && [400, 413, 415, 422].includes(error.status);

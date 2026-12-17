@@ -7,7 +7,7 @@ import type {
   IAIChatProviderService,
 } from '../../../domain/repositories/IAIChatProviderService';
 import { readJsonEvents } from './serverSentEvents';
-import { ChatMessageBuilder, parseToolArguments, postForStream, streamError, textOf, usageOf } from './chatHttp';
+import { ChatMessageBuilder, dataUrlOf, parseToolArguments, postForStream, streamError, textOf, usageOf, userContent } from './chatHttp';
 
 export const toCohereMessages = (system: string, messages: ChatMessage[]): Record<string, unknown>[] => {
   const out: Record<string, unknown>[] = [{ role: 'system', content: system }];
@@ -16,8 +16,8 @@ export const toCohereMessages = (system: string, messages: ChatMessage[]): Recor
       for (const part of message.parts) {
         if (part.type === 'tool_result') out.push({ role: 'tool', tool_call_id: part.callId, content: part.content });
       }
-      const text = textOf(message.parts);
-      if (text) out.push({ role: 'user', content: text });
+      const content = userContent(message.parts, (file) => ({ type: 'image_url', image_url: { url: dataUrlOf(file) } }));
+      if (content) out.push({ role: 'user', content });
       continue;
     }
     const calls = message.parts.flatMap((part) =>
@@ -52,6 +52,8 @@ const messageDelta = (json: Record<string, unknown>): Record<string, unknown> =>
   (((json.delta ?? {}) as Record<string, unknown>).message ?? {}) as Record<string, unknown>;
 
 export class CohereChatService implements IAIChatProviderService {
+  readonly fileTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
   canHandle(provider: string): boolean {
     return provider === 'cohere';
   }

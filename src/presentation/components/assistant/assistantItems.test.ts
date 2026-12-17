@@ -90,7 +90,7 @@ describe('buildAssistantItems', () => {
   });
 
   it('o rascunho fica até o Firestore entregar a mensagem com aquele seq', () => {
-    const draft = { segments: [{ seq: 1, text: 'Resposta' }], tools: {}, pendingUser: 'Oi' };
+    const draft = { segments: [{ seq: 1, text: 'Resposta' }], tools: {}, pendingUser: { text: 'Oi', files: [] } };
     const before = buildAssistantItems({ ...base, busy: true, draft, records: [] });
     expect(before.map((item) => item.kind)).toEqual(['user', 'assistant']);
 
@@ -100,6 +100,23 @@ describe('buildAssistantItems', () => {
       records: [record(0, 'user', [{ type: 'text', text: 'Oi' }]), record(1, 'assistant', [{ type: 'text', text: 'Resposta' }])],
     });
     expect(after.map((item) => item.id)).toEqual(['0-0', '1-0']);
+  });
+
+  it('a pergunta com arquivo é um item só, e a que é só o arquivo também aparece (#162)', () => {
+    const photo = { type: 'file' as const, uploadId: 'u1', name: 'nota.jpg', contentType: 'image/jpeg', size: 1 };
+    const pendingUser = { text: '', files: [photo] };
+    const waiting = buildAssistantItems({ ...base, draft: { ...EMPTY_DRAFT, pendingUser }, records: [record(0, 'user', [{ type: 'text', text: '' }])] });
+    expect(waiting).toEqual([{ kind: 'user', id: 'pending-user', text: '', files: [photo] }]);
+
+    const saved = buildAssistantItems({
+      ...base,
+      draft: { ...EMPTY_DRAFT, pendingUser },
+      records: [record(0, 'user', [photo]), record(1, 'user', [photo, { type: 'text', text: 'E agora?' }])],
+    });
+    expect(saved).toEqual([
+      { kind: 'user', id: '0-0', text: '', files: [photo] },
+      { kind: 'user', id: '1-0', text: 'E agora?', files: [photo] },
+    ]);
   });
 
   it('o segmento ainda aberto aparece como resposta em andamento', () => {

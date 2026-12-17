@@ -3,6 +3,41 @@ import { AGENT_TOOLS } from '../schema/agent/agentOps';
 import { grants } from '../schema/access/memberPermissions';
 import type { AssistantWriteMode } from '../schema/assistant/assistantConversation';
 
+const ATTACH_TOOL_DESCRIPTION =
+  'Attach to a record\'s Documents tab a file the person sent in this conversation, exactly as if it had been uploaded '
+  + 'in the application. "uploadId" comes from the note of the attached file. The document types accepted are listed by '
+  + 'describe_screen under "documents"; an unknown type is refused with the accepted ones. Only screens with a '
+  + '"documents" section accept attachments.';
+
+const FILE_NAME_DESCRIPTION = 'A new name for the file, with its extension. Omit it to keep the name it was sent with.';
+const UPLOAD_ID_DESCRIPTION = 'The uploadId of the file, from its note in the conversation.';
+
+/**
+ * A ferramenta como o assistente a vê. `attach_document` pede o arquivo em base64, que um cliente do MCP tem em
+ * mãos e um modelo numa conversa não tem como escrever: aqui ele diz QUAL dos arquivos enviados anexar (#162).
+ * Vale para o que o modelo recebe e para a conferência da chamada, que cobra este mesmo esquema.
+ */
+export const asAssistantTool = (tool: AgentToolDefinition): AgentToolDefinition => {
+  if (tool.name !== 'attach_document') return tool;
+  const properties = Object.fromEntries(
+    Object.entries((tool.inputSchema as { properties: Record<string, unknown> }).properties)
+      .filter(([key]) => key !== 'content' && key !== 'contentType'),
+  );
+  return {
+    ...tool,
+    description: ATTACH_TOOL_DESCRIPTION,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...properties,
+        fileName: { type: 'string', description: FILE_NAME_DESCRIPTION },
+        uploadId: { type: 'string', description: UPLOAD_ID_DESCRIPTION },
+      },
+      required: ['collection', 'recordId', 'uploadId'],
+    },
+  };
+};
+
 /**
  * As ferramentas que o modelo recebe. Fora as de escrita quando o escritório desligou a escrita, e
  * fora as de permissão FIXA que a pessoa não tem — cada definição custa contexto em toda chamada, e
@@ -12,7 +47,8 @@ import type { AssistantWriteMode } from '../schema/assistant/assistantConversati
 export const assistantTools = (permissions: string[], writeMode: AssistantWriteMode): AgentToolDefinition[] =>
   AGENT_TOOLS.filter((tool) => tool.mcpOnly !== true)
     .filter((tool) => !(tool.writes && writeMode === 'off'))
-    .filter((tool) => tool.permission.kind !== 'fixed' || grants(permissions, tool.permission.id));
+    .filter((tool) => tool.permission.kind !== 'fixed' || grants(permissions, tool.permission.id))
+    .map(asAssistantTool);
 
 /** Só `confirm` pede decisão, e só para o que grava. */
 export const toolNeedsApproval = (tool: AgentToolDefinition | null, writeMode: AssistantWriteMode): boolean =>

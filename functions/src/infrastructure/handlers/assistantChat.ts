@@ -21,16 +21,20 @@ import {
   assistantContextTokens,
   assistantTitleFrom,
   assistantWriteMode,
+  conversationWriteMode,
   readAssistantView,
 } from '../../domain/schema/assistant/assistantConversation';
+import type { AssistantFilePart } from '../../domain/schema/assistant/assistantFile';
+import { ASSISTANT_FILES_PER_QUESTION, readAssistantFiles } from '../../domain/schema/assistant/assistantFile';
 import { ASSISTANT_CHAT_FUNCTION } from '../../domain/schema/assistant/assistantBackend';
 import type { AgentToolDefinition } from '../../domain/schema/agent/agentOps';
 import { agentToolByName } from '../../domain/schema/agent/agentOps';
 import { assistantTools, toolNeedsApproval, withWorkingContainer } from '../../domain/services/assistantTools';
 import { ASSISTANT_INTERRUPTED_NOTICE, runAssistantTurn, summarizeConversation } from '../../domain/services/assistantTurn';
 import { toModelHistory } from '../../domain/services/assistantHistory';
+import { fileNote, filesOf, prepareFiles, toleratingRefusedFiles } from '../../domain/services/assistantFiles';
 import { assistantSystemPrompt } from '../../domain/services/assistantPrompt';
-import { ChatProviderError } from '../../data/services/chat/chatHttp';
+import { ChatProviderError, isRequestRefusal } from '../../data/services/chat/chatHttp';
 import { getDI } from '../di/container';
 import { requirePermission } from './shared/requirePermission';
 import type { AgentSession } from '../agent/authenticateAgent';
@@ -61,16 +65,30 @@ const parseRequest = (data: unknown): AssistantTurnRequest => {
     ? Object.fromEntries(Object.entries(raw.approvals as Record<string, unknown>).map(([id, value]) => [id, value === true]))
     : undefined;
 
-  if (!tenantId || (!message && !approvals && !command)) {
+  const files = readAssistantFiles(raw.files);
+  if (files === null) {
+    throw new HttpsError('invalid-argument', '@core.assistant/error.files-invalid', { max: String(ASSISTANT_FILES_PER_QUESTION) });
+  }
+  const asks = message !== undefined || files.length > 0;
+  if (!tenantId || (!asks && !approvals && !command)) {
     throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');
   }
   if (message && message.length > ASSISTANT_MESSAGE_MAX_CHARS) {
     throw new HttpsError('invalid-argument', '@core.assistant/error.message-too-long', { max: String(ASSISTANT_MESSAGE_MAX_CHARS) });
   }
-  if (!conversationId && !message) throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');
+  if (!conversationId && !asks) throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');
   const container = typeof raw.container === 'string' && raw.container.trim() ? raw.container.trim() : undefined;
-  const view = message ? readAssistantView(raw.view) : undefined;
-  return { tenantId, conversationId, message, approvals, command, ...(container ? { container } : {}), ...(view ? { view } : {}) };
+  const view = asks ? readAssistantView(raw.view) : undefined;
+  return {
+    tenantId,
+    conversationId,
+    message,
+    approvals,
+    command,
+    ...(container ? { container } : {}),
+    ...(view ? { view } : {}),
+    ...(files.length > 0 ? { files } : {}),
+  };
 };
 
 /**
@@ -92,14 +110,23 @@ const resolveChat = async (tenantId: string): Promise<{ credentials: AICredentia
   return { credentials, provider };
 };
 
+/** Os arquivos da pergunta, conferidos na pasta da própria pessoa: o id de outra responde como o que não existe. */
+const sentFiles = async (tenantId: string, uid: string, ids: readonly string[]): Promise<AssistantFilePart[]> =>
+  Promise.all(ids.map(async (id) => {
+    const upload = await getDI().getAssistantUploadStore().find(tenantId, uid, id);
+    if (!upload) throw new HttpsError('failed-precondition', '@core.assistant/error.file-gone');
+    return { type: 'file' as const, ...upload };
+  }));
+
 const takeConversation = async (
   request: AssistantTurnRequest,
+  files: readonly AssistantFilePart[],
   ownerId: string,
   now: number,
 ): Promise<AssistantConversation> => {
   const repository = getDI().getAssistantConversationRepository();
   if (!request.conversationId) {
-    return repository.create(request.tenantId, ownerId, assistantTitleFrom(request.message ?? ''), now);
+    return repository.create(request.tenantId, ownerId, assistantTitleFrom(request.message ?? files[0]?.name ?? ''), now);
   }
   const lease = await repository.acquire(request.tenantId, request.conversationId, ownerId, now);
   if (lease.ok) return lease.conversation;
@@ -124,7 +151,9 @@ const takeConversation = async (
  * para buscá-la. Só o pedido de parar para — por isso o `response.signal` não é usado.
  */
 export const assistantChat = onCall(
-  { region: REGION, cors: true, timeoutSeconds: 540, memory: '512MiB' },
+  // 1 GiB pelos arquivos (#162): até 14 MB deles vão ao provedor em base64, no corpo e no texto do corpo ao mesmo
+  // tempo, e a instância atende mais de uma conversa.
+  { region: REGION, cors: true, timeoutSeconds: 540, memory: '1GiB' },
   async (request, response): Promise<AssistantTurnResult> => {
     if (!request.auth) throw new HttpsError('unauthenticated', '@core.automation/handler.unauthenticated');
     const input = parseRequest(request.data);
@@ -137,11 +166,13 @@ export const assistantChat = onCall(
     }
     const { credentials, provider } = await resolveChat(tenantId);
     const settings = await getDI().getTenantSettingsRepository().getTenantValues(tenantId);
-    const writeMode = assistantWriteMode(settings[ASSISTANT_WRITE_MODE_SETTING]);
     const contextTokens = assistantContextTokens(settings[ASSISTANT_CONTEXT_TOKENS_SETTING]);
 
     const repository = getDI().getAssistantConversationRepository();
-    const conversation = await takeConversation(input, uid, Date.now());
+    const userFiles = await sentFiles(tenantId, uid, input.files ?? []);
+    const conversation = await takeConversation(input, userFiles, uid, Date.now());
+    const hasFiles = conversation.hasFiles === true || userFiles.length > 0;
+    const writeMode = conversationWriteMode(assistantWriteMode(settings[ASSISTANT_WRITE_MODE_SETTING]), hasFiles);
     const stopping = new AbortController();
     const { signal } = stopping;
     const stopListening = repository.onStopRequested(tenantId, conversation.id, () => stopping.abort());
@@ -164,16 +195,29 @@ export const assistantChat = onCall(
       await repository.appendMessage(tenantId, conversation.id, { ...message, seq, createdAt: Date.now() });
       return seq;
     };
-    const chat = (chatRequest: Parameters<IAIChatProviderService['stream']>[1], chatSignal: AbortSignal) =>
-      provider.stream(credentials, chatRequest, chatSignal);
+    const chat = toleratingRefusedFiles(
+      (chatRequest, chatSignal) => provider.stream(credentials, chatRequest, chatSignal),
+      {
+        isRefusal: isRequestRefusal,
+        onRefused: (failure) => {
+          console.warn(`[assistantChat] ${credentials.provider}/${credentials.model} recusou um arquivo:`, failure);
+          // Numa pergunta seguinte a pessoa já sabe; o arquivo continua na conversa, e o aviso se repetiria.
+          if (userFiles.length > 0 && failure instanceof ChatProviderError) {
+            emit({ t: 'notice', message: '@core.assistant/notice.file-refused', params: { detail: failure.detail } });
+          }
+        },
+      },
+    );
 
     try {
-      let history = toModelHistory(
-        await repository.loadMessages(tenantId, conversation.id, contextStart, ASSISTANT_MESSAGE_LOAD_LIMIT),
-      );
+      const asks = input.message !== undefined || userFiles.length > 0;
+      // Antes de tudo: a pergunta que morre no meio ainda deixa a conversa marcada, e a exclusão acha os arquivos.
+      if (hasFiles && !conversation.hasFiles) await repository.update(tenantId, conversation.id, { hasFiles: true });
+      let records = await repository.loadMessages(tenantId, conversation.id, contextStart, ASSISTANT_MESSAGE_LOAD_LIMIT);
 
       const overBudget = lastInputTokens >= contextTokens * ASSISTANT_COMPACT_RATIO;
-      if (input.command === 'compact' || (input.message && overBudget)) {
+      if (input.command === 'compact' || (asks && overBudget)) {
+        const history = toModelHistory(records);
         if (history.length === 0 && input.command === 'compact') {
           throw new HttpsError('failed-precondition', '@core.assistant/error.nothing-to-compact');
         }
@@ -189,15 +233,15 @@ export const assistantChat = onCall(
           emit({ t: 'notice', message: '@core.assistant/notice.compacted' });
           contextStart = seq;
           lastInputTokens = 0;
-          history = toModelHistory([{ seq, role: 'user', kind: 'summary', parts: [{ type: 'text', text: summary }], createdAt: Date.now() }]);
+          records = [{ seq, role: 'user', kind: 'summary', parts: [{ type: 'text', text: summary }], createdAt: Date.now() }];
         }
       }
 
-      if (!input.message && !input.approvals) {
+      if (!asks && !input.approvals) {
         if (signal.aborted) emit({ t: 'notice', message: ASSISTANT_INTERRUPTED_NOTICE });
         return { conversationId: conversation.id, status };
       }
-      if (input.approvals && !input.message && pendingCalls.length === 0) {
+      if (input.approvals && !asks && pendingCalls.length === 0) {
         throw new HttpsError('failed-precondition', '@core.assistant/error.nothing-pending');
       }
 
@@ -235,6 +279,19 @@ export const assistantChat = onCall(
       const token = request.auth.token as Record<string, unknown>;
       const userName = typeof token.name === 'string' && token.name ? token.name : typeof token.email === 'string' ? token.email : uid;
 
+      const uploads = getDI().getAssistantUploadStore();
+      const prepared = await prepareFiles([...filesOf(records), ...userFiles], {
+        read: (uploadId) => uploads.read(tenantId, uid, uploadId),
+        pdf: getDI().getPdfTextExtractor(),
+        fileTypes: provider.fileTypes ?? [],
+      });
+      const unreadable = userFiles.filter((file) => prepared.get(file.uploadId)?.state === 'unreadable').map((file) => file.name);
+      if (unreadable.length > 0) {
+        emit({ t: 'notice', message: '@core.assistant/notice.file-unreadable', params: { names: unreadable.join(', ') } });
+      }
+      const fileParts = (file: AssistantFilePart) =>
+        prepared.get(file.uploadId)?.parts ?? [{ type: 'text' as const, text: fileNote(file) }];
+
       const resume = pendingCalls.length > 0 ? { pending: pendingCalls, approvals: input.approvals ?? {} } : undefined;
       status = 'idle';
       pendingCalls = [];
@@ -255,22 +312,28 @@ export const assistantChat = onCall(
           prepareInput: (name, toolInput) => withWorkingContainer(agentToolByName(name), toolInput, workingContainer?.id ?? null),
           runTool: async (name, toolInput) => {
             try {
-              const result = await runAgentOperation(name, toolInput, session, catalog);
+              const result = await runAgentOperation(name, toolInput, session, catalog, async (uploadId) => {
+                const upload = await uploads.find(tenantId, uid, uploadId);
+                const data = upload && await uploads.read(tenantId, uid, uploadId);
+                return data ? { ...upload, data } : null;
+              });
               return { content: JSON.stringify(result.ok ? result.value : result.error), isError: !result.ok };
             } catch (failure) {
               console.error(`[assistantChat] Ferramenta ${name} falhou:`, failure);
               return { content: JSON.stringify({ error: 'tool-failed' }), isError: true };
             }
           },
+          fileParts,
           append: (message) => append(message),
           emit,
           signal,
           maxSteps: ASSISTANT_MAX_STEPS,
         },
         {
-          history,
+          history: toModelHistory(records, fileParts),
           userText: input.message,
           userContext,
+          userFiles,
           // Uma pergunta nova com chamadas esperando conta como recusa delas: a pessoa seguiu adiante.
           resume,
         },

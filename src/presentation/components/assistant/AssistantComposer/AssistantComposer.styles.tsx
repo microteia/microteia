@@ -7,8 +7,105 @@ export const S = {
     border-top: 1px solid ${({ theme }) => theme.colors.borderSubtle};
   `,
 
-  Box: styled.div`
+  /** Com o teclado aberto, cinco arquivos empilhados tomariam a tela: a lista rola. */
+  Files: styled.div`
     display: flex;
+    flex-direction: column;
+    max-height: 180px;
+    overflow-y: auto;
+    gap: ${({ theme }) => theme.spacing.xs};
+    padding-bottom: ${({ theme }) => theme.spacing.xs};
+  `,
+
+  File: styled.div<{ $failed: boolean }>`
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.sm};
+    padding: ${({ theme }) => theme.spacing.xs};
+    border: 1px solid ${({ theme, $failed }) => ($failed ? theme.colors.danger : theme.colors.border)};
+    border-radius: ${({ theme }) => theme.borderRadius.md};
+  `,
+
+  Preview: styled.img`
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    object-fit: cover;
+    border-radius: ${({ theme }) => theme.borderRadius.sm};
+  `,
+
+  FileIcon: styled.span`
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    color: ${({ theme }) => theme.colors.textSecondary};
+  `,
+
+  FileText: styled.div`
+    flex: 1;
+    min-width: 0;
+    font-size: ${({ theme }) => theme.fontSizes.xs};
+  `,
+
+  FileName: styled.div`
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: ${({ theme }) => theme.colors.text};
+  `,
+
+  FileDetail: styled.div`
+    color: ${({ theme }) => theme.colors.textSecondary};
+  `,
+
+  HiddenInput: styled.input`
+    display: none;
+  `,
+
+  Tools: styled.div`
+    display: flex;
+    flex-shrink: 0;
+  `,
+
+  Tool: styled.button`
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: ${({ theme }) => theme.borderRadius.md};
+    color: ${({ theme }) => theme.colors.textSecondary};
+
+    &:hover:not(:disabled) {
+      background: ${({ theme }) => theme.colors.surfaceHover};
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    @media (max-width: 720px) {
+      width: 44px;
+      height: 44px;
+    }
+  `,
+
+  /** No celular o texto fica com a largura toda, e os botões descem para a linha de baixo. */
+  Box: styled.div<{ $stacked: boolean }>`
+    display: flex;
+    flex-wrap: ${({ $stacked }) => ($stacked ? 'wrap' : 'nowrap')};
+    justify-content: space-between;
+
+    & > textarea {
+      order: ${({ $stacked }) => ($stacked ? -1 : 0)};
+      flex-basis: ${({ $stacked }) => ($stacked ? '100%' : '0')};
+    }
     align-items: flex-end;
     gap: ${({ theme }) => theme.spacing.xs};
     padding: ${({ theme }) => theme.spacing.xs};
@@ -24,6 +121,7 @@ export const S = {
 
   Input: styled.textarea`
     flex: 1;
+    min-width: 0;
     min-height: 24px;
     max-height: 200px;
     padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};

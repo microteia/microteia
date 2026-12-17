@@ -157,6 +157,9 @@ import type { ITenantRepository } from '../../domain/repositories/ITenantReposit
 import type { ITenantSettingsRepository } from '../../domain/repositories/ITenantSettingsRepository';
 import type { ITenantMemberRepository } from '../../domain/repositories/ITenantMemberRepository';
 import type { IAgentGrantRepository } from '../../domain/repositories/IAgentGrantRepository';
+import type { IAssistantUploadStore } from '../../domain/repositories/IAssistantUploadStore';
+import { FirebaseAssistantUploadStore } from '../../data/services/FirebaseAssistantUploadStore';
+import type { IPdfTextExtractor } from '../../domain/repositories/IPdfTextExtractor';
 import type { IAssistantConversationRepository } from '../../domain/repositories/IAssistantConversationRepository';
 import type { IAgentAuthRequestRepository } from '../../domain/repositories/IAgentAuthRequestRepository';
 import type { IUserRepository } from '../../domain/repositories/IUserRepository';
@@ -375,6 +378,8 @@ class DIContainer {
   private tenantMemberRepo?: ITenantMemberRepository;
   private agentGrantRepo?: IAgentGrantRepository;
   private assistantConversationRepo?: IAssistantConversationRepository;
+  private assistantUploadStore?: IAssistantUploadStore;
+  private pdfTextExtractor?: IPdfTextExtractor;
 
   private agentAuthRequestRepo?: IAgentAuthRequestRepository;
   private installedExtensionCache?: InstalledExtensionCache;
@@ -777,6 +782,16 @@ class DIContainer {
     return this.agentGrantRepo;
   }
 
+  getAssistantUploadStore(): IAssistantUploadStore {
+    this.assistantUploadStore ??= new FirebaseAssistantUploadStore(getBucket);
+    return this.assistantUploadStore;
+  }
+
+  getPdfTextExtractor(): IPdfTextExtractor {
+    this.pdfTextExtractor ??= new PdfjsTextExtractor();
+    return this.pdfTextExtractor;
+  }
+
   getAssistantConversationRepository(): IAssistantConversationRepository {
     if (!this.assistantConversationRepo) {
       this.assistantConversationRepo = new FirebaseAssistantConversationRepository(getDb());
@@ -1045,7 +1060,7 @@ class DIContainer {
       transfer: this.getTransferOrganizationOwnershipUseCase(),
       suspend: this.getSetOrganizationSuspendedUseCase(),
       accounts: new FirebaseAccountSignInSwitch(getAuth()),
-      eraser: new FirebaseAccountEraser(getDb(), getAuth()),
+      eraser: new FirebaseAccountEraser(getDb(), getAuth(), this.getAssistantUploadStore()),
     });
   }
 
@@ -1649,7 +1664,7 @@ class DIContainer {
       readDocument: makeReadRecordDocumentUseCase({
         screens: this.getScreenDefinitionCache(),
         documents: new FirebaseRecordDocumentStore(),
-        pdf: new PdfjsTextExtractor(),
+        pdf: this.getPdfTextExtractor(),
       }),
     });
     this.workflowStepsRegistered = true;

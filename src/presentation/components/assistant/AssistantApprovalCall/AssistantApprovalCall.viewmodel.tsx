@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { useDI } from '../../../../infrastructure/di/useDI';
 import { useActions } from '../../../../stores/useActions';
 import { useAuth } from '../../../../stores/useAuth';
+import { useLookups } from '../../../../stores/useLookups';
 import { useScreenDefinitions } from '../../../../stores/useScreenDefinitions';
 import { useTenant } from '../../../../stores/useTenant';
 import { useWorkflowStore } from '../../../../stores/useWorkflowStore';
 import { makeGetRecordByIdUseCase } from '../../../../domain/usecases/records/GetRecordByIdUseCase';
 import { readValueByPath, sortFieldsByOrder } from '../../../../domain/services/customFieldValues';
 import { screenDataCollection } from '../../../../domain/services/screenDataCollection';
+import { DOCUMENT_TYPES_COLLECTION } from '../../../../domain/schema/agent/agentDocument';
 import type { AssistantPendingCall } from '../../../../domain/schema/assistant/assistantConversation';
 import type { WorkflowTask } from '../../../../domain/schema/workflowTask';
 import type { EntityRecord, FieldDefinition } from '../../../../domain/entities';
@@ -33,6 +35,8 @@ export interface AssistantApprovalCallProps {
   call: AssistantPendingCall;
   /** O nome da ferramenta, já traduzido. */
   toolLabel: string;
+  /** O nome com que o arquivo a anexar foi enviado na conversa. */
+  fileName?: string | null;
 }
 
 export interface AssistantApprovalCallViewModel {
@@ -63,7 +67,7 @@ const NO_FIELDS: FieldDefinition[] = [];
  * rótulo de uma opção e o formato de um valor — e porque a leitura passa pelas regras de quem vai aprovar.
  */
 export const useAssistantApprovalCallViewModel = (
-  { call }: AssistantApprovalCallProps,
+  { call, fileName = null }: AssistantApprovalCallProps,
 ): AssistantApprovalCallViewModel => {
   const { recordRepository, workflowTaskRepository } = useDI();
   const { user } = useAuth();
@@ -71,6 +75,8 @@ export const useAssistantApprovalCallViewModel = (
   const { dynamicScreens } = useScreenDefinitions();
   const { getAction } = useActions();
   const { workflows } = useWorkflowStore();
+  const { getOptions } = useLookups();
+  const documentTypes = getOptions(DOCUMENT_TYPES_COLLECTION);
   const t = useT('core.assistant');
   const label = useLabel();
   const { name, input } = call;
@@ -160,6 +166,19 @@ export const useAssistantApprovalCallViewModel = (
         ...(comment ? [{ key: 'comment', label: t('approval.task.comment'), before: null, after: comment, unchanged: false }] : []),
       ];
     }
+    if (name === 'attach_document') {
+      const renamed = textOf(input.fileName);
+      const sent = fileName ?? textOf(input.uploadId);
+      const type = textOf(input.type);
+      const description = textOf(input.description);
+      const row = (key: string, after: string, before: string | null = null): AssistantApprovalRow =>
+        ({ key, label: t(`approval.document.${key}`), before, after, unchanged: false });
+      return [
+        row('file', renamed || sent, renamed && renamed !== sent ? sent : null),
+        ...(type ? [row('type', label(documentTypes.find((one) => one.key === type)?.label) || type)] : []),
+        ...(description ? [row('description', description)] : []),
+      ];
+    }
     const empty = t('approval.empty-value');
     const stored = name === 'update_record' ? record : null;
     return entries.map((entry) => {
@@ -175,7 +194,7 @@ export const useAssistantApprovalCallViewModel = (
         unchanged: before === after,
       };
     });
-  }, [taskId, task, input, name, record, entries, displayValue, t, label]);
+  }, [taskId, task, input, name, fileName, documentTypes, record, entries, displayValue, t, label]);
 
   const recordName = screen
     ? contextLabel({
@@ -192,7 +211,7 @@ export const useAssistantApprovalCallViewModel = (
     return t('approval.unreadable');
   })();
 
-  const described = runs ? deed !== null : recordName !== null && (writesRecord || name === 'delete_record');
+  const described = runs ? deed !== null : recordName !== null && (writesRecord || name === 'delete_record' || name === 'attach_document');
   return {
     target: runs ? deed : recordName,
     on: runs ? recordName : null,

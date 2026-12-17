@@ -1,6 +1,7 @@
 import type { AICredentials } from '../../../domain/entities/AICredentials';
 import type {
   ChatEvent,
+  ChatFilePart,
   ChatMessage,
   ChatRequest,
   ChatStopReason,
@@ -8,7 +9,7 @@ import type {
 } from '../../../domain/repositories/IAIChatProviderService';
 import { isOpenAIReasoningModel } from '../OpenAIService';
 import { readJsonEvents } from './serverSentEvents';
-import { ChatMessageBuilder, parseToolArguments, postForStream, streamError, textOf, usageOf } from './chatHttp';
+import { ChatMessageBuilder, dataUrlOf, parseToolArguments, postForStream, streamError, textOf, usageOf, userContent } from './chatHttp';
 
 /**
  * O formato do Chat Completions, que a OpenAI e a Mistral falam igual. Uma classe para os dois porque
@@ -17,11 +18,18 @@ import { ChatMessageBuilder, parseToolArguments, postForStream, streamError, tex
 interface CompatibleDialect {
   provider: string;
   url: string;
+  fileTypes: readonly string[];
+  /** O PDF é onde os dois divergem; a imagem é igual. */
+  pdfPart(file: ChatFilePart): Record<string, unknown>;
   /** Campos do corpo que dependem do provedor e do modelo (amostragem, limite, esforço, uso). */
   tune(body: Record<string, unknown>, credentials: AICredentials): void;
 }
 
-export const toChatCompletionsMessages = (system: string, messages: ChatMessage[]): Record<string, unknown>[] => {
+export const toChatCompletionsMessages = (
+  system: string,
+  messages: ChatMessage[],
+  pdfPart: CompatibleDialect['pdfPart'],
+): Record<string, unknown>[] => {
   const out: Record<string, unknown>[] = [{ role: 'system', content: system }];
   for (const message of messages) {
     if (message.role === 'user') {
@@ -30,8 +38,9 @@ export const toChatCompletionsMessages = (system: string, messages: ChatMessage[
       for (const part of message.parts) {
         if (part.type === 'tool_result') out.push({ role: 'tool', tool_call_id: part.callId, content: part.content });
       }
-      const text = textOf(message.parts);
-      if (text) out.push({ role: 'user', content: text });
+      const content = userContent(message.parts, (file) =>
+        (file.contentType === 'application/pdf' ? pdfPart(file) : { type: 'image_url', image_url: { url: dataUrlOf(file) } }));
+      if (content) out.push({ role: 'user', content });
       continue;
     }
     const calls = message.parts.flatMap((part) =>
@@ -60,7 +69,11 @@ interface PendingCall {
 }
 
 class OpenAICompatibleChatService implements IAIChatProviderService {
-  constructor(private readonly dialect: CompatibleDialect) {}
+  readonly fileTypes: readonly string[];
+
+  constructor(private readonly dialect: CompatibleDialect) {
+    this.fileTypes = dialect.fileTypes;
+  }
 
   canHandle(provider: string): boolean {
     return provider === this.dialect.provider;
@@ -70,7 +83,7 @@ class OpenAICompatibleChatService implements IAIChatProviderService {
     const body: Record<string, unknown> = {
       model: credentials.model,
       stream: true,
-      messages: toChatCompletionsMessages(request.system, request.messages),
+      messages: toChatCompletionsMessages(request.system, request.messages, this.dialect.pdfPart),
     };
     if (request.tools.length > 0) {
       body.tools = request.tools.map((tool) => ({
@@ -130,6 +143,8 @@ export class OpenAIChatService extends OpenAICompatibleChatService {
     super({
       provider: 'openai',
       url: 'https://api.openai.com/v1/chat/completions',
+      fileTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'],
+      pdfPart: (file) => ({ type: 'file', file: { filename: file.name, file_data: dataUrlOf(file) } }),
       tune: (body, credentials) => {
         body.max_completion_tokens = credentials.maxTokens;
         body.stream_options = { include_usage: true };
@@ -145,6 +160,8 @@ export class MistralChatService extends OpenAICompatibleChatService {
     super({
       provider: 'mistral',
       url: 'https://api.mistral.ai/v1/chat/completions',
+      fileTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'],
+      pdfPart: (file) => ({ type: 'document_url', document_url: dataUrlOf(file) }),
       // A Mistral devolve o uso no último pedaço por conta própria e recusa `stream_options`.
       tune: (body, credentials) => {
         body.max_tokens = credentials.maxTokens;

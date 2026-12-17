@@ -12,6 +12,13 @@ import { ChatMessageBuilder, parseToolArguments, postForStream, streamError, usa
 
 const PROVIDER = 'anthropic';
 
+/**
+ * Nestes, a API confere se a conversa reenviada é a mesma em que o raciocínio assinado nasceu, e pode recusar a
+ * chamada quando não é. A nossa muda por natureza: o prompt traz a data, e um arquivo sai dela quando vence ou
+ * dá lugar a outro mais novo (#162). `drop_block` descarta o raciocínio que não vale mais e responde.
+ */
+const CONVERSATION_BOUND_MODEL = /^claude-((fable|mythos)-5-[12]|(opus|sonnet|haiku)-5-5)$/;
+
 const toAnthropicMessages = (messages: ChatMessage[]): Record<string, unknown>[] =>
   messages
     .map((message) => ({
@@ -20,6 +27,11 @@ const toAnthropicMessages = (messages: ChatMessage[]): Record<string, unknown>[]
         switch (part.type) {
           case 'text':
             return part.text ? [{ type: 'text', text: part.text }] : [];
+          case 'file':
+            return [{
+              type: part.contentType === 'application/pdf' ? 'document' : 'image',
+              source: { type: 'base64', media_type: part.contentType, data: part.data },
+            }];
           case 'tool_call':
             return [{ type: 'tool_use', id: part.id, name: part.name, input: part.input }];
           case 'tool_result':
@@ -49,6 +61,8 @@ interface OpenBlock {
 }
 
 export class AnthropicChatService implements IAIChatProviderService {
+  readonly fileTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'];
+
   canHandle(provider: string): boolean {
     return provider === PROVIDER;
   }
@@ -79,10 +93,16 @@ export class AnthropicChatService implements IAIChatProviderService {
       'x-api-key': credentials.apiKey,
       'anthropic-version': '2023-06-01',
     };
+    const betas: string[] = [];
     if (supportsServerFallback(credentials.model)) {
-      headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+      betas.push('server-side-fallback-2026-07-01');
       body.fallbacks = 'default';
     }
+    if (CONVERSATION_BOUND_MODEL.test(credentials.model)) {
+      betas.push('thinking-binding-controls-2026-08-01');
+      body.thinking = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+    }
+    if (betas.length > 0) headers['anthropic-beta'] = betas.join(',');
 
     const stream = await postForStream('https://api.anthropic.com/v1/messages', headers, body, signal);
     const builder = new ChatMessageBuilder();

@@ -19,6 +19,7 @@ import { getDb } from '../firebase/initFirebase';
 import { WORKFLOW_RUNNER_MEMORY } from '../workflow/workflowRunnerOptions';
 import { sweepStaleAggregateClaims } from '../../domain/services/recomputeAggregates';
 import { RETRIED_EVENT_OPTIONS, isLateDelivery, isTooOldToRetry, runRetriedEvent } from './shared/retriedEvent';
+import { ASSISTANT_UPLOAD_RETENTION_DAYS } from '../../domain/schema/assistant/assistantFile';
 import { isOrganizationGone } from '../organization/organizationSuspension';
 import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
 
@@ -41,6 +42,8 @@ const ABANDONED_RUN_SWEEP_LIMIT = 100;
  * a hora seguinte: o histórico pode passar umas horas do prazo, a automação de horário não pode atrasar.
  */
 const HISTORY_PURGE_BUDGET_MS = 30_000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Mantém o relógio de cada automação de acordo com a definição dela. A definição é gravada pelo
@@ -202,8 +205,20 @@ export const runWorkflowClock = onSchedule(
               ? `${purge.deleted} expired run history record(s) deleted${purge.complete ? '' : '; the rest next hour'}`
               : null;
           },
+        },
+        // Os arquivos mandados ao assistente (#162), por prazo: o que nunca chegou a uma conversa também vence.
+        // A instalação que não usa paga uma listagem vazia por hora.
+        {
+          label: 'assistant-uploads',
+          run: async (tickDeadline: number) => {
+            const before = new Date(Date.now() - ASSISTANT_UPLOAD_RETENTION_DAYS * DAY_MS);
+            const purge = await di.getAssistantUploadStore().purgeSentBefore(before, () => Date.now() < tickDeadline);
+            return purge.deleted > 0 || !purge.complete
+              ? `${purge.deleted} expired assistant file(s) deleted${purge.complete ? '' : '; the rest next hour'}`
+              : null;
+          },
         }]
-        : []),
+        : [])
     ];
 
     await runClockTick({

@@ -7,6 +7,7 @@ import type {
 import type {
   AssistantConversationRecord,
   AssistantMessageRecord,
+  AssistantPart,
 } from '../../domain/schema/assistant/assistantConversation';
 import {
   ASSISTANT_CONVERSATIONS_COLLECTION,
@@ -14,6 +15,7 @@ import {
   ASSISTANT_MESSAGES_SUBCOLLECTION,
   assistantMessageId,
 } from '../../domain/schema/assistant/assistantConversation';
+import { filesOf } from '../../domain/services/assistantFiles';
 import { assistantStopPatch } from '../../domain/services/assistantStop';
 
 const toConversation = (id: string, data: DocumentData): AssistantConversation => ({
@@ -23,6 +25,7 @@ const toConversation = (id: string, data: DocumentData): AssistantConversation =
   status: data.status === 'running' || data.status === 'awaiting-approval' ? data.status : 'idle',
   leaseUntil: typeof data.leaseUntil === 'number' ? data.leaseUntil : null,
   pendingCalls: Array.isArray(data.pendingCalls) ? data.pendingCalls : [],
+  ...(data.hasFiles === true ? { hasFiles: true } : {}),
   contextStart: typeof data.contextStart === 'number' ? data.contextStart : 0,
   lastInputTokens: typeof data.lastInputTokens === 'number' ? data.lastInputTokens : 0,
   messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
@@ -122,6 +125,15 @@ export class FirebaseAssistantConversationRepository implements IAssistantConver
 
   async update(tenantId: string, conversationId: string, patch: Partial<AssistantConversationRecord>): Promise<void> {
     await this.conversations(tenantId).doc(conversationId).update(firestoreSafe(patch));
+  }
+
+  async uploadIds(tenantId: string, conversationId: string): Promise<string[]> {
+    const snap = await this.conversations(tenantId)
+      .doc(conversationId)
+      .collection(ASSISTANT_MESSAGES_SUBCOLLECTION)
+      .select('parts')
+      .get();
+    return filesOf(snap.docs.map((doc) => ({ parts: (doc.get('parts') ?? []) as AssistantPart[] }))).map((file) => file.uploadId);
   }
 
   async remove(tenantId: string, conversationId: string): Promise<void> {

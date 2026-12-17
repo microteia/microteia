@@ -354,3 +354,98 @@ describe('aborto', () => {
     expect(received?.aborted).toBe(true);
   });
 });
+
+/** A pergunta com uma foto e um PDF (#162), como cada provedor a pede. */
+const withFiles = (contentTypes: string[]): ChatRequest => ({
+  ...request,
+  tools: [],
+  messages: [{
+    role: 'user',
+    parts: [
+      ...contentTypes.map((contentType, index) => ({ type: 'file' as const, name: `f${index}`, contentType, data: 'QUJD' })),
+      { type: 'text', text: 'O que é isto?' },
+    ],
+  }],
+});
+
+describe('arquivos na pergunta', () => {
+  const end = sse(['[DONE]']);
+  const question = { type: 'text', text: 'O que é isto?' };
+  const both = ['image/png', 'application/pdf'];
+
+  it('Anthropic: image e document em base64', async () => {
+    const calls = stubStream(end);
+    await collect(new AnthropicChatService(), credentials('anthropic', 'claude-sonnet-5'), withFiles(both));
+    expect(calls[0].body.messages).toEqual([{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'QUJD' } },
+        question,
+      ],
+    }]);
+  });
+
+  it('OpenAI: image_url e file, com data URL', async () => {
+    const calls = stubStream(end);
+    await collect(new OpenAIChatService(), credentials('openai', 'gpt-5.5'), withFiles(both));
+    expect((calls[0].body.messages as unknown[])[1]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } },
+        { type: 'file', file: { filename: 'f1', file_data: 'data:application/pdf;base64,QUJD' } },
+        question,
+      ],
+    });
+  });
+
+  it('Mistral: image_url e document_url', async () => {
+    const calls = stubStream(end);
+    await collect(new MistralChatService(), credentials('mistral', 'mistral-large-latest'), withFiles(both));
+    expect((calls[0].body.messages as unknown[])[1]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } },
+        { type: 'document_url', document_url: 'data:application/pdf;base64,QUJD' },
+        question,
+      ],
+    });
+  });
+
+  it('Gemini: inlineData', async () => {
+    const calls = stubStream(end);
+    await collect(new GoogleChatService(), credentials('google', 'gemini-3-pro'), withFiles(both));
+    expect(calls[0].body.contents).toEqual([{
+      role: 'user',
+      parts: [
+        { inlineData: { mimeType: 'image/png', data: 'QUJD' } },
+        { inlineData: { mimeType: 'application/pdf', data: 'QUJD' } },
+        { text: 'O que é isto?' },
+      ],
+    }]);
+  });
+
+  it('Cohere: image_url; PDF não está entre os tipos que ela vê', async () => {
+    const calls = stubStream(end);
+    const service = new CohereChatService();
+    await collect(service, credentials('cohere', 'command-a-vision'), withFiles(['image/png']));
+    expect((calls[0].body.messages as unknown[])[1]).toEqual({
+      role: 'user',
+      content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }, question],
+    });
+    expect(service.fileTypes).not.toContain('application/pdf');
+  });
+});
+
+describe('raciocínio preso à conversa (#162)', () => {
+  it('nos modelos que o conferem, pede para descartar o que não vale mais; nos outros, não manda nada', async () => {
+    const calls = stubStream(sse(['[DONE]']));
+    for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-sonnet-5', 'claude-haiku-4-5']) {
+      await collect(new AnthropicChatService(), credentials('anthropic', model), request);
+    }
+    const bound = calls.map((call) => Boolean((call.body.thinking as { block_binding?: unknown } | undefined)?.block_binding));
+    expect(bound).toEqual([true, true, true, false, false]);
+    expect(calls.map((call) => (call.headers['anthropic-beta'] ?? '').includes('thinking-binding-controls-2026-08-01')))
+      .toEqual(bound);
+  });
+});

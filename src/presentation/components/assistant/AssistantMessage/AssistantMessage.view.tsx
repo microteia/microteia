@@ -1,7 +1,8 @@
 import React from 'react';
-import { RiCheckLine, RiCloseLine, RiFileList2Line, RiForbidLine, RiLoader4Line, RiStackLine, RiTimeLine, RiToolsLine } from 'react-icons/ri';
+import { RiCheckLine, RiCloseLine, RiFileList2Line, RiFileTextLine, RiForbidLine, RiImageLine, RiLoader4Line, RiStackLine, RiTimeLine, RiToolsLine } from 'react-icons/ri';
 import { MarkdownContent } from '../../ui/MarkdownContent';
 import { contextLabel } from '../assistantItems';
+import { isImageContentType } from '../../../../domain/schema/assistant/assistantFile';
 import type { AssistantItem, AssistantToolStatus } from '../assistantItems';
 import { S } from './AssistantMessage.styles';
 
@@ -53,7 +54,13 @@ export const AssistantMessage: React.FC<{ item: AssistantItem; labels: Assistant
               <S.UserContextText>{contextLabel(item.context)}</S.UserContextText>
             </S.UserContext>
           )}
-          <S.UserBubble>{item.text}</S.UserBubble>
+          {item.files.map((file) => (
+            <S.UserFile key={file.uploadId}>
+              {isImageContentType(file.contentType) ? <RiImageLine size={14} /> : <RiFileTextLine size={14} />}
+              <S.UserContextText>{file.name}</S.UserContextText>
+            </S.UserFile>
+          ))}
+          {item.text && <S.UserBubble>{item.text}</S.UserBubble>}
         </S.UserRow>
       );
     case 'assistant':

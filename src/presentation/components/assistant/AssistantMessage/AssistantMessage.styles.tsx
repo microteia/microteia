@@ -34,6 +34,22 @@ export const S = {
     white-space: nowrap;
   `,
 
+  UserFile: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.xs};
+    max-width: 88%;
+    padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
+    border: 1px solid ${({ theme }) => theme.colors.border};
+    border-radius: ${({ theme }) => theme.borderRadius.md};
+    font-size: ${({ theme }) => theme.fontSizes.xs};
+    color: ${({ theme }) => theme.colors.textSecondary};
+
+    & > svg {
+      flex-shrink: 0;
+    }
+  `,
+
   UserBubble: styled.div`
     max-width: 88%;
     padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};

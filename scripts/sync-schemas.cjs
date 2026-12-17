@@ -167,6 +167,7 @@ const SHARED_FILES = [
   'domain/schema/agent/agentDocument.ts',
   'domain/schema/agent/index.ts',
   'domain/schema/assistant/assistantConversation.ts',
+  'domain/schema/assistant/assistantFile.ts',
   'domain/schema/assistant/assistantBackend.ts',
   'domain/schema/report/reportSpec.ts',
   'domain/schema/report/reportSnapshot.ts',

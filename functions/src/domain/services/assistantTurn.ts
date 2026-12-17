@@ -1,7 +1,8 @@
 import type {
   ChatEvent,
   ChatMessage,
-  ChatPart,
+  ChatReply,
+  ChatReplyPart,
   ChatRequest,
   ChatTool,
 } from '../repositories/IAIChatProviderService';
@@ -13,6 +14,8 @@ import type {
   AssistantStreamChunk,
 } from '../schema/assistant/assistantConversation';
 import { ASSISTANT_TOOL_RESULT_MAX_CHARS } from '../schema/assistant/assistantConversation';
+import type { AssistantFilePart } from '../schema/assistant/assistantFile';
+import type { AssistantFileParts } from './assistantHistory';
 import { COMPACTION_REQUEST, COMPACTION_SYSTEM_PROMPT } from './assistantPrompt';
 import { toChatParts, toModelMessages, transcriptOf } from './assistantHistory';
 
@@ -42,6 +45,8 @@ export interface AssistantTurnDeps {
    * pessoa aprova é o que roda, ainda que ela troque o container de trabalho antes de aprovar (#111).
    */
   prepareInput?: (name: string, input: Record<string, unknown>) => Record<string, unknown>;
+  /** O conteúdo dos arquivos da conversa, já lido (#162). Ausente = o modelo só sabe que eles existem. */
+  fileParts?: AssistantFileParts;
   /** Grava a mensagem e devolve o `seq` dela. */
   append: (message: Omit<AssistantMessageRecord, 'seq' | 'createdAt'>) => Promise<number>;
   emit: (chunk: AssistantStreamChunk) => void;
@@ -54,6 +59,8 @@ export interface AssistantTurnStart {
   userText?: string;
   /** A tela que a pessoa tinha aberta ao perguntar (#160). Só acompanha `userText`. */
   userContext?: AssistantContextPart | null;
+  /** Os arquivos enviados com a pergunta (#162), que pode ser só eles. */
+  userFiles?: AssistantFilePart[];
   /** A retomada depois de um pedido de aprovação: as chamadas que esperavam, e o que a pessoa decidiu. */
   resume?: { pending: AssistantPendingCall[]; approvals: Record<string, boolean> };
 }
@@ -68,10 +75,10 @@ export interface AssistantTurnOutcome {
 const clip = (text: string): string =>
   text.length <= ASSISTANT_TOOL_RESULT_MAX_CHARS ? text : `${text.slice(0, ASSISTANT_TOOL_RESULT_MAX_CHARS)}…`;
 
-const toolCallsOf = (message: ChatMessage): Extract<ChatPart, { type: 'tool_call' }>[] =>
-  message.parts.filter((part): part is Extract<ChatPart, { type: 'tool_call' }> => part.type === 'tool_call');
+const toolCallsOf = (message: ChatReply): Extract<ChatReplyPart, { type: 'tool_call' }>[] =>
+  message.parts.filter((part): part is Extract<ChatReplyPart, { type: 'tool_call' }> => part.type === 'tool_call');
 
-const withoutToolCalls = (message: ChatMessage): ChatMessage => ({
+const withoutToolCalls = (message: ChatReply): ChatReply => ({
   role: message.role,
   parts: message.parts.filter((part) => part.type !== 'tool_call'),
 });
@@ -80,8 +87,8 @@ const executeCalls = async (
   deps: AssistantTurnDeps,
   calls: AssistantPendingCall[],
   approvals: Record<string, boolean>,
-): Promise<ChatPart[]> => {
-  const results: ChatPart[] = [];
+): Promise<ChatReplyPart[]> => {
+  const results: ChatReplyPart[] = [];
   for (const call of calls) {
     // Conferido a CADA chamada: parar no meio do lote é, sobretudo, para as escritas que ainda faltam.
     if (deps.signal.aborted) {
@@ -135,16 +142,22 @@ export const runAssistantTurn = async (
       ...(interrupted ? { interrupted: true } : {}),
     });
     deps.emit({ t: 'saved', seq });
-    history.push({ role: recorded.role, parts: toChatParts(recorded.parts) });
+    history.push({ role: recorded.role, parts: toChatParts(recorded.parts, deps.fileParts) });
   };
 
   if (start.resume && start.resume.pending.length > 0) {
     await save({ role: 'user', parts: await executeCalls(deps, start.resume.pending, start.resume.approvals) });
   }
-  if (start.userText) {
+  const userFiles = start.userFiles ?? [];
+  if (start.userText || userFiles.length > 0) {
     await save({
       role: 'user',
-      parts: [...(start.userContext ? [start.userContext] : []), { type: 'text', text: start.userText }],
+      parts: [
+        ...(start.userContext ? [start.userContext] : []),
+        // Antes do texto: é a ordem que os provedores recomendam para uma pergunta SOBRE o arquivo.
+        ...userFiles,
+        ...(start.userText ? [{ type: 'text' as const, text: start.userText }] : []),
+      ],
     });
   }
   if (deps.signal.aborted) return stopped();

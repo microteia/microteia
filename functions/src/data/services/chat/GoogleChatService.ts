@@ -35,6 +35,8 @@ export const toGeminiContents = (messages: ChatMessage[]): Record<string, unknow
         switch (part.type) {
           case 'text':
             return part.text ? [{ text: part.text }] : [];
+          case 'file':
+            return [{ inlineData: { mimeType: part.contentType, data: part.data } }];
           case 'tool_call':
             // A assinatura de pensamento precisa voltar na MESMA parte da chamada: o Gemini 3
             // recusa a continuação de uma chamada de função que perdeu a dela.
@@ -65,6 +67,8 @@ const stopOf = (reason: unknown): ChatStopReason | null => {
 };
 
 export class GoogleChatService implements IAIChatProviderService {
+  readonly fileTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+
   canHandle(provider: string): boolean {
     return provider === 'google';
   }

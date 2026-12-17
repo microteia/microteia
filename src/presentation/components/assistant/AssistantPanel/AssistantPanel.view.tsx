@@ -90,9 +90,9 @@ export const AssistantPanelView: React.FC = () => {
         {vm.approvals.length > 0 && (
           <S.Approval ref={attachApproval}>
             <S.ApprovalTitle>{t('approval.title')}</S.ApprovalTitle>
-            <S.ApprovalHint>{t('approval.hint')}</S.ApprovalHint>
-            {vm.approvals.map(({ call, label }) => (
-              <AssistantApprovalCall key={call.id} call={call} toolLabel={label} />
+            <S.ApprovalHint>{t(vm.approvalForced ? 'approval.hint.files' : 'approval.hint')}</S.ApprovalHint>
+            {vm.approvals.map(({ call, label, fileName }) => (
+              <AssistantApprovalCall key={call.id} call={call} toolLabel={label} fileName={fileName} />
             ))}
             <S.ApprovalActions>
               <S.Button onClick={vm.reject}>{t('approval.reject')}</S.Button>
@@ -118,6 +118,7 @@ export const AssistantPanelView: React.FC = () => {
         sendLabel={t('composer.send')}
         stopLabel={t('composer.stop')}
         commands={vm.commands}
+        files={vm.files}
         onSend={vm.send}
         onStop={vm.stop}
       />

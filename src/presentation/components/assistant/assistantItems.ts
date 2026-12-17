@@ -1,3 +1,4 @@
+import type { AssistantFilePart } from '../../../domain/schema/assistant/assistantFile';
 import type {
   AssistantContextPart,
   AssistantConversationStatus,
@@ -17,10 +18,16 @@ export type AssistantToolStatus = 'running' | 'done' | 'failed' | 'declined' | '
 /** O que a conversa mostra, já desmontado em itens de tela. */
 export type AssistantItem =
   /** `context`: a tela que acompanhou a pergunta, só quando não é a mesma da pergunta anterior. */
-  | { kind: 'user'; id: string; text: string; context?: AssistantContextPart }
+  | { kind: 'user'; id: string; text: string; files: AssistantFilePart[]; context?: AssistantContextPart }
   | { kind: 'assistant'; id: string; markdown: string; interrupted: boolean; streaming: boolean }
   | { kind: 'tool'; id: string; name: string; status: AssistantToolStatus; input: string }
   | { kind: 'summary'; id: string; markdown: string };
+
+/** O que a pessoa mandou: o texto, os arquivos, ou os dois. */
+export interface AssistantQuestion {
+  text: string;
+  files: AssistantFilePart[];
+}
 
 /**
  * O que chegou pelo stream e ainda não está nas mensagens gravadas.
@@ -33,7 +40,7 @@ export interface AssistantDraft {
   segments: Array<{ seq: number | null; text: string }>;
   tools: Record<string, AssistantToolStatus>;
   /** A pergunta enviada, até ela aparecer gravada. */
-  pendingUser: string | null;
+  pendingUser: AssistantQuestion | null;
 }
 
 export const EMPTY_DRAFT: AssistantDraft = { segments: [], tools: {}, pendingUser: null };
@@ -68,6 +75,19 @@ export const applyAssistantChunk = (draft: AssistantDraft, chunk: AssistantStrea
 /** O nome do que estava aberto: a tela e, quando há, o registro. */
 export const contextLabel = ({ screen, title }: { screen: string; title?: string }): string =>
   (title ? `${screen} · ${title}` : screen);
+
+const textOf = (record: AssistantMessageRecord): string =>
+  record.parts.flatMap((part) => (part.type === 'text' && part.text ? [part.text] : [])).join('\n');
+
+const filesOf = (record: AssistantMessageRecord): AssistantFilePart[] =>
+  record.parts.filter((part): part is AssistantFilePart => part.type === 'file');
+
+/** A pergunta já gravada. Com arquivo, é pelo id dele: dez perguntas podem ter o mesmo texto, ou nenhum. */
+const isQuestion = (record: AssistantMessageRecord, { text, files }: AssistantQuestion): boolean => {
+  if (record.role !== 'user') return false;
+  if (files.length > 0) return filesOf(record).some((file) => file.uploadId === files[0].uploadId);
+  return record.parts.some((part) => part.type === 'text' && part.text === text);
+};
 
 const DECLINED_MARK = '"declined":true';
 const STOPPED_MARK = '"stopped":true';
@@ -112,22 +132,32 @@ export const buildAssistantItems = ({ records, draft, status, pendingCalls, busy
   const items: AssistantItem[] = [];
   let shownContext = '';
   for (const record of records) {
-    const context = record.parts.find((part): part is AssistantContextPart => part.type === 'context');
     if (record.kind === 'summary') {
-      const text = record.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
-      items.push({ kind: 'summary', id: `s${record.seq}`, markdown: text });
+      items.push({ kind: 'summary', id: `s${record.seq}`, markdown: textOf(record) });
+      continue;
+    }
+    if (record.role === 'user') {
+      const text = textOf(record);
+      const files = filesOf(record);
+      // O resultado de uma ferramenta também vai como fala da pessoa, e aparece no cartão da ferramenta.
+      if (!text && files.length === 0) continue;
+      // Dez perguntas sobre o mesmo registro não repetem dez vezes o nome dele.
+      const context = record.parts.find((part): part is AssistantContextPart => part.type === 'context');
+      const contextKey = context ? `${context.collection}/${context.recordId ?? ''}` : '';
+      items.push({
+        kind: 'user',
+        id: `${record.seq}-0`,
+        text,
+        files,
+        ...(context && contextKey !== shownContext ? { context } : {}),
+      });
+      shownContext = contextKey;
       continue;
     }
     record.parts.forEach((part, index) => {
       const id = `${record.seq}-${index}`;
       if (part.type === 'text' && part.text) {
-        // Dez perguntas sobre o mesmo registro não repetem dez vezes o nome dele.
-        const contextKey = context ? `${context.collection}/${context.recordId ?? ''}` : '';
-        const news = context && contextKey !== shownContext ? { context } : {};
-        if (record.role === 'user') shownContext = contextKey;
-        items.push(record.role === 'user'
-          ? { kind: 'user', id, text: part.text, ...news }
-          : { kind: 'assistant', id, markdown: part.text, interrupted: !!record.interrupted, streaming: false });
+        items.push({ kind: 'assistant', id, markdown: part.text, interrupted: !!record.interrupted, streaming: false });
       } else if (part.type === 'tool_call') {
         const live = draft.tools[part.id];
         const toolStatus: AssistantToolStatus = results.get(part.id)
@@ -138,10 +168,9 @@ export const buildAssistantItems = ({ records, draft, status, pendingCalls, busy
   }
 
   const savedSeqs = new Set(records.map((record) => record.seq));
-  const userSeen = draft.pendingUser !== null && records.some((record) =>
-    record.role === 'user' && record.parts.some((part) => part.type === 'text' && part.text === draft.pendingUser));
-  if (draft.pendingUser !== null && !userSeen) {
-    items.push({ kind: 'user', id: 'pending-user', text: draft.pendingUser });
+  const { pendingUser } = draft;
+  if (pendingUser !== null && !records.some((record) => isQuestion(record, pendingUser))) {
+    items.push({ kind: 'user', id: 'pending-user', ...pendingUser });
   }
   draft.segments.forEach((segment, index) => {
     if (!segment.text || (segment.seq !== null && savedSeqs.has(segment.seq))) return;

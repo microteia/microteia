@@ -20,7 +20,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.clearStorage();
   await seed(env, {
-    users: { dono: {}, leitor: {}, editor: {}, outro: {}, gerente: {}, sys: { role: 'SYSTEM' } },
+    users: { dono: {}, leitor: {}, editor: {}, outro: {}, gerente: {}, conversa: {}, sys: { role: 'SYSTEM' } },
     owners: { [TENANT]: 'dono' },
     members: {
       [TENANT]: {
@@ -30,6 +30,7 @@ beforeEach(async () => {
         editor: ['invoices.read', 'invoices.update'],
         outro: ['clients.read'],
         gerente: ['tenant.update'],
+        conversa: ['assistant.use'],
       },
     },
   });
@@ -125,5 +126,26 @@ describe('mensagens de e-mail guardadas', () => {
       await assertFails(uploadString(ref(storageOf(uid), `tenants/${TENANT}/mail_messages/outra/message.eml`), 'x'));
       await assertFails(deleteObject(ref(storageOf(uid), RAW)));
     }
+  });
+});
+
+describe('arquivos enviados ao assistente', () => {
+  const upload = (uid: string, id = 'a1', tenantId = TENANT) => `assistantUploads/${tenantId}/${uid}/${id}`;
+
+  it('envia quem usa o assistente, na própria pasta — o dono e o SYSTEM também', async () => {
+    for (const uid of ['conversa', 'dono', 'sys']) {
+      await assertSucceeds(uploadString(ref(storageOf(uid), upload(uid)), 'foto'));
+    }
+    await assertFails(uploadString(ref(storageOf('editor'), upload('editor')), 'foto'));
+    await assertFails(uploadString(ref(storageOf('conversa'), upload('dono', 'a2')), 'foto'));
+    await assertFails(uploadString(ref(storageOf('conversa'), upload('conversa', 'a2', 'outro-escritorio')), 'foto'));
+  });
+
+  it('ninguém lê pelo SDK nem troca o enviado; apaga só quem enviou', async () => {
+    await assertSucceeds(uploadString(ref(storageOf('conversa'), upload('conversa')), 'foto'));
+    await assertFails(uploadString(ref(storageOf('conversa'), upload('conversa')), 'outra'));
+    for (const uid of ['conversa', 'dono', 'sys']) await assertFails(getMetadata(ref(storageOf(uid), upload('conversa'))));
+    await assertFails(deleteObject(ref(storageOf('dono'), upload('conversa'))));
+    await assertSucceeds(deleteObject(ref(storageOf('conversa'), upload('conversa'))));
   });
 });

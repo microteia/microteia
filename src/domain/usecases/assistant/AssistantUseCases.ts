@@ -1,4 +1,4 @@
-import type { AssistantConversation, IAssistantRepository } from '../../repositories/IAssistantRepository';
+import type { AssistantConversation, AssistantFileUpload, IAssistantRepository } from '../../repositories/IAssistantRepository';
 import type {
   AssistantMessageRecord,
   AssistantStreamChunk,
@@ -71,4 +71,26 @@ export const makeDeleteAssistantConversationUseCase = (
   repo: IAssistantRepository,
 ): DeleteAssistantConversationUseCase => ({
   execute: (tenantId, conversationId) => repo.deleteConversation(tenantId, conversationId),
+});
+
+export type UploadAssistantFileUseCase = {
+  execute: (
+    tenantId: string,
+    userId: string,
+    file: AssistantFileUpload,
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+  ) => Promise<void>;
+};
+
+export const makeUploadAssistantFileUseCase = (repo: IAssistantRepository): UploadAssistantFileUseCase => ({
+  execute: (tenantId, userId, file, onProgress, signal) => repo.uploadFile(tenantId, userId, file, onProgress, signal),
+});
+
+export type DiscardAssistantFileUseCase = {
+  execute: (tenantId: string, userId: string, uploadId: string) => Promise<void>;
+};
+
+export const makeDiscardAssistantFileUseCase = (repo: IAssistantRepository): DiscardAssistantFileUseCase => ({
+  execute: (tenantId, userId, uploadId) => repo.discardFile(tenantId, userId, uploadId),
 });

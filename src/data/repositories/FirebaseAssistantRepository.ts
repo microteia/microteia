@@ -1,7 +1,8 @@
 import { collection, limit as limitTo, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '../../infrastructure/firebase/config';
-import type { AssistantConversation, IAssistantRepository } from '../../domain/repositories/IAssistantRepository';
+import { deleteObject, ref, uploadBytesResumable } from 'firebase/storage';
+import { db, functions, storage } from '../../infrastructure/firebase/config';
+import type { AssistantConversation, AssistantFileUpload, IAssistantRepository } from '../../domain/repositories/IAssistantRepository';
 import type {
   AssistantMessageRecord,
   AssistantStreamChunk,
@@ -12,6 +13,8 @@ import {
   ASSISTANT_CONVERSATIONS_COLLECTION,
   ASSISTANT_MESSAGES_SUBCOLLECTION,
 } from '../../domain/schema/assistant/assistantConversation';
+import { assistantUploadPath } from '../../domain/schema/assistant/assistantFile';
+import { LocalizedError } from '../../domain/errors/LocalizedError';
 import {
   ASSISTANT_CHAT_FUNCTION,
   ASSISTANT_CONVERSATION_FUNCTION,
@@ -32,6 +35,7 @@ const toConversation = (id: string, data: Record<string, unknown>): AssistantCon
   pendingCalls: Array.isArray(data.pendingCalls) ? data.pendingCalls as AssistantConversation['pendingCalls'] : [],
   contextStart: typeof data.contextStart === 'number' ? data.contextStart : 0,
   lastInputTokens: typeof data.lastInputTokens === 'number' ? data.lastInputTokens : 0,
+  hasFiles: data.hasFiles === true,
   messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
   createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
   updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
@@ -100,5 +104,40 @@ export class FirebaseAssistantRepository implements IAssistantRepository {
 
   async deleteConversation(tenantId: string, conversationId: string): Promise<void> {
     await httpsCallable(functions, ASSISTANT_CONVERSATION_FUNCTION)({ tenantId, conversationId, action: 'delete' });
+  }
+
+  async uploadFile(
+    tenantId: string,
+    userId: string,
+    { uploadId, name, contentType, content }: AssistantFileUpload,
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    // O nome vai no metadado, e não no caminho: ele é dado da pessoa, e o caminho é o que a regra confere.
+    const task = uploadBytesResumable(ref(storage, assistantUploadPath(tenantId, userId, uploadId)), content, {
+      contentType,
+      customMetadata: { name },
+    });
+    const cancel = (): void => { task.cancel(); };
+    signal.addEventListener('abort', cancel);
+    if (signal.aborted) cancel();
+    const unsubscribe = task.on('state_changed', ({ bytesTransferred, totalBytes }) => {
+      onProgress(totalBytes > 0 ? bytesTransferred / totalBytes : 0);
+    }, () => undefined);
+    try {
+      await task;
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'storage/unauthorized') {
+        throw new LocalizedError('@core.assistant/file.denied', undefined, { cause: error });
+      }
+      throw error;
+    } finally {
+      unsubscribe();
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
+  async discardFile(tenantId: string, userId: string, uploadId: string): Promise<void> {
+    await deleteObject(ref(storage, assistantUploadPath(tenantId, userId, uploadId)));
   }
 }

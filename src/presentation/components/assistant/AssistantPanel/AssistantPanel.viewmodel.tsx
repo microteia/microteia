@@ -38,8 +38,11 @@ import {
   parseSlashCommand,
   type AssistantDraft,
   type AssistantItem,
+  type AssistantQuestion,
   type AssistantToolStatus,
 } from '../assistantItems';
+import { useAssistantFiles } from '../useAssistantFiles';
+import type { AssistantFilesController } from '../useAssistantFiles';
 import { useAssistantView } from '../useAssistantView';
 import type { AssistantMessageLabels } from '../AssistantMessage';
 import type { AssistantComposerCommand } from '../AssistantComposer/AssistantComposer.viewmodel';
@@ -53,6 +56,8 @@ export interface AssistantConversationOption {
 export interface AssistantApprovalItem {
   call: AssistantPendingCall;
   label: string;
+  /** O nome com que foi enviado o arquivo que a chamada anexa; `null` quando ela não anexa nenhum. */
+  fileName: string | null;
 }
 
 export interface AssistantPanelViewModel {
@@ -77,6 +82,9 @@ export interface AssistantPanelViewModel {
   showThinking: boolean;
   readOnly: boolean;
   approvals: AssistantApprovalItem[];
+  /** O escritório deixa o assistente gravar sozinho, e mesmo assim esta conversa pede aprovação (#162). */
+  approvalForced: boolean;
+  files: AssistantFilesController;
   /** O que vai junto da próxima pergunta, pelo nome; `null` quando nada vai. */
   viewLabel: string | null;
   dismissView: () => void;
@@ -291,7 +299,11 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const { selectedId: workingContainer } = useWorkingContainer();
   const { view: openView, label: openViewLabel, dismiss: dismissView } = useAssistantView();
 
-  const runTurn = useCallback(async (request: Omit<AssistantTurnRequest, 'tenantId'>, pendingUser: string | null) => {
+  const addNotice = useCallback((text: string) => setNotices((current) => [...current, text]), []);
+  const files = useAssistantFiles(assistantRepository, tenantId, userId, addNotice);
+  const { take: takeFiles, restore: restoreFiles } = files;
+
+  const runTurn = useCallback(async (request: Omit<AssistantTurnRequest, 'tenantId'>, pendingUser: AssistantQuestion | null) => {
     if (!tenantId || abortRef.current) return;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -309,7 +321,14 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
         controller.signal,
       );
     } catch (failure) {
-      if (!controller.signal.aborted) setError(describeFailure(failure));
+      if (!controller.signal.aborted) {
+        setError(describeFailure(failure));
+        // Sem `start` o servidor não aceitou a pergunta: os arquivos dela voltam ao campo, para tentar de novo.
+        if (pendingUser && pendingUser.files.length > 0 && turnRef.current.conversationId === null) {
+          restoreFiles(pendingUser.files);
+          setDraft((current) => ({ ...current, pendingUser: pendingUser.text ? { text: pendingUser.text, files: [] } : null }));
+        }
+      }
     } finally {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       flushText();
@@ -322,7 +341,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       setBusy(false);
       setCompacting(false);
     }
-  }, [tenantId, uc, onChunk, describeFailure, flushText, workingContainer]);
+  }, [tenantId, uc, onChunk, describeFailure, flushText, workingContainer, restoreFiles]);
 
   const resetView = useCallback(() => {
     setDraft(EMPTY_DRAFT);
@@ -355,7 +374,14 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const send = useCallback((text: string) => {
     const parsed = parseSlashCommand(text);
     if (!parsed) {
-      void runTurn({ conversationId: selectedId ?? undefined, message: text, ...(openView ? { view: openView } : {}) }, text);
+      if (abortRef.current) return;
+      const sent = takeFiles();
+      void runTurn({
+        conversationId: selectedId ?? undefined,
+        ...(text ? { message: text } : {}),
+        ...(sent.length > 0 ? { files: sent.map((file) => file.uploadId) } : {}),
+        ...(openView ? { view: openView } : {}),
+      }, { text, files: sent });
       return;
     }
     switch (parsed.command) {
@@ -372,7 +398,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       default:
         setNotices([t('command.unknown', { command: parsed.name })]);
     }
-  }, [runTurn, selectedId, newConversation, openView, t]);
+  }, [runTurn, selectedId, newConversation, openView, takeFiles, t]);
 
   // A pergunta feita antes de o app ser recarregado continua no servidor: sem este aviso, a tela mostraria só a
   // pergunta, como se ninguém fosse responder. A trava vencida é de uma execução que morreu.
@@ -434,6 +460,12 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     interrupted: t('message.interrupted'),
     summaryTitle: t('summary.title'),
   }), [toolLabel, t]);
+
+  const sentNames = useMemo(
+    () => new Map(records.flatMap((record) => record.parts.flatMap((part): [string, string][] =>
+      (part.type === 'file' ? [[part.uploadId, part.name]] : [])))),
+    [records],
+  );
 
   const items = useMemo(
     () => buildAssistantItems({
@@ -539,7 +571,13 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     opening: !!selectedId && messagesState?.id !== selectedId && !busy,
     showThinking,
     readOnly: writeMode === 'off',
-    approvals: pendingApprovals.map((call) => ({ call, label: toolLabel(call.name) })),
+    approvals: pendingApprovals.map((call) => ({
+      call,
+      label: toolLabel(call.name),
+      fileName: sentNames.get(String(call.input.uploadId ?? '')) ?? null,
+    })),
+    approvalForced: writeMode === 'auto' && conversation?.hasFiles === true,
+    files,
     viewLabel: openView ? openViewLabel : null,
     dismissView,
     commands,

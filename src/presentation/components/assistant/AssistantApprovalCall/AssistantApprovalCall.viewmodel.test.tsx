@@ -11,6 +11,7 @@ const FIELDS = [field('nome', 'Nome'), field('prazo', 'Prazo'), field('interno',
 const SCREENS = [{ id: 'pedidos', titleSingular: 'Pedido', titlePlural: 'Pedidos', titleFieldKey: 'nome', fields: FIELDS }];
 const ACTIONS = [{ id: 'a1', title: 'Concluir', workflowId: 'w1' }];
 const WORKFLOWS = [{ id: 'w1', name: 'Concluir pedido', parameters: [{ key: 'motivo', label: 'Motivo', type: 'String' }] }];
+const DOCUMENT_TYPES = [{ key: 'acme_receipt', label: 'Comprovante' }];
 const DI = {
   recordRepository: { getById: mocks.getById },
   workflowTaskRepository: { subscribeToMyOpenTasks: mocks.subscribeToMyOpenTasks },
@@ -23,6 +24,7 @@ vi.mock('../../../../infrastructure/di/useDI', () => ({ useDI: () => DI }));
 vi.mock('../../../../stores/useAuth', () => ({ useAuth: () => AUTH }));
 vi.mock('../../../../stores/useTenant', () => ({ useTenant: () => TENANT }));
 vi.mock('../../../../stores/useScreenDefinitions', () => ({ useScreenDefinitions: () => ({ dynamicScreens: SCREENS }) }));
+vi.mock('../../../../stores/useLookups', () => ({ useLookups: () => ({ getOptions: () => DOCUMENT_TYPES }) }));
 vi.mock('../../../../stores/useActions', () => ({ useActions: () => ({ getAction: (id: string) => ACTIONS.find((one) => one.id === id) }) }));
 vi.mock('../../../../stores/useWorkflowStore', () => ({ useWorkflowStore: () => ({ workflows: WORKFLOWS }) }));
 vi.mock('../../../shared/useEnsureReferencedRecords', () => ({ useEnsureReferencedRecords: () => undefined }));
@@ -35,8 +37,8 @@ vi.mock('../../../hooks/useCustomFieldListing', () => {
   return { useCustomFieldListing: () => ({ displayValue }) };
 });
 
-const describeCall = (name: string, input: Record<string, unknown>) =>
-  renderHook(() => useAssistantApprovalCallViewModel({ call: { id: 'c', name, input, needsApproval: true }, toolLabel: name })).result;
+const describeCall = (name: string, input: Record<string, unknown>, fileName: string | null = null) =>
+  renderHook(() => useAssistantApprovalCallViewModel({ call: { id: 'c', name, input, needsApproval: true }, toolLabel: name, fileName })).result;
 
 describe('o pedido de aprovação, campo a campo (#160)', () => {
   beforeEach(() => {
@@ -83,6 +85,19 @@ describe('o pedido de aprovação, campo a campo (#160)', () => {
     expect(result.current.target).toBe('Concluir');
     await waitFor(() => expect(result.current.on).toBe('Pedido · 1042'));
     expect(result.current.rows).toEqual([{ key: 'motivo', label: 'Motivo', before: null, after: 'pago', unchanged: false }]);
+  });
+
+  it('o anexo diz em que registro, qual arquivo e de que tipo (#162)', async () => {
+    const result = describeCall('attach_document', {
+      collection: 'pedidos', recordId: 'p1', uploadId: 'u1', fileName: 'comprovante.jpg', type: 'acme_receipt', description: 'pago',
+    }, 'IMG_1.jpg');
+    await waitFor(() => expect(result.current.target).toBe('Pedido · 1042'));
+    expect(result.current.rows.map(({ key, before, after }) => [key, before, after])).toEqual([
+      ['file', 'IMG_1.jpg', 'comprovante.jpg'],
+      ['type', null, 'Comprovante'],
+      ['description', null, 'pago'],
+    ]);
+    expect(result.current.rawOpen).toBe(false);
   });
 
   it('o que não sabe descrever nasce com o conteúdo exato aberto', () => {

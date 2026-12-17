@@ -5,7 +5,7 @@ import { loadOpenConversation, saveOpenConversation } from '../../../../stores/a
 import { useAssistantPanelViewModel } from './AssistantPanel.viewmodel';
 
 type Listener = (list: unknown[]) => void;
-interface Turn { chunk: (chunk: unknown) => void; end: () => void; signal: AbortSignal }
+interface Turn { request: Record<string, unknown>; fail: (failure: Error) => void; chunk: (chunk: unknown) => void; end: () => void; signal: AbortSignal }
 const io = vi.hoisted(() => ({
   conversations: null as Listener | null,
   messages: new Map<string, Listener>(),
@@ -16,10 +16,11 @@ const di = vi.hoisted(() => ({
   assistantRepository: {
     subscribeConversations: (_t: string, _u: string, _l: number, onChange: Listener) => { io.conversations = onChange; return () => undefined; },
     subscribeMessages: (_t: string, id: string, _l: number, onChange: Listener) => { io.messages.set(id, onChange); return () => undefined; },
-    sendTurn: (_request: unknown, chunk: (chunk: unknown) => void, signal: AbortSignal) => new Promise((resolve, reject) => {
-      io.turns.push({ chunk, signal, end: () => resolve(undefined) });
+    sendTurn: (request: Record<string, unknown>, chunk: (chunk: unknown) => void, signal: AbortSignal) => new Promise((resolve, reject) => {
+      io.turns.push({ request, fail: reject, chunk, signal, end: () => resolve(undefined) });
       signal.addEventListener('abort', () => reject(new Error('aborted')));
     }),
+    uploadFile: async () => undefined,
     stopTurn: (_t: string, id: string) => new Promise<void>((resolve, reject) => { io.stops.push({ id, answer: resolve, fail: reject }); }),
   },
 }));
@@ -37,7 +38,7 @@ vi.mock('../../../../stores/useWorkspace', () => ({ useWorkspace: () => ({ openT
 vi.mock('../../../../stores/useWorkingContainer', () => ({ useWorkingContainer: () => ({ selectedId: null }) }));
 vi.mock('../../../../stores/useAuthorization', () => ({ useAuthorization: () => ({ can: () => true }) }));
 vi.mock('../../../shared/i18n/useT', () => ({ useT: () => stable.t, useLabel: () => stable.label }));
-vi.mock('../../../shared/settings/useSettingValue', () => ({ useSettingValue: () => 'confirm' }));
+vi.mock('../../../shared/settings/useSettingValue', () => ({ useSettingValue: () => 'auto' }));
 vi.mock('../useAssistantView', () => ({ useAssistantView: () => stable.view }));
 
 const conversation = (id: string) => ({ id, ownerId: 'u1', title: `Conversa ${id}`, status: 'idle', pendingCalls: [] });
@@ -82,6 +83,51 @@ describe('a conversa continua aberta depois de o app ser recarregado (#160)', ()
     expect(loadOpenConversation('u1:t1', Date.now())).toBe('c1');
     act(() => result.current.newConversation());
     expect(loadOpenConversation('u1:t1', Date.now())).toBeNull();
+  });
+});
+
+describe('arquivos na pergunta (#162)', () => {
+  beforeEach(() => { window.localStorage.clear(); io.messages.clear(); io.turns = []; });
+  const settle = (action: () => void) => act(async () => { action(); });
+  const photo = () => new File(['x'], 'nota.pdf', { type: 'application/pdf' });
+
+  it('a pergunta leva só o id, e pode ser só o arquivo', async () => {
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    await settle(() => result.current.files.add([photo()]));
+    const { uploadId } = result.current.files.files[0];
+    act(() => result.current.send(''));
+    expect(io.turns[0].request).toMatchObject({ files: [uploadId] });
+    expect(io.turns[0].request).not.toHaveProperty('message');
+    expect(result.current.files.files).toEqual([]);
+    expect(result.current.items).toMatchObject([{ kind: 'user', text: '', files: [{ name: 'nota.pdf' }] }]);
+  });
+
+  it('a pergunta que o servidor não aceitou devolve o arquivo ao campo; a aceita, não', async () => {
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    await settle(() => result.current.files.add([photo()]));
+    act(() => result.current.send('anexe'));
+    await settle(() => io.turns[0].fail(new Error('@core.assistant/error.busy')));
+    expect(result.current.files.files).toMatchObject([{ name: 'nota.pdf', status: 'ready' }]);
+    expect(result.current.items).toMatchObject([{ text: 'anexe', files: [] }]);
+
+    act(() => result.current.send('anexe'));
+    await settle(() => io.turns[1].chunk({ t: 'start', conversationId: 'c9' }));
+    await settle(() => io.turns[1].fail(new Error('caiu')));
+    expect(result.current.files.files).toEqual([]);
+  });
+
+  it('onde o assistente grava sozinho, a aprovação diz que é por causa do arquivo', () => {
+    saveOpenConversation('u1:t1', 'c1', Date.now());
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    const pendingCalls = [{ id: 'k', name: 'attach_document', input: { uploadId: 'up1' }, needsApproval: true }];
+    const sent = { ...said, parts: [{ type: 'file', uploadId: 'up1', name: 'nota.jpg', contentType: 'image/jpeg', size: 1 }] };
+    act(() => {
+      io.conversations?.([{ ...conversation('c1'), status: 'awaiting-approval', pendingCalls, hasFiles: true }]);
+      io.messages.get('c1')?.([sent]);
+    });
+    expect(result.current).toMatchObject({ approvalForced: true, approvals: [{ fileName: 'nota.jpg' }] });
+    act(() => io.conversations?.([{ ...conversation('c1'), status: 'awaiting-approval', pendingCalls }]));
+    expect(result.current.approvalForced).toBe(false);
   });
 });
 

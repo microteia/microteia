@@ -1,3 +1,5 @@
+import type { AssistantFilePart } from './assistantFile';
+
 /**
  * O assistente de IA do workspace: a conversa que uma pessoa tem com a conexão de IA do escritório,
  * usando as ferramentas do agente com as permissões DELA.
@@ -48,7 +50,7 @@ export const ASSISTANT_MAX_STEPS = 12;
  */
 export const ASSISTANT_TOOL_RESULT_MAX_CHARS = 16_000;
 
-/** Uma pergunta, e não um documento colado: o documento entra pelo anexo, não pelo chat. */
+/** Uma pergunta, e não um documento colado: o documento entra como arquivo (`assistantFile.ts`). */
 export const ASSISTANT_MESSAGE_MAX_CHARS = 8_000;
 export const ASSISTANT_TITLE_MAX_CHARS = 80;
 
@@ -99,6 +101,7 @@ export interface AssistantContextPart extends AssistantOpenView {
 export type AssistantPart =
   | { type: 'text'; text: string }
   | AssistantContextPart
+  | AssistantFilePart
   | { type: 'tool_call'; id: string; name: string; input: Record<string, unknown>; meta?: Record<string, unknown> }
   | { type: 'tool_result'; callId: string; content: string; isError: boolean }
   | { type: 'opaque'; provider: string; block: Record<string, unknown> };
@@ -139,6 +142,12 @@ export interface AssistantConversationRecord {
   /** A pessoa mandou parar a pergunta em andamento (#161). A próxima começa sem ele. */
   stopRequested?: boolean;
   pendingCalls: AssistantPendingCall[];
+  /**
+   * A conversa já teve um arquivo (#162). Dali em diante toda gravação pede aprovação, ainda que o escritório
+   * deixe o assistente gravar sozinho: o que está escrito num documento de terceiro não pode virar uma ordem.
+   * Vale até o fim da conversa, porque o resumo de uma compactação leva adiante o que o arquivo dizia.
+   */
+  hasFiles?: boolean;
   /** O `seq` da primeira mensagem que o modelo vê — o resumo, depois de uma compactação. */
   contextStart: number;
   /** Os tokens de entrada da última chamada: é o que decide a compactação automática. */
@@ -161,6 +170,8 @@ export interface AssistantTurnRequest {
   container?: string;
   /** A tela aberta, quando a pessoa a deixou acompanhar a pergunta (#160). Só vale junto de `message`. */
   view?: AssistantOpenView;
+  /** Os arquivos enviados com a pergunta, pelo id do envio (#162). A pergunta pode ser só eles. */
+  files?: string[];
 }
 
 export interface AssistantTurnResult {
@@ -208,6 +219,10 @@ export const isAssistantWriteMode = (value: unknown): value is AssistantWriteMod
 
 export const assistantWriteMode = (value: unknown): AssistantWriteMode =>
   isAssistantWriteMode(value) ? value : ASSISTANT_DEFAULT_WRITE_MODE;
+
+/** A conversa com arquivo não grava sozinha — ver `AssistantConversationRecord.hasFiles`. */
+export const conversationWriteMode = (mode: AssistantWriteMode, hasFiles: boolean): AssistantWriteMode =>
+  mode === 'auto' && hasFiles ? 'confirm' : mode;
 
 export const assistantContextTokens = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value >= ASSISTANT_MIN_CONTEXT_TOKENS

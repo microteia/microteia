@@ -1,6 +1,7 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { Bucket } from '@google-cloud/storage';
 import type { OrganizationEraser } from '../../domain/usecases/SweepDeletedOrganizationsUseCase';
+import { assistantUploadsPrefix } from '../../domain/schema/assistant/assistantFile';
 import { AUDIT_RETENTION_COLLECTION } from '../../domain/schema/auditRetention';
 import { MEMBER_MFA_POLICY_COLLECTION } from '../../domain/schema/memberMfa';
 import { PORTAL_INVITE_RATES_COLLECTION, PORTAL_INVITES_COLLECTION } from '../../domain/schema/portalCollections';
@@ -14,7 +15,7 @@ const BATCH_LIMIT = 400;
  * 1. tira o escritório de `users/{uid}.tenantIds` de cada membro — some do seletor de quem participava;
  * 2. apaga os documentos-raiz com o id dele (retenção da auditoria, política de segundo fator, cota de
  *    convites) e o tira dos convites do portal;
- * 3. apaga o prefixo dele no Storage;
+ * 3. apaga o prefixo dele no Storage, e a parte dele na pasta de arquivos do assistente;
  * 4. apaga cada subcoleção e, por último, o próprio escritório — é a exclusão dele que dispara a auditoria
  *    CRITICAL, e enquanto ele existe a marca `deleting` cala os gatilhos dos documentos apagados.
  *
@@ -46,6 +47,7 @@ export class FirebaseOrganizationEraser implements OrganizationEraser {
     }
 
     await this.bucket.deleteFiles({ prefix: `tenants/${tenantId}/` });
+    await this.bucket.deleteFiles({ prefix: assistantUploadsPrefix(tenantId) });
 
     for (const collection of await tenantRef.listCollections()) {
       await this.db.recursiveDelete(collection);

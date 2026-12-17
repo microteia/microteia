@@ -1,6 +1,7 @@
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore, Query } from 'firebase-admin/firestore';
 import type { AccountEraser } from '../../domain/usecases/DeleteUserAccountUseCase';
+import type { IAssistantUploadStore } from '../../domain/repositories/IAssistantUploadStore';
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
 import { ASSISTANT_CONVERSATIONS_COLLECTION } from '../../domain/schema/assistant/assistantConversation';
 import { DOWNLOADS_COLLECTION } from '../../domain/schema/document/documentDownloads';
@@ -14,7 +15,11 @@ import { MFA_FACTOR_COLLECTION } from '../../domain/schema/memberMfa';
  * os aparelhos de push; a entrada no Auth, depois de tudo.
  */
 export class FirebaseAccountEraser implements AccountEraser {
-  constructor(private readonly db: Firestore, private readonly auth: Auth) {}
+  constructor(
+    private readonly db: Firestore,
+    private readonly auth: Auth,
+    private readonly uploads: IAssistantUploadStore,
+  ) {}
 
   async erasePersonalItems(tenantId: string, userId: string): Promise<void> {
     const tenant = this.db.collection('tenants').doc(tenantId);
@@ -27,6 +32,7 @@ export class FirebaseAccountEraser implements AccountEraser {
     for (const query of owned) {
       for (const doc of (await query.get()).docs) await this.db.recursiveDelete(doc.ref);
     }
+    await this.uploads.removeAllOf(tenantId, userId);
     await tenant.collection('settings').doc(`user_${userId}`).delete();
   }
 

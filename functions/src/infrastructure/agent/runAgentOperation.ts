@@ -61,7 +61,8 @@ import { authorizeOperation, permissionCharge, resolveTool } from './agentAuthor
 import type { PreparedParameters } from './agentParameters';
 import { ACTION_SYSTEM_PARAMETERS, prepareParameters } from './agentParameters';
 import { describeAgentWorkflow, listAgentWorkflows, previewAgentWorkflow, screenActions } from './agentWorkflows';
-import type { AgentDocumentOutcome } from './agentDocuments';
+import type { AgentDocumentOutcome, AgentUploads } from './agentDocuments';
+import { asAssistantTool } from '../../domain/services/assistantTools';
 import { attachAgentDocument, describeDocuments, listAgentDocuments } from './agentDocuments';
 import type { TemplateOutcome } from './agentDocumentTemplates';
 import { installAgentExtensions } from './agentExtensions';
@@ -226,6 +227,8 @@ export const runAgentOperation = async (
   input: Record<string, unknown>,
   requestSession: AgentSession,
   catalog: MessageCatalog,
+  /** Os arquivos da conversa do assistente. Ausente = a chamada veio do MCP, e o arquivo vem nela. */
+  uploads?: AgentUploads,
 ): Promise<AgentOperationOutcome> => {
   // O container de trabalho da CHAMADA (#74) estreita a sessão a um container, dentro do teto que o
   // acesso já tem. O pedido fora do teto responde como o que não existe: dizer "existe, mas não é seu"
@@ -235,8 +238,9 @@ export const runAgentOperation = async (
     return refuse(catalog, '@core.records/record.not-found');
   }
   const session: AgentSession = container !== '' ? { ...requestSession, containers: [container] } : requestSession;
-  const tool = resolveTool(name);
-  if (tool === null) return refuse(catalog, '@core.automation/handler.action.not-found');
+  const resolved = resolveTool(name);
+  if (resolved === null) return refuse(catalog, '@core.automation/handler.action.not-found');
+  const tool = uploads ? asAssistantTool(resolved) : resolved;
 
   // O esquema publicado é CONFERIDO, e antes de qualquer leitura: um argumento de nome errado era
   // ignorado, e `filters` no lugar de `where` devolvia a coleção inteira como se fosse a resposta.
@@ -436,7 +440,7 @@ export const runAgentOperation = async (
       );
 
     case 'attach_document':
-      return fromDocumentOutcome(catalog, await attachAgentDocument(schema, session, input, catalog));
+      return fromDocumentOutcome(catalog, await attachAgentDocument(schema, session, input, catalog, uploads));
 
     case 'run_report':
       // O relatório recebe a sessão SEM o estreitamento da chamada: o container pedido é escolha (#111),

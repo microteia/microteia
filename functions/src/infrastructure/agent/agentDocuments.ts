@@ -152,27 +152,20 @@ export const listAgentDocuments = async (
   };
 };
 
+/** Um arquivo que a pessoa mandou ao assistente, pelo id do envio. Só o assistente tem como passá-lo (#162). */
+export interface AgentUpload {
+  name: string;
+  contentType: string;
+  data: Buffer;
+}
+export type AgentUploads = (uploadId: string) => Promise<AgentUpload | null>;
+
 const asText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-/**
- * Anexa um arquivo à aba Documentos, como se tivesse sido enviado pela tela.
- *
- * Mesmo caminho no bucket, mesmo documento na subcoleção, mesmo link com token de download — é o que
- * faz a tela, a cascata de exclusão e a auditoria o tratarem como qualquer outro anexo. A diferença
- * é `createdVia: 'agent'`, o mesmo carimbo que um registro gravado pelo agente leva.
- *
- * A gravação é a de todo anexo do servidor (`IRecordDocumentWriter`): bucket primeiro, documento
- * depois, e o arquivo apagado se o documento falhar.
- */
-export const attachAgentDocument = async (
-  schema: SchemaContext,
-  session: AgentSession,
-  input: Record<string, unknown>,
-  catalog: MessageCatalog,
-): Promise<AgentDocumentOutcome> => {
-  const collection = asText(input.collection);
-  const recordId = asText(input.recordId);
+type AttachedFile = { ok: true; name: string; contentType: string; data: Buffer } | Extract<AgentDocumentOutcome, { ok: false }>;
 
+/** O arquivo que veio em base64 na própria chamada — o do MCP. */
+const inlineFile = (input: Record<string, unknown>): AttachedFile => {
   const name = agentDocumentName(typeof input.fileName === 'string' ? input.fileName : '');
   if (name === null) return { ok: false, error: '@core.access/agent.document.name-invalid' };
 
@@ -190,9 +183,51 @@ export const attachAgentDocument = async (
       error: content.reason === 'empty' ? '@core.access/agent.document.empty' : '@core.access/agent.document.content-invalid',
     };
   }
+  return {
+    ok: true,
+    name,
+    contentType: agentDocumentContentType(name, asText(input.contentType) || content.contentType),
+    data: Buffer.from(content.base64, 'base64'),
+  };
+};
 
+/** O arquivo que a pessoa mandou na conversa: o tipo é o do envio, mesmo quando o assistente dá outro nome. */
+const uploadedFile = async (input: Record<string, unknown>, uploads: AgentUploads): Promise<AttachedFile> => {
+  const upload = await uploads(asText(input.uploadId));
+  if (!upload) return { ok: false, error: '@core.assistant/error.file-gone' };
+  if (upload.data.length === 0) return { ok: false, error: '@core.access/agent.document.empty' };
+  const name = agentDocumentName(asText(input.fileName) || upload.name);
+  if (name === null) return { ok: false, error: '@core.access/agent.document.name-invalid' };
+  return { ok: true, name, contentType: upload.contentType, data: upload.data };
+};
+
+/**
+ * Anexa um arquivo à aba Documentos, como se tivesse sido enviado pela tela.
+ *
+ * Mesmo caminho no bucket, mesmo documento na subcoleção, mesmo link com token de download — é o que
+ * faz a tela, a cascata de exclusão e a auditoria o tratarem como qualquer outro anexo. A diferença
+ * é `createdVia: 'agent'`, o mesmo carimbo que um registro gravado pelo agente leva.
+ *
+ * A gravação é a de todo anexo do servidor (`IRecordDocumentWriter`): bucket primeiro, documento
+ * depois, e o arquivo apagado se o documento falhar.
+ */
+export const attachAgentDocument = async (
+  schema: SchemaContext,
+  session: AgentSession,
+  input: Record<string, unknown>,
+  catalog: MessageCatalog,
+  uploads?: AgentUploads,
+): Promise<AgentDocumentOutcome> => {
+  const collection = asText(input.collection);
+  const recordId = asText(input.recordId);
+
+  // O registro ANTES do arquivo enviado: ler 20 MB para descobrir que ninguém pode anexar ali é desperdício.
   const owner = await resolveDocumentOwner(schema, session.tenantId, collection, recordId, agentReader(session));
   if (!owner.ok) return owner;
+
+  const file = uploads ? await uploadedFile(input, uploads) : inlineFile(input);
+  if (!file.ok) return file;
+  const { name, contentType, data } = file;
 
   const requestedType = asText(input.type);
   let type: string | undefined;
@@ -209,7 +244,6 @@ export const attachAgentDocument = async (
     type = resolved;
   }
 
-  const contentType = agentDocumentContentType(name, asText(input.contentType) || content.contentType);
   const actor = await identifyActor(session.userId, 'agent', session.permissions);
   const description = asText(input.description);
 
@@ -220,7 +254,7 @@ export const attachAgentDocument = async (
       recordId,
       name,
       contentType,
-      data: Buffer.from(content.base64, 'base64'),
+      data,
       type,
       description,
       author: { uid: session.userId, name: actor.name, photoUrl: actor.photoURL, via: 'agent' },

@@ -29,6 +29,8 @@ export interface IAssistantConversationRepository {
   loadMessages(tenantId: string, conversationId: string, fromSeq: number, limit: number): Promise<AssistantMessageRecord[]>;
   appendMessage(tenantId: string, conversationId: string, message: AssistantMessageRecord): Promise<void>;
   update(tenantId: string, conversationId: string, patch: Partial<AssistantConversationRecord>): Promise<void>;
+  /** Os arquivos enviados na conversa inteira, inclusive antes de uma compactação. */
+  uploadIds(tenantId: string, conversationId: string): Promise<string[]>;
   /** Apaga a conversa e TODAS as mensagens dela. */
   remove(tenantId: string, conversationId: string): Promise<void>;
 }

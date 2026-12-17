@@ -333,6 +333,25 @@ service firebase.storage {
       allow read, update, delete: if false;
     }
 
+    // ─── Arquivos enviados ao assistente de IA (#162) ─────────────────────────
+    // Path: assistantUploads/{tenantId}/{userId}/{uploadId} — fora de `tenants/`, para a varredura do
+    // prazo listar um prefixo só, e não um por escritório.
+    //
+    // A pessoa só ENVIA, na pasta dela, e apaga o que desistiu de mandar. Ninguém lê pelo SDK: quem lê é
+    // `assistantChat`, para a conversa dela, e é o servidor que apaga com a conversa ou no fim do prazo. A
+    // permissão é a mesma que abre o assistente.
+    // Documentos lidos: create — membro (1); SYSTEM, membro + users (2). delete — nenhum: apagar o próprio
+    // arquivo não depende de ainda poder usar o assistente.
+    match /assistantUploads/{tenantId}/{userId}/{uploadId} {
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && resource == null
+        && request.resource.size < 20 * 1024 * 1024
+        && canInTenant(tenantId, 'assistant.use');
+      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow read, update: if false;
+    }
+
     // ─── Backup frio de Logs de Auditoria ────────────────────────────────────
     // Path: tenants/{tenantId}/logs/{entity}/{logId}.json
     // Escrito somente pela Cloud Function backupDeletedAuditLog (Admin SDK).

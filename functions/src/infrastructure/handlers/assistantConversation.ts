@@ -45,6 +45,11 @@ export const assistantConversation = onCall(
     }
 
     if (raw.action === 'delete') {
+      // Os arquivos primeiro (#162): apagada a conversa, ninguém mais saberia quais eram.
+      if (conversation.hasFiles) {
+        const uploadIds = await repository.uploadIds(tenantId, conversationId);
+        await getDI().getAssistantUploadStore().remove(tenantId, request.auth.uid, uploadIds);
+      }
       await repository.remove(tenantId, conversationId);
       return { ok: true };
     }

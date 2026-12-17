@@ -367,7 +367,7 @@ A ordem (`DeleteUserAccountUseCase`) deixa o resto coerente se algo falhar no me
    ficava desligado: a pessoa não entrava e a lista de usuários continuava dizendo "Ativa";
 3. os escritórios a excluir são suspensos (se ainda não estavam) e marcados. A varredura os apaga;
 4. em cada escritório que continua, os itens pessoais (`FirebaseAccountEraser.erasePersonalItems`):
-   relatórios pessoais, conversas do assistente, downloads (o gatilho leva o arquivo), avisos e
+   relatórios pessoais, conversas do assistente e os arquivos enviados a ele, downloads (o gatilho leva o arquivo), avisos e
    `settings/user_{uid}`. Depois, a participação, por `removeMember`, que mantém `memberCount` e audita
    a saída;
 5. a conta: `userProfiles`, o apelido, `mfaFactors`, `users/{uid}` com os aparelhos de push e, por último,
@@ -15688,6 +15688,39 @@ sobre o campo diz o que vai junto, com um × para não mandar. Tirar vale para a
 - **Só o nome vai, não os valores.** O modelo lê o registro pela ferramenta, com as permissões da pessoa.
 - **Na conversa, a tela aparece acima da pergunta só quando muda.**
 
+### Foto e arquivo na pergunta (#162)
+
+A pessoa manda até 5 arquivos com a pergunta, que pode ser só eles. O modelo os lê e pode anexá-los a um registro.
+
+- **O pedido leva só o ID.** O arquivo sobe do navegador para `assistantUploads/{tenant}/{uid}/{uuid}`
+  (`storage.rules`: só `create`, na própria pasta, com `assistant.use`; apagar, só o próprio) e `assistantChat`
+  confere cada id na pasta de QUEM PERGUNTA. Ninguém o lê pelo SDK, nem quem enviou, e não há link. O `uuid` é
+  conferido pelo formato: um `../` viraria outro caminho, e o Admin SDK não passa por regra.
+- **A pasta fica fora de `tenants/`** porque o prazo de 30 dias é cumprido pelo relógio, de hora em hora,
+  listando um prefixo só. O arquivo some também com a conversa, a conta e o escritório. O que precisa ficar é
+  anexado a um registro, e aí é uma CÓPIA, documento dele.
+- **A mensagem gravada guarda o nome e o id** (parte `file`), nunca o conteúdo. A cada pergunta `prepareFiles`
+  (`domain/services/assistantFiles.ts`) relê os arquivos que a conversa ainda alcança e monta o que o modelo
+  recebe, do mais novo para o mais antigo: quando não cabem todos, fica de fora o de que se falou há mais tempo,
+  e o modelo é avisado. O tipo é o dos primeiros bytes, e não o declarado.
+- **Cada provedor diz o que vê** (`IAIChatProviderService.fileTypes`). Imagem vai como imagem. PDF de até 20
+  páginas vai inteiro a quem o aceita; o maior, ou o de quem não aceita, vai como TEXTO — cada página vista custa
+  umas cinco vezes a página lida, e a conversa é reenviada a cada passo. O provedor de `ai.chat` de uma extensão
+  que não declara `fileTypes` recebe só texto.
+- **O modelo pode recusar o que o provedor aceita** (um modelo sem visão), e a recusa vem para a chamada inteira.
+  `toleratingRefusedFiles` repete sem o arquivo e avisa: sem isso, uma foto deixaria a conversa sem resposta para
+  sempre, porque ela é reenviada em toda pergunta.
+- **Anexar:** no assistente, `attach_document` pede `uploadId` no lugar do base64 (`asAssistantTool`), que um
+  modelo não tem como escrever. Permissão, tipos e autoria são os mesmos, e o MCP não muda.
+- **O que está escrito num arquivo é dado, e não ordem.** O prompt diz isso, e não é nisso que a segurança se
+  apoia: a conversa com arquivo (`hasFiles`) SEMPRE pede aprovação para gravar, mesmo com `writeMode: 'auto'`
+  (`conversationWriteMode`), e a tela diz por quê. `hasFiles` é gravado antes de qualquer chamada ao modelo.
+- **A foto é reduzida no aparelho** (`infrastructure/device/reducePhoto.ts`): 2000 px, em JPEG. Redesenhar tira
+  também o local em que ela foi feita. HEIC que o navegador não abre vai como está, e só pode ser anexado.
+- **Raciocínio preso à conversa (Anthropic).** Os modelos mais novos conferem se a conversa reenviada é a mesma em
+  que o raciocínio assinado nasceu. A nossa muda — a data do prompt, um arquivo que venceu —, e o pedido leva
+  `block_binding: drop_block`: o que não vale mais é descartado, em vez de a chamada ser recusada.
+
 ### Escrita: `assistant.writeMode`
 
 Ajuste do escritório, declarado pela extensão: `confirm` (padrão), `auto` ou `off`.
@@ -15786,7 +15819,9 @@ endpoint MCP no ar.
 |---|---|
 | `domain/schema/assistant/assistantConversation.ts` | formato gravado, protocolo dos pedaços, limites e ajustes |
 | `domain/schema/assistant/assistantBackend.ts` | os nomes das duas functions |
+| `domain/schema/assistant/assistantFile.ts` | os arquivos da conversa: a pasta, os limites e o prazo |
 | `functions/src/domain/services/assistantTurn.ts` | o laço de uma pergunta e o resumo |
+| `functions/src/domain/services/assistantFiles.ts` | o que o modelo recebe de cada arquivo, e a recusa dele |
 | `functions/src/domain/services/assistantHistory.ts` | o histórico que o modelo vê, e a transcrição |
 | `functions/src/domain/services/assistantPrompt.ts` | o prompt de sistema e o de compactação |
 | `functions/src/infrastructure/handlers/assistantChat.ts` | a callable com streaming |
