@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteObject, getMetadata, ref, uploadString, type FirebaseStorage } from 'firebase/storage';
+import { deleteObject, getMetadata, listAll, ref, uploadString, type FirebaseStorage, type StorageReference } from 'firebase/storage';
 import { doc, setDoc, type Firestore } from 'firebase/firestore';
 import { TENANT, seed, testEnv } from './helpers';
 
@@ -16,9 +16,18 @@ afterAll(async () => { await env.cleanup(); });
 const FILE = `tenants/${TENANT}/invoices/nf1/1700000000_nota.pdf`;
 const storageOf = (uid: string) => env.authenticatedContext(uid).storage() as unknown as FirebaseStorage;
 
+/**
+ * O `clearStorage()` da biblioteca só apaga o que está na RAIZ do bucket, e aqui tudo mora em pasta: o
+ * enviado por um teste ficava para o seguinte, onde enviar de novo vira troca — que a regra recusa.
+ */
+const emptyFolder = async (folder: StorageReference): Promise<void> => {
+  const { items, prefixes } = await listAll(folder);
+  await Promise.all([...items.map((item) => deleteObject(item)), ...prefixes.map(emptyFolder)]);
+};
+
 beforeEach(async () => {
   await env.clearFirestore();
-  await env.clearStorage();
+  await env.withSecurityRulesDisabled((context) => emptyFolder(ref(context.storage() as unknown as FirebaseStorage)));
   await seed(env, {
     users: { dono: {}, leitor: {}, editor: {}, outro: {}, gerente: {}, conversa: {}, sys: { role: 'SYSTEM' } },
     owners: { [TENANT]: 'dono' },
