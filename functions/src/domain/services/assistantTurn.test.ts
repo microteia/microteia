@@ -225,7 +225,79 @@ describe('runAssistantTurn', () => {
     const outcome = await runAssistantTurn(h.deps, { history: [], userText: 'q' });
     expect(outcome.status).toBe('idle');
     expect(h.saved.at(-1)).toEqual({ role: 'assistant', kind: 'message', parts: [{ type: 'text', text: 'Comecei' }], interrupted: true });
+    // A mensagem já se diz interrompida: o aviso repetiria a mesma frase logo abaixo.
+    expect(h.chunks.at(-1)).toEqual({ t: 'saved', seq: 1 });
+  });
+
+  it('abortar antes da primeira palavra avisa, porque não há mensagem que leve a marca (#161)', async () => {
+    const controller = new AbortController();
+    const h = harness([], {
+      signal: controller.signal,
+      chat: async function* () {
+        yield* [];
+        controller.abort();
+        throw new DOMException('aborted', 'AbortError');
+      },
+    });
+    await runAssistantTurn(h.deps, { history: [], userText: 'q' });
+    expect(h.saved).toHaveLength(1);
     expect(h.chunks.at(-1)).toEqual({ t: 'notice', message: '@core.assistant/notice.interrupted' });
+  });
+
+  it('parar no meio do lote deixa terminar a que roda e não começa nenhuma outra (#161)', async () => {
+    const controller = new AbortController();
+    const ran: string[] = [];
+    const h = harness([], {
+      signal: controller.signal,
+      runTool: async (name) => {
+        ran.push(name);
+        controller.abort();
+        return { content: '{"ok":1}', isError: false };
+      },
+    });
+    const outcome = await runAssistantTurn(h.deps, {
+      history: [],
+      resume: {
+        pending: ['a', 'b', 'c'].map((id) => ({ id, name: `write_${id}`, input: {}, needsApproval: true })),
+        approvals: { a: true, b: true, c: true },
+      },
+    });
+    expect(ran).toEqual(['write_a']);
+    expect(h.saved).toHaveLength(1);
+    expect(h.saved[0].parts.map((part) => part.type === 'tool_result' && [part.callId, part.content])).toEqual([
+      ['a', '{"ok":1}'],
+      ['b', '{"stopped":true,"reason":"stopped-by-user"}'],
+      ['c', '{"stopped":true,"reason":"stopped-by-user"}'],
+    ]);
+    expect(h.requests).toEqual([]);
+    expect(outcome.status).toBe('idle');
+    expect(h.chunks.at(-1)).toEqual({ t: 'notice', message: '@core.assistant/notice.interrupted' });
+  });
+
+  it('parada quando o modelo já tinha proposto uma escrita, não fica pedindo aprovação (#161)', async () => {
+    const controller = new AbortController();
+    const h = harness([], {
+      signal: controller.signal,
+      chat: async function* () {
+        yield* callTool('w', 'create_record');
+        controller.abort();
+      },
+    });
+    const outcome = await runAssistantTurn(h.deps, { history: [], userText: 'cadastre' });
+    expect(outcome).toMatchObject({ status: 'idle', pendingCalls: [] });
+    expect(h.toolCalls).toEqual([]);
+    expect(h.saved.at(-1)?.parts).toEqual([
+      { type: 'tool_result', callId: 'w', content: '{"stopped":true,"reason":"stopped-by-user"}', isError: true },
+    ]);
+  });
+
+  it('parada antes de o modelo ser chamado guarda a pergunta (#161)', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const h = harness([reply('não')], { signal: controller.signal });
+    await runAssistantTurn(h.deps, { history: [], userText: 'q' });
+    expect(h.saved.map((message) => message.parts)).toEqual([[{ type: 'text', text: 'q' }]]);
+    expect(h.requests).toEqual([]);
   });
 
   it('erro do provedor que não é aborto sobe para quem chamou', async () => {

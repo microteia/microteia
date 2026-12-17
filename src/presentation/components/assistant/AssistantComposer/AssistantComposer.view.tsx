@@ -30,7 +30,7 @@ export const AssistantComposer: React.FC<AssistantComposerProps> = (props) => {
           aria-label={props.placeholder}
         />
         {props.busy ? (
-          <S.Action $stop onClick={props.onStop} title={props.stopLabel} aria-label={props.stopLabel}>
+          <S.Action $stop onClick={props.onStop} disabled={props.stopping} title={props.stopLabel} aria-label={props.stopLabel}>
             <RiStopFill size={16} />
           </S.Action>
         ) : (

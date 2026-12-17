@@ -21,6 +21,10 @@ export interface IAssistantConversationRepository {
   /** Trava a conversa da pessoa, numa transação. A conversa de outra pessoa responde `not-found`. */
   acquire(tenantId: string, conversationId: string, ownerId: string, now: number): Promise<AssistantLease>;
   get(tenantId: string, conversationId: string): Promise<AssistantConversation | null>;
+  /** Pede à pergunta em andamento que pare. `false` = a conversa não existe, ou é de outra pessoa. */
+  requestStop(tenantId: string, conversationId: string, ownerId: string, now: number): Promise<boolean>;
+  /** Avisa quando alguém pede para parar — inclusive antes de a escuta começar. Devolve o fim da escuta. */
+  onStopRequested(tenantId: string, conversationId: string, onStop: () => void): () => void;
   /** As mensagens a partir de `fromSeq`, em ordem, até `limit`. */
   loadMessages(tenantId: string, conversationId: string, fromSeq: number, limit: number): Promise<AssistantMessageRecord[]>;
   appendMessage(tenantId: string, conversationId: string, message: AssistantMessageRecord): Promise<void>;

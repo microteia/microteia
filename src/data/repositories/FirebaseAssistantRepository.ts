@@ -83,8 +83,15 @@ export class FirebaseAssistantRepository implements IAssistantRepository {
       { timeout: TURN_TIMEOUT_MS },
     );
     const { stream, data } = await call.stream(request, { signal });
+    // Largar a conexão rejeita as DUAS pontas, e a falha sobe pelo laço: sem isto, a outra viraria uma
+    // rejeição que ninguém trata, no registro de erros do cliente.
+    data.catch(() => undefined);
     for await (const chunk of stream) onChunk(chunk);
     return data;
+  }
+
+  async stopTurn(tenantId: string, conversationId: string): Promise<void> {
+    await httpsCallable(functions, ASSISTANT_CONVERSATION_FUNCTION)({ tenantId, conversationId, action: 'stop' });
   }
 
   async renameConversation(tenantId: string, conversationId: string, title: string): Promise<void> {

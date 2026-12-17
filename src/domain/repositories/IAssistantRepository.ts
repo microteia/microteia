@@ -25,12 +25,14 @@ export interface IAssistantRepository {
     limit: number,
     onChange: (messages: AssistantMessageRecord[]) => void,
   ): () => void;
-  /** Uma pergunta, com os pedaços entregues a `onChunk` enquanto chegam. Abortar o sinal para a resposta. */
+  /** Uma pergunta, com os pedaços entregues a `onChunk` enquanto chegam. Abortar o sinal só deixa de ouvir: quem para é `stopTurn`. */
   sendTurn(
     request: AssistantTurnRequest,
     onChunk: (chunk: AssistantStreamChunk) => void,
     signal: AbortSignal,
   ): Promise<AssistantTurnResult>;
+  /** Pede ao servidor que pare a pergunta em andamento. Não espera ela terminar. */
+  stopTurn(tenantId: string, conversationId: string): Promise<void>;
   renameConversation(tenantId: string, conversationId: string, title: string): Promise<void>;
   deleteConversation(tenantId: string, conversationId: string): Promise<void>;
 }

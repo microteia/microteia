@@ -8,12 +8,12 @@ const REGION = 'southamerica-east1';
 interface AssistantConversationRequest {
   tenantId: string;
   conversationId: string;
-  action: 'rename' | 'delete';
+  action: 'rename' | 'delete' | 'stop';
   title?: string;
 }
 
 /**
- * Renomear e apagar uma conversa do assistente. Callable, e não escrita direta do cliente, porque a
+ * Renomear, apagar e PARAR (#161) uma conversa do assistente. Callable, e não escrita direta do cliente, porque a
  * regra fecha a coleção para escrita: a conversa tem trava, contadores e uma subcoleção, e apagar
  * pelo cliente deixaria as mensagens órfãs.
  *
@@ -27,12 +27,18 @@ export const assistantConversation = onCall(
     const raw = (request.data ?? {}) as Partial<AssistantConversationRequest>;
     const tenantId = typeof raw.tenantId === 'string' ? raw.tenantId.trim() : '';
     const conversationId = typeof raw.conversationId === 'string' ? raw.conversationId.trim() : '';
-    if (!tenantId || !conversationId || (raw.action !== 'rename' && raw.action !== 'delete')) {
+    if (!tenantId || !conversationId || (raw.action !== 'rename' && raw.action !== 'delete' && raw.action !== 'stop')) {
       throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');
     }
 
     await requireMemberSession(tenantId, request.auth);
     const repository = getDI().getAssistantConversationRepository();
+    if (raw.action === 'stop') {
+      if (!(await repository.requestStop(tenantId, conversationId, request.auth.uid, Date.now()))) {
+        throw new HttpsError('not-found', '@core.assistant/error.not-found');
+      }
+      return { ok: true };
+    }
     const conversation = await repository.get(tenantId, conversationId);
     if (!conversation || conversation.ownerId !== request.auth.uid) {
       throw new HttpsError('not-found', '@core.assistant/error.not-found');

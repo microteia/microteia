@@ -26,10 +26,10 @@ export const AssistantPanelView: React.FC = () => {
           <S.HistoryTitle>{vm.title}</S.HistoryTitle>
           <RiArrowDownSLine size={16} />
         </S.HistoryButton>
-        <S.IconButton onClick={vm.openRename} disabled={!vm.hasConversation || vm.busy} title={t('panel.rename')} aria-label={t('panel.rename')}>
+        <S.IconButton onClick={vm.openRename} disabled={!vm.hasConversation || vm.answering} title={t('panel.rename')} aria-label={t('panel.rename')}>
           <RiEditLine size={15} />
         </S.IconButton>
-        <S.IconButton onClick={vm.openDelete} disabled={!vm.hasConversation || vm.busy} title={t('panel.delete')} aria-label={t('panel.delete')}>
+        <S.IconButton onClick={vm.openDelete} disabled={!vm.hasConversation || vm.answering} title={t('panel.delete')} aria-label={t('panel.delete')}>
           <RiDeleteBinLine size={15} />
         </S.IconButton>
         <S.IconButton onClick={vm.newConversation} disabled={vm.busy} title={t('panel.new')} aria-label={t('panel.new')}>
@@ -78,6 +78,9 @@ export const AssistantPanelView: React.FC = () => {
         {vm.compacting && (
           <S.Status><Spinner size={12} />{t('panel.compacting')}</S.Status>
         )}
+        {vm.stopping && (
+          <S.Status><Spinner size={12} />{t('panel.stopping')}</S.Status>
+        )}
         {vm.showThinking && (
           <S.Status><Spinner size={12} />{t('panel.thinking')}</S.Status>
         )}
@@ -109,7 +112,8 @@ export const AssistantPanelView: React.FC = () => {
         </S.Context>
       )}
       <AssistantComposer
-        busy={vm.busy}
+        busy={vm.answering}
+        stopping={vm.stopping}
         placeholder={t('composer.placeholder')}
         sendLabel={t('composer.send')}
         stopLabel={t('composer.stop')}

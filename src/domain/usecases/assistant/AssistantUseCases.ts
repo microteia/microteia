@@ -44,6 +44,14 @@ export const makeSendAssistantTurnUseCase = (repo: IAssistantRepository): SendAs
   execute: (request, onChunk, signal) => repo.sendTurn(request, onChunk, signal),
 });
 
+export type StopAssistantTurnUseCase = {
+  execute: (tenantId: string, conversationId: string) => Promise<void>;
+};
+
+export const makeStopAssistantTurnUseCase = (repo: IAssistantRepository): StopAssistantTurnUseCase => ({
+  execute: (tenantId, conversationId) => repo.stopTurn(tenantId, conversationId),
+});
+
 export type RenameAssistantConversationUseCase = {
   execute: (tenantId: string, conversationId: string, title: string) => Promise<void>;
 };

@@ -8,6 +8,8 @@ export interface AssistantComposerCommand {
 
 export interface AssistantComposerProps {
   busy: boolean;
+  /** O pedido de parar já foi, e a resposta ainda não terminou. */
+  stopping: boolean;
   placeholder: string;
   sendLabel: string;
   stopLabel: string;

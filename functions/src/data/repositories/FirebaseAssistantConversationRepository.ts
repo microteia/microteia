@@ -14,6 +14,7 @@ import {
   ASSISTANT_MESSAGES_SUBCOLLECTION,
   assistantMessageId,
 } from '../../domain/schema/assistant/assistantConversation';
+import { assistantStopPatch } from '../../domain/services/assistantStop';
 
 const toConversation = (id: string, data: DocumentData): AssistantConversation => ({
   id,
@@ -69,7 +70,7 @@ export class FirebaseAssistantConversationRepository implements IAssistantConver
       const conversation = toConversation(snap.id, snap.data() ?? {});
       if (conversation.ownerId !== ownerId) return { ok: false, reason: 'not-found' };
       if (conversation.status === 'running' && (conversation.leaseUntil ?? 0) > now) return { ok: false, reason: 'busy' };
-      transaction.update(ref, { status: 'running', leaseUntil: now + ASSISTANT_LEASE_MS });
+      transaction.update(ref, { status: 'running', leaseUntil: now + ASSISTANT_LEASE_MS, stopRequested: false });
       return { ok: true, conversation };
     });
   }
@@ -77,6 +78,27 @@ export class FirebaseAssistantConversationRepository implements IAssistantConver
   async get(tenantId: string, conversationId: string): Promise<AssistantConversation | null> {
     const snap = await this.conversations(tenantId).doc(conversationId).get();
     return snap.exists ? toConversation(snap.id, snap.data() ?? {}) : null;
+  }
+
+  async requestStop(tenantId: string, conversationId: string, ownerId: string, now: number): Promise<boolean> {
+    const ref = this.conversations(tenantId).doc(conversationId);
+    return this.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(ref);
+      const conversation = snap.exists ? toConversation(snap.id, snap.data() ?? {}) : null;
+      if (conversation?.ownerId !== ownerId) return false;
+      const patch = assistantStopPatch(conversation, now);
+      if (patch) transaction.update(ref, patch);
+      return true;
+    });
+  }
+
+  onStopRequested(tenantId: string, conversationId: string, onStop: () => void): () => void {
+    return this.conversations(tenantId).doc(conversationId).onSnapshot(
+      (snap) => {
+        if (snap.get('stopRequested') === true) onStop();
+      },
+      (failure) => console.error('[assistantConversation] Escuta do pedido de parar falhou:', failure),
+    );
   }
 
   async loadMessages(tenantId: string, conversationId: string, fromSeq: number, limit: number): Promise<AssistantMessageRecord[]> {

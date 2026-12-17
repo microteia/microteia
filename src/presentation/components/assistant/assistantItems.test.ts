@@ -78,6 +78,17 @@ describe('buildAssistantItems', () => {
     expect(items.map((item) => item.kind === 'tool' && item.status)).toEqual(['declined', 'awaiting']);
   });
 
+  it('a que não chegou a rodar porque a pessoa parou não aparece como falha (#161)', () => {
+    const items = buildAssistantItems({
+      records: [
+        record(0, 'assistant', [{ type: 'tool_call', id: 's', name: 'update_record', input: {} }]),
+        record(1, 'user', [{ type: 'tool_result', callId: 's', content: '{"stopped":true,"reason":"stopped-by-user"}', isError: true }]),
+      ],
+      draft: EMPTY_DRAFT, status: 'idle', pendingCalls: [], busy: false,
+    });
+    expect(items.map((item) => item.kind === 'tool' && item.status)).toEqual(['stopped']);
+  });
+
   it('o rascunho fica até o Firestore entregar a mensagem com aquele seq', () => {
     const draft = { segments: [{ seq: 1, text: 'Resposta' }], tools: {}, pendingUser: 'Oi' };
     const before = buildAssistantItems({ ...base, busy: true, draft, records: [] });

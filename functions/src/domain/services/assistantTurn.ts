@@ -19,6 +19,11 @@ import { toChatParts, toModelMessages, transcriptOf } from './assistantHistory';
 /** O que a pessoa recusou volta ao modelo como resultado com erro — ele precisa saber que não rodou. */
 const DECLINED_RESULT = JSON.stringify({ declined: true, reason: 'declined-by-user' });
 
+/** A pessoa mandou parar antes de a chamada começar (#161): o modelo precisa saber que ela não rodou. */
+const STOPPED_RESULT = JSON.stringify({ stopped: true, reason: 'stopped-by-user' });
+
+export const ASSISTANT_INTERRUPTED_NOTICE = '@core.assistant/notice.interrupted';
+
 export interface AssistantToolOutcome {
   content: string;
   isError: boolean;
@@ -78,6 +83,12 @@ const executeCalls = async (
 ): Promise<ChatPart[]> => {
   const results: ChatPart[] = [];
   for (const call of calls) {
+    // Conferido a CADA chamada: parar no meio do lote é, sobretudo, para as escritas que ainda faltam.
+    if (deps.signal.aborted) {
+      results.push({ type: 'tool_result', callId: call.id, content: STOPPED_RESULT, isError: true });
+      deps.emit({ t: 'tool', id: call.id, name: call.name, phase: 'end', ok: false });
+      continue;
+    }
     if (call.needsApproval && approvals[call.id] !== true) {
       results.push({ type: 'tool_result', callId: call.id, content: DECLINED_RESULT, isError: true });
       deps.emit({ t: 'tool', id: call.id, name: call.name, phase: 'end', ok: false });
@@ -96,8 +107,9 @@ const executeCalls = async (
  * forem precisas, até `maxSteps`.
  *
  * Toda mensagem é gravada ASSIM que termina, e não no fim da pergunta: a pessoa que fecha a aba no
- * meio de uma busca longa encontra, ao voltar, tudo o que já tinha acontecido. Pela mesma razão o
- * aborto não perde o que chegou — o texto parcial é gravado marcado como interrompido.
+ * meio de uma busca longa encontra, ao voltar, tudo o que já tinha acontecido. Pela mesma razão
+ * PARAR não perde o que chegou — o texto parcial é gravado marcado como interrompido. A ferramenta que já
+ * estava rodando termina (não há como desfazer uma gravação pela metade); nenhuma outra começa.
  *
  * Uma chamada de escrita que pede aprovação ENCERRA a pergunta: a decisão chega numa chamada nova, e
  * nenhuma function fica parada esperando um clique que pode não vir.
@@ -109,6 +121,10 @@ export const runAssistantTurn = async (
   const history = [...start.history];
   let lastInputTokens: number | null = null;
   const idle = (): AssistantTurnOutcome => ({ status: 'idle', pendingCalls: [], lastInputTokens });
+  const stopped = (): AssistantTurnOutcome => {
+    deps.emit({ t: 'notice', message: ASSISTANT_INTERRUPTED_NOTICE });
+    return idle();
+  };
 
   const save = async (recorded: { role: ChatMessage['role']; parts: AssistantPart[] }, interrupted = false): Promise<void> => {
     if (recorded.parts.length === 0) return;
@@ -131,7 +147,7 @@ export const runAssistantTurn = async (
       parts: [...(start.userContext ? [start.userContext] : []), { type: 'text', text: start.userText }],
     });
   }
-  if (deps.signal.aborted) return idle();
+  if (deps.signal.aborted) return stopped();
 
   for (let step = 0; step < deps.maxSteps; step += 1) {
     let streamed = '';
@@ -152,8 +168,8 @@ export const runAssistantTurn = async (
     if (!done) {
       // Sem `done` só se chega abortando — ou com um provedor que fechou o stream no meio.
       await save({ role: 'assistant', parts: streamed ? [{ type: 'text', text: streamed }] : [] }, true);
-      deps.emit({ t: 'notice', message: '@core.assistant/notice.interrupted' });
-      return idle();
+      // O parcial já leva a própria marca de interrompido: o aviso é para quando não sobrou texto nenhum.
+      return streamed ? idle() : stopped();
     }
 
     if (done.usage) lastInputTokens = done.usage.inputTokens;
@@ -176,13 +192,13 @@ export const runAssistantTurn = async (
       input: deps.prepareInput ? deps.prepareInput(call.name, call.input) : call.input,
       needsApproval: deps.needsApproval(call.name),
     }));
-    if (pending.some((call) => call.needsApproval)) {
+    if (!deps.signal.aborted && pending.some((call) => call.needsApproval)) {
       deps.emit({ t: 'approval', calls: pending });
       return { status: 'awaiting-approval', pendingCalls: pending, lastInputTokens };
     }
 
     await save({ role: 'user', parts: await executeCalls(deps, pending, {}) });
-    if (deps.signal.aborted) return idle();
+    if (deps.signal.aborted) return stopped();
   }
 
   deps.emit({ t: 'notice', message: '@core.assistant/notice.max-steps', params: { count: String(deps.maxSteps) } });

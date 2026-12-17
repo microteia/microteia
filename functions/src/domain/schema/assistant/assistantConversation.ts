@@ -120,7 +120,7 @@ export interface AssistantMessageRecord {
   role: 'user' | 'assistant';
   kind: AssistantMessageKind;
   parts: AssistantPart[];
-  /** A resposta foi cortada — a pessoa parou, ou a conexão caiu. O que chegou até ali fica. */
+  /** A resposta foi cortada — a pessoa parou, ou o provedor caiu. O que chegou até ali fica. */
   interrupted?: boolean;
   createdAt: number;
 }
@@ -142,6 +142,8 @@ export interface AssistantConversationRecord {
   status: AssistantConversationStatus;
   /** Epoch em ms. `null` fora de uma pergunta em andamento. */
   leaseUntil: number | null;
+  /** A pessoa mandou parar a pergunta em andamento (#161). A próxima começa sem ele. */
+  stopRequested?: boolean;
   pendingCalls: AssistantPendingCall[];
   /** O `seq` da primeira mensagem que o modelo vê — o resumo, depois de uma compactação. */
   contextStart: number;

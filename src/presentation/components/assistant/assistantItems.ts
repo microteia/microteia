@@ -12,7 +12,7 @@ export const ASSISTANT_DOCK_PANEL_KEY = 'assistant';
 /** O pedido que o ⌘K manda ao painel para começar uma conversa nova. */
 export const ASSISTANT_NEW_CONVERSATION_INTENT = 'new-conversation';
 
-export type AssistantToolStatus = 'running' | 'done' | 'failed' | 'declined' | 'awaiting';
+export type AssistantToolStatus = 'running' | 'done' | 'failed' | 'declined' | 'stopped' | 'awaiting';
 
 /** O que a conversa mostra, já desmontado em itens de tela. */
 export type AssistantItem =
@@ -70,9 +70,11 @@ export const contextLabel = ({ screen, title }: { screen: string; title?: string
   (title ? `${screen} · ${title}` : screen);
 
 const DECLINED_MARK = '"declined":true';
+const STOPPED_MARK = '"stopped":true';
 
 const resultStatus = (content: string, isError: boolean): AssistantToolStatus => {
   if (!isError) return 'done';
+  if (content.includes(STOPPED_MARK)) return 'stopped';
   return content.includes(DECLINED_MARK) ? 'declined' : 'failed';
 };
 

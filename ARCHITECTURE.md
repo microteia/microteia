@@ -15656,9 +15656,17 @@ visibilidade por registro e o carimbo `via: 'agent'` são os mesmos, porque o c�
   vêm do callable; um `onRequest` com SSE próprio teria de refazer os três.
 - O Firestore recebe a conversa **nas fronteiras** — a pergunta, cada resposta concluída, cada lote de
   resultados —, nunca por token: seria uma escrita por pedaço, e o limite de escrita por documento.
-- **Parar é abortar.** O `response.signal` dispara quando o cliente fecha a conexão; o `fetch` do
-  provedor é abortado (para de pagar tokens) e o texto parcial é gravado com `interrupted: true`. Fechar
-  a aba tem o mesmo efeito — o servidor não distingue os dois —, e o parcial reaparece da gravação.
+- **Parar é um PEDIDO gravado, e não o fechar da conexão (#161).** A tela chama `assistantConversation`
+  (`action: 'stop'`), que marca `stopRequested` na conversa; a pergunta em andamento escuta o documento
+  (`onStopRequested`) e aborta: o `fetch` do provedor cai (para de pagar tokens), o texto parcial é gravado com
+  `interrupted: true` e nenhuma outra ferramenta começa — as que faltavam do lote voltam ao modelo como
+  `stopped-by-user`. A que já rodava termina. Confiar no `response.signal` era o desenho anterior, e na
+  function publicada ele não disparava: a tela se calava e a resposta aparecia inteira depois.
+  - `acquire` apaga o pedido ao tomar a conversa, e `assistantStopPatch` só o grava com uma pergunta em
+    andamento; a tela segura a próxima pergunta até o pedido responder. Sem isso, um parar atrasado pararia a
+    pergunta seguinte.
+- **Sair do app ou fechar a aba NÃO para.** No celular a pessoa sai o tempo todo e volta para buscar a
+  resposta: ela termina e é gravada, e quem volta no meio vê "Pensando…" e pode parar dali.
 - Toda mensagem é gravada assim que termina: quem fecha a aba no meio de uma busca longa encontra, ao
   voltar, tudo o que já tinha acontecido.
 
@@ -15757,8 +15765,10 @@ Ajuste do escritório, declarado pela extensão: `confirm` (padrão), `auto` ou 
   vai ao servidor (`command: 'compact'`). No ⌘K, "Nova conversa com o assistente de IA"
   (`AssistantCommandProvider`) abre o painel com a intenção `new-conversation`.
 - **Blocos de código com botão de copiar** (`MarkdownContent copyableCode`, que reusa o `CopyButton`).
-- **Parar** aborta o `AbortSignal` do `httpsCallable(...).stream()`; o segmento ainda aberto sai do
-  rascunho, porque o servidor o grava como interrompido e ele volta pelo snapshot.
+- **Parar** (`stop` no view model) manda o pedido e continua ouvindo o stream, que termina sozinho com o
+  parcial gravado. O pedido espera o pedaço `start`, que é
+  o servidor dizendo que tomou a conversa: antes dele, acharia uma conversa parada e se perderia. Se o pedido falha, a tela
+  diz, e não finge que parou.
 
 ### Quem é dono do quê
 

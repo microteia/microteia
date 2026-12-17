@@ -24,6 +24,7 @@ import {
   makeDeleteAssistantConversationUseCase,
   makeRenameAssistantConversationUseCase,
   makeSendAssistantTurnUseCase,
+  makeStopAssistantTurnUseCase,
   makeSubscribeToAssistantConversationsUseCase,
   makeSubscribeToAssistantMessagesUseCase,
 } from '../../../../domain/usecases/assistant/AssistantUseCases';
@@ -65,7 +66,11 @@ export interface AssistantPanelViewModel {
   error: string | null;
   /** Atalho para Conexões de IA quando o erro é falta de conexão — `null` para quem não gerencia a IA. */
   openAISettings: (() => void) | null;
+  /** Este painel está com uma pergunta aberta. */
   busy: boolean;
+  /** A conversa está sendo respondida — por este painel, ou por uma pergunta feita antes de recarregar. */
+  answering: boolean;
+  stopping: boolean;
   compacting: boolean;
   /** A conversa escolhida ainda não chegou: nem vazia, nem nova. */
   opening: boolean;
@@ -144,6 +149,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     subscribeConversations: makeSubscribeToAssistantConversationsUseCase(assistantRepository),
     subscribeMessages: makeSubscribeToAssistantMessagesUseCase(assistantRepository),
     send: makeSendAssistantTurnUseCase(assistantRepository),
+    stop: makeStopAssistantTurnUseCase(assistantRepository),
     rename: makeRenameAssistantConversationUseCase(assistantRepository),
     remove: makeDeleteAssistantConversationUseCase(assistantRepository),
   }), [assistantRepository]);
@@ -165,7 +171,15 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const [renameState, setRenameState] = useState<{ open: boolean; value: string }>({ open: false, value: '' });
   const [deleteState, setDeleteState] = useState<{ open: boolean; deleting: boolean }>({ open: false, deleting: false });
 
+  // A conversa a que se pediu para parar; '' é a nova, que ainda não tem id.
+  const [stoppingId, setStoppingId] = useState<string | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
+  // `conversationId` só depois que o servidor TOMOU a conversa (`start`): pedir antes acharia uma conversa
+  // parada, e o pedido se perderia.
+  const turnRef = useRef<{ conversationId: string | null; stopWanted: boolean; stopRequest: Promise<void> | null }>(
+    { conversationId: null, stopWanted: false, stopRequest: null },
+  );
   const textBufferRef = useRef('');
   const frameRef = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +238,25 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     if (text) setDraft((current) => applyAssistantChunk(current, { t: 'text', d: text }));
   }, []);
 
+  const describeFailure = useCallback((failure: unknown): PanelError => {
+    const message = failure instanceof Error ? failure.message : String(failure);
+    if (!message.startsWith('@')) return { text: t('panel.action-failed', { detail: message }), setup: false };
+    const detail = label(message, errorParamsOf(failure));
+    if (!AI_SETUP_FAILURES.has(message)) return { text: detail, setup: false };
+    return { text: t(canManageAI ? 'panel.ai-setup' : 'panel.ai-setup.ask', { detail }), setup: true };
+  }, [label, t, canManageAI]);
+
+  // A falha do pedido não finge que parou: a resposta segue na tela, e dá para pedir de novo.
+  const requestStop = useCallback(async (conversationId: string) => {
+    setStoppingId(conversationId);
+    try {
+      await uc.stop.execute(tenantId, conversationId);
+    } catch (failure) {
+      setStoppingId(null);
+      setError(describeFailure(failure));
+    }
+  }, [uc, tenantId, describeFailure]);
+
   const onChunk = useCallback((chunk: AssistantStreamChunk) => {
     if (chunk.t === 'text') {
       textBufferRef.current += chunk.d;
@@ -236,6 +269,10 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     switch (chunk.t) {
       case 'start':
         setSelection({ tenantId, id: chunk.conversationId });
+        turnRef.current.conversationId = chunk.conversationId;
+        if (turnRef.current.stopWanted && !turnRef.current.stopRequest) {
+          turnRef.current.stopRequest = requestStop(chunk.conversationId);
+        }
         break;
       case 'compacting':
         setCompacting(true);
@@ -247,15 +284,7 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       default:
         setDraft((current) => applyAssistantChunk(current, chunk));
     }
-  }, [flushText, label, tenantId]);
-
-  const describeFailure = useCallback((failure: unknown): PanelError => {
-    const message = failure instanceof Error ? failure.message : String(failure);
-    if (!message.startsWith('@')) return { text: t('panel.action-failed', { detail: message }), setup: false };
-    const detail = label(message, errorParamsOf(failure));
-    if (!AI_SETUP_FAILURES.has(message)) return { text: detail, setup: false };
-    return { text: t(canManageAI ? 'panel.ai-setup' : 'panel.ai-setup.ask', { detail }), setup: true };
-  }, [label, t, canManageAI]);
+  }, [flushText, label, tenantId, requestStop]);
 
   // A escolha da barra do topo viaja em CADA pergunta (#111): trocar de container no meio da conversa
   // vale a partir da próxima, como na lista e no relatório ao lado.
@@ -266,6 +295,8 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     if (!tenantId || abortRef.current) return;
     const controller = new AbortController();
     abortRef.current = controller;
+    turnRef.current = { conversationId: null, stopWanted: false, stopRequest: null };
+    setStoppingId(null);
     stickRef.current = true;
     setBusy(true);
     setError(null);
@@ -285,6 +316,8 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
       // O segmento ainda aberto (interrompido, ou cortado por erro) é gravado pelo servidor e chega
       // pelo snapshot; mantê-lo aqui o mostraria duas vezes.
       setDraft((current) => ({ ...current, segments: current.segments.filter((segment) => segment.seq !== null) }));
+      // Um pedido de parar ainda a caminho pararia a PRÓXIMA pergunta desta conversa.
+      await turnRef.current.stopRequest;
       abortRef.current = null;
       setBusy(false);
       setCompacting(false);
@@ -341,7 +374,37 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     }
   }, [runTurn, selectedId, newConversation, openView, t]);
 
-  const stop = useCallback(() => abortRef.current?.abort(), []);
+  // A pergunta feita antes de o app ser recarregado continua no servidor: sem este aviso, a tela mostraria só a
+  // pergunta, como se ninguém fosse responder. A trava vencida é de uma execução que morreu.
+  const leaseUntil = conversation?.status === 'running' ? conversation.leaseUntil ?? 0 : 0;
+  const answeringElsewhere = !busy && leaseUntil > conversationsState.at;
+  useEffect(() => {
+    if (!answeringElsewhere) return undefined;
+    // A execução que morreu não avisa ninguém: sem reler o relógio, o campo ficaria preso em "Parar".
+    const timer = setTimeout(() => setConversationsState((current) => ({ ...current, at: Date.now() })), Math.max(0, leaseUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [answeringElsewhere, leaseUntil]);
+
+  const answering = busy || answeringElsewhere;
+  const stopping = answering && stoppingId !== null && stoppingId === (selectedId ?? '');
+
+  // O servidor já soltou a conversa, e a conexão não disse: a rede do celular trocou no meio.
+  const released = conversation !== null && conversation.status !== 'running';
+  useEffect(() => {
+    if (stopping && released && turnRef.current.stopRequest) abortRef.current?.abort();
+  }, [stopping, released]);
+
+  const stop = useCallback(() => {
+    if (!busy) {
+      if (selectedId) void requestStop(selectedId);
+      return;
+    }
+    const turn = turnRef.current;
+    if (turn.stopWanted && stoppingId !== null) return;
+    turn.stopWanted = true;
+    if (turn.conversationId) turn.stopRequest = requestStop(turn.conversationId);
+    else setStoppingId(selectedId ?? '');
+  }, [busy, selectedId, stoppingId, requestStop]);
 
   const pendingApprovals = useMemo(
     () => (conversation?.status === 'awaiting-approval' && !busy
@@ -412,11 +475,8 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   }, []);
 
   const lastItem = items[items.length - 1];
-  // A pergunta feita antes de o app ser recarregado continua no servidor: sem este aviso, a tela mostraria só a
-  // pergunta, como se ninguém fosse responder. A trava vencida é de uma execução que morreu.
-  const answeringElsewhere = !busy && conversation?.status === 'running' && (conversation.leaseUntil ?? 0) > conversationsState.at;
-  const showThinking = answeringElsewhere || busy && !compacting && !(lastItem?.kind === 'assistant' && lastItem.streaming)
-    && !(lastItem?.kind === 'tool' && lastItem.status === 'running');
+  const showThinking = !stopping && (answeringElsewhere || busy && !compacting && !(lastItem?.kind === 'assistant' && lastItem.streaming)
+    && !(lastItem?.kind === 'tool' && lastItem.status === 'running'));
 
   const openRename = useCallback(() => {
     if (conversation) setRenameState({ open: true, value: conversation.title });
@@ -473,6 +533,8 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     error: error?.text ?? null,
     openAISettings: error?.setup && canManageAI ? openAISettings : null,
     busy,
+    answering,
+    stopping,
     compacting,
     opening: !!selectedId && messagesState?.id !== selectedId && !busy,
     showThinking,

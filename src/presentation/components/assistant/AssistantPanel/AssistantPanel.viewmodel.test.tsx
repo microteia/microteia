@@ -5,11 +5,22 @@ import { loadOpenConversation, saveOpenConversation } from '../../../../stores/a
 import { useAssistantPanelViewModel } from './AssistantPanel.viewmodel';
 
 type Listener = (list: unknown[]) => void;
-const io = vi.hoisted(() => ({ conversations: null as Listener | null, messages: new Map<string, Listener>() }));
+interface Turn { chunk: (chunk: unknown) => void; end: () => void; signal: AbortSignal }
+const io = vi.hoisted(() => ({
+  conversations: null as Listener | null,
+  messages: new Map<string, Listener>(),
+  turns: [] as Turn[],
+  stops: [] as { id: string; answer: () => void; fail: (failure: Error) => void }[],
+}));
 const di = vi.hoisted(() => ({
   assistantRepository: {
     subscribeConversations: (_t: string, _u: string, _l: number, onChange: Listener) => { io.conversations = onChange; return () => undefined; },
     subscribeMessages: (_t: string, id: string, _l: number, onChange: Listener) => { io.messages.set(id, onChange); return () => undefined; },
+    sendTurn: (_request: unknown, chunk: (chunk: unknown) => void, signal: AbortSignal) => new Promise((resolve, reject) => {
+      io.turns.push({ chunk, signal, end: () => resolve(undefined) });
+      signal.addEventListener('abort', () => reject(new Error('aborted')));
+    }),
+    stopTurn: (_t: string, id: string) => new Promise<void>((resolve, reject) => { io.stops.push({ id, answer: resolve, fail: reject }); }),
   },
 }));
 const stable = vi.hoisted(() => ({
@@ -71,5 +82,77 @@ describe('a conversa continua aberta depois de o app ser recarregado (#160)', ()
     expect(loadOpenConversation('u1:t1', Date.now())).toBe('c1');
     act(() => result.current.newConversation());
     expect(loadOpenConversation('u1:t1', Date.now())).toBeNull();
+  });
+});
+
+describe('parar a resposta (#161)', () => {
+  beforeEach(() => { window.localStorage.clear(); io.messages.clear(); io.turns = []; io.stops = []; });
+  const settle = (action: () => void) => act(async () => { action(); });
+
+  it('o pedido espera o servidor tomar a conversa, e a próxima pergunta espera o pedido', async () => {
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    act(() => result.current.send('escreva'));
+    act(() => result.current.stop());
+    expect(result.current).toMatchObject({ answering: true, stopping: true });
+    expect(io.stops).toHaveLength(0);
+
+    await settle(() => io.turns[0].chunk({ t: 'start', conversationId: 'c9' }));
+    expect(io.stops.map(({ id }) => id)).toEqual(['c9']);
+    expect(result.current.stopping).toBe(true);
+
+    await settle(() => io.turns[0].end());
+    expect(result.current.answering).toBe(true);
+    await settle(() => io.stops[0].answer());
+    expect(result.current).toMatchObject({ answering: false, stopping: false });
+  });
+
+  it('a falha do pedido é dita, a resposta segue, e dá para pedir de novo', async () => {
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    act(() => result.current.send('escreva'));
+    await settle(() => io.turns[0].chunk({ t: 'start', conversationId: 'c9' }));
+    act(() => result.current.stop());
+    act(() => result.current.stop());
+    expect(io.stops).toHaveLength(1);
+    await settle(() => io.stops[0].fail(new Error('offline')));
+    expect(result.current).toMatchObject({ answering: true, stopping: false, error: 'panel.action-failed' });
+    expect(io.turns[0].signal.aborted).toBe(false);
+    act(() => result.current.stop());
+    expect(io.stops).toHaveLength(2);
+  });
+
+  it('a conexão que não terminou é largada quando o servidor já soltou a conversa', async () => {
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    act(() => result.current.send('escreva'));
+    await settle(() => io.turns[0].chunk({ t: 'start', conversationId: 'c9' }));
+    act(() => io.conversations?.([{ ...conversation('c9'), status: 'running', leaseUntil: Date.now() + 60_000 }]));
+    act(() => result.current.stop());
+    await settle(() => io.stops[0].answer());
+    expect(io.turns[0].signal.aborted).toBe(false);
+    await settle(() => io.conversations?.([conversation('c9')]));
+    expect(io.turns[0].signal.aborted).toBe(true);
+    expect(result.current).toMatchObject({ answering: false, error: null });
+  });
+
+  it('a resposta que ficou no servidor também se para, depois de recarregar', async () => {
+    saveOpenConversation('u1:t1', 'c1', Date.now());
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    act(() => io.conversations?.([{ ...conversation('c1'), status: 'running', leaseUntil: Date.now() + 60_000 }]));
+    expect(result.current).toMatchObject({ busy: false, answering: true, stopping: false });
+    act(() => result.current.stop());
+    expect(io.stops.map(({ id }) => id)).toEqual(['c1']);
+    expect(result.current.stopping).toBe(true);
+    act(() => io.conversations?.([conversation('c1')]));
+    expect(result.current).toMatchObject({ answering: false, stopping: false });
+  });
+
+  it('a execução que morreu não prende o campo: vencida a trava, dá para perguntar', () => {
+    vi.useFakeTimers();
+    saveOpenConversation('u1:t1', 'c1', Date.now());
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    act(() => io.conversations?.([{ ...conversation('c1'), status: 'running', leaseUntil: Date.now() + 60_000 }]));
+    expect(result.current.answering).toBe(true);
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(result.current.answering).toBe(false);
+    vi.useRealTimers();
   });
 });

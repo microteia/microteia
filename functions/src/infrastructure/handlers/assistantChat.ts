@@ -27,7 +27,7 @@ import { ASSISTANT_CHAT_FUNCTION } from '../../domain/schema/assistant/assistant
 import type { AgentToolDefinition } from '../../domain/schema/agent/agentOps';
 import { agentToolByName } from '../../domain/schema/agent/agentOps';
 import { assistantTools, toolNeedsApproval, withWorkingContainer } from '../../domain/services/assistantTools';
-import { runAssistantTurn, summarizeConversation } from '../../domain/services/assistantTurn';
+import { ASSISTANT_INTERRUPTED_NOTICE, runAssistantTurn, summarizeConversation } from '../../domain/services/assistantTurn';
 import { toModelHistory } from '../../domain/services/assistantHistory';
 import { assistantSystemPrompt } from '../../domain/services/assistantPrompt';
 import { ChatProviderError } from '../../data/services/chat/chatHttp';
@@ -108,8 +108,6 @@ const takeConversation = async (
     : new HttpsError('not-found', '@core.assistant/error.not-found');
 };
 
-const NEVER = new AbortController().signal;
-
 /**
  * A conversa com o assistente — uma pergunta por chamada, respondida em streaming.
  *
@@ -121,6 +119,9 @@ const NEVER = new AbortController().signal;
  * O texto vai por `sendChunk` enquanto chega; o que fica vai para o Firestore nas fronteiras —
  * mensagem concluída, resultado de ferramenta. A tela que recarrega no meio encontra tudo o que já
  * terminou, e a que interrompe deixa gravado o parcial.
+ *
+ * Sair do app ou fechar a aba NÃO para a resposta (#161): no celular a pessoa sai o tempo todo, e volta
+ * para buscá-la. Só o pedido de parar para — por isso o `response.signal` não é usado.
  */
 export const assistantChat = onCall(
   { region: REGION, cors: true, timeoutSeconds: 540, memory: '512MiB' },
@@ -141,7 +142,9 @@ export const assistantChat = onCall(
 
     const repository = getDI().getAssistantConversationRepository();
     const conversation = await takeConversation(input, uid, Date.now());
-    const signal = response?.signal ?? NEVER;
+    const stopping = new AbortController();
+    const { signal } = stopping;
+    const stopListening = repository.onStopRequested(tenantId, conversation.id, () => stopping.abort());
     const emit = (chunk: AssistantStreamChunk): void => {
       // Quem fechou a aba não recebe mais nada; a gravação segue, e é ela que conta.
       response?.sendChunk(chunk).catch(() => undefined);
@@ -175,8 +178,12 @@ export const assistantChat = onCall(
           throw new HttpsError('failed-precondition', '@core.assistant/error.nothing-to-compact');
         }
         emit({ t: 'compacting' });
-        const summary = await summarizeConversation(chat, history, signal);
-        if (summary) {
+        // Parado no meio, o resumo não vale: ele tomaria o lugar da conversa inteira com a metade dela.
+        const summary = await summarizeConversation(chat, history, signal).catch((failure: unknown) => {
+          if (signal.aborted) return '';
+          throw failure;
+        });
+        if (summary && !signal.aborted) {
           const seq = await append({ role: 'user', kind: 'summary', parts: [{ type: 'text', text: summary }] });
           emit({ t: 'saved', seq });
           emit({ t: 'notice', message: '@core.assistant/notice.compacted' });
@@ -186,7 +193,10 @@ export const assistantChat = onCall(
         }
       }
 
-      if (!input.message && !input.approvals) return { conversationId: conversation.id, status };
+      if (!input.message && !input.approvals) {
+        if (signal.aborted) emit({ t: 'notice', message: ASSISTANT_INTERRUPTED_NOTICE });
+        return { conversationId: conversation.id, status };
+      }
       if (input.approvals && !input.message && pendingCalls.length === 0) {
         throw new HttpsError('failed-precondition', '@core.assistant/error.nothing-pending');
       }
@@ -275,6 +285,7 @@ export const assistantChat = onCall(
       }
       throw failure;
     } finally {
+      stopListening();
       await repository.update(tenantId, conversation.id, {
         status,
         leaseUntil: null,

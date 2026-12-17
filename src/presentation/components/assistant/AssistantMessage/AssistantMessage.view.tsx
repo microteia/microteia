@@ -17,6 +17,7 @@ const STATUS_TONE: Record<AssistantToolStatus, 'muted' | 'success' | 'danger' | 
   done: 'success',
   failed: 'danger',
   declined: 'muted',
+  stopped: 'muted',
   awaiting: 'warning',
 };
 
@@ -29,6 +30,7 @@ const StatusIcon: React.FC<{ status: AssistantToolStatus }> = ({ status }) => {
     case 'failed':
       return <RiCloseLine size={13} />;
     case 'declined':
+    case 'stopped':
       return <RiForbidLine size={13} />;
     case 'awaiting':
       return <RiTimeLine size={13} />;
