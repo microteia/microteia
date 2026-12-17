@@ -2,14 +2,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { useReportDefinitions } from '../../../stores/useReportDefinitions';
 import { useAuthorization } from '../../../stores/useAuthorization';
 import { useWorkspace } from '../../../stores/useWorkspace';
+import { useWorkspaceDevice } from '../../../stores/useWorkspaceDevice';
 import { useNotification } from '../../../stores/useNotification';
-import { useSchemaContext } from '../../shared/useSchemaContext';
+import { useOpenableReports } from '../../shared/report/useOpenableReports';
 import { useLabel, useT } from '../../shared/i18n/useT';
 import { useExtensionName } from '../../shared/extensions/useExtensionName';
 import type { FilterDef, FilterToken } from '../../components/ui/CompositeFilter';
 import { PERMISSION_REPORTS_MANAGE, PERMISSION_REPORTS_PERSONAL } from '../../../domain/schema/access';
-import { snapshotSourceSpec } from '../../../domain/schema/report/reportSnapshot';
-import { reportOpenPermissions } from '../../../domain/schema/report/reportDoor';
 import { buildReportDesignTabKey, buildReportTabKey } from '../../../shared/constants/reportKeys';
 import { errorParamsOf } from '../../../domain/errors/LocalizedError';
 
@@ -36,6 +35,10 @@ export interface ReportsListItem {
 
 export interface ReportsViewModel {
   title: string;
+  /** Na casca do celular a lista é só para abrir: o alto da tela já traz o título. */
+  onPhone: boolean;
+  /** Onde se criam e alteram os relatórios, dito no celular a quem poderia fazê-lo. `null` = nada a dizer. */
+  fullVersionNotice: string | null;
   reports: ReportsListItem[];
   isEmpty: boolean;
   isLoading: boolean;
@@ -86,16 +89,16 @@ export interface ReportsViewModel {
 /**
  * A lista de relatórios do escritório.
  *
- * Ela esconde o relatório que esta pessoa não poderia executar, e a pergunta é a MESMA que o
- * servidor faz: a leitura de cada coleção que o relatório toca, inclusive as alcançadas por
- * referência. Mostrar um relatório que a callable vai recusar seria oferecer uma porta fechada.
+ * Ela esconde o relatório que esta pessoa não poderia executar (`useOpenableReports`). No celular, perde os
+ * gestos de autoria: o desenho de um relatório não existe lá, e um botão que abre um aviso não é um botão.
  */
 export const useReportsViewModel = (): ReportsViewModel => {
-  const { reports, isLoading, deleteReport, shareReport } = useReportDefinitions();
-  const { canAll, can } = useAuthorization();
+  const { isLoading, deleteReport, shareReport } = useReportDefinitions();
+  const openable = useOpenableReports();
+  const onPhone = useWorkspaceDevice() === 'phone';
+  const { can } = useAuthorization();
   const { openTab } = useWorkspace();
   const { notify } = useNotification();
-  const schema = useSchemaContext();
   const label = useLabel();
   const extensionOf = useExtensionName();
   const t = useT('core.reports');
@@ -108,12 +111,7 @@ export const useReportsViewModel = (): ReportsViewModel => {
   const canManage = can(PERMISSION_REPORTS_MANAGE);
 
   const visible = useMemo(
-    () => reports
-      .filter((report) => report.enabled !== false)
-      .filter((report) => {
-        const permissions = reportOpenPermissions(report, schema, snapshotSourceSpec(report.spec, reports));
-        return permissions !== null && canAll(permissions);
-      })
+    () => openable
       .map((report) => ({
         id: report.key,
         documentId: report.id,
@@ -121,13 +119,14 @@ export const useReportsViewModel = (): ReportsViewModel => {
         description: report.description ? label(report.description) : null,
         icon: report.icon ?? 'fileChart',
         managed: report.managed === true,
-        extension: extensionOf(report.ownerPluginId),
+        // De quem é o relatório interessa a quem vai alterá-lo; no celular, tomaria o lugar do nome.
+        extension: onPhone ? null : extensionOf(report.ownerPluginId),
         covers: report.spec.dataset.table,
         personal: !!report.ownerId,
-        canEdit: report.managed !== true && (!!report.ownerId || canManage),
-        canShare: !!report.ownerId && canManage,
+        canEdit: !onPhone && report.managed !== true && (!!report.ownerId || canManage),
+        canShare: !onPhone && !!report.ownerId && canManage,
       })),
-    [reports, canAll, schema, label, extensionOf, canManage],
+    [openable, onPhone, label, extensionOf, canManage],
   );
 
   const filterDefs = useMemo<FilterDef[]>(() => [
@@ -179,8 +178,12 @@ export const useReportsViewModel = (): ReportsViewModel => {
     }
   }, [toShare, shareReport, notify, t, label]);
 
+  const isAuthor = canManage || can(PERMISSION_REPORTS_PERSONAL);
+
   return {
     title: t('page.reports'),
+    onPhone,
+    fullVersionNotice: onPhone && isAuthor ? t('list.phone-authoring') : null,
     reports: filtered,
     isEmpty: filtered.length === 0,
     isLoading,
@@ -190,7 +193,7 @@ export const useReportsViewModel = (): ReportsViewModel => {
     savedFiltersScreenKey: 'reports',
     open,
     canManage,
-    canCreate: canManage || can(PERMISSION_REPORTS_PERSONAL),
+    canCreate: !onPhone && isAuthor,
     toShare,
     askShare: setToShare,
     cancelShare: () => setToShare(null),

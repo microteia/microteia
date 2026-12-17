@@ -64,6 +64,7 @@ import {
 } from '../../../utils/formatters';
 import { useLabel, useLocaleFormat, useT } from '../i18n/useT';
 import { useWorkspace } from '../../../stores/useWorkspace';
+import { useWorkspaceDevice } from '../../../stores/useWorkspaceDevice';
 import { useOpenRecord } from '../useOpenRecord';
 import { useCollectionIdentity } from '../useCollectionIdentity';
 import { useOpenScreenList } from '../useOpenScreenList';
@@ -345,6 +346,7 @@ const dataModule = {
   useCan,
   useLookup,
   useWorkspace,
+  useWorkspaceDevice,
   useOpenRecord,
   useCollectionIdentity,
   useOpenScreenList,

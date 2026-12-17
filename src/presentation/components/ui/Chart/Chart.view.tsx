@@ -51,6 +51,8 @@ export interface DonutChartProps {
   data: DonutSlice[];
   /** Pizza cheia, sem o furo da rosca. */
   solid?: boolean;
+  /** Nomeia as fatias embaixo. Sem ponteiro que pare sobre elas, uma cor não diz de quem é. */
+  legend?: boolean;
   height?: number;
 }
 
@@ -186,9 +188,9 @@ const LazyBar = lazy(async () => {
 });
 
 const LazyDonut = lazy(async () => {
-  const { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } = await import('recharts');
+  const { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } = await import('recharts');
 
-  const Rendered: React.FC<DonutChartProps> = ({ data, solid }) => (
+  const Rendered: React.FC<DonutChartProps> = ({ data, solid, legend }) => (
     <ResponsiveContainer width="100%" height="100%">
       <PieChart>
         <Pie
@@ -204,6 +206,7 @@ const LazyDonut = lazy(async () => {
             <Cell key={slice.name} fill={slice.color} />
           ))}
         </Pie>
+        {legend && <Legend wrapperStyle={{ fontSize: 12 }} />}
         <Tooltip />
       </PieChart>
     </ResponsiveContainer>
@@ -270,13 +273,13 @@ export const BarChart: React.FC<BarChartProps> = ({
   );
 };
 
-export const DonutChart: React.FC<DonutChartProps> = ({ data, solid, height = 240 }) => {
+export const DonutChart: React.FC<DonutChartProps> = ({ data, solid, legend, height = 240 }) => {
   const t = useT('core.ui');
 
   return (
     <S.Frame $height={height}>
       <Suspense fallback={<S.Placeholder>{t('chart.loading')}</S.Placeholder>}>
-        <LazyDonut data={data} solid={solid} />
+        <LazyDonut data={data} solid={solid} legend={legend} />
       </Suspense>
     </S.Frame>
   );

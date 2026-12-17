@@ -6,6 +6,8 @@ import { baseDarkTheme } from '../../../../shared/styles/theme';
 import { createSchemaContext } from '../../../../domain/schema/pathResolver';
 import type { ReportResult } from '../../../../domain/schema/report/reportResult';
 import type { ReportSpec } from '../../../../domain/schema/report/reportSpec';
+import { WorkspaceDeviceContext } from '../../../../stores/useWorkspaceDevice';
+import type { WorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 import { ReportTable } from './ReportTable.view';
 
 // O rótulo e a tradução vêm de provedores que esta tabela não deveria precisar para desenhar: ela
@@ -54,10 +56,12 @@ vi.mock('../../../shared/useSchemaContext', () => ({
   ]),
 }));
 
-const draw = (spec: ReportSpec, result: ReportResult) =>
+const draw = (spec: ReportSpec, result: ReportResult, device: WorkspaceDevice = 'desktop') =>
   render(
     <ThemeProvider theme={baseDarkTheme}>
-      <ReportTable spec={spec} result={result} />
+      <WorkspaceDeviceContext.Provider value={device}>
+        <ReportTable spec={spec} result={result} />
+      </WorkspaceDeviceContext.Provider>
     </ThemeProvider>,
   );
 
@@ -198,6 +202,27 @@ describe('ReportTable — dobra agrupada', () => {
 
     expect(screen.getByText('350')).toBeDefined();
     expect(screen.getByText('table.total')).toBeDefined();
+  });
+
+  /** Rolada para o lado, a linha sem a primeira coluna é um número sem assunto. */
+  it('no celular a primeira coluna fica no lugar, no corpo e no total, e a tabela rola; no computador, nada disso', () => {
+    const { unmount } = draw(spec, result, 'phone');
+    const styleOf = (text: string, tag: string) => getComputedStyle(screen.getByText(text).closest(tag)!);
+    expect(styleOf('pago', 'td').position).toBe('sticky');
+    expect(styleOf('table.total', 'td').position).toBe('sticky');
+    expect(styleOf('300', 'td').position).not.toBe('sticky');
+    expect(styleOf('pago', 'table').width).toBe('max-content');
+    unmount();
+
+    draw(spec, result);
+    expect(styleOf('pago', 'td').position).not.toBe('sticky');
+    expect(styleOf('pago', 'table').width).toBe('100%');
+  });
+
+  it('um valor não quebra entre a moeda e o número, em aparelho nenhum', () => {
+    draw(spec, result);
+
+    expect(getComputedStyle(screen.getByText('300').closest('td')!).whiteSpace).toBe('nowrap');
   });
 });
 

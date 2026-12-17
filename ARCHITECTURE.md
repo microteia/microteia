@@ -18216,8 +18216,9 @@ reaproveita são os view models — a busca, os campos escondidos, as travas e a
 | `shared/phoneDialog` | os diálogos em tela inteira e o tamanho da parte que o teclado deixa à vista (`visualViewport`, que o `dvh` não acompanha) |
 | `ui/RecordReading` | os dados do registro para LER: no desenho da tela (`mobile.detail`) ou na ordem do formulário. É também a prévia do Form Design |
 | `MobileShell/menuEntries` | o menu: telas com `mobile.enabled` e páginas com `mobile` |
+| `MobileShell/MobilePage` | uma página com `mobile: true`: rola na casca, e entrega aos relatórios dela a regra de `useFreshReports` |
 | `MobileShell/MobileHome` | os widgets de `mobile.home` acima da lista de telas, um por linha; com algum, a porta "Telas" vira "Início" |
-| `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão |
+| `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão. A view de extensão a lê de `@microteia/data` (`WORKSPACE_DEVICE_SINCE_KERNEL`) |
 
 **O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions?, card?, detail? }`), e `mobile: true` numa página (`ui.page`)
 ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`; `card` e `detail`, `MOBILE_TEMPLATE_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
@@ -18269,6 +18270,18 @@ A view em código que assina uma coleção inteira fica fora dessa conta, e o gu
 | **Desenho que não rende nada cai na leitura padrão** | todos os nós condicionados a outro estado deixariam o registro em branco |
 | **Na atualização, o desenho da versão nova vence; a que não declara nenhum mantém o do escritório** | a regra do `cardTemplate`. Só `enabled` e `actions` são escolha que sobrevive |
 | **Os dois vocabulários do designer são conferidos contra a DSL** (`mobileDesignerVocabulary.test.ts`) | o nó `section` é um só para o portal e o celular (`sharedNodeSpecs`) |
+
+**Relatórios e páginas no celular** (#163):
+
+| Decisão | Por quê |
+|---|---|
+| **"Relatórios" só entra no menu de quem pode abrir algum** (`useOpenableReports`, a mesma conta da lista) | a página abre para qualquer um; sem nenhum relatório a abrir, seria uma porta para o vazio |
+| **O relatório aberto só roda de novo à vista e com o número velho** (`MobilePage`) | a aba fica montada por baixo das outras, e cada volta ao app rodaria todos os da pilha |
+| **A tabela rola na própria moldura, com a primeira coluna no lugar** (`phoneReportTable`) | a página nunca rola de lado, e número sem o nome da linha não diz nada. A matriz já fixava a dela, mas a linha era transparente e os números passavam por baixo do nome |
+| **O valor agregado não quebra de linha, em nenhum aparelho** | `formatMoneyFor` troca o espaço fixo por um comum: "R$" ficava numa linha e "600,00" na outra |
+| **Criar e alterar um relatório fica na versão completa, e a lista diz isso a quem poderia** | o designer são três painéis lado a lado |
+| **O Calendário no celular é outro desenho sobre o mesmo view model** (`CalendarAgenda`) | arrastar não existe no toque, e trinta colunas de dia pedem tela larga. Só os dias com algo, mais o de hoje |
+| **As Notícias entram no menu com o selo de não lidas** | o selo conta registros carregados: a coleção passa a ser lida ao abrir o app, como no computador |
 
 Os textos da casca usam o prefixo `phone.*` em `core.ui`.
 

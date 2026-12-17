@@ -155,6 +155,8 @@ const NEWS_SCREEN: ScreenModuleTemplate = {
   // The menu item is declared separately, so it can carry the badge.
   hideFromSidebar: true,
   sidebarOrder: 90,
+  // A notice is read away from a desk. The organization can switch it off in Form Design.
+  mobile: { enabled: true },
 };
 
 const COMMENTS_SCREEN: ScreenModuleTemplate = {
@@ -212,8 +214,8 @@ const COMMENTS_SCREEN: ScreenModuleTemplate = {
 export const newsPlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.news',
-    version: '1.6.0',
-    kernel: '^2.0.0',
+    version: '1.7.0',
+    kernel: '^2.183.0',
     name: message('package.name'),
     description: message('package.description'),
     category: message('package.category'),
@@ -248,8 +250,8 @@ export const newsPlugin: MarketplacePlugin = {
         // the item.
         badge: { collection: 'news', when: 'not contains(readBy, user.id) and createdBy != user.id' },
       }),
-      page({ key: 'news', title: message('page.news'), icon: 'newspaper' }, 'news'),
-      page({ key: '', keyPrefix: READ_TAB_PREFIX, title: message('page.news-read'), icon: 'newspaper' }, 'news-read'),
+      page({ key: 'news', title: message('page.news'), icon: 'newspaper', mobile: true }, 'news'),
+      page({ key: '', keyPrefix: READ_TAB_PREFIX, title: message('page.news-read'), icon: 'newspaper', mobile: true }, 'news-read'),
     ],
   },
   summary: message('package.summary'),

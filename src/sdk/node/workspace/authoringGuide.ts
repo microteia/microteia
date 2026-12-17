@@ -89,7 +89,7 @@ import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/rep
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL, WORKSPACE_DEVICE_SINCE_KERNEL,
 } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -2180,7 +2180,16 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
   so does each design: the one your new version declares replaces the organization's, and if it declares none,
   theirs stays.
 - **Before declaring \`mobile: true\` on a page**, open it at 360 px wide: no fixed widths, no side-by-side
-  panels, nothing that depends on hovering. The platform's header already shows the page's title.
+  panels, nothing that depends on hovering or dragging. The platform's header already shows the page's title,
+  and it scrolls the page vertically; the page brings its own margins. Something wide (a table, a board)
+  scrolls sideways inside its own frame, never the page.
+- **\`useWorkspaceDevice()\`** (\`@microteia/data\`, from kernel ${WORKSPACE_DEVICE_SINCE_KERNEL}) tells a view where it is: \`'phone'\` or
+  \`'desktop'\`. Use it to leave out, on the phone, what ends in a form (creating, editing) or to draw another layout
+  over the same data, as the calendar example does. For widths and margins, a media query is enough. A package
+  that imports it needs \`kernel: '^${WORKSPACE_DEVICE_SINCE_KERNEL}'\`.
+- **Reports need nothing from you.** A person who may open at least one finds them in the phone menu, yours
+  included. If your report has a \`view\` of its own, that view is what opens there: check it at 360 px too. A
+  report open on the phone runs again when it is in view and its number is older than ${MOBILE_HOME_FRESH_MINUTES} minutes.
 
 #### Drawing the card and the record of the phone
 

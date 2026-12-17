@@ -1,8 +1,8 @@
 {
   "manifest": {
     "id": "com.microteia.dashboard",
-    "version": "1.3.0",
-    "kernel": "^2.0.0",
+    "version": "1.4.0",
+    "kernel": "^2.183.0",
     "name": "@com.microteia.dashboard/package.name",
     "description": "@com.microteia.dashboard/package.description",
     "category": "@com.microteia.dashboard/package.category",
@@ -93,7 +93,8 @@
           "title": "@com.microteia.dashboard/page.dashboard",
           "icon": "dashboard",
           "fullBleed": true,
-          "home": true
+          "home": true,
+          "mobile": true
         },
         "impl": {
           "kind": "code",
@@ -167,7 +168,7 @@
       "key": "dashboard",
       "title": "@com.microteia.dashboard/page.dashboard",
       "icon": "dashboard",
-      "source": "import { WidgetSurface } from '@microteia/ui';\nimport { useT } from '@microteia/i18n';\nimport { styled } from 'styled-components';\n\nconst Page = styled.div`\n  padding: ${({ theme }) => theme.spacing.xl};\n  height: 100%;\n  overflow-y: auto;\n`;\n\nexport default function DashboardView() {\n  const t = useT('com.microteia.dashboard');\n\n  return (\n    <Page>\n      <WidgetSurface surface=\"dashboard\" emptyMessage={t('view.empty')} />\n    </Page>\n  );\n}\n"
+      "source": "import { WidgetSurface } from '@microteia/ui';\nimport { useWorkspaceDevice } from '@microteia/data';\nimport { useT } from '@microteia/i18n';\nimport { styled } from 'styled-components';\n\nconst Page = styled.div<{ $phone: boolean }>`\n  padding: ${({ theme, $phone }) => ($phone ? theme.spacing.md : theme.spacing.xl)};\n  height: 100%;\n  overflow-y: auto;\n`;\n\nexport default function DashboardView() {\n  const t = useT('com.microteia.dashboard');\n  const onPhone = useWorkspaceDevice() === 'phone';\n\n  return (\n    <Page $phone={onPhone}>\n      <WidgetSurface surface=\"dashboard\" emptyMessage={t('view.empty')} />\n    </Page>\n  );\n}\n"
     }
   ]
 }

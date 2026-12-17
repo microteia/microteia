@@ -502,6 +502,8 @@ const UI_MODULE_DEFS = `declare module '@microteia/ui' {
     data: DonutSlice[];
     /** A full pie, without the donut's hole. */
     solid?: boolean;
+    /** Names the slices below the chart. Without a pointer to rest on them, as on a phone, a colour alone does not. */
+    legend?: boolean;
     height?: number;
   }
   export function DonutChart(props: DonutChartProps): JSX.Element;
@@ -935,6 +937,8 @@ const UI_MODULE_DEFS = `declare module '@microteia/ui' {
 
     children: React.ReactNode;
     modals?: React.ReactNode;
+    /** The list on the phone: one column, smaller margins and no title, which the app's header shows. */
+    compact?: boolean;
   }
   export function EntityListView(props: EntityListViewProps): JSX.Element;
 
@@ -1422,6 +1426,14 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
   }
   /** Control the workspace tabs. */
   export function useWorkspace(): WorkspaceHook;
+
+  /**
+   * Where the workspace is being shown: 'phone' in the phone app, 'desktop' everywhere else, the full
+   * version opened on a phone included. A page that declares \`mobile: true\` is the same component in
+   * both: this is how it drops, on the phone, what only exists in the full version - creating, the edit
+   * form, dragging. To fit the width, prefer CSS.
+   */
+  export function useWorkspaceDevice(): 'desktop' | 'phone';
 
   /**
    * Opens a record's detail by COLLECTION, without knowing which screen presents it: whichever screen

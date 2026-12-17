@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import {
   useCan, useCurrentUser, useEntity, useEntityList, useLookup, useNotify, useUpdateRecord, useWorkspace,
+  useWorkspaceDevice,
 } from '@microteia/data';
 import { useLocaleFormat, useT } from '@microteia/i18n';
 import {
@@ -33,6 +34,8 @@ export const useNewsListViewModel = () => {
   const updateRecord = useUpdateRecord();
   const notify = useNotify();
   const { openTab } = useWorkspace();
+  // Writing, editing and deleting an item end in a form the phone does not have.
+  const onPhone = useWorkspaceDevice() === 'phone';
 
   // The collection is the one the SCREEN resolves, not a fixed name: the install may disambiguate the
   // key, and a write addressed to the wrong collection fails silently.
@@ -95,19 +98,20 @@ export const useNewsListViewModel = () => {
       views: record.viewCount || 0,
       comments: commentCounts[record.id] || 0,
       tags: tagsOf(record, tagsById),
-      actions: list.getCardActions(record),
-      canEdit: record.createdBy === me.id || can('news.update'),
+      actions: onPhone ? [] : list.getCardActions(record),
+      canEdit: !onPhone && (record.createdBy === me.id || can('news.update')),
       category: categoryLabelOf(categories, record, t('category.general')),
       author: record.createdByName || t('view.author'),
       photo: record.createdByPhotoURL || null,
       when: formatDateTime(asDate(record.updatedByName ? record.updatedAt : record.createdAt)),
       editedWhen: formatDateTime(asDate(record.updatedAt)),
     };
-  }, [me.id, commentCounts, tagsById, list, can, categories, t, formatDateTime]);
+  }, [me.id, commentCounts, tagsById, list, can, onPhone, categories, t, formatDateTime]);
 
   return {
     t,
     list,
+    onPhone,
     screenMissing: !list.definition,
     title: list.definition?.titlePlural,
     records,

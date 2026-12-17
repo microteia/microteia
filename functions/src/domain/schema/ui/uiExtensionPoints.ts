@@ -458,6 +458,12 @@ export const MOBILE_HOME_SURFACE = 'mobile.home';
 /** O primeiro kernel que a desenha. Um anterior instala o pacote e não mostra o widget, sem portão. */
 export const MOBILE_HOME_SINCE_KERNEL = '2.181.0';
 
+/**
+ * A partir de qual `KERNEL_VERSION` a view pergunta em que casca está (`useWorkspaceDevice`, de
+ * `@microteia/data`). Num kernel anterior o import não existe e a view não abre.
+ */
+export const WORKSPACE_DEVICE_SINCE_KERNEL = '2.183.0';
+
 /** Por quanto tempo o número de um relatório vale ali antes de ser buscado de novo, quando a pessoa volta a olhar. */
 export const MOBILE_HOME_FRESH_MINUTES = 5;
 

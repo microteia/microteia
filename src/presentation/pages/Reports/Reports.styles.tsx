@@ -30,19 +30,21 @@ export const S = {
     color: ${({ theme }) => theme.colors.text};
   `,
 
-  Toolbar: styled.div`
+  Toolbar: styled.div<{ $phone: boolean }>`
     display: flex;
     gap: ${({ theme }) => theme.spacing.sm};
-    padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.xl};
+    padding: ${({ theme, $phone }) => ($phone
+    ? `${theme.spacing.sm} ${theme.spacing.md}`
+    : `${theme.spacing.md} ${theme.spacing.xl}`)};
     border-bottom: 1px solid ${({ theme }) => theme.colors.border};
     flex-shrink: 0;
     flex-wrap: wrap;
   `,
 
-  Content: styled.div`
+  Content: styled.div<{ $phone: boolean }>`
     flex: 1;
     overflow-y: auto;
-    padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.xl};
+    padding: ${({ theme, $phone }) => ($phone ? theme.spacing.md : `${theme.spacing.lg} ${theme.spacing.xl}`)};
   `,
 
   List: styled.div`
@@ -158,6 +160,10 @@ export const S = {
       color: ${({ theme }) => theme.colors.white};
       border-color: ${({ theme }) => theme.colors.danger};
     }
+  `,
+
+  Notice: styled.div`
+    margin-top: ${({ theme }) => theme.spacing.md};
   `,
 
   EmptyState: styled.div`

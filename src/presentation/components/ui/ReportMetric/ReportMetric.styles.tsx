@@ -16,6 +16,10 @@ export const S = {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: ${({ theme, $muted }) => ($muted ? theme.colors.textMuted : theme.colors.primary)};
+
+    @media (max-width: 480px) {
+      white-space: nowrap;
+    }
   `,
   Label: styled.span`
     font-size: ${({ theme }) => theme.fontSizes.xs};

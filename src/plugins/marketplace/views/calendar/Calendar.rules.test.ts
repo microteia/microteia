@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agendaOf,
   byPriority,
   daysOf,
   displayDate,
@@ -217,6 +218,16 @@ describe('como uma origem se apresenta', () => {
     expect(withPickedOrigins(picked, ['tasks'])).toEqual([...others, { key: ORIGIN_FILTER, values: ['tasks'] }]);
     expect(withPickedOrigins(picked, [])).toEqual(others);
     expect(pickedOriginsOf(others)).toEqual([]);
+  });
+
+  it('a lista do celular traz os dias com algo e o dia de hoje, mesmo vazio', () => {
+    const days = [
+      { key: '1', isToday: false, items: [] },
+      { key: '2', isToday: false, items: [{}] },
+      { key: '3', isToday: true, items: [] },
+      { key: '4', isToday: false, items: [] },
+    ];
+    expect(agendaOf(days).map((day) => day.key)).toEqual(['2', '3']);
   });
 
   it('as origens presentes aparecem uma vez cada, na ordem em que surgem', () => {

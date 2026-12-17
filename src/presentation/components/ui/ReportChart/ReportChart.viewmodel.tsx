@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTheme } from 'styled-components';
 import { useLabel } from '../../../shared/i18n/useT';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 import { useReportGroupLabels } from '../../../shared/report/useReportGroupLabels';
 import { columnLabel, shownMeasures } from '../../../shared/report/reportFormatting';
 import { reportCellKey } from '../../../../domain/schema/report/aggregateRows';
@@ -27,11 +28,13 @@ export interface ReportChartViewModel {
   series: ChartSeries[];
   slices: DonutSlice[];
   stacked: boolean;
+  /** Nomear as fatias da rosca: no celular não há ponteiro que pare sobre elas. */
+  legend: boolean;
   height: number;
 }
 
 const NOTHING: ReportChartViewModel = {
-  mark: null, horizontal: false, filled: false, solid: false, data: [], series: [], slices: [], stacked: false, height: 240,
+  mark: null, horizontal: false, filled: false, solid: false, data: [], series: [], slices: [], stacked: false, legend: false, height: 240,
 };
 
 /** A marca declarada, reduzida às três primitivas. Desconhecida não desenha — a tabela já mostra. */
@@ -201,6 +204,7 @@ export const useReportChartViewModel = (
   const theme = useTheme();
   const label = useLabel();
   const groupLabel = useReportGroupLabels(spec);
+  const onPhone = useWorkspaceDevice() === 'phone';
 
   return useMemo(() => {
     const chart = spec.presentation?.chart;
@@ -270,7 +274,8 @@ export const useReportChartViewModel = (
       series,
       slices,
       stacked: chart.stacked === true,
+      legend: onPhone,
       height: chart.height ?? 240,
     };
-  }, [spec, result, theme, label, groupLabel]);
+  }, [spec, result, theme, label, groupLabel, onPhone]);
 };

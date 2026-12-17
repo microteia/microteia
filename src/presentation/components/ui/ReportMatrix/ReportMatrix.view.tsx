@@ -25,10 +25,10 @@ export const ReportMatrix: React.FC<ReportMatrixProps> = ({ spec, result, onDril
 
   return (
     <S.Scroll>
-      <S.Table>
+      <S.Table $phone={vm.onPhone}>
         <S.Head>
           <tr>
-            <S.CornerTh rowSpan={manyMeasures ? 2 : 1}>{vm.corner}</S.CornerTh>
+            <S.CornerTh $phone={vm.onPhone} rowSpan={manyMeasures ? 2 : 1}>{vm.corner}</S.CornerTh>
             {vm.columns.map((column) => (
               <S.ColumnTh key={column.key} colSpan={vm.measures.length}>{column.label}</S.ColumnTh>
             ))}
@@ -46,6 +46,7 @@ export const ReportMatrix: React.FC<ReportMatrixProps> = ({ spec, result, onDril
             <S.Row key={row.id} $subtotal={row.subtotal}>
               <S.RowTh
                 scope="row"
+                $phone={vm.onPhone}
                 $level={row.level}
                 $strong={row.subtotal}
                 $clickable={!!onDrill}
@@ -75,7 +76,7 @@ export const ReportMatrix: React.FC<ReportMatrixProps> = ({ spec, result, onDril
         {vm.totals && !vm.isEmpty && (
           <tfoot>
             <S.TotalRow>
-              <S.TotalTh scope="row">{vm.totals.label}</S.TotalTh>
+              <S.TotalTh $phone={vm.onPhone} scope="row">{vm.totals.label}</S.TotalTh>
               {vm.totals.cells.map((cell, index) => (
                 <S.TotalTd key={index} $tone={vm.totals?.tones[index] ?? undefined}>{cell}</S.TotalTd>
               ))}

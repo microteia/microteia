@@ -6,6 +6,7 @@ import { ThemeProvider } from 'styled-components';
 import { createSchemaContext } from '../../../../domain/schema/pathResolver';
 import type { SchemaScreen } from '../../../../domain/schema/pathResolver';
 import { baseDarkTheme } from '../../../../shared/styles/theme';
+import { WorkspaceDeviceContext } from '../../../../stores/useWorkspaceDevice';
 import type { ReportResult, ReportRow } from '../../../../domain/schema/report/reportResult';
 import type { ReportSpec } from '../../../../domain/schema/report/reportSpec';
 
@@ -227,5 +228,14 @@ describe('useReportChartViewModel', () => {
     };
 
     expect(vmOf(spec, resultOf(LINHAS)).mark).toBeNull();
+  });
+
+  it('no celular as fatias ganham nome: não há ponteiro que pare sobre elas', () => {
+    const spec: ReportSpec = { ...AGRUPADO, presentation: { chart: { kind: 'donut' } } };
+    const onPhone = ({ children }: { children: React.ReactNode }) =>
+      wrapper({ children: React.createElement(WorkspaceDeviceContext.Provider, { value: 'phone' }, children) });
+
+    expect(vmOf(spec, resultOf(LINHAS)).legend).toBe(false);
+    expect(renderHook(() => useReportChartViewModel(spec, resultOf(LINHAS)), { wrapper: onPhone }).result.current.legend).toBe(true);
   });
 });

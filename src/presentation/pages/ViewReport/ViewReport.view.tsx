@@ -8,7 +8,7 @@ export const ViewReportView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
   const vm = useViewReportViewModel(tabKey);
 
   return (
-    <S.Page>
+    <S.Page $phone={vm.onPhone}>
       <ReportView reportKey={vm.reportKey} tabKey={tabKey} body={vm.body} />
     </S.Page>
   );

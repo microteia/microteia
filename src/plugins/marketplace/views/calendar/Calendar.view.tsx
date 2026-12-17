@@ -1,10 +1,12 @@
 import { CompositeFilter, EntityListModals, Icon, InfoBanner, MarkdownLink, cardActionIcon } from '@microteia/ui';
 import { useCalendarViewModel } from './Calendar.viewmodel';
+import { CalendarAgenda } from './CalendarAgenda.view';
 import { S } from './Calendar.styles';
 
 /**
- * The agenda, in four files: this one renders, `Calendar.viewmodel.tsx` holds the state and the
- * gestures, `Calendar.styles.tsx` holds the styles and `Calendar.rules.ts` holds what a test can call.
+ * The agenda: this file renders it on a wide screen and `CalendarAgenda.view.tsx` on the phone,
+ * `Calendar.viewmodel.tsx` holds the state and the gestures of both, the two `.styles.tsx` hold the
+ * styles and `Calendar.rules.ts` holds what a test can call.
  * They travel as a LIST in the plugin's `source`, merged into the one module the runtime evaluates.
  *
  * Nothing here decides anything: no state, no effect, no computation. That is what makes the screen
@@ -22,25 +24,17 @@ export default function CalendarView() {
     );
   }
 
+  if (vm.onPhone) return <CalendarAgenda vm={vm} />;
+
   return (
     <>
       <S.StatsBar>
-        <S.StatItem>
-          <S.StatValue>{vm.stats.total}</S.StatValue>
-          <S.StatLabel>{vm.t('view.stat.month')}</S.StatLabel>
-        </S.StatItem>
-        <S.StatItem>
-          <S.StatValue $color={vm.statColors.pending}>{vm.stats.pending}</S.StatValue>
-          <S.StatLabel>{vm.t('view.stat.pending')}</S.StatLabel>
-        </S.StatItem>
-        <S.StatItem>
-          <S.StatValue $color={vm.statColors.closed}>{vm.stats.closed}</S.StatValue>
-          <S.StatLabel>{vm.t('view.stat.closed')}</S.StatLabel>
-        </S.StatItem>
-        <S.StatItem>
-          <S.StatValue $color={vm.statColors.late}>{vm.stats.late}</S.StatValue>
-          <S.StatLabel>{vm.t('view.stat.late')}</S.StatLabel>
-        </S.StatItem>
+        {vm.statItems.map((stat) => (
+          <S.StatItem key={stat.key}>
+            <S.StatValue $color={stat.color}>{stat.value}</S.StatValue>
+            <S.StatLabel>{stat.label}</S.StatLabel>
+          </S.StatItem>
+        ))}
       </S.StatsBar>
 
       <S.CalendarCard>

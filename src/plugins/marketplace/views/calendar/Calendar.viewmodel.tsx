@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from 'styled-components';
 import {
   useEntityList, useContributions, useRunAction, useActionVisible, useOpenRecord, useCollectionIdentity,
-  useLookup, useNotify,
+  useLookup, useNotify, useWorkspaceDevice,
 } from '@microteia/data';
 import { getConfigColor, resolveColor } from '@microteia/theme';
 import { useSettingValue } from '@microteia/settings';
 import { useLabel, useLocale, useT } from '@microteia/i18n';
 import {
+  agendaOf,
   daysOf,
   dayKey,
   displayDate,
@@ -56,6 +57,7 @@ export const useCalendarViewModel = () => {
   const sourceLayout = useSettingValue(SOURCE_SETTING);
   const label = useLabel();
   const notify = useNotify();
+  const onPhone = useWorkspaceDevice() === 'phone';
   const statusOptions = useLookup('calendarStatuses');
   const priorityOptions = useLookup('calendarPriorities');
 
@@ -120,21 +122,40 @@ export const useCalendarViewModel = () => {
 
   const sourceOf = useCallback((record) => sources[record.origem] || null, [sources]);
 
+  const isFirstLoad = list.isLoading && list.records.length === 0;
+
   const days = useMemo(() => daysOf(records, month, moves, locale, new Date()), [month, records, moves, locale]);
+  const agenda = useMemo(() => agendaOf(days), [days]);
   const stats = useMemo(() => statsOf(records, month, new Date()), [records, month]);
+  const statItems = useMemo(() => [
+    { key: 'month', value: stats.total, label: t('view.stat.month'), color: undefined },
+    { key: 'pending', value: stats.pending, label: t('view.stat.pending'), color: theme.colors.warning },
+    { key: 'closed', value: stats.closed, label: t('view.stat.closed'), color: theme.colors.success },
+    { key: 'late', value: stats.late, label: t('view.stat.late'), color: theme.colors.danger },
+  ], [stats, t, theme]);
 
   // The agenda opens on today, not on the 1st: that is what is useful about the current month.
   // Reading the node only inside the effect is the rule — during render the measure does not exist yet.
+  // The phone lists only the days that have something, so its today has a place once the items arrived.
   useEffect(() => {
     const container = scrollerRef.current;
     if (!container) return;
     const todayEl = container.querySelector('[data-today="true"]');
     if (!todayEl) {
       container.scrollLeft = 0;
+      container.scrollTop = 0;
       return;
     }
-    container.scrollLeft = Math.max(0, todayEl.offsetLeft - container.clientWidth / 2 + todayEl.offsetWidth / 2);
-  }, [month]);
+    // Measured against the container itself: offsetLeft and offsetTop count from whichever ancestor is
+    // positioned, and that is not always this one.
+    const today = todayEl.getBoundingClientRect();
+    const frame = container.getBoundingClientRect();
+    if (onPhone) {
+      container.scrollTop += today.top - frame.top;
+      return;
+    }
+    container.scrollLeft += today.left + today.width / 2 - (frame.left + container.clientWidth / 2);
+  }, [month, onPhone, isFirstLoad]);
 
   const priorityColor = useCallback(
     (record) => getConfigColor(priorityOptions, record.priority, theme),
@@ -292,12 +313,9 @@ export const useCalendarViewModel = () => {
     monthLabel: monthLabelOf(locale, month),
     goToMonth,
     goToToday,
-    stats,
-    statColors: {
-      pending: theme.colors.warning,
-      closed: theme.colors.success,
-      late: theme.colors.danger,
-    },
+    onPhone,
+    agenda,
+    statItems,
     filter: {
       defs: filterDefs,
       tokens: list.filterTokens,

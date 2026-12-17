@@ -9,6 +9,8 @@ import { pageMetadataOf, resolvePageContribution, visibleNavItems } from '../../
 import { useNavContributions, usePageContributions } from '../../../../shared/useUiContributions';
 import { useNavEntryResolver, useOpenNavEntry } from '../../../../shared/useNavTarget';
 import { useNavBadgeCount } from '../../../../shared/useNavBadgeCount';
+import { useOpenableReports } from '../../../../shared/report/useOpenableReports';
+import { REPORTS_PAGE_KEY } from '../../../../../shared/constants/reportKeys';
 import { useBrand } from '../../../../shared/brand/useBrand';
 import { useLabel } from '../../../../shared/i18n/useT';
 import { mobileMenuEntries } from '../menuEntries';
@@ -52,17 +54,20 @@ export const useMobileMenuViewModel = ({ barPageKeys, active, hasHomeWidgets }: 
   const label = useLabel();
   const { name, logo } = useBrand();
   const isSystemAdmin = userRole === 'SYSTEM';
+  // A página dos relatórios abre para qualquer um: sem nenhum que a pessoa possa abrir, seria uma porta para o vazio.
+  const hasReports = useOpenableReports().length > 0;
 
   const entries = useMemo(() => mobileMenuEntries({
     navItems: visibleNavItems(navContributions, canAny, isSystemAdmin),
     resolveEntry,
     screens: dynamicScreens.filter((screen) => screen.enabled && can(screenReadPermission(screen))),
     isMobilePage: (tabKey) => {
+      if (tabKey === REPORTS_PAGE_KEY && !hasReports) return false;
       const page = resolvePageContribution(pages, tabKey);
       return !!page && pageMetadataOf(page).mobile === true;
     },
     barPageKeys,
-  }), [navContributions, canAny, isSystemAdmin, resolveEntry, dynamicScreens, can, pages, barPageKeys]);
+  }), [navContributions, canAny, isSystemAdmin, resolveEntry, dynamicScreens, can, pages, barPageKeys, hasReports]);
 
   const badges = useMemo(() => entries.map((item) => item.badge), [entries]);
   const badgeCount = useNavBadgeCount(badges);

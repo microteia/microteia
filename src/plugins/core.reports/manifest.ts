@@ -1,7 +1,7 @@
 import type { PluginRecord } from '../../kernel';
 import { command, lazyView, nav, page } from '../contributionBuilders';
 import { PERMISSION_REPORTS_MANAGE, PERMISSION_REPORTS_PERSONAL } from '../../domain/schema/access';
-import { REPORT_DESIGN_TAB_PREFIX, REPORT_TAB_PREFIX } from '../../shared/constants/reportKeys';
+import { REPORT_DESIGN_TAB_PREFIX, REPORT_TAB_PREFIX, REPORTS_PAGE_KEY } from '../../shared/constants/reportKeys';
 import { REPORT_EXTENSION_POINTS } from '../../domain/schema/report/reportExtensionPoints';
 import { ReportCommandProvider } from '../../presentation/components/ui/CommandPalette/providers/ReportCommandProvider';
 import { messageBundleContribution } from '../../domain/schema/i18n/extensionPoints';
@@ -45,12 +45,12 @@ export const coreReportsPlugin: PluginRecord = {
     extensionPoints: REPORT_EXTENSION_POINTS,
     contributes: [
       messageBundleContribution(coreMessage('core.reports', CORE_REPORTS_MESSAGES)),
-      nav({ key: 'reports', label: '@core.reports/nav.reports', icon: 'fileChart', order: 95 }),
+      nav({ key: REPORTS_PAGE_KEY, label: '@core.reports/nav.reports', icon: 'fileChart', order: 95 }),
       command('report', { group: '@core.reports/command.group' }, 'ReportCommandProvider'),
-      page({ key: 'reports', title: '@core.reports/page.reports', icon: 'fileChart' }, 'ReportsView'),
+      page({ key: REPORTS_PAGE_KEY, title: '@core.reports/page.reports', icon: 'fileChart', mobile: true }, 'ReportsView'),
       // Uma aba por relatório: a chave dele vem no nome da aba, como em `dyn:` e `view-dyn:`.
       page(
-        { key: '', keyPrefix: REPORT_TAB_PREFIX, title: '@core.reports/page.report', icon: 'fileChart' },
+        { key: '', keyPrefix: REPORT_TAB_PREFIX, title: '@core.reports/page.report', icon: 'fileChart', mobile: true },
         'ViewReportView',
       ),
       // A autoria é de quem gerencia relatórios OU cria os pessoais — `requiredPermissions` basta uma.

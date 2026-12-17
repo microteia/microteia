@@ -13,10 +13,12 @@ import { mergeViewSources } from '../../sdk/mergeSources';
 import CALENDAR_VIEW from './views/calendar/Calendar.view.tsx?raw';
 import CALENDAR_VIEWMODEL from './views/calendar/Calendar.viewmodel.tsx?raw';
 import CALENDAR_STYLES from './views/calendar/Calendar.styles.tsx?raw';
+import CALENDAR_AGENDA_VIEW from './views/calendar/CalendarAgenda.view.tsx?raw';
+import CALENDAR_AGENDA_STYLES from './views/calendar/CalendarAgenda.styles.tsx?raw';
 import CALENDAR_RULES from './views/calendar/Calendar.rules.ts?raw';
 
 /**
- * A view em QUATRO arquivos, fundidos num módulo só — a mesma fusão que o compilador do SDK faz por uma
+ * A view em SEIS arquivos, fundidos num módulo só — a mesma fusão que o compilador do SDK faz por uma
  * lista de `sourceFile`, aqui feita na declaração porque o catálogo embutido entrega o pacote direto ao
  * runtime do browser.
  *
@@ -28,6 +30,8 @@ const CALENDAR_SOURCE = mergeViewSources({
   'Calendar.view.tsx': CALENDAR_VIEW,
   'Calendar.viewmodel.tsx': CALENDAR_VIEWMODEL,
   'Calendar.styles.tsx': CALENDAR_STYLES,
+  'CalendarAgenda.view.tsx': CALENDAR_AGENDA_VIEW,
+  'CalendarAgenda.styles.tsx': CALENDAR_AGENDA_STYLES,
   'Calendar.rules.ts': CALENDAR_RULES,
 });
 
@@ -166,6 +170,8 @@ const CALENDAR_SCREEN: ScreenModuleTemplate = {
   listActions: [],
   sidebarOrder: 0,
   hideFromSidebar: true,
+  // The agenda is what people look up away from a desk. The organization can switch it off in Form Design.
+  mobile: { enabled: true },
 };
 
 const EXTENSION_POINTS: ExtensionPointDefinition[] = [
@@ -203,8 +209,8 @@ const EXTENSION_POINTS: ExtensionPointDefinition[] = [
 export const calendarPlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.calendar',
-    version: '1.8.1',
-    kernel: '^2.46.0',
+    version: '1.9.0',
+    kernel: '^2.183.0',
     name: message('package.name'),
     description: message('package.description'),
     category: message('package.category'),
@@ -221,7 +227,7 @@ export const calendarPlugin: MarketplacePlugin = {
        */
       navGroup({ key: 'schedule', label: message('nav.group.schedule'), order: 20 }),
       nav({ key: 'calendar', label: message('nav.calendar'), icon: 'calendar', order: 20, group: 'schedule' }),
-      page({ key: 'calendar', title: message('page.calendar'), icon: 'calendar' }, 'calendar'),
+      page({ key: 'calendar', title: message('page.calendar'), icon: 'calendar', mobile: true }, 'calendar'),
       settingsSection({
         key: 'calendar',
         title: message('settings.section.title'),

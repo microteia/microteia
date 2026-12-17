@@ -1,4 +1,4 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 
 type Gap = 'sm' | 'md' | 'lg';
 
@@ -11,7 +11,8 @@ export const S = {
 
   /**
    * Na largura de um telefone a grade de N colunas espremeria o conteúdo: só números cabem lado a lado, dois a
-   * dois; o resto vai um por linha.
+   * dois; o resto vai um por linha. O número comprido demais para a metade toma a linha inteira, em vez de
+   * separar a moeda do valor.
    */
   Grid: styled.div<{ $columns: number; $narrowColumns: number }>`
     display: grid;
@@ -19,7 +20,16 @@ export const S = {
     gap: ${({ theme }) => theme.spacing.md};
 
     @media (max-width: 480px) {
-      grid-template-columns: repeat(${({ $narrowColumns }) => $narrowColumns}, minmax(0, 1fr));
+      ${({ theme, $narrowColumns }) => ($narrowColumns === 1 ? 'grid-template-columns: minmax(0, 1fr);' : css`
+        display: flex;
+        flex-wrap: wrap;
+
+        & > * {
+          flex: 1 1 calc(50% - ${theme.spacing.md});
+          min-width: min-content;
+          max-width: 100%;
+        }
+      `)}
     }
   `,
 
@@ -49,6 +59,10 @@ export const S = {
     font-size: ${({ theme }) => theme.fontSizes.xl};
     font-weight: 700;
     color: ${({ theme }) => theme.colors.primary};
+
+    @media (max-width: 480px) {
+      white-space: nowrap;
+    }
   `,
 
   MetricLabel: styled.span`

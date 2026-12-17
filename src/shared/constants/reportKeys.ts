@@ -1,3 +1,6 @@
+/** A aba da lista de relatórios. */
+export const REPORTS_PAGE_KEY = 'reports';
+
 /** O prefixo da aba que abre UM relatório. A chave é `prefixo + key`. */
 export const REPORT_TAB_PREFIX = 'rep:';
 

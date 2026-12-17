@@ -1,5 +1,8 @@
 import { styled } from 'styled-components';
 
+/** A narrow screen: the same width the phone app is drawn for. */
+const NARROW = '@media (max-width: 720px)';
+
 /**
  * Every colour, size, space and radius comes from the theme. The tag pill is the exception the rule
  * expects: its colour is DATA — whatever the office picked for that tag — and arrives as a `$` prop.
@@ -64,6 +67,8 @@ const TitleLine = styled.div`
   align-items: baseline;
   justify-content: space-between;
   gap: ${({ theme }) => theme.spacing.sm};
+
+  ${NARROW} { flex-direction: column; gap: 2px; }
 `;
 
 const Title = styled.h3`
@@ -151,6 +156,7 @@ const TagPill = styled.span`
 const FooterRow = styled.div`
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   margin-top: ${({ theme }) => theme.spacing.xs};
   padding-top: ${({ theme }) => theme.spacing.xs};
@@ -176,6 +182,8 @@ const StatItem = styled.button`
   border-radius: ${({ theme }) => theme.borderRadius.sm};
   transition: color ${({ theme }) => theme.transitions.fast};
 
+  ${NARROW} { min-height: 40px; }
+
   &:hover { color: ${({ theme }) => theme.colors.primary}; }
 `;
 
@@ -200,6 +208,8 @@ const IconBtn = styled.button`
   justify-content: center;
   width: 28px;
   height: 28px;
+
+  ${NARROW} { width: 40px; height: 40px; }
   border-radius: ${({ theme }) => theme.borderRadius.sm};
   border: none;
   background: none;

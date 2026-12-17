@@ -98,6 +98,8 @@ export const CALENDAR_MESSAGES: Record<string, string> = {
   'view.previous-month': 'Previous month',
   'view.next-month': 'Next month',
   'view.today': 'Today',
+  'view.agenda.empty-day': 'Nothing scheduled.',
+  'view.agenda.empty-month': 'Nothing scheduled this month.',
   'view.filter.origin': 'Origin',
   'view.filter.placeholder': 'Filter the agenda...',
   'view.legend.priority': 'Priority:',

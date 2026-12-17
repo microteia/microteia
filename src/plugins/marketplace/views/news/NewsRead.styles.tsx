@@ -1,5 +1,8 @@
 import { styled } from 'styled-components';
 
+/** A narrow screen: the same width the phone app is drawn for. */
+const NARROW = '@media (max-width: 720px)';
+
 /**
  * Every colour, size, space and radius comes from the theme. The tag pill is the exception the rule
  * expects: its colour is DATA — whatever the office picked for that tag — and arrives as a $ prop.
@@ -11,6 +14,11 @@ const Root = styled.div`
   padding: ${({ theme }) => theme.spacing.lg};
   max-width: 860px;
   margin: 0 auto;
+
+  ${NARROW} {
+    gap: ${({ theme }) => theme.spacing.md};
+    padding: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const NotFound = styled.div`
@@ -45,12 +53,21 @@ const Article = styled.article`
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.borderRadius.lg};
   padding: ${({ theme }) => theme.spacing.lg};
+
+  ${NARROW} { padding: ${({ theme }) => theme.spacing.md}; }
 `;
 
 const CardBody = styled.div`
   display: flex;
   align-items: flex-start;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  /* Beside the text, the author would take a fifth of the line the whole way down. */
+  ${NARROW} {
+    flex-direction: column;
+    align-items: stretch;
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const AvatarColumn = styled.div`
@@ -60,6 +77,8 @@ const AvatarColumn = styled.div`
   gap: 6px;
   width: 56px;
   flex-shrink: 0;
+
+  ${NARROW} { flex-direction: row; width: auto; }
 `;
 
 const AuthorName = styled.span`
@@ -68,6 +87,11 @@ const AuthorName = styled.span`
   color: ${({ theme }) => theme.colors.textSecondary};
   text-align: center;
   width: 56px;
+
+  ${NARROW} {
+    width: auto;
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+  }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -96,6 +120,9 @@ const Title = styled.h1`
   line-height: 1.3;
   flex: 1;
   min-width: 0;
+  overflow-wrap: break-word;
+
+  ${NARROW} { font-size: ${({ theme }) => theme.fontSizes.xl}; }
 `;
 
 const ActionBtn = styled.button`
@@ -206,6 +233,8 @@ const StatsRow = styled.div`
   padding-top: ${({ theme }) => theme.spacing.sm};
   border-top: 1px solid ${({ theme }) => theme.colors.border};
   flex-wrap: wrap;
+
+  ${NARROW} { gap: 0; }
 `;
 
 const StatItem = styled.button`
@@ -250,6 +279,8 @@ const CommentsCard = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.md};
+
+  ${NARROW} { padding: ${({ theme }) => theme.spacing.md}; }
 `;
 
 const CommentsHeader = styled.div`
@@ -344,6 +375,8 @@ const CommentRow = styled.div`
   gap: ${({ theme }) => theme.spacing.md};
   padding: ${({ theme }) => theme.spacing.sm};
   border-radius: ${({ theme }) => theme.borderRadius.md};
+
+  ${NARROW} { flex-wrap: wrap; padding: ${({ theme }) => theme.spacing.sm} 0; }
   transition: background ${({ theme }) => theme.transitions.fast};
 
   &:hover { background: ${({ theme }) => theme.colors.background}; }
@@ -415,6 +448,8 @@ const CommentActions = styled.div`
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+
+  ${NARROW} { flex-basis: 100%; justify-content: flex-end; }
 `;
 
 const CommentIconBtn = styled.button`
@@ -470,10 +505,13 @@ const EditorAvatar = styled.div`
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+
+  ${NARROW} { display: none; }
 `;
 
 const EditorBody = styled.div`
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};

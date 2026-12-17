@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 import { reportCellKey } from '../../../../domain/schema/report/aggregateRows';
 import type { ReportGroupKey, ReportResult } from '../../../../domain/schema/report/reportResult';
 import type { ReportHighlightTone, ReportSpec } from '../../../../domain/schema/report/reportSpec';
@@ -31,6 +32,7 @@ export interface ReportMatrixViewModel {
   totals: { label: string; cells: string[]; tones: (ReportHighlightTone | null)[] } | null;
   isEmpty: boolean;
   emptyMessage: string;
+  onPhone: boolean;
 }
 
 export const useReportMatrixViewModel = (
@@ -44,6 +46,8 @@ export const useReportMatrixViewModel = (
   const groupLabel = useReportGroupLabels(spec);
   const totalLabel = t('table.total');
   const emptyMessage = t('table.empty');
+
+  const onPhone = useWorkspaceDevice() === 'phone';
 
   return useMemo(() => {
     const measures = shownMeasures(spec);
@@ -101,6 +105,7 @@ export const useReportMatrixViewModel = (
       totals,
       isEmpty: rows.length === 0,
       emptyMessage,
+      onPhone,
     };
-  }, [spec, result, label, formatters, groupLabel, totalLabel, emptyMessage]);
+  }, [spec, result, label, formatters, groupLabel, totalLabel, emptyMessage, onPhone]);
 };

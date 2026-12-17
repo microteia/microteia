@@ -1,4 +1,4 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 
 export const S = {
   Wrapper: styled.div`
@@ -63,16 +63,17 @@ export const S = {
     color: ${({ theme }) => theme.colors.textSecondary};
   `,
   /** Executar e limpar ficam JUNTOS, alinhados pela base dos campos que eles governam. */
-  PromptActions: styled.div`
+  PromptActions: styled.div<{ $phone: boolean }>`
     display: flex;
     align-items: center;
     gap: 6px;
+    ${({ $phone }) => $phone && css`flex: 1 1 100%;`}
   `,
   /**
    * O gesto de executar é o ÍCONE que o resto do produto já usa para executar — o mesmo desenho
    * quadrado dos botões de cabeçalho das telas de edição.
    */
-  PromptBtn: styled.button`
+  PromptBtn: styled.button<{ $phone: boolean }>`
     width: 32px;
     height: 32px;
     border-radius: ${({ theme }) => theme.borderRadius.md};
@@ -96,6 +97,15 @@ export const S = {
       opacity: 0.5;
       cursor: not-allowed;
     }
+
+    /* Só o desenho não diz o que o botão faz a quem não tem como parar o ponteiro em cima dele. */
+    ${({ theme, $phone }) => $phone && css`
+      flex: 1;
+      width: auto;
+      height: 44px;
+      gap: ${theme.spacing.xs};
+      font-size: ${theme.fontSizes.sm};
+    `}
   `,
   Loading: styled.p`
     margin: 0;

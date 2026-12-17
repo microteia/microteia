@@ -212,6 +212,7 @@ export const CORE_REPORTS: Record<string, string> = {
   'design.computed.name': 'Nome do número',
   'design.computed.placeholder': 'ganhos / contagem * 100',
   'list.personal': 'Pessoal',
+  'list.phone-authoring': 'Para criar ou alterar um relatório, abra a versão completa, em "Mais".',
   'share.action': 'Compartilhar com o escritório',
   'share.title': 'Compartilhar este relatório?',
   'share.message': 'Ele sai dos seus relatórios pessoais e passa a ser do escritório: todo membro que pode ler os dados dele o verá, e quem gerencia relatórios poderá editá-lo.',

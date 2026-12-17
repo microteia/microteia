@@ -19,6 +19,7 @@ import { getScreenIcon } from '../../../shared/screenIcons';
 import { useT } from '../../../shared/i18n/useT';
 import { MobileMenu } from './MobileMenu';
 import { MobileMore } from './MobileMore';
+import { MobilePage } from './MobilePage';
 import { MobileRecord } from './MobileRecord';
 import { useMobileShellViewModel } from './MobileShell.viewmodel';
 import type { MobileBarIcons, MobilePane } from './MobileShell.viewmodel';
@@ -42,7 +43,9 @@ const PaneContent: React.FC<{ pane: MobilePane }> = ({ pane }) => {
     case 'record':
       return <MobileRecord tabKey={pane.tabKey} active={pane.active} />;
     case 'page':
-      return pane.Component ? <pane.Component tabKey={pane.tabKey} /> : null;
+      return pane.Component
+        ? <MobilePage Component={pane.Component} tabKey={pane.tabKey} active={pane.active} />
+        : null;
     case 'redirect':
       return <Loading />;
     default:

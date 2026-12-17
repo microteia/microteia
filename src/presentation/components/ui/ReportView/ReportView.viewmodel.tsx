@@ -106,6 +106,9 @@ export interface ReportViewViewModel {
   drillLoading: boolean;
   closeDrill: () => void;
   openDrillRecord: (recordId: string) => void;
+  onPhone: boolean;
+  /** O título do relatório. A aba dele no celular já o traz no alto da casca. */
+  showTitle: boolean;
   /** Cabeçalho e barra de filtros: só na vista inteira — a compacta é peça de um painel. */
   showChrome: boolean;
   showChart: boolean;
@@ -573,6 +576,8 @@ export const useReportViewViewModel = (
     openDrillRecord: (recordId) => {
       if (spec) openRecord(spec.dataset.table, recordId);
     },
+    onPhone,
+    showTitle: !(onPhone && tabKey !== undefined),
     showChrome: view === 'full',
     showChart: view !== 'table',
     showTable: view !== 'chart',

@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.303.0",
+    "version": "1.304.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -3402,6 +3402,7 @@
             "design.computed.name": "Nome do número",
             "design.computed.placeholder": "ganhos / contagem * 100",
             "list.personal": "Pessoal",
+            "list.phone-authoring": "Para criar ou alterar um relatório, abra a versão completa, em \"Mais\".",
             "share.action": "Compartilhar com o escritório",
             "share.title": "Compartilhar este relatório?",
             "share.message": "Ele sai dos seus relatórios pessoais e passa a ser do escritório: todo membro que pode ler os dados dele o verá, e quem gerencia relatórios poderá editá-lo.",

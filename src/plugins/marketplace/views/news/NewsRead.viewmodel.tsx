@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   useCan, useCreateRecord, useCurrentUser, useDeleteRecord, useEntity, useEntityList,
   useLookup, useNotify, useRecordDocuments, useUpdateRecord, useWorkspace,
+  useWorkspaceDevice,
 } from '@microteia/data';
 import { useLocaleFormat, useT } from '@microteia/i18n';
 import {
@@ -37,6 +38,8 @@ export const useNewsReadViewModel = (tabKey) => {
   const deleteRecord = useDeleteRecord();
   const notify = useNotify();
   const { setTabTitle } = useWorkspace();
+  // Reading, liking, saving and commenting work on the phone; what ends in the form does not.
+  const onPhone = useWorkspaceDevice() === 'phone';
 
   // The collection is the one the SCREEN resolves, not a fixed name — see the list view.
   const collection = list.collection;
@@ -153,14 +156,14 @@ export const useNewsReadViewModel = (tabKey) => {
     when: formatDateTime(asDate(record.updatedByName ? record.updatedAt : record.createdAt)),
     editedWhen: formatDateTime(asDate(record.createdAt)),
     tags: tagsOf(record, list.tags),
-    actions: list.getCardActions(record),
-    canEdit: record.createdBy === me.id || can('news.update'),
+    actions: onPhone ? [] : list.getCardActions(record),
+    canEdit: !onPhone && (record.createdBy === me.id || can('news.update')),
     isSaved: has(record.savedBy, me.id),
     hasLiked: has(record.likedBy, me.id),
     isRead: has(record.readBy, me.id),
     likes: listOf(record.likedBy).length,
     views: record.viewCount || 0,
-  }), [record, categories, list, me.id, can, t, formatDateTime]);
+  }), [record, categories, list, me.id, can, onPhone, t, formatDateTime]);
 
   /** Everything one comment shows, decided in one place — including who may edit or delete it. */
   const commentOf = useCallback((comment) => {

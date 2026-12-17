@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 import type { ReportGroupKey, ReportResult, ReportRow } from '../../../../domain/schema/report/reportResult';
 import type { ReportHighlightTone, ReportSpec } from '../../../../domain/schema/report/reportSpec';
 import { reportHighlightTone } from '../../../../domain/schema/report/reportHighlight';
@@ -60,6 +61,8 @@ export interface ReportTableViewModel {
   totalsInline: string | null;
   isEmpty: boolean;
   emptyMessage: string;
+  /** Na casca do celular a primeira coluna fica no lugar enquanto as outras rolam. */
+  onPhone: boolean;
 }
 
 export const useReportTableViewModel = (
@@ -74,6 +77,8 @@ export const useReportTableViewModel = (
   const cellText = useReportCellText(spec);
   const totalLabel = t('table.total');
   const emptyMessage = t('table.empty');
+
+  const onPhone = useWorkspaceDevice() === 'phone';
 
   return useMemo(() => {
     const measures = shownMeasures(spec);
@@ -192,6 +197,7 @@ export const useReportTableViewModel = (
         totalsInline,
         isEmpty: rows.length === 0,
         emptyMessage,
+        onPhone,
       };
     }
 
@@ -241,6 +247,7 @@ export const useReportTableViewModel = (
       totalsInline: null,
       isEmpty: rows.length === 0,
       emptyMessage,
+      onPhone,
     };
-  }, [spec, result, label, formatters, groupLabel, cellText, totalLabel, emptyMessage]);
+  }, [spec, result, label, formatters, groupLabel, cellText, totalLabel, emptyMessage, onPhone]);
 };

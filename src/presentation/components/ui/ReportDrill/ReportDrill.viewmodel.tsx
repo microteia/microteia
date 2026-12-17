@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useLabel, useLocaleFormat, useT } from '../../../shared/i18n/useT';
+import { useWorkspaceDevice } from '../../../../stores/useWorkspaceDevice';
 import { useReportCellText } from '../../../shared/report/useReportCellText';
 import { useEnsureReportReferences } from '../../../shared/report/useEnsureReportReferences';
 import { useReportSchema } from '../../../shared/report/useReportSchema';
@@ -13,12 +14,13 @@ import type { ReportDrillTarget } from '../../../../domain/schema/report/aggrega
 const UNTITLED = '@core.records/record.untitled';
 
 export interface ReportDrillViewModel {
-  columns: { key: string; label: string }[];
+  columns: { key: string; label: string; numeric: boolean }[];
   rows: { id: string; cells: string[] }[];
   /** "Mostrando 500 de 812" quando o teto cortou; `null` quando tudo coube. */
   truncated: string | null;
   emptyMessage: string;
   loadingMessage: string;
+  onPhone: boolean;
 }
 
 /**
@@ -60,6 +62,8 @@ export const useReportDrillViewModel = (
   const cellText = useReportCellText(cellSpec);
   useEnsureReportReferences(cellSpec, null, records);
 
+  const onPhone = useWorkspaceDevice() === 'phone';
+
   return useMemo(() => {
     // A coluna de MEDIDA leva o nome do CAMPO, não o da medida: a linha mostra o valor de um
     // registro, e "Total" sobre ele afirmaria uma soma que não está ali.
@@ -82,7 +86,7 @@ export const useReportDrillViewModel = (
     };
 
     return {
-      columns: columns.map((column) => ({ key: column.key, label: headerOf(column) })),
+      columns: columns.map((column) => ({ key: column.key, label: headerOf(column), numeric: column.kind === 'measure' })),
       rows: records.map((record, index) => ({
         id: typeof record.id === 'string' ? record.id : String(index),
         cells: columns.map((column) => textOf(record, column)),
@@ -95,6 +99,7 @@ export const useReportDrillViewModel = (
         : null,
       emptyMessage: t('drill.empty'),
       loadingMessage: t('drill.loading'),
+      onPhone,
     };
-  }, [columns, records, matched, label, t, formatters, cellText, ctx, table]);
+  }, [columns, records, matched, label, t, formatters, cellText, ctx, table, onPhone]);
 };

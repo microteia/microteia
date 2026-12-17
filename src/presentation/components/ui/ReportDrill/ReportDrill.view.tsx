@@ -31,18 +31,27 @@ export const ReportDrill: React.FC<ReportDrillProps> = ({
       ) : vm.rows.length === 0 ? (
         <S.Empty>{vm.emptyMessage}</S.Empty>
       ) : (
-        <S.Scroll>
-          <S.Table>
+        <S.Scroll $phone={vm.onPhone}>
+          <S.Table $phone={vm.onPhone}>
             <thead>
               <tr>
-                {vm.columns.map((column) => <S.Th key={column.key}>{column.label}</S.Th>)}
+                {vm.columns.map((column, index) => (
+                  <S.Th key={column.key} $pinned={vm.onPhone && index === 0}>{column.label}</S.Th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {vm.rows.map((row) => (
                 <S.Row key={row.id} onClick={() => onOpenRecord(row.id)}>
                   {row.cells.map((cell, index) => (
-                    <S.Td key={vm.columns[index]?.key ?? index}>{cell}</S.Td>
+                    <S.Td
+                      key={vm.columns[index]?.key ?? index}
+                      $phone={vm.onPhone}
+                      $pinned={vm.onPhone && index === 0}
+                      $numeric={vm.columns[index]?.numeric === true}
+                    >
+                      {cell}
+                    </S.Td>
                   ))}
                 </S.Row>
               ))}

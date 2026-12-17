@@ -48,7 +48,7 @@ export const ReportView: React.FC<ReportViewProps> = ({ reportKey, tabKey, view 
       {vm.showChrome && (
         <S.Header>
           <div>
-            <S.Title>{vm.title}</S.Title>
+            {vm.showTitle && <S.Title>{vm.title}</S.Title>}
             {vm.description && <S.Description>{vm.description}</S.Description>}
             {vm.narrowed && <S.Scope>{vm.narrowed}</S.Scope>}
           </div>
@@ -109,13 +109,15 @@ export const ReportView: React.FC<ReportViewProps> = ({ reportKey, tabKey, view 
               )}
             </S.PromptField>
           ))}
-          <S.PromptActions>
-            <S.PromptBtn type="submit" title={vm.runLabel} disabled={vm.isLoading || !vm.canRun}>
+          <S.PromptActions $phone={vm.onPhone}>
+            <S.PromptBtn type="submit" $phone={vm.onPhone} title={vm.runLabel} disabled={vm.isLoading || !vm.canRun}>
               <RiPlayLine size={15} />
+              {vm.onPhone && vm.runLabel}
             </S.PromptBtn>
             {vm.hasPromptValues && (
-              <S.PromptBtn type="button" title={vm.clearLabel} onClick={vm.clearPrompts}>
+              <S.PromptBtn type="button" $phone={vm.onPhone} title={vm.clearLabel} onClick={vm.clearPrompts}>
                 <RiCloseLine size={15} />
+                {vm.onPhone && vm.clearLabel}
               </S.PromptBtn>
             )}
           </S.PromptActions>

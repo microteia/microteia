@@ -127,9 +127,11 @@ export default function NewsListView() {
       title={vm.title}
       titleIcon={<Icon name="newspaper" size={22} />}
       layout="list"
+      compact={vm.onPhone}
+      canCreate={!vm.onPhone}
       onNew={vm.openNew}
       newTitle={vm.t('list.new')}
-      titleExtra={vm.unreadCount > 0 ? <S.HeaderCount>{vm.unreadCount}</S.HeaderCount> : null}
+      titleExtra={vm.unreadCount > 0 && !vm.onPhone ? <S.HeaderCount>{vm.unreadCount}</S.HeaderCount> : null}
       filterDefs={vm.filter.defs}
       filterTokens={vm.filter.tokens}
       onFilterChange={vm.filter.onChange}

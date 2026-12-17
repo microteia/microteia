@@ -24,11 +24,11 @@ export const ReportTable: React.FC<ReportTableProps> = ({ spec, result, onDrill 
 
   return (
     <S.Scroll>
-      <S.Table>
+      <S.Table $phone={vm.onPhone}>
         <S.Head>
           <tr>
-            {vm.columns.map((column) => (
-              <S.Th key={column.key} $numeric={column.numeric}>{column.label}</S.Th>
+            {vm.columns.map((column, index) => (
+              <S.Th key={column.key} $numeric={column.numeric} $pinned={vm.onPhone && index === 0}>{column.label}</S.Th>
             ))}
           </tr>
         </S.Head>
@@ -37,7 +37,7 @@ export const ReportTable: React.FC<ReportTableProps> = ({ spec, result, onDrill 
             <S.Row key={row.id} $subtotal={row.subtotal} $band={row.span !== null && !row.subtotal}>
               {row.span !== null ? (
                 <S.Td colSpan={Math.max(1, vm.columns.length)} $level={row.level} $strong>
-                  {row.span}
+                  <S.Band $phone={vm.onPhone}>{row.span}</S.Band>
                 </S.Td>
               ) : (
                 <>
@@ -45,6 +45,8 @@ export const ReportTable: React.FC<ReportTableProps> = ({ spec, result, onDrill 
                     <S.Td
                       $level={row.level}
                       $strong={row.subtotal}
+                      $phone={vm.onPhone}
+                      $pinned={vm.onPhone}
                       $clickable={!!onDrill && !!row.drill}
                       onClick={onDrill && row.drill ? () => onDrill({ keys: row.drill ?? [] }) : undefined}
                     >
@@ -58,6 +60,8 @@ export const ReportTable: React.FC<ReportTableProps> = ({ spec, result, onDrill 
                       $strong={row.subtotal}
                       $level={index === 0 ? row.level : undefined}
                       $tone={row.tones[index] ?? undefined}
+                      $phone={vm.onPhone}
+                      $pinned={vm.onPhone && !vm.grouped && index === 0}
                     >
                       {value}
                     </S.Td>
@@ -72,7 +76,7 @@ export const ReportTable: React.FC<ReportTableProps> = ({ spec, result, onDrill 
             <S.TotalRow>
               {vm.totals ? (
                 <>
-                  <S.TotalTd>{vm.totals.label}</S.TotalTd>
+                  <S.TotalTd $pinned={vm.onPhone}>{vm.totals.label}</S.TotalTd>
                   {vm.totals.values.map((value, index) => (
                     <S.TotalTd
                       key={vm.totalsColumns[index].key}
@@ -84,7 +88,9 @@ export const ReportTable: React.FC<ReportTableProps> = ({ spec, result, onDrill 
                   ))}
                 </>
               ) : (
-                <S.TotalTd colSpan={Math.max(1, vm.columns.length)}>{vm.totalsInline}</S.TotalTd>
+                <S.TotalTd colSpan={Math.max(1, vm.columns.length)}>
+                  <S.Band $phone={vm.onPhone}>{vm.totalsInline}</S.Band>
+                </S.TotalTd>
               )}
             </S.TotalRow>
           </tfoot>

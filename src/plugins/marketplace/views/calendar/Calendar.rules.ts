@@ -107,6 +107,12 @@ export const daysOf = (records, month, moves, locale, now) => {
 };
 
 /**
+ * The days the phone lists: the ones that have something, plus today, which is where the list opens.
+ * An empty today says so; thirty empty days would only be distance to scroll.
+ */
+export const agendaOf = (days) => days.filter((day) => day.isToday || day.items.length > 0);
+
+/**
  * What the month adds up to. Late is counted from the DUE date, not from where the card is shown: an
  * item resolved today was never late, and one still open with yesterday's date is — which is why the
  * pending count has the late ones taken out of it instead of counting them twice.

@@ -220,6 +220,7 @@ export const CORE_REPORTS_MESSAGES: Record<string, string> = {
   'design.computed.name': 'Name of the figure',
   'design.computed.placeholder': 'won / count * 100',
   'list.personal': 'Personal',
+  'list.phone-authoring': 'To create or change a report, open the full version, in "More".',
   'share.action': 'Share with the organization',
   'share.title': 'Share this report?',
   'share.message': 'It leaves your personal reports and becomes an organization report: every member who can read its data will see it, and whoever manages reports can edit it.',

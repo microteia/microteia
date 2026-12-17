@@ -117,13 +117,13 @@ describe('pacotes distribuíveis das extensões de primeira parte', () => {
  */
 const VERSAO_CONFERIDA: Record<string, { version: string; fingerprint: string }> = {
   'com.microteia.assistant': { version: '1.0.0', fingerprint: 'd07d1c63b1ea' },
-  'com.microteia.locale-pt-br': { version: '1.303.0', fingerprint: 'b85066ebafa6' },
+  'com.microteia.locale-pt-br': { version: '1.304.0', fingerprint: '0f81bcea81ee' },
   'com.microteia.agent': { version: '1.2.0', fingerprint: 'b94b8d0f7e84' },
   'com.microteia.brasil': { version: '1.3.0', fingerprint: '69e03925342e' },
-  'com.microteia.dashboard': { version: '1.3.0', fingerprint: '3f24844aa47f' },
-  'com.microteia.calendar': { version: '1.8.1', fingerprint: 'a347586cc440' },
+  'com.microteia.dashboard': { version: '1.4.0', fingerprint: '8aa1031af276' },
+  'com.microteia.calendar': { version: '1.9.0', fingerprint: 'a3fd66a4be34' },
   'com.microteia.business-days': { version: '1.1.0', fingerprint: '074db7a73bd5' },
-  'com.microteia.news': { version: '1.6.0', fingerprint: 'df676dd0917e' },
+  'com.microteia.news': { version: '1.7.0', fingerprint: '00c09dd86a31' },
   'com.microteia.theme-indigo': { version: '1.2.1', fingerprint: '2c65a329fe5d' },
   'com.microteia.theme-indigo-light': { version: '1.2.1', fingerprint: '95e41ae94732' },
   'com.microteia.theme-claude': { version: '1.2.1', fingerprint: '13f01b450c32' },

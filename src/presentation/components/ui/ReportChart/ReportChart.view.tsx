@@ -44,7 +44,7 @@ export const ReportChart: React.FC<ReportChartProps> = ({ spec, result }) => {
           height={vm.height}
         />
       )}
-      {vm.mark === 'donut' && <DonutChart data={vm.slices} solid={vm.solid} height={vm.height} />}
+      {vm.mark === 'donut' && <DonutChart data={vm.slices} solid={vm.solid} legend={vm.legend} height={vm.height} />}
     </S.Frame>
   );
 };

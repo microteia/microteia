@@ -4,6 +4,7 @@ import { S } from './Reports.styles';
 import { useReportsViewModel } from './Reports.viewmodel';
 import { Button } from '../../components/ui/Button';
 import { CompositeFilter } from '../../components/ui/CompositeFilter';
+import { InfoBanner } from '../../components/ui/InfoBanner';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { Spinner } from '../../components/ui/Spinner';
 import { ExtensionBadge } from '../../components/ui/ExtensionBadge';
@@ -15,16 +16,18 @@ export const ReportsView: React.FC = () => {
 
   return (
     <S.Page>
-      <S.Header>
-        <S.Title>{vm.title}</S.Title>
-        {vm.canCreate && (
-          <Button onClick={vm.create} title={vm.labels.create}>
-            <RiAddLine size={16} />
-          </Button>
-        )}
-      </S.Header>
+      {!vm.onPhone && (
+        <S.Header>
+          <S.Title>{vm.title}</S.Title>
+          {vm.canCreate && (
+            <Button onClick={vm.create} title={vm.labels.create}>
+              <RiAddLine size={16} />
+            </Button>
+          )}
+        </S.Header>
+      )}
 
-      <S.Toolbar>
+      <S.Toolbar $phone={vm.onPhone}>
         <CompositeFilter
           defs={vm.filterDefs}
           tokens={vm.filterTokens}
@@ -34,7 +37,7 @@ export const ReportsView: React.FC = () => {
         />
       </S.Toolbar>
 
-      <S.Content>
+      <S.Content $phone={vm.onPhone}>
         {vm.isLoading ? (
           <S.EmptyState><Spinner /></S.EmptyState>
         ) : vm.isEmpty ? (
@@ -90,6 +93,9 @@ export const ReportsView: React.FC = () => {
               </S.Row>
             ))}
           </S.List>
+        )}
+        {vm.fullVersionNotice && !vm.isLoading && (
+          <S.Notice><InfoBanner message={vm.fullVersionNotice} variant="info" /></S.Notice>
         )}
       </S.Content>
 
