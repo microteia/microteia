@@ -1,4 +1,4 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 import type { DefaultTheme } from 'styled-components';
 import { CardAtoms } from '../EntityListCard/atoms';
 import type {
@@ -25,10 +25,27 @@ const FLEX_JUSTIFY: Record<CardJustify, string> = { start: 'flex-start', between
 
 const variantTone: Record<CardFieldVariant, CardTone> = { text: 'default', muted: 'muted', strong: 'default', badge: 'default' };
 
+const SizedTitle = styled(CardAtoms.Title)<{ $size?: CardTextSize }>`
+  font-size: ${({ theme, $size }) => theme.fontSizes[$size ?? 'md']};
+`;
+
+const Field = styled.div<{ $variant: CardFieldVariant; $size?: CardTextSize }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.xs};
+  min-width: 0;
+  font-size: ${({ theme, $size }) => theme.fontSizes[$size ?? 'sm']};
+  font-weight: ${({ $variant }) => ($variant === 'strong' ? 600 : 400)};
+  color: ${({ theme, $variant }) => toneColor(theme, variantTone[$variant])};
+`;
+
 export const S = {
   ...CardAtoms,
+  SizedTitle,
+  Field,
 
-  Row: styled.div<{ $gap: CardGap; $align?: CardAlign; $justify?: CardJustify; $wrap: boolean }>`
+  /** `$titleYields`: cortado, o nome ainda diz quem é; um valor cortado diz outro número. O teto protege o nome de um texto longo. */
+  Row: styled.div<{ $gap: CardGap; $align?: CardAlign; $justify?: CardJustify; $wrap: boolean; $titleYields: boolean }>`
     display: flex;
     flex-direction: row;
     gap: ${({ theme, $gap }) => theme.spacing[$gap]};
@@ -36,6 +53,11 @@ export const S = {
     justify-content: ${({ $justify }) => ($justify ? FLEX_JUSTIFY[$justify] : 'flex-start')};
     flex-wrap: ${({ $wrap }) => ($wrap ? 'wrap' : 'nowrap')};
     min-width: 0;
+
+    ${({ $titleYields }) => $titleYields && css`
+      > ${SizedTitle} { flex-shrink: 100; }
+      > ${SizedTitle} ~ ${Field}:last-child { flex-shrink: 0; max-width: 60%; }
+    `}
   `,
 
   Stack: styled.div<{ $gap: CardGap }>`
@@ -60,20 +82,6 @@ export const S = {
   SizedAvatar: styled(CardAtoms.Avatar)<{ $size: CardWidth }>`
     width: ${({ theme, $size }) => theme.listCard.avatar[$size]};
     height: ${({ theme, $size }) => theme.listCard.avatar[$size]};
-  `,
-
-  SizedTitle: styled(CardAtoms.Title)<{ $size?: CardTextSize }>`
-    font-size: ${({ theme, $size }) => theme.fontSizes[$size ?? 'md']};
-  `,
-
-  Field: styled.div<{ $variant: CardFieldVariant; $size?: CardTextSize }>`
-    display: flex;
-    align-items: center;
-    gap: ${({ theme }) => theme.spacing.xs};
-    min-width: 0;
-    font-size: ${({ theme, $size }) => theme.fontSizes[$size ?? 'sm']};
-    font-weight: ${({ $variant }) => ($variant === 'strong' ? 600 : 400)};
-    color: ${({ theme, $variant }) => toneColor(theme, variantTone[$variant])};
   `,
 
   FieldLabel: styled.span`

@@ -3,6 +3,9 @@
 // GERADA por scripts/sync-schemas.cjs (npm run sync-schemas). Nunca edite a cópia.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { readMobileCard, readMobileDetail } from './mobileTemplate';
+import type { MobileCardTemplate, MobileDetailTemplate } from './mobileTemplate';
+
 /**
  * O que uma tela declara sobre o CELULAR (`ScreenDefinition.mobile`).
  *
@@ -20,6 +23,10 @@ export interface MobileScreenDeclaration {
    * `null` = todas; vazia = nenhuma. A chave, e não o id: ela atravessa a instalação intacta.
    */
   actions?: string[] | null;
+  /** O cartão da lista no celular. Ausente = o `cardTemplate` da tela; sem ele, o cartão padrão. */
+  card?: MobileCardTemplate | null;
+  /** O arranjo dos dados do registro aberto. Ausente = os campos na ordem do formulário. */
+  detail?: MobileDetailTemplate | null;
 }
 
 /** O primeiro kernel com a casca móvel. Um anterior ignora a chave e só tem o espaço de trabalho do computador. */
@@ -70,10 +77,14 @@ export const mobileScreenIssues = (raw: unknown, where = 'mobile'): MobileScreen
 /** A declaração como a casca a entende, ou `null`: só `enabled: true` escrito põe a tela no menu. */
 export const readMobileScreen = (raw: unknown): MobileScreenDeclaration | null => {
   if (!isPlainObject(raw)) return null;
+  const card = readMobileCard(raw.card);
+  const detail = readMobileDetail(raw.detail);
   return {
     enabled: raw.enabled === true,
     ...(isOrder(raw.order) ? { order: raw.order } : {}),
     ...(Array.isArray(raw.actions) ? { actions: raw.actions.filter(isActionKey) } : raw.actions === null ? { actions: null } : {}),
+    ...(card ? { card } : {}),
+    ...(detail ? { detail } : {}),
   };
 };
 
@@ -92,6 +103,16 @@ const mergeMobileActions = (
   const kept = new Set(existing.actions);
   const added = (declared.actions ?? []).filter((key) => addedActionKeys.has(key) && !kept.has(key));
   return { actions: [...existing.actions, ...added] };
+};
+
+/** O desenho segue a regra do `cardTemplate`: o que a versão nova declara vence, e a que não declara nenhum mantém o do escritório. */
+const mergeMobileTemplates = (
+  declared: MobileScreenDeclaration,
+  existing: MobileScreenDeclaration,
+): Pick<MobileScreenDeclaration, 'card' | 'detail'> => {
+  const card = declared.card ?? existing.card;
+  const detail = declared.detail ?? existing.detail;
+  return { ...(card ? { card } : {}), ...(detail ? { detail } : {}) };
 };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -114,5 +135,6 @@ export const mergeMobileScreen = (
     enabled: existing.enabled === true,
     ...(declared.order === undefined ? {} : { order: declared.order }),
     ...mergeMobileActions(declared, existing, addedActionKeys),
+    ...mergeMobileTemplates(declared, existing),
   };
 };

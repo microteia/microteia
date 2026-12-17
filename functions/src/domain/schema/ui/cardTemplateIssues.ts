@@ -20,7 +20,6 @@ import {
   isCardContainerType,
   isPlainCardObject,
 } from './cardTemplate';
-import type { CardNodeType } from './cardTemplate';
 import { isScreenIconKey } from './screenIconCatalog';
 import { fieldExpressionSyntaxError } from '../fieldExpression';
 
@@ -63,9 +62,23 @@ const issue = (code: IssueCode, where: string, params: Record<string, string> = 
   messageParams: { where, ...params },
 });
 
-const ENUM_PROPERTIES: Partial<Record<CardNodeType, Record<string, readonly string[]>>> = {
+/**
+ * Os nós que um desenho aceita. O cartão da listagem é um; o registro do celular (`mobile.detail`) é outro,
+ * com a seção e sem os nós que repetiriam o que a casca já mostra.
+ */
+export interface TemplateDialect {
+  types: readonly string[];
+  isContainer: (type: unknown) => boolean;
+  /** O nó que existe em outro desenho e não neste: a frase que diz por quê, no lugar de "desconhecido". */
+  excluded?: { types: readonly string[]; message: string };
+}
+
+const CARD_DIALECT: TemplateDialect = { types: CARD_NODE_TYPES, isContainer: isCardContainerType };
+
+const ENUM_PROPERTIES: Partial<Record<string, Record<string, readonly string[]>>> = {
   row: { gap: CARD_GAPS, align: CARD_ALIGNS, justify: CARD_JUSTIFIES },
   stack: { gap: CARD_GAPS },
+  section: { gap: CARD_GAPS },
   avatar: { size: CARD_WIDTHS },
   title: { size: CARD_TEXT_SIZES },
   field: { variant: CARD_FIELD_VARIANTS, size: CARD_TEXT_SIZES },
@@ -80,9 +93,10 @@ interface Walk {
   fields: Map<string, CardTemplateFieldInfo>;
   issues: CardTemplateIssue[];
   count: number;
+  dialect: TemplateDialect;
 }
 
-const enumIssues = (node: Record<string, unknown>, type: CardNodeType, where: string): CardTemplateIssue[] =>
+const enumIssues = (node: Record<string, unknown>, type: string, where: string): CardTemplateIssue[] =>
   Object.entries(ENUM_PROPERTIES[type] ?? {})
     .filter(([property]) => node[property] !== undefined && node[property] !== null)
     .filter(([property, allowed]) => !allowed.includes(node[property] as string))
@@ -117,9 +131,14 @@ const walkNode = (raw: unknown, where: string, depth: number, walk: Walk): void 
     walk.issues.push(issue('node-shape', where));
     return;
   }
-  const type = raw.type as CardNodeType;
-  if (!CARD_NODE_TYPES.includes(type)) {
-    walk.issues.push(issue('node-type', `${where}.type`, { type: raw.type }));
+  const { type } = raw;
+  const { dialect } = walk;
+  if (dialect.excluded?.types.includes(type)) {
+    walk.issues.push({ message: dialect.excluded.message, messageParams: { where: `${where}.type`, type } });
+    return;
+  }
+  if (!dialect.types.includes(type)) {
+    walk.issues.push(issue('node-type', `${where}.type`, { type }));
     return;
   }
   walk.count += 1;
@@ -138,6 +157,9 @@ const walkNode = (raw: unknown, where: string, depth: number, walk: Walk): void 
         walk.issues.push(issue('label', `${where}.label`));
       }
       break;
+    case 'section':
+      if (raw.title !== undefined && raw.title !== null && !isText(raw.title)) walk.issues.push(issue('text-missing', `${where}.title`));
+      break;
     case 'text':
       if (!isText(raw.text)) walk.issues.push(issue('text-missing', `${where}.text`));
       break;
@@ -152,13 +174,28 @@ const walkNode = (raw: unknown, where: string, depth: number, walk: Walk): void 
       break;
   }
 
-  if (isCardContainerType(type)) {
+  if (dialect.isContainer(type)) {
     if (depth > CARD_TEMPLATE_MAX_DEPTH) {
       walk.issues.push(issue('too-deep', where, { max: String(CARD_TEMPLATE_MAX_DEPTH) }));
       return;
     }
     walkNodes(raw.children ?? [], `${where}.children`, depth + 1, walk);
   }
+};
+
+/** O que está errado no `body` de um desenho, pelo dialeto dele. */
+export const templateBodyIssues = (
+  raw: unknown,
+  fields: readonly CardTemplateFieldInfo[],
+  where: string,
+  dialect: TemplateDialect,
+): CardTemplateIssue[] => {
+  const walk: Walk = { fields: new Map(fields.map((field) => [field.key, field])), issues: [], count: 0, dialect };
+  walkNodes(raw, where, 2, walk);
+  if (walk.count > CARD_TEMPLATE_MAX_NODES) {
+    walk.issues.push(issue('too-many', where, { max: String(CARD_TEMPLATE_MAX_NODES) }));
+  }
+  return walk.issues;
 };
 
 /**
@@ -174,11 +211,12 @@ export const cardTemplateIssues = (
   raw: unknown,
   fields: readonly CardTemplateFieldInfo[],
   where = 'cardTemplate',
+  dialect: TemplateDialect = CARD_DIALECT,
 ): CardTemplateIssue[] => {
   if (raw === undefined || raw === null) return [];
   if (!isPlainCardObject(raw)) return [issue('not-object', where)];
 
-  const walk: Walk = { fields: new Map(fields.map((field) => [field.key, field])), issues: [], count: 0 };
+  const walk: Walk = { fields: new Map(fields.map((field) => [field.key, field])), issues: [], count: 0, dialect };
 
   if (raw.layout !== undefined && raw.layout !== null && !CARD_LAYOUTS.includes(raw.layout as never)) {
     walk.issues.push(issue('option', `${where}.layout`, { value: String(raw.layout), allowed: CARD_LAYOUTS.join(', ') }));

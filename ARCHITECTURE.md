@@ -18214,12 +18214,13 @@ reaproveita são os view models — a busca, os campos escondidos, as travas e a
 | `MobileShell/shellTarget` | traduz a aba: página pronta, lista, registro, redireciona, ou "só na versão completa" |
 | `MobileShell/MobileActionBar` | as ações do registro: duas à vista, o resto numa lista. São os botões de `useScreenActions`, com a mesma permissão, condição, confirmação e parâmetros |
 | `shared/phoneDialog` | os diálogos em tela inteira e o tamanho da parte que o teclado deixa à vista (`visualViewport`, que o `dvh` não acompanha) |
+| `ui/RecordReading` | os dados do registro para LER: no desenho da tela (`mobile.detail`) ou na ordem do formulário. É também a prévia do Form Design |
 | `MobileShell/menuEntries` | o menu: telas com `mobile.enabled` e páginas com `mobile` |
 | `MobileShell/MobileHome` | os widgets de `mobile.home` acima da lista de telas, um por linha; com algum, a porta "Telas" vira "Início" |
 | `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão |
 
-**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions? }`), e `mobile: true` numa página (`ui.page`)
-ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
+**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions?, card?, detail? }`), e `mobile: true` numa página (`ui.page`)
+ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`; `card` e `detail`, `MOBILE_TEMPLATE_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
 `dock.right`) declara `mobile: true` e, se o título for comprido, `shortTitle` (`SLOT_MOBILE_SINCE_KERNEL`). Um widget (`ui.widget`) na superfície `mobile.home` (`MOBILE_HOME_SURFACE`,
 `MOBILE_HOME_SINCE_KERNEL`) aparece na tela inicial; quais e em que ordem é a configuração `mobile.home.widgets`, declarada por
 `core.workspace`.
@@ -18256,6 +18257,18 @@ com o mesmo conteúdo trocava a identidade dele a cada volta ao app. A mesma per
 mesmo tempo vai uma vez ao servidor, e o detalhamento aberto é refeito quando o número dele é. A hora dos números fica
 escrita embaixo, com "Atualizar". Aberto direto num registro, por um aviso, o app nem monta os widgets.
 A view em código que assina uma coleção inteira fica fora dessa conta, e o guia de autoria diz isso.
+
+**O desenho do celular — `mobile.card` e `mobile.detail`** (`schema/ui/mobileTemplate.ts`, contrato 2.182.0, #163):
+
+| Decisão | Por quê |
+|---|---|
+| **O cartão é a DSL do `cardTemplate`, sem `layout`, `minWidth` e o nó `actions`**; sem ele, vale o `cardTemplate` (`useListSurfaceViewModel`) | lá é sempre um cartão por linha, e ele só abre o registro. O portão recusa os três em vez de ignorá-los: calado, o autor esperaria pela grade |
+| **No cartão do celular, o nome encolhe antes do último campo da linha** (`titleYields`) | cortado, o nome ainda diz quem é; um valor cortado diz outro número. No computador o cartão não mudou |
+| **O registro desenhado arranja só os DADOS**; os nós que repetiriam nome, etiquetas e ações são recusados com o motivo | nome, avisos de trava e de prazo, abas e barra são da casca: um desenho que os esquecesse esconderia que o registro está travado |
+| **O desenho não concede nem esconde** | o campo que o formulário esconde continua escondido (`isFieldHidden`, o mesmo view model), e o preenchido que o desenho não mostrou fica em "Todos os campos", que lista todos na ordem do formulário. A conta é sobre o que foi DESENHADO (`readFieldKeys`), e não sobre o que o desenho nomeia: o nó que o `hiddenWhen` escondeu não apareceu |
+| **Desenho que não rende nada cai na leitura padrão** | todos os nós condicionados a outro estado deixariam o registro em branco |
+| **Na atualização, o desenho da versão nova vence; a que não declara nenhum mantém o do escritório** | a regra do `cardTemplate`. Só `enabled` e `actions` são escolha que sobrevive |
+| **Os dois vocabulários do designer são conferidos contra a DSL** (`mobileDesignerVocabulary.test.ts`) | o nó `section` é um só para o portal e o celular (`sharedNodeSpecs`) |
 
 Os textos da casca usam o prefixo `phone.*` em `core.ui`.
 

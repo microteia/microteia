@@ -13,7 +13,6 @@ import { deriveListRows } from '../../../shared/deriveEntitySchema';
 import { useSchemaContext } from '../../../shared/useSchemaContext';
 import { useListRowResolver } from '../../../shared/listRows';
 import { useCardTemplateResolvers } from '../../../shared/entityScreen/useCardTemplateResolvers';
-import { readCardTemplate } from '../../../../domain/schema/ui/cardTemplate';
 import { useLabel, useT } from '../../../shared/i18n/useT';
 import { useNewRecordTitle } from '../../../shared/entityScreen/useNewRecordTitle';
 import { useListSurfaceViewModel } from './RecordListSurface.viewmodel';
@@ -75,7 +74,7 @@ interface RecordListSurfaceProps {
  */
 export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm: source, definition, variant = 'page', renderSubtitle, renderBelowHeader, renderMetaRows, accentColor, onOpenRecord, onNewRecord, canCreate, emptyTitle, emptyActionLabel, headerActions, summary }) => {
   const t = useT('core.records');
-  const { vm, onPhone } = useListSurfaceViewModel(source);
+  const { vm, onPhone, cardTemplate } = useListSurfaceViewModel(source, definition);
   // O título da tela é DECLARATIVO: referência numa tela de extensão, texto digitado numa do
   // escritório. `resolveLabel` atende os dois.
   const label = useLabel();
@@ -85,10 +84,9 @@ export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm: source
   const modals = <EntityListModals vm={vm} />;
   const schemaContext = useSchemaContext();
   const resolveRow = useListRowResolver();
-  // O cartão DECLARADO pela tela (`cardTemplate`). O arranjo (grade ou lista) vale sempre; o desenho,
+  // O cartão DECLARADO pela tela (`cardTemplate`, ou `mobile.card` no celular). O arranjo (grade ou lista) vale sempre; o desenho,
   // só quando quem hospeda a lista não trouxe cartão de código — a view de uma extensão que já passa
   // slots continua dona do cartão que desenha.
-  const cardTemplate = readCardTemplate(definition.cardTemplate);
   const hostDrawsCard = !!(renderSubtitle || renderBelowHeader || renderMetaRows || accentColor);
   const declaredBody = !hostDrawsCard ? cardTemplate?.body : undefined;
   const templateResolvers = useCardTemplateResolvers(vm);
@@ -166,6 +164,7 @@ export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm: source
               resolvers={templateResolvers}
               screenIcon={definition.icon}
               accentColor={cardTemplate?.accent ? vm.getCardAccentColor(record, cardTemplate.accent.field) : undefined}
+              titleYields={onPhone}
               onOpen={() => openRecord(record)}
             />
           );

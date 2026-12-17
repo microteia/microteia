@@ -13,6 +13,8 @@ export interface RecordCardTemplateProps {
   screenIcon: string;
   /** Cor da faixa no topo, já resolvida pela listagem (`accent`). */
   accentColor?: string;
+  /** Cartão estreito (celular): numa linha com o nome e um campo, é o nome que encolhe primeiro. */
+  titleYields?: boolean;
   onOpen: () => void;
 }
 
@@ -20,6 +22,7 @@ export interface RecordCardTemplateViewModel {
   nodes: ResolvedCardNode[];
   accentColor?: string;
   screenIcon: string;
+  titleYields: boolean;
   /** O lado do avatar em pixels, pelo token do tema — `UserAvatar` recebe número. */
   avatarPixels: Record<CardWidth, number>;
   onOpen: () => void;
@@ -31,6 +34,7 @@ export const useRecordCardTemplateViewModel = ({
   resolvers,
   screenIcon,
   accentColor,
+  titleYields = false,
   onOpen,
 }: RecordCardTemplateProps): RecordCardTemplateViewModel => {
   const theme = useTheme();
@@ -40,5 +44,5 @@ export const useRecordCardTemplateViewModel = ({
     md: parseInt(theme.listCard.avatar.md, 10),
     lg: parseInt(theme.listCard.avatar.lg, 10),
   }), [theme]);
-  return { nodes, accentColor, screenIcon, avatarPixels, onOpen };
+  return { nodes, accentColor, screenIcon, titleYields, avatarPixels, onOpen };
 };

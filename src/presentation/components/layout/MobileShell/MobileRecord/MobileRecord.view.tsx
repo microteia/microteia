@@ -1,9 +1,8 @@
 import React from 'react';
-import { RiArrowRightSLine } from 'react-icons/ri';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
 import { InfoBanner } from '../../../ui/InfoBanner';
-import { MarkdownContent } from '../../../ui/MarkdownContent';
+import { RecordReading } from '../../../ui/RecordReading';
 import { Spinner } from '../../../ui/Spinner';
 import { TagManager } from '../../../ui/TagManager';
 import { UserAvatar } from '../../../ui/UserAvatar';
@@ -12,38 +11,7 @@ import { getScreenIcon } from '../../../../shared/screenIcons';
 import { useT } from '../../../../shared/i18n/useT';
 import { MobileActionBar } from '../MobileActionBar';
 import { useMobileRecordViewModel } from './MobileRecord.viewmodel';
-import type { MobileFieldContent } from './MobileRecord.viewmodel';
 import { S } from './MobileRecord.styles';
-
-const FieldContent: React.FC<{ content: MobileFieldContent }> = ({ content }) => {
-  switch (content.kind) {
-    case 'markdown':
-      return <MarkdownContent>{content.text}</MarkdownContent>;
-    case 'badges':
-      return (
-        <S.Pills>
-          {content.badges.map((badge, index) => <Badge key={index} color={badge.color}>{badge.label}</Badge>)}
-        </S.Pills>
-      );
-    case 'link':
-      return content.external
-        ? <S.Link href={content.href} target="_blank" rel="noopener noreferrer">{content.text}</S.Link>
-        : <S.Link href={content.href}>{content.text}</S.Link>;
-    case 'references':
-      return (
-        <S.References>
-          {content.references.map((reference) => (reference.onOpen ? (
-            <S.ReferenceButton key={reference.id} type="button" onClick={reference.onOpen}>
-              <span>{reference.title}</span>
-              <RiArrowRightSLine size={18} />
-            </S.ReferenceButton>
-          ) : <S.Text key={reference.id}>{reference.title}</S.Text>))}
-        </S.References>
-      );
-    default:
-      return <S.Text>{content.text}</S.Text>;
-  }
-};
 
 /** A leitura de um registro no celular (#157), com as ações dele embaixo (#158). */
 export const MobileRecord: React.FC<{ tabKey: string; active: boolean }> = ({ tabKey, active }) => {
@@ -119,20 +87,16 @@ export const MobileRecord: React.FC<{ tabKey: string; active: boolean }> = ({ ta
                 </Button>
               </>
             )}
-            {vm.groups.length === 0 && <InfoBanner variant="info" message={t('mobile.record.empty')} />}
-            {vm.groups.map((group) => (
-              <S.Group key={group.key}>
-                {group.section && <S.SectionTitle>{group.section}</S.SectionTitle>}
-                <S.Fields>
-                  {group.items.map((item) => (
-                    <S.Field key={item.key}>
-                      <S.Label>{item.label}</S.Label>
-                      <S.Value><FieldContent content={item.content} /></S.Value>
-                    </S.Field>
-                  ))}
-                </S.Fields>
-              </S.Group>
-            ))}
+            {detail.record && (
+              <RecordReading
+                collection={detail.collection}
+                fields={detail.sortedFields}
+                values={detail.formValues}
+                record={detail.record}
+                body={definition.mobile?.detail?.body}
+                isHiddenWhen={detail.screenActions.isHiddenWhen}
+              />
+            )}
           </>
         )}
         {detail.activeTab === 'notes' && definition.hasNotes && (

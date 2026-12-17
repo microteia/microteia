@@ -4,6 +4,7 @@ import {
   RiInputField,
   RiLayoutColumnLine,
   RiLayoutRowLine,
+  RiLayoutTopLine,
   RiSpace,
   RiStarSmileLine,
   RiText,
@@ -12,7 +13,7 @@ import type { TemplateNode } from './templateTree';
 import type { TemplateNodeSpec, TemplateOption, TemplatePropertySpec } from './templateVocabulary';
 
 /**
- * As peças que o cartão da listagem e os desenhos do portal dividem: as listas de opção (os tokens são
+ * As peças que o cartão da listagem e os desenhos do portal e do celular dividem: as listas de opção (os tokens são
  * os mesmos nas duas DSLs) e os nós que as duas declaram do mesmo jeito. Cada vocabulário compõe as
  * suas e acrescenta o que só ele tem — e o teste de cada um confere contra a própria DSL.
  */
@@ -89,7 +90,7 @@ const summaryOfField = (node: TemplateNode, context: { fieldLabel: (key: string)
 export const fieldNodeOf = (fieldKey: string): TemplateNode => ({ type: 'field', field: fieldKey });
 
 /**
- * Os nós que as duas DSLs declaram igual, já com a condição de esconder de quem os usa. Os padrões são
+ * Os nós que mais de uma DSL declara igual, já com a condição de esconder de quem os usa. Os padrões são
  * os que o desenho aplica quando a chave falta — iguais no cartão e no portal.
  */
 export const sharedNodeSpecs = (hiddenWhen: TemplatePropertySpec) => ({
@@ -167,6 +168,20 @@ export const sharedNodeSpecs = (hiddenWhen: TemplatePropertySpec) => ({
     container: 'column',
     create: () => ({ type: 'stack', gap: 'xs', children: [] }),
     properties: [gapProperty('sm'), hiddenWhen],
+  },
+  section: {
+    type: 'section',
+    label: '@core.records/portal-template.designer.node.section',
+    icon: RiLayoutTopLine,
+    group: 'structure',
+    container: 'column',
+    create: () => ({ type: 'section', children: [] }),
+    properties: [
+      { kind: 'text', key: 'title', label: '@core.records/template-designer.property.title' },
+      gapProperty('md'),
+      hiddenWhen,
+    ],
+    summary: (node, context) => (typeof node.title === 'string' && node.title.trim() ? context.label(node.title) : undefined),
   },
   spacer: {
     type: 'spacer',

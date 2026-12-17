@@ -33,7 +33,7 @@ const CardNodeView: React.FC<{ node: ResolvedCardNode; vm: RecordCardTemplateVie
   switch (node.kind) {
     case 'row':
       return (
-        <S.Row $gap={node.gap} $align={node.align} $justify={node.justify} $wrap={node.wrap}>
+        <S.Row $gap={node.gap} $align={node.align} $justify={node.justify} $wrap={node.wrap} $titleYields={vm.titleYields}>
           {node.children.map((child) => <CardNodeView key={child.key} node={child} vm={vm} />)}
         </S.Row>
       );

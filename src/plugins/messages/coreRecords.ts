@@ -911,6 +911,7 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'rollup.panel.invalid': 'The totals of this screen have a problem. See the Totals tab.',
   'screen.tab.mobile': 'Phone',
   'mobile.record.empty': 'This record has no field filled in.',
+  'mobile.record.all-fields': 'All fields',
   'mobile.action.needs-form': 'The rest of this action needs the form. To finish it, open the record in the full version, in "More".',
   'mobile.panel.title': 'On the phone',
   'mobile.panel.child':
@@ -927,9 +928,27 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'mobile.panel.actions.empty': 'The record of this screen has no action to offer on the phone. Choose its actions in the "Actions" tab.',
   'mobile.panel.actions.up': 'Move up',
   'mobile.panel.actions.down': 'Move down',
+  'mobile.panel.card.custom': 'Draw the card of the list for the phone',
+  'mobile.panel.card.hint': 'Without a design, the phone uses the card of the "Card" tab.',
+  'mobile.panel.card.json-hint':
+    'Describe the card in JSON: the title, a field with emphasis (variant, size, badge), fixed text, rows. The phone always shows one card per line, and the whole card opens the record. Fixed text must be a translation reference (@namespace/key) or text your organization writes.',
+  'mobile.panel.detail.custom': 'Draw the open record for the phone',
+  'mobile.panel.detail.hint':
+    'Without a design, the phone shows the fields in the order of the form. A design arranges them and can give emphasis to the ones that matter most. A field it leaves out stays in "All fields", and a field the form hides stays hidden.',
+  'mobile.panel.detail.json-hint':
+    'Describe the data of the record in JSON: sections, rows and fields with emphasis. The title, the notices, the tabs and the actions stay where they are. Fixed text must be a translation reference (@namespace/key) or text your organization writes.',
+  'mobile.panel.preview': 'Preview at the width of a phone',
+  'mobile.panel.invalid': 'Fix the phone design before saving. See the Phone tab.',
+  'mobile.designer.root.detail': 'Open record on the phone',
+  'mobile.designer.hidden-when.hint': 'The same condition used to hide an action of the record. Empty, the element always shows.',
   'mobile.panel.from-extension':
-    'This screen came from an extension. Showing it or not on the phone, and which actions it offers there, are your choices and survive its updates. The position follows the extension when a new version declares one, and an action the new version brings may be added.',
-  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order" and "actions".',
+    'This screen came from an extension. Showing it or not on the phone, and which actions it offers there, are your choices and survive its updates. The position and the designs follow the extension when a new version declares them, and an action the new version brings may be added.',
+  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order", "actions", "card" and "detail".',
+  'mobile.issue.template': '{where}: the design must be an object with a "body" that has at least one node. To use the standard one, remove the design.',
+  'mobile.issue.card-arrangement': '{where}: the phone always shows one card per line. Remove it.',
+  'mobile.issue.card-node': '{where}: "{type}" does not exist on the phone card. A tap opens the record, and its actions are there.',
+  'mobile.issue.detail-node':
+    '{where}: "{type}" does not exist on the open record of the phone, which already shows the title, the tabs and the actions. Place each field with a "field" node.',
   'mobile.issue.enabled': '{where}: it must be true or false.',
   'mobile.issue.order': '{where}: it must be a number.',
   'mobile.issue.actions': '{where}: it must be a list of action keys, without repetition.',

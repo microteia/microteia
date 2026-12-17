@@ -6,12 +6,14 @@ export const S = {
     flex-direction: column;
     gap: ${({ theme }) => theme.spacing.lg};
     grid-column: 1 / -1;
+    min-width: 0;
   `,
 
   Section: styled.div`
     display: flex;
     flex-direction: column;
     gap: ${({ theme }) => theme.spacing.sm};
+    min-width: 0;
   `,
 
   ActionRow: styled.div`

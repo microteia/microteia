@@ -6,7 +6,10 @@ import { Button } from '../../../../components/ui/Button';
 import { InfoBanner } from '../../../../components/ui/InfoBanner';
 import { Input, InputGroup, Label } from '../../../../components/ui/Input';
 import { useT } from '../../../../shared/i18n/useT';
-import { moveMobileAction, toggleMobileAction } from './screenMobileForm';
+import type { CardTemplateIssue } from '../../../../../domain/schema/ui/cardTemplateIssues';
+import { ScreenMobileDrawingEditor } from '../ScreenMobileDrawingEditor';
+import type { MobileDrawingField } from '../ScreenMobileDrawingEditor';
+import { defaultMobileCardSource, defaultMobileDetailSource, moveMobileAction, toggleMobileAction } from './screenMobileForm';
 import type { MobileFormState } from './screenMobileForm';
 
 export interface MobileActionOption {
@@ -22,11 +25,18 @@ export interface ScreenMobilePanelProps {
   ownedChild: boolean;
   /** As ações que o registro desta tela pode oferecer no celular: primeiro as escolhidas, na ordem delas. */
   actionOptions: MobileActionOption[];
+  /** `null` = a tela ainda não existe: sem campos, não há o que desenhar. */
+  screenKey: string | null;
+  fields: readonly MobileDrawingField[];
+  cardIssues: readonly CardTemplateIssue[];
+  detailIssues: readonly CardTemplateIssue[];
   onChange: (patch: Partial<MobileFormState>) => void;
 }
 
-/** A aba "Celular" da tela: se ela entra no menu do celular, e em que posição. Só desenha o que recebe. */
-export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({ form, fromExtension, ownedChild, actionOptions, onChange }) => {
+/** A aba "Celular" da tela: se ela entra no menu do celular, com que ações e com que desenho. Só desenha o que recebe. */
+export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({
+  form, fromExtension, ownedChild, actionOptions, screenKey, fields, cardIssues, detailIssues, onChange,
+}) => {
   const t = useT('core.records');
   // A chave cuja ação saiu do registro não conta: ela não tem linha, e as setas pulariam um lugar vazio.
   const chosen = (form.actions ?? []).filter((key) => actionOptions.some((option) => option.key === key));
@@ -94,6 +104,46 @@ export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({ form, from
           </>
         )}
       </S.Section>
+      {screenKey && (
+        <>
+          <S.Section>
+            <Checkbox
+              label={t('mobile.panel.card.custom')}
+              checked={form.cardCustom}
+              onChange={(cardCustom) => onChange({ cardCustom, cardSource: form.cardSource || defaultMobileCardSource() })}
+            />
+            <S.Hint>{t('mobile.panel.card.hint')}</S.Hint>
+            {form.cardCustom && (
+              <ScreenMobileDrawingEditor
+                surface="card"
+                screenKey={screenKey}
+                source={form.cardSource}
+                fields={fields}
+                issues={cardIssues}
+                onSourceChange={(cardSource) => onChange({ cardSource })}
+              />
+            )}
+          </S.Section>
+          <S.Section>
+            <Checkbox
+              label={t('mobile.panel.detail.custom')}
+              checked={form.detailCustom}
+              onChange={(detailCustom) => onChange({ detailCustom, detailSource: form.detailSource || defaultMobileDetailSource(fields) })}
+            />
+            <S.Hint>{t('mobile.panel.detail.hint')}</S.Hint>
+            {form.detailCustom && (
+              <ScreenMobileDrawingEditor
+                surface="detail"
+                screenKey={screenKey}
+                source={form.detailSource}
+                fields={fields}
+                issues={detailIssues}
+                onSourceChange={(detailSource) => onChange({ detailSource })}
+              />
+            )}
+          </S.Section>
+        </>
+      )}
     </S.Panel>
   );
 };

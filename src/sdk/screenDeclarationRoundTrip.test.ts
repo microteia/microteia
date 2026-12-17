@@ -101,6 +101,18 @@ describe('mobile atravessa build → validate → install', () => {
     expect(input.mobile).toEqual({ enabled: true, order: 2 });
   });
 
+  it('os desenhos do celular chegam inteiros à tela instalada', () => {
+    const mobile: ScreenDefinition['mobile'] = {
+      enabled: true,
+      card: { body: [{ type: 'title' }] },
+      detail: { body: [{ type: 'section', children: [{ type: 'field', field: intimacoes.fields[0].key, label: true, size: 'xl' }] }] },
+    };
+    const { issues, template, input } = roundTrip({ ...noCelular, mobile });
+    expect(issues).toEqual([]);
+    expect(template.mobile).toEqual(mobile);
+    expect(input.mobile).toEqual(mobile);
+  });
+
   it('ausente, não aparece no pacote e a tela instalada fica fora do menu do celular', () => {
     const { template, input } = roundTrip({ ...noCelular, mobile: null });
     expect('mobile' in template).toBe(false);

@@ -107,10 +107,31 @@ describe('ScreenBuilder — aba "Celular"', () => {
     state.definitions = [screen({ id: 'mensagens', mobile: { enabled: true } })];
     const { result } = renderHook(() => useScreenBuilderViewModel());
     act(() => result.current.openEditScreen('mensagens'));
-    expect(result.current.screenForm.mobile).toEqual({ enabled: true, order: '', actions: null });
+    expect(result.current.screenForm.mobile).toMatchObject({ enabled: true, order: '', actions: null, cardCustom: false, detailCustom: false });
     act(() => result.current.updateMobileForm({ enabled: false }));
     await act(async () => { await result.current.handleSaveScreen(); });
     expect(savedFor('mensagens')?.mobile).toEqual({ enabled: false });
+  });
+
+  it('mexer em outra coisa da aba não perde os desenhos', async () => {
+    const mobile = { enabled: true, card: { body: [{ type: 'title' as const }] }, detail: { body: [{ type: 'field' as const, field: 'texto' }] } };
+    state.definitions = [screen({ id: 'mensagens', mobile })];
+    const { result } = renderHook(() => useScreenBuilderViewModel());
+    act(() => result.current.openEditScreen('mensagens'));
+    act(() => result.current.updateMobileForm({ order: '2' }));
+    await act(async () => { await result.current.handleSaveScreen(); });
+    expect(savedFor('mensagens')?.mobile).toEqual({ ...mobile, order: 2 });
+  });
+
+  it('com o desenho errado não salva: volta para a aba e diz o motivo', async () => {
+    const { result } = renderHook(() => useScreenBuilderViewModel());
+    act(() => result.current.openEditScreen('mensagens'));
+    act(() => result.current.updateMobileForm({ detailCustom: true, detailSource: '{ "body": [{ "type": "field", "field": "fantasma" }] }' }));
+    expect(result.current.mobileDetailIssues.map((one) => one.messageParams.where)).toEqual(['mobile.detail.body[0].field']);
+    await act(async () => { await result.current.handleSaveScreen(); });
+    expect(saveDefinition).not.toHaveBeenCalled();
+    expect(result.current.screenModalTab).toBe('mobile');
+    expect(notify).toHaveBeenCalledWith(expect.any(String), 'error');
   });
 
   it('quem não tocou na aba não declara nada', async () => {

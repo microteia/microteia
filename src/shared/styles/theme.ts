@@ -80,6 +80,10 @@ const METRICS = {
       lg: '64px',
     },
   },
+  /** A largura de um telefone comum — a moldura em que o Form Design mostra o desenho do celular. */
+  phone: {
+    width: '360px',
+  },
 };
 
 /**

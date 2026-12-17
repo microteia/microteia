@@ -64,6 +64,7 @@ import { RECORD_WINDOW_DEFAULT } from '../../../domain/repositories/IRecordRepos
 import { CARD_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/cardTemplate';
 import { MOBILE_ACTIONS_SINCE_KERNEL, MOBILE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileScreen';
 import { MOBILE_EXCLUDED_COMMANDS } from '../../../domain/schema/ui/mobileActions';
+import { MOBILE_DETAIL_NODE_TYPES, MOBILE_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileTemplate';
 import {
   LIST_ORDER_FIELD_TYPES,
   LIST_ORDER_MAX_KEYS,
@@ -2137,6 +2138,8 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
 |---|---|---|
 | \`mobile: { enabled: true, order?: 1 }\` | a screen | the screen is in the phone menu, lower \`order\` first |
 | \`mobile: { enabled: true, actions: ['complete'] }\` | a screen | which record actions the phone offers, by \`key\`, in this order; from kernel ${MOBILE_ACTIONS_SINCE_KERNEL} |
+| \`mobile: { enabled: true, card: { body: […] } }\` | a screen | the card of the list on the phone; from kernel ${MOBILE_TEMPLATE_SINCE_KERNEL} |
+| \`mobile: { enabled: true, detail: { body: […] } }\` | a screen | how the data of the open record is arranged; from kernel ${MOBILE_TEMPLATE_SINCE_KERNEL} |
 | \`surface: MOBILE_HOME_SURFACE\` | \`surfaceWidgetSpec()\` or \`surfaceWidget()\` | the widget shows on the phone's first screen, above the list of screens; from kernel ${MOBILE_HOME_SINCE_KERNEL} |
 | \`mobile: true\` | \`page()\` | the page opens on the phone as it is; without it, the page is offered only in the full version |
 | \`mobile: true\` | \`surfaceTab()\` on a record | your tab shows in the record's phone reading |
@@ -2145,9 +2148,11 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
 - **\`enabled\` decides the menu, not access.** A notification, a link or a reference field opens any
   record the person may read, whatever the screen declares. Choose the few screens people look up away from
   a desk.
-- **You draw nothing for a screen.** The list uses the screen's card and the record is shown field by field,
+- **You need to draw nothing for a screen.** The list uses the screen's card and the record is shown field by field,
   with the same hidden fields, sections, locks and child tabs as the form. If your \`recordTabPrefix\` page does
   not declare \`mobile: true\`, its records open in that reading instead of yours.
+- **\`mobile.card\` and \`mobile.detail\` are for when that is not enough**; see "Drawing the card and the record of
+  the phone" below.
 - **A menu entry of yours keeps what it has.** A \`nav({ screen, filter, badge })\` over a screen that is on the
   phone enters the phone menu with its label, slice and count. An \`owned\` child screen enters only that way.
 - **The actions are the ones in \`viewActionIds\`**, with the same permission, conditions, confirmation and
@@ -2171,9 +2176,57 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
   the panel fills what is left of the screen, so let its content scroll and keep the text field at the bottom.
 - **The organization has the last word.** Form Design has a "Phone" tab, and what it decides survives the
   updates of your package: a screen switched off stays off, and an action taken out does not come back. An
-  action your new version puts on the record enters the list if you declare it. \`order\` follows the package.
+  action your new version puts on the record enters the list if you declare it. \`order\` follows the package, and
+  so does each design: the one your new version declares replaces the organization's, and if it declares none,
+  theirs stays.
 - **Before declaring \`mobile: true\` on a page**, open it at 360 px wide: no fixed widths, no side-by-side
   panels, nothing that depends on hovering. The platform's header already shows the page's title.
+
+#### Drawing the card and the record of the phone
+
+\`\`\`ts
+mobile: {
+  enabled: true,
+  card: {
+    body: [
+      { type: 'row', justify: 'between', children: [
+        { type: 'title' },
+        { type: 'field', field: 'status', variant: 'badge' },
+      ] },
+      { type: 'field', field: 'dueDate', variant: 'muted' },
+    ],
+  },
+  detail: {
+    body: [
+      { type: 'section', children: [
+        { type: 'field', field: 'amount', label: true, variant: 'strong', size: 'xl' },
+        { type: 'row', children: [
+          { type: 'field', field: 'status', label: true, variant: 'badge' },
+          { type: 'field', field: 'dueDate', label: true },
+        ] },
+      ] },
+      { type: 'section', title: '@com.acme.billing/section.notes', hiddenWhen: 'isEmpty(notes)', children: [
+        { type: 'field', field: 'notes' },
+      ] },
+    ],
+  },
+}
+\`\`\`
+
+- **\`card\` is the tree of \`cardTemplate\`** (§8, "The list card"), with three differences: no \`layout\` and no
+  \`minWidth\`, because the phone shows one card per line, and no \`actions\` node, because a tap opens the record
+  and the actions are there. Without \`card\`, the phone uses \`cardTemplate\`. In a \`row\` with the title, the title
+  is cut before the last field, so put there the value that has to be read whole.
+- **\`detail\` arranges the DATA of the record.** Its nodes are ${codeList(MOBILE_DETAIL_NODE_TYPES)}. The title, the
+  lock and edit-window notices, the tabs and the action bar stay where they are, so no node repeats them.
+- **In a \`row\` without \`justify\`, the fields share the width evenly**, aligned at the top. Two per row is what fits at 360 px; add
+  \`wrap: true\` when a value may be long.
+- **The design arranges, it does not grant or hide.** A field the form hides (\`hiddenWhen\`, \`hiddenInForm\`,
+  \`visibleIn\` without \`'form'\`) stays hidden even if you place it. A filled field you leave out stays one tap
+  away, under "All fields". An empty field takes no space unless you write \`showEmpty: true\`.
+- **\`hiddenWhen\` on a node** sees what the \`hiddenWhen\` of a record action sees.
+- **\`check\` refuses** an unknown node, a field the screen does not have and an invalid expression, with the path:
+  \`screens[0].mobile.detail.body[1].field\`.
 
 ### Several files, one module
 
@@ -3258,7 +3311,7 @@ older kernel would read as the whole organization.
 | \`parentRelation: 'owned' \\| 'related'\` | \`owned\` — it exists because of the parent; deleting the parent does NOT delete it (there is no cascade, see above), it is left orphaned. \`related\` — it merely points at the parent, and the gesture that fits is unlinking. A \`required\` link is treated as \`owned\` for the card gestures whatever this says: Unlink would empty a field the save refuses |
 | \`hideFromParentTabs\` | the child does not become a tab of the parent |
 | \`hideFromSidebar\`, \`sidebarOrder\` | whether a top-level screen gets its own menu entry, and where. Hide it when you declare the entry yourself with \`nav({ screen: '<screen key>', badge })\` — that is how a menu entry gets a badge, and a \`filter\` that opens the list on the slice the badge counts. Write \`screen\`, never \`key\`: a screen's key is not a tab key, and \`nav({ key: '<screen key>' })\` is refused (§4, "Where a menu entry leads"). A \`nav({ screen })\` over a screen that does NOT hide itself replaces its automatic entry instead of adding a second one |
-| \`mobile\` | whether the screen is in the phone menu, where, and which record actions it offers there: \`{ enabled: true, order: 1, actions: ['complete'] }\`. It chooses the menu, never who may read. See "On the phone" in section 7 |
+| \`mobile\` | whether the screen is in the phone menu, where, and which record actions it offers there, and how its card and record are drawn: \`{ enabled: true, order: 1, actions: ['complete'], card?, detail? }\`. It chooses the menu, never who may read. See "On the phone" in section 7 |
 | \`hideRecordsFromCommandPalette\` | the records of this screen stay out of the command palette (⌘K) search. Declare it when a machine fills the collection — an ingestion, a mail feed — or its records crowd out what people are looking for. The screen itself is still offered ("Open …"), so a screen that also hides from the sidebar keeps one way in; lists, links, tabs and reference pickers are untouched |
 | \`recordTabPrefix\` | opening a record from outside (audit log, a mention, the command palette) lands on YOUR view instead of the form (§7) |
 | \`dataCollection\` | install the screen over a collection that already exists, instead of creating one. \`fields\` is still the complete schema of it |

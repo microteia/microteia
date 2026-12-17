@@ -79,6 +79,8 @@ export interface ScreenActions {
   cancelPendingAction: () => void;
   /** Pedido de parâmetros de uma ação que pergunta antes de executar. */
   parameterPrompt: ActionParameterPromptController;
+  /** Um `hiddenWhen` avaliado no escopo das ações do registro — o do desenho do celular é a mesma expressão (#163). */
+  isHiddenWhen: (expression: string | undefined) => boolean;
 }
 
 const STATUS_TONE: Record<ActionStatusCode, 'success' | 'warning' | 'error'> = {
@@ -314,5 +316,10 @@ export const useScreenActions = (target: ScreenActionTarget): ScreenActions => {
     [available, exprContext, runningActionId, parameterPrompt.loading, requestRun, runRecordCommand, label],
   );
 
-  return { buttons, runningActionId, pendingAction, confirmPendingAction, cancelPendingAction, parameterPrompt };
+  const isHiddenWhen = useCallback(
+    (expression: string | undefined): boolean => !!expression?.trim() && isActionHidden(expression, exprContext),
+    [exprContext],
+  );
+
+  return { buttons, runningActionId, pendingAction, confirmPendingAction, cancelPendingAction, parameterPrompt, isHiddenWhen };
 };

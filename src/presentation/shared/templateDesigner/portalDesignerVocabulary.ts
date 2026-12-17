@@ -1,4 +1,4 @@
-import { RiCursorLine, RiEditLine, RiHistoryLine, RiLayoutTopLine, RiListCheck2, RiTextWrap } from 'react-icons/ri';
+import { RiCursorLine, RiEditLine, RiHistoryLine, RiListCheck2, RiTextWrap } from 'react-icons/ri';
 import {
   DEFAULT_PORTAL_CARD_BODY,
   DEFAULT_PORTAL_DETAIL_BODY,
@@ -6,7 +6,7 @@ import {
   PORTAL_TEMPLATE_MAX_NODES,
 } from '../../../domain/schema/ui/portalTemplate';
 import type { TemplateNodeSpec, TemplateVocabulary } from './templateVocabulary';
-import { fieldNodeOf, gapProperty, hiddenWhenProperty, sharedNodeSpecs } from './templateDesignerParts';
+import { fieldNodeOf, hiddenWhenProperty, sharedNodeSpecs } from './templateDesignerParts';
 
 /**
  * Os vocabulários dos desenhos do portal (`portal.template.card` e `portal.template.detail`) para o
@@ -52,21 +52,6 @@ const FIELDS: TemplateNodeSpec = {
   ],
 };
 
-const SECTION: TemplateNodeSpec = {
-  type: 'section',
-  label: '@core.records/portal-template.designer.node.section',
-  icon: RiLayoutTopLine,
-  group: 'structure',
-  container: 'column',
-  create: () => ({ type: 'section', children: [] }),
-  properties: [
-    { kind: 'text', key: 'title', label: '@core.records/template-designer.property.title' },
-    gapProperty('md'),
-    HIDDEN_WHEN,
-  ],
-  summary: (node, context) => (typeof node.title === 'string' && node.title.trim() ? context.label(node.title) : undefined),
-};
-
 const EDIT: TemplateNodeSpec = {
   type: 'edit',
   label: '@core.records/portal-template.designer.node.edit',
@@ -95,7 +80,7 @@ const COMMON_NODES: readonly TemplateNodeSpec[] = [
   shared.icon,
   shared.row,
   shared.stack,
-  SECTION,
+  shared.section,
   shared.spacer,
   shared.divider,
 ];

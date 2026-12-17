@@ -204,6 +204,20 @@ export type { CardNode, CardNodeType, CardTemplate } from '../domain/schema/ui/c
 export { CARD_NODE_TYPES, DEFAULT_CARD_BODY, readCardTemplate } from '../domain/schema/ui/cardTemplate';
 export type { CardTemplateIssue } from '../domain/schema/ui/cardTemplateIssues';
 export { cardTemplateIssues } from '../domain/schema/ui/cardTemplateIssues';
+export type {
+  MobileCardTemplate,
+  MobileDetailNode,
+  MobileDetailNodeType,
+  MobileDetailTemplate,
+} from '../domain/schema/ui/mobileTemplate';
+export {
+  DEFAULT_MOBILE_CARD_BODY,
+  MOBILE_DETAIL_NODE_TYPES,
+  defaultMobileDetailBody,
+  readMobileCard,
+  readMobileDetail,
+} from '../domain/schema/ui/mobileTemplate';
+export { mobileTemplateIssues } from '../domain/schema/ui/mobileTemplateIssues';
 export type { PortalTemplate, PortalTemplateNode, PortalTemplateNodeType } from '../domain/schema/ui/portalTemplate';
 export {
   DEFAULT_PORTAL_CARD_BODY,

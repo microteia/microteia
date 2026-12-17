@@ -404,8 +404,8 @@ const SCREEN_NOTES: Record<string, string> = {
     + 'first is a decision about how they work, and no rule implies it',
   rollups: 'HUMAN: the exact totals per group the kernel keeps over this collection — which questions are asked of '
     + 'the data in aggregate is a reporting decision, and no rule of the model implies one',
-  mobile: 'HUMAN: whether the screen is in the menu of the phone, where, and which record actions it '
-    + 'offers there. What people look up away from the desk is a fact about how they work, and no rule of the model implies it',
+  mobile: 'HUMAN: whether the screen is in the menu of the phone, where, which record actions it '
+    + 'offers there, and how its card and its open record are drawn. What people look up away from the desk is a fact about how they work, and no rule of the model implies it',
   seed: 'HUMAN: the records the extension delivers ready to use — a catalog. Content the author chooses, not something a '
     + 'rule implies',
 };

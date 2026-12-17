@@ -43,4 +43,12 @@ describe('mobile no pacote', () => {
       messageParams: { where: 'screens[0].mobile.actions[1]', action: 'ghost' },
     }]);
   });
+
+  it('o desenho que aponta um campo que a tela não tem é recusa, com o caminho inteiro', () => {
+    expect(packageIssues(pkg({ enabled: true, detail: { body: [{ type: 'field', field: 'ghost' }] } }))).toContainEqual(expect.objectContaining({
+      message: '@core.records/card-template.issue.field-unknown',
+      messageParams: { where: 'screens[0].mobile.detail.body[0].field', field: 'ghost' },
+    }));
+    expect(packageMobileScreenIssues(pkg({ enabled: true, card: { body: [{ type: 'field', field: 'name' }] } }))).toEqual([]);
+  });
 });
