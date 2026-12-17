@@ -22,6 +22,10 @@
 - fix(command): what was broken, and what it did to whoever hit it.
 -->
 
+#### [2.53.0] — 2026-12-17
+
+- feat(app): the workspace can be installed on a phone from the browser, with no store — it now ships a web app manifest, so the installed app has a name, an icon and a start page and can receive notifications on an iPhone; name, color and icon come from the installation's brand, and deploy warns when the brand has no square PNG of at least 144 px; a phone is invited once to install, with a button where the browser offers one and the steps where it does not; nothing changes on a computer and nothing is cached offline (#155)
+
 #### [2.52.0] — 2026-12-16
 
 - feat(console): deploy and provision pace the functions by the project's Cloud Run CPU quota, instead of sending 20 at a time everywhere — below 100 vCPU the batch is measured in CPU (most triggers hold 0.17 vCPU, a callable holds 1) and the functions sent in any 15 minutes take at most half of the quota, 80% on a first install, leaving the rest to the application; after a refusal by the quota the next command waits 5, 10, then 15 minutes instead of repeating at once; the quota, the pace and the expected time are said at the start, about 130 minutes for a full deploy on 20 vCPU; --batch or --delay turns the pacing off, and a project with 100 vCPU or more, or whose quota cannot be read, deploys as before (#153)
