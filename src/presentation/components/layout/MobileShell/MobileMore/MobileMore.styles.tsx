@@ -62,6 +62,16 @@ export const S = {
     color: ${({ theme }) => theme.colors.primary};
   `,
 
+  /** As cores vêm do tema já montado de cada opção, e não do tema em vigor: é a amostra dele. */
+  Swatch: styled.span<{ $background: string; $primary: string }>`
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    border-radius: ${({ theme }) => theme.borderRadius.full};
+    border: 1px solid ${({ theme }) => theme.colors.border};
+    background: linear-gradient(135deg, ${({ $background }) => $background} 50%, ${({ $primary }) => $primary} 50%);
+  `,
+
   SectionTitle: styled.h2`
     margin-bottom: ${({ theme }) => theme.spacing.sm};
     font-size: ${({ theme }) => theme.fontSizes.sm};

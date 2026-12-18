@@ -1,5 +1,5 @@
 import React from 'react';
-import { RiArrowRightSLine, RiCheckLine, RiComputerLine, RiLogoutBoxRLine } from 'react-icons/ri';
+import { RiArrowDownSLine, RiArrowRightSLine, RiCheckLine, RiComputerLine, RiLogoutBoxRLine, RiPaletteLine } from 'react-icons/ri';
 import { Spinner } from '../../../ui/Spinner';
 import { UserAvatar } from '../../../ui/UserAvatar';
 import { WorkingContainerSelector } from '../../WorkingContainerSelector';
@@ -59,6 +59,24 @@ export const MobileMore: React.FC<MobileMoreProps> = ({ panels, onOpenPanel }) =
           <WorkingContainerSelector />
         </section>
       )}
+
+      <section>
+        <S.SectionTitle>{t('menu.appearance')}</S.SectionTitle>
+        <S.Card>
+          <S.Row type="button" aria-expanded={vm.themesOpen} onClick={vm.toggleThemes}>
+            <RiPaletteLine size={20} />
+            <S.Label>{vm.themeLabel}</S.Label>
+            {vm.themesOpen ? <RiArrowDownSLine size={20} /> : <RiArrowRightSLine size={20} />}
+          </S.Row>
+          {vm.themesOpen && vm.themeOptions.map((option) => (
+            <S.Row key={option.id} type="button" aria-pressed={option.chosen} onClick={() => vm.selectTheme(option.id)}>
+              <S.Swatch $background={option.backgroundColor} $primary={option.primaryColor} />
+              <S.Label>{option.label}</S.Label>
+              {option.chosen && <S.Check><RiCheckLine size={20} /></S.Check>}
+            </S.Row>
+          ))}
+        </S.Card>
+      </section>
 
       {panels.length > 0 && (
         <S.Card>

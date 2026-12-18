@@ -19,6 +19,7 @@ import { ThemeSourceContext, type ThemeSource } from './useThemeSource';
 import { useContributions } from './useKernel';
 import { RESERVED_THEME_IDS } from '../plugins/themes/systemThemes';
 import { readStampedBrand } from '../infrastructure/boot/stampedBrand';
+import { applyThemeColor } from '../infrastructure/device/themeColor';
 
 const STORAGE_KEY = 'microteia:theme';
 
@@ -153,6 +154,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(STORAGE_KEY, id);
     setChosen(id);
   }, [save]);
+
+  useEffect(() => { applyThemeColor(theme.colors.background); }, [theme]);
 
   const themeId = active?.id ?? baseDarkTheme.id;
 
