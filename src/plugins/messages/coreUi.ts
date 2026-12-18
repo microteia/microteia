@@ -300,7 +300,7 @@ export const CORE_UI_MESSAGES: Record<string, string> = {
   'install-app.dismiss': 'Not now',
   'phone.bar.home': 'Home',
   'phone.bar.menu': 'Screens',
-  'phone.bar.tasks': 'Tasks',
+  'phone.bar.tasks': 'Decisions',
   'phone.bar.notifications': 'Notifications',
   'phone.bar.more': 'More',
   'phone.back': 'Back',

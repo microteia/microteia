@@ -4520,7 +4520,7 @@ The \`delay\` step needs kernel ${WORKFLOW_DELAY_SINCE_KERNEL} or later, and \`v
 // then a Condition or a Switch on output.approve.outcome — 'approve', 'reject' or 'expired'
 \`\`\`
 
-It stops the run and asks people to decide. The task appears in their **My tasks** list and they are
+It stops the run and asks people to decide. The task appears in their **Decisions** list and they are
 notified; the first decision resumes the SAME run at once, and the chosen outcome is the step's output
 (\`outcome\`, \`decidedBy\`, \`decidedByName\`, \`decidedAt\`, \`comment\`, \`taskId\`).
 
@@ -4538,10 +4538,10 @@ notified; the first decision resumes the SAME run at once, and the chosen outcom
   the event also decide, on the record page in the portal — notified by the portal bell and e-mail. They add
   to the members ("the client OR the manager approves"). No record, or a record outside the portal, fails the step.
 - **Reminder** (\`remindEveryDays\`, 1–30, kernel 2.126.0+): whoever has not decided yet is reminded every that
-  many days until the deadline — members in their task list, portal guests on the record. Never on the deadline itself.
+  many days until the deadline — members in their Decisions list, portal guests on the record. Never on the deadline itself.
 - **Escalation** (\`escalateAfterDays\` + \`escalateToPermission\`, kernel 2.128.0+): if nobody decides in that
   many days, the members holding the permission also decide, and are notified — instead of expiring unseen.
-  A member can also **delegate** the task to another member from the task list; the output \`delegations\`
+  A member can also **delegate** the task to another member from the Decisions list; the output \`delegations\`
   records who passed it to whom and why.
 - **Quorum** (\`quorum\`, kernel ${WORKFLOW_APPROVAL_PORTAL_SINCE_KERNEL}+): empty for the first decision, \`'all'\`, or a number
   of votes on the FIRST outcome. Each person votes once; the task closes with the first outcome when it reaches

@@ -299,7 +299,7 @@ export const CORE_UI: Record<string, string> = {
   'install-app.dismiss': 'Agora não',
   'phone.bar.home': 'Início',
   'phone.bar.menu': 'Telas',
-  'phone.bar.tasks': 'Tarefas',
+  'phone.bar.tasks': 'Decisões',
   'phone.bar.notifications': 'Avisos',
   'phone.bar.more': 'Mais',
   'phone.back': 'Voltar',
