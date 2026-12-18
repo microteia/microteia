@@ -8,7 +8,8 @@ import type { MarketplacePlugin, ScreenModuleTemplate, TemplateField } from '../
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import { isMemberReferenceField } from '../../schema/memberVisibility';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, UI_NAV_POINT, type UiNavDayFilter, type UiNavFilter,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, UI_NAV_POINT,
+  type UiNavDayFilter, type UiNavFilter,
   type UiNavPresenceFilter, type UiNavValueFilter, type UiNavViewerFilter,
 } from '../../schema/ui/uiExtensionPoints';
 import {
@@ -47,7 +48,22 @@ const isValueTerm = (term: unknown): term is UiNavValueFilter => {
 const isPresenceTerm = (term: unknown): term is UiNavPresenceFilter =>
   typeof termOf(term, ['empty'])?.empty === 'boolean';
 
-const isViewerTerm = (term: unknown): term is UiNavViewerFilter => termOf(term, ['viewer'])?.viewer === true;
+/** `{ via }` com o nome de UM campo, e nada além: outra chave ao lado seria uma forma que ninguém lê. */
+const viaOf = (viewer: unknown): string | null => {
+  if (!viewer || typeof viewer !== 'object' || Array.isArray(viewer)) return null;
+  const keys = Object.keys(viewer);
+  if (keys.length !== 1 || keys[0] !== 'via') return null;
+  return text((viewer as { via?: unknown }).via)?.trim() ?? null;
+};
+
+const isViewerTerm = (term: unknown): term is UiNavViewerFilter => {
+  const viewer = termOf(term, ['viewer'])?.viewer;
+  return viewer === true || viaOf(viewer) !== null;
+};
+
+/** O campo do cadastro que aponta o membro, quando o termo é `viewer: { via }` (#164); senão, `null`. */
+export const viewerViaOf = (term: UiNavFilter): string | null =>
+  isViewerTerm(term) && term.viewer !== true ? viaOf(term.viewer) : null;
 
 /** A FORMA do termo de dia; se o texto é um dia relativo, quem diz é `dayValueIssues`, com o valor à vista. */
 const isDayTerm = (term: unknown): term is UiNavDayFilter => {
@@ -81,6 +97,11 @@ export interface NavFilterContext {
   viewerId: string;
   /** `AAAA-MM-DD`, no fuso do escritório. */
   today: string;
+  /**
+   * Por chave do termo `viewer: { via }`, os ids dos registros do cadastro que apontam quem olha (#164) —
+   * consultados no clique, porque o menu não sabe deles. Chave ausente ou lista vazia: o termo fica de fora.
+   */
+  viewerLinks?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -103,7 +124,14 @@ export const navFilterTokens = (
   const tokens = filter.filter(isValueTerm).map((term) => ({ key: term.key, values: [...term.values] }));
   if (context) {
     if (context.viewerId) {
-      filter.filter(isViewerTerm).forEach((term) => tokens.push({ key: term.key, values: [context.viewerId] }));
+      filter.filter(isViewerTerm).forEach((term) => {
+        if (viewerViaOf(term) === null) {
+          tokens.push({ key: term.key, values: [context.viewerId] });
+          return;
+        }
+        const linked = (context.viewerLinks?.[term.key] ?? []).filter((value) => text(value) !== undefined);
+        if (linked.length > 0) tokens.push({ key: term.key, values: [...new Set(linked)] });
+      });
     }
     filter.filter(isDayTerm).forEach((term) => {
       const from = term.from === undefined ? null : resolveRelativeDay(term.from, context.today);
@@ -168,14 +196,47 @@ const presenceIssues = (screen: ScreenModuleTemplate, term: UiNavPresenceFilter,
  * `viewer` vale sobre uma referência `filterable` a `members` — simples ou múltipla, que a lista já
  * filtra pelo id. Sobre outra referência o id de quem olha não casaria registro nenhum.
  */
-const viewerIssues = (screen: ScreenModuleTemplate, term: UiNavViewerFilter, id: string): LocalizedIssue[] => {
+const viewerIssues = (
+  pkg: MarketplacePlugin,
+  screen: ScreenModuleTemplate,
+  term: UiNavViewerFilter,
+  id: string,
+): LocalizedIssue[] => {
   const field = screen.fields.find((candidate) => candidate.key === term.key);
   if (!field?.filterable) {
     return [{ message: '@core.marketplace/issue.package.nav.filter.not-filterable', messageParams: { id, key: term.key, screen: screen.key } }];
   }
-  return isMemberReferenceField(field)
+  const via = viewerViaOf(term);
+  if (via === null) {
+    return isMemberReferenceField(field)
+      ? []
+      : [{ message: '@core.marketplace/issue.package.nav.filter.viewer', messageParams: { id, key: term.key } }];
+  }
+  return viewerViaIssues(pkg, field, term.key, via, id);
+};
+
+/**
+ * `viewer: { via }` vale sobre uma referência `filterable` a uma TELA — o cadastro —, e `via` é o campo
+ * dele que aponta `members`. Sobre referência a `members` a forma é `viewer: true`, e é isso que a recusa
+ * diz. O cadastro de uma dependência não tem os campos à vista daqui, e passa sem veredito.
+ */
+const viewerViaIssues = (
+  pkg: MarketplacePlugin,
+  field: TemplateField,
+  key: string,
+  via: string,
+  id: string,
+): LocalizedIssue[] => {
+  const register = text(field.refEntity);
+  if (field.type !== 'reference' || register === undefined || isMemberReferenceField(field)) {
+    return [{ message: '@core.marketplace/issue.package.nav.filter.viewer-via.field', messageParams: { id, key } }];
+  }
+  const registerScreen = (pkg.screens ?? []).find((candidate) => candidate.key === register);
+  if (!registerScreen) return [];
+  const viaField = registerScreen.fields.find((candidate) => candidate.key === via);
+  return viaField && isMemberReferenceField(viaField)
     ? []
-    : [{ message: '@core.marketplace/issue.package.nav.filter.viewer', messageParams: { id, key: term.key } }];
+    : [{ message: '@core.marketplace/issue.package.nav.filter.viewer-via.member', messageParams: { id, key, via, screen: register } }];
 };
 
 /** O texto das pontas não depende da tela: confere-se também sobre a de uma dependência. */
@@ -202,7 +263,10 @@ const kernelIssuesOf = (pkg: MarketplacePlugin, filter: readonly UiNavFilter[], 
   if (filter.some(isPresenceTerm) && !rangeExcludesBelow(range, NAV_FILTER_PRESENCE_SINCE_KERNEL)) {
     issues.push({ message: '@core.marketplace/issue.package.nav.filter.kernel', messageParams: { id, minimum: NAV_FILTER_PRESENCE_SINCE_KERNEL } });
   }
-  if (filter.some(isRelativeTerm) && !rangeExcludesBelow(range, NAV_FILTER_RELATIVE_SINCE_KERNEL)) {
+  // O kernel do `via` é posterior ao dos relativos: pedido ele, o outro já está pedido.
+  if (filter.some((term) => viewerViaOf(term) !== null) && !rangeExcludesBelow(range, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL)) {
+    issues.push({ message: '@core.marketplace/issue.package.nav.filter.viewer-via.kernel', messageParams: { id, minimum: NAV_FILTER_VIEWER_VIA_SINCE_KERNEL } });
+  } else if (filter.some(isRelativeTerm) && !rangeExcludesBelow(range, NAV_FILTER_RELATIVE_SINCE_KERNEL)) {
     issues.push({ message: '@core.marketplace/issue.package.nav.filter.relative-kernel', messageParams: { id, minimum: NAV_FILTER_RELATIVE_SINCE_KERNEL } });
   }
   return issues;
@@ -245,7 +309,7 @@ export const navFilterIssues = (pkg: MarketplacePlugin): LocalizedIssue[] =>
 
     return kernelIssues.concat(filter.flatMap((term): LocalizedIssue[] => {
       if (isPresenceTerm(term)) return presenceIssues(screen, term, id);
-      if (isViewerTerm(term)) return viewerIssues(screen, term, id);
+      if (isViewerTerm(term)) return viewerIssues(pkg, screen, term, id);
       if (isDayTerm(term)) return dayFieldIssues(screen, term, id);
       const field = filteredField(screen, term.key);
       if (!field) {

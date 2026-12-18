@@ -509,7 +509,7 @@ export const CORE_MARKETPLACE: Record<string, string> = {
   'issue.package.nav.filter.not-filterable':
     'O item de menu "{id}" abre a lista filtrada por "{key}", que não é um campo filtrável da tela "{screen}". filter: recebe a chave de um campo declarado com filterable: true (uma data também como "<chave>:ate", o fim do intervalo); { key, empty } recebe o próprio campo.',
   'issue.package.nav.filter.shape':
-    'O item de menu "{id}" ({where}) declara um filtro que não é uma lista de termos, cada um com uma chave e exatamente uma forma: { key, values } com pelo menos um valor, { key, empty: true | false }, { key, viewer: true } ou { key, from, until } com pelo menos um dos dois.',
+    'O item de menu "{id}" ({where}) declara um filtro que não é uma lista de termos, cada um com uma chave e exatamente uma forma: { key, values } com pelo menos um valor, { key, empty: true | false }, { key, viewer: true }, { key, viewer: { via: "<campo>" } } ou { key, from, until } com pelo menos um dos dois.',
   'issue.package.nav.filter.presence':
     'O item de menu "{id}" filtra "{key}" por estar vazio, mas uma caixa de seleção nunca está vazia: desmarcada é "false". Filtre com { key: "{key}", values: ["false"] }.',
   'issue.package.nav.filter.kernel':
@@ -517,7 +517,13 @@ export const CORE_MARKETPLACE: Record<string, string> = {
   'issue.package.nav.filter.relative-kernel':
     'O item de menu "{id}" abre a lista filtrada por quem está olhando ({ key, viewer }) ou por um dia relativo a hoje ({ key, from, until }), o que só existe a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel mais antigo recusa o filtro.',
   'issue.package.nav.filter.viewer':
-    'O item de menu "{id}" filtra "{key}" por quem está olhando (viewer: true), mas "{key}" não é uma referência a members: só o id de um membro pode ser quem está olhando.',
+    'O item de menu "{id}" filtra "{key}" por quem está olhando (viewer: true), mas "{key}" não é uma referência a members: só o id de um membro pode ser quem está olhando. Quando "{key}" aponta um cadastro cujos registros carregam o membro, escreva viewer: { via: "<campo de membro desse cadastro>" }.',
+  'issue.package.nav.filter.viewer-via.field':
+    'O item de menu "{id}" filtra "{key}" por quem está olhando através de um cadastro (viewer: { via }), mas "{key}" não é uma referência a uma tela. Sobre uma referência a members, escreva viewer: true.',
+  'issue.package.nav.filter.viewer-via.member':
+    'O item de menu "{id}" filtra "{key}" por quem está olhando através de "{via}", mas "{via}" não é uma referência a members na tela "{screen}": via nomeia o campo dessa tela que aponta o membro.',
+  'issue.package.nav.filter.viewer-via.kernel':
+    'O item de menu "{id}" filtra por quem está olhando através de um cadastro ({ key, viewer: { via } }), o que só existe a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel mais antigo recusa o filtro.',
   'issue.package.nav.filter.day':
     'O item de menu "{id}" filtra "{key}" a partir de ou até "{value}", que não é um dia relativo a hoje. Escreva "today", "today+N" ou "today-N" (N dias inteiros); um dia fixo vai em values, como AAAA-MM-DD.',
   'issue.package.nav.filter.day-field':

@@ -10,6 +10,7 @@ export const CORE_WORKSPACE: Record<string, string> = {
   'settings.mobile-home.description':
     'Os widgets que as extensões põem acima da lista de telas, no celular: quais aparecem e em que ordem. Sem nenhum, aparecem só as telas.',
   'action.back': 'Voltar',
+  'nav.viewer.unlinked': 'Seu registro em “{screen}” não foi encontrado, por isso esta lista abre sem filtrar por você.',
 
   'login.tagline':
     'An AI-First Business Application Platform. Crie sistemas personalizados de forma declarativa e extensível.',

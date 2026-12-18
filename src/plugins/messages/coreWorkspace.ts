@@ -11,6 +11,7 @@ export const CORE_WORKSPACE_MESSAGES: Record<string, string> = {
   'settings.mobile-home.description':
     'The widgets that extensions place above the list of screens, on the phone: which ones appear and in which order. With none, only the screens are shown.',
   'action.back': 'Back',
+  'nav.viewer.unlinked': 'Your record in “{screen}” was not found, so this list opens without filtering by you.',
 
   'login.tagline':
     'An AI-First Business Application Platform. Build custom systems declaratively and extensibly.',

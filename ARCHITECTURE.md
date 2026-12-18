@@ -18447,6 +18447,38 @@ em qualquer data.
   dia relativo (`nav.filter.day`) — este também sobre a tela de uma dependência, porque não depende dos
   campos.
 
+#### Quem olha pelo cadastro — `{ key, viewer: { via } }` (#164)
+
+Em muitos domínios o responsável é um registro de um cadastro (funcionário, técnico, vendedor) ligado ao
+membro por uma referência (`memberId`), e o "responsável" do prazo aponta esse registro, não `members`. O
+`viewer: true` não alcançava: "os meus prazos" não se declarava.
+
+- **A forma é `viewer: { via }`**, com `key` sobre referência `filterable` a uma TELA e `via` o campo dela
+  que aponta `members` (simples ou múltiplo). Objeto, e não `true` com outra chave ao lado, pela razão de
+  sempre: o kernel 2.175 só reconhece `viewer === true`, e recusa a forma em vez de abrir a lista de todos.
+  `check` recusa `via` sobre referência a `members` (`nav.filter.viewer-via.field` — ali é `viewer: true`),
+  `via` que não aponta `members` no cadastro do próprio pacote (`nav.filter.viewer-via.member`) e o kernel
+  anterior (`nav.filter.viewer-via.kernel`, `NAV_FILTER_VIEWER_VIA_SINCE_KERNEL`, 2.185.0). O cadastro de uma
+  dependência passa sem veredito.
+- **Resolvido no clique, com UMA consulta** (`useViewerLinks`): `via == quem olha` (`array-contains` no
+  múltiplo), até 30 registros — o teto do `in` da lista —, e os ids viram o token comum `{ key, values }`
+  (`NavFilterContext.viewerLinks`). Os nomes saem da tela INSTALADA (`viewerLinkTerms`): a referência pode
+  apontar `pessoas_2`. Daí em diante a lista não sabe que foi relativo, como no #143.
+- **Pelo `RecordStore`, e não pelo repositório**: é ele que soma a visibilidade por registro de quem lê —
+  pelo repositório, a regra recusaria a consulta de quem só lê o que o nomeia. Pela mesma razão o resultado
+  é conferido de novo em memória (`linkedRecordIds`): a janela restrita que chega no lugar da consulta não
+  vira "meus".
+- **Assinada só durante o clique, e não pelo menu.** Assinar todo cadastro apontado por um item seria
+  leitura contínua por uma pergunta feita às vezes. Solta, a consulta vive a carência do store: o segundo
+  clique é imediato, e o chip da lista tem o registro para dar nome.
+- **A aba abre DEPOIS da resposta.** Aberta antes, a lista leria a coleção inteira para descartar. O clique
+  sem `via` continua síncrono; o clique que ainda esperava quando outro veio é descartado (`clickSeq`).
+- **Sem registro ligado** (não cadastrado, sem `<cadastro>.read`, cadastro que sumiu, ou 10 s sem resposta):
+  a lista abre SEM o termo, com o aviso `core.workspace/nav.viewer.unlinked`. A lista vazia diria "nada é
+  seu" e mostraria o uid cru no chip; a lista de todos sem aviso diria que tudo é seu.
+- **Falta o selo** (fase 2 da #164): o `when` ainda avalia o registro cru, e `responsibleId.memberId` lê um
+  id. Até lá, um selo sobre esse recorte conta o escritório inteiro — o guia de autoria diz isso.
+
 ### A região é um NOME, e os nomes moram numa constante
 
 `<SlotSurface surface="top-bar.right" />` renderiza o que estiver registrado naquele nome. Os sete

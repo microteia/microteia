@@ -89,7 +89,7 @@ import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/rep
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL, WORKSPACE_DEVICE_SINCE_KERNEL,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL, WORKSPACE_DEVICE_SINCE_KERNEL,
 } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -2048,6 +2048,15 @@ nav({ screen: 'conversations', label: label('nav.conversations'), icon: 'message
 - **\`{ key, viewer: true }\` opens on the records of the person looking** — the \`assigneeId == user.id\`
   of a badge. It takes a filterable reference to \`members\`, single or multi (any of its members is the
   person). The list shows the person's name in the filter bar.
+- **\`{ key, viewer: { via: 'memberId' } }\` is the same question through a REGISTER** — when the field
+  points at a screen whose records carry the member (an employee, a technician, a sales rep), and not at
+  \`members\` itself. \`key\` is a filterable reference to that screen, and \`via\` the field of that screen
+  that points at \`members\` (single or multi). On click, the kernel reads the register for the records
+  whose \`via\` is the person looking (as the person: what they cannot read does not count) and opens the
+  list on those records; the filter bar shows their names. A person with no record there gets the list
+  without that term and a warning saying so — never an empty list that reads as "nothing is yours".
+  Requires \`kernel: "^${NAV_FILTER_VIEWER_VIA_SINCE_KERNEL}"\`. A badge cannot yet count through the
+  register: until it can, a badge over that slice counts the whole organization's.
 - **\`{ key, from, until }\` opens on a day relative to today** — the \`dateDiff(dueDate, today(), "days")\`
   of a badge. Each bound is \`"today"\`, \`"today+N"\` or \`"today-N"\` (whole days), both inclusive, at
   least one of them; it takes a filterable date field (the field itself, never \`<key>:ate\`). Today is the
@@ -2058,7 +2067,7 @@ nav({ screen: 'conversations', label: label('nav.conversations'), icon: 'message
   from there on they are ordinary filters. A list left open past midnight keeps the day it was opened
   on until the entry is clicked again, while the badge recounts by itself. Requires
   \`kernel: "^${NAV_FILTER_RELATIVE_SINCE_KERNEL}"\`.
-- **A term has exactly one form**: \`values\`, \`empty\`, \`viewer\` or \`from\` / \`until\`.
+- **A term has exactly one form**: \`values\`, \`empty\`, \`viewer\` (\`true\` or \`{ via }\`) or \`from\` / \`until\`.
 - **It is an ordinary filter**, shown in the filter bar and removable like one the person picked. It is
   where the list starts, never a restriction: the person can always widen it.
 - **It belongs to the ENTRY, not to the screen.** The automatic menu entry, a saved tab and a link open
@@ -2085,8 +2094,9 @@ nav({ screen: 'notices', label: label('nav.to-publish'), icon: 'hourglass', orde
 
 \`check\` refuses a filter on an entry whose target is a \`key\` (a page has no list to hand it to), a
 key that is not a filterable field of the screen, an option key the field does not declare, a value
-a checkbox or a date cannot hold, \`empty\` on a checkbox, \`viewer\` on anything but a reference to
-\`members\`, \`from\` / \`until\` on anything but a date field or with a text that is not a relative day,
+a checkbox or a date cannot hold, \`empty\` on a checkbox, \`viewer: true\` on anything but a reference to
+\`members\`, \`viewer: { via }\` on anything but a reference to a screen whose \`via\` field points at
+\`members\` (or on a kernel range below ${NAV_FILTER_VIEWER_VIA_SINCE_KERNEL}), \`from\` / \`until\` on anything but a date field or with a text that is not a relative day,
 and a relative term on a kernel range below ${NAV_FILTER_RELATIVE_SINCE_KERNEL}. Over a dependency's screen the fields
 are not visible from here, and the filter installs unchecked; an option list of the organization's (\`lookupCollection\`) is checked
 only for the key, because its values exist only there.

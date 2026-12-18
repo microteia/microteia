@@ -153,10 +153,15 @@ export interface UiNavPresenceFilter {
  * membro conectado — o `assigneeId == user.id` do selo. É uma forma própria, e não um `'$user'` em
  * `values`, porque um kernel anterior aceitaria o texto como valor literal e abriria a lista vazia,
  * calado; a forma nova ele recusa.
+ *
+ * `viewer: { via }` (#164) é a mesma pergunta quando a referência aponta um CADASTRO (`people`) e não
+ * `members`: `via` é o campo do cadastro que aponta o membro (`memberId`), e a lista abre nos registros
+ * que apontam o registro dele. Objeto, e não `true` com outra chave ao lado, pela mesma razão do
+ * `'$user'`: o kernel que só entende `true` recusa a forma em vez de abrir a lista de todos.
  */
 export interface UiNavViewerFilter {
   key: string;
-  viewer: true;
+  viewer: true | { via: string };
   values?: never;
   empty?: never;
   from?: never;
@@ -184,6 +189,9 @@ export const NAV_FILTER_PRESENCE_SINCE_KERNEL = '2.91.0';
 
 /** O kernel que entende `viewer` e `from` / `until`. Um anterior recusa o pacote pela forma do filtro. */
 export const NAV_FILTER_RELATIVE_SINCE_KERNEL = '2.175.0';
+
+/** O kernel que entende `viewer: { via }` — quem olha pelo cadastro que carrega o membro (#164). */
+export const NAV_FILTER_VIEWER_VIA_SINCE_KERNEL = '2.185.0';
 
 export interface UiNavMetadata extends UiNavTarget {
   label: string;

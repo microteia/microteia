@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin, ScreenModuleTemplate, TemplateField } from '../../entities/MarketplacePlugin';
 import type { Contribution } from '../../schema/plugin/contribution';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, UI_API_VERSION, UI_NAV_POINT,
+  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, UI_API_VERSION, UI_NAV_POINT,
 } from '../../schema/ui/uiExtensionPoints';
 import { FILTER_EMPTY_KEY, FILTER_FILLED_KEY } from '../../services/customFieldValues';
-import { navFilterIssues, navFilterTokens, resolveRelativeDay } from './navFilters';
+import { navFilterIssues, navFilterTokens, resolveRelativeDay, viewerViaOf } from './navFilters';
 
 const FIELDS: TemplateField[] = [
   { key: 'title', label: 'Title', type: 'text', order: 0 },
@@ -41,11 +41,27 @@ const navOf = (metadata: Record<string, unknown>): Contribution => ({
   metadata: { label: 'Item', icon: 'chat', order: 1, ...metadata },
 });
 
+/** O cadastro que carrega o membro (#164): `owner` aponta para ele, e ele aponta `members` por `memberId`. */
+const people: ScreenModuleTemplate = {
+  key: 'people',
+  sourceId: 'com.acme.chat:people',
+  titleSingular: 'Person',
+  titlePlural: 'People',
+  icon: 'person',
+  fields: [
+    { key: 'name', label: 'Name', type: 'text', order: 0 },
+    { key: 'memberId', label: 'Member', type: 'reference', order: 1, refEntity: 'members' },
+    { key: 'deputies', label: 'Deputies', type: 'reference', order: 2, refEntity: 'members', multi: true },
+    { key: 'teamId', label: 'Team', type: 'reference', order: 3, refEntity: 'teams' },
+  ] as TemplateField[],
+  titleFieldKey: 'name',
+};
+
 const pkgWith = (contribution: Contribution, kernel = '^2.0.0'): MarketplacePlugin => ({
   summary: 'x',
   manifest: { id: 'com.acme.chat', version: '1.0.0', kernel, name: 'Chat', contributes: [contribution] },
   workflows: [],
-  screens: [screen],
+  screens: [screen, people],
 });
 
 const messages = (metadata: Record<string, unknown>, kernel?: string): string[] =>
@@ -53,6 +69,7 @@ const messages = (metadata: Record<string, unknown>, kernel?: string): string[] 
 
 const PRESENCE_KERNEL = `^${NAV_FILTER_PRESENCE_SINCE_KERNEL}`;
 const RELATIVE_KERNEL = `^${NAV_FILTER_RELATIVE_SINCE_KERNEL}`;
+const VIA_KERNEL = `^${NAV_FILTER_VIEWER_VIA_SINCE_KERNEL}`;
 
 describe('o filtro inicial de um item de menu', () => {
   it('aceita o mesmo recorte do selo, sobre campo filtrável e pela chave da opção', () => {
@@ -238,6 +255,65 @@ describe('os termos relativos no filtro de um item de menu', () => {
   });
 });
 
+/**
+ * Quem olha pelo CADASTRO (#164): a referência aponta `people`, e é `people.memberId` que aponta o membro.
+ * Sem esta forma, "os meus prazos" não se declarava quando o responsável é um registro e não um membro.
+ */
+describe('quem olha pelo cadastro que carrega o membro — viewer: { via }', () => {
+  it('aceita a referência a uma tela cujo campo via aponta members, simples ou múltiplo', () => {
+    expect(messages({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via: 'memberId' } }] }, VIA_KERNEL)).toEqual([]);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via: 'deputies' } }] }, VIA_KERNEL)).toEqual([]);
+  });
+
+  it('exige o kernel que entende via — e só ele, que já é posterior ao dos termos relativos', () => {
+    expect(messages({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via: 'memberId' } }] }, RELATIVE_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer-via.kernel']);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via: 'memberId' } }, { key: 'dueDate', until: 'today' }] }))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer-via.kernel']);
+  });
+
+  it('recusa via sobre referência a members (ali é viewer: true) e sobre campo que não é referência', () => {
+    expect(messages({ screen: 'conversations', filter: [{ key: 'assigneeId', viewer: { via: 'memberId' } }] }, VIA_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer-via.field']);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'status', viewer: { via: 'memberId' } }] }, VIA_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer-via.field']);
+    expect(messages({ screen: 'conversations', filter: [{ key: 'author', viewer: { via: 'memberId' } }] }, VIA_KERNEL))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.not-filterable']);
+  });
+
+  it('recusa via que não é campo do cadastro, ou que não aponta members, dizendo qual cadastro', () => {
+    for (const via of ['nope', 'teamId', 'name']) {
+      expect(navFilterIssues(pkgWith(navOf({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via } }] }), VIA_KERNEL)))
+        .toEqual([{
+          message: '@core.marketplace/issue.package.nav.filter.viewer-via.member',
+          messageParams: { id: 'waiting', key: 'owner', via, screen: 'people' },
+        }]);
+    }
+  });
+
+  it('o cadastro de uma dependência não tem os campos à vista, e passa sem veredito', () => {
+    const elsewhere: ScreenModuleTemplate = {
+      ...screen,
+      fields: [...FIELDS, { key: 'agent', label: 'Agent', type: 'reference', order: 11, filterable: true, refEntity: 'employees' }] as TemplateField[],
+    };
+    const pkg = { ...pkgWith(navOf({ screen: 'conversations', filter: [{ key: 'agent', viewer: { via: 'memberId' } }] }), VIA_KERNEL), screens: [elsewhere] };
+    expect(navFilterIssues(pkg)).toEqual([]);
+  });
+
+  it('recusa pela forma o via vazio, que não é texto, ou com outra chave ao lado', () => {
+    for (const viewer of [{ via: '' }, { via: 3 }, { via: 'memberId', also: 'x' }, {}, ['memberId']]) {
+      expect(messages({ screen: 'conversations', filter: [{ key: 'owner', viewer }] }, VIA_KERNEL))
+        .toEqual(['@core.marketplace/issue.package.nav.filter.shape']);
+    }
+  });
+
+  it('viewerViaOf devolve o campo só da forma com via', () => {
+    expect(viewerViaOf({ key: 'owner', viewer: { via: 'memberId' } })).toBe('memberId');
+    expect(viewerViaOf({ key: 'assigneeId', viewer: true })).toBeNull();
+    expect(viewerViaOf({ key: 'status', values: ['waiting'] })).toBeNull();
+  });
+});
+
 describe('resolveRelativeDay', () => {
   it('soma e subtrai dias inteiros, atravessando mês, ano e o dia bissexto', () => {
     expect(resolveRelativeDay('today', '2026-12-13')).toBe('2026-12-13');
@@ -278,6 +354,17 @@ describe('navFilterTokens', () => {
     const filter = [{ key: 'assigneeId', viewer: true as const }, { key: 'dueDate', until: 'today' }];
     expect(navFilterTokens(filter)).toEqual([]);
     expect(navFilterTokens(filter, { viewerId: '', today: '2026-12-13' })).toEqual([{ key: 'dueDate:ate', values: ['2026-12-13'] }]);
+  });
+
+  /** Os ids vêm do clique, que consultou o cadastro; daí em diante é um filtro de referência como outro. */
+  it('traduz o via nos registros do cadastro que apontam quem olha, sem repetir', () => {
+    expect(navFilterTokens([{ key: 'owner', viewer: { via: 'memberId' } }], { ...context, viewerLinks: { owner: ['p1', 'p2', 'p1'] } }))
+      .toEqual([{ key: 'owner', values: ['p1', 'p2'] }]);
+  });
+
+  it('sem registro ligado a quem olha, o termo via fica de fora — nunca o id do membro numa referência a outra tela', () => {
+    expect(navFilterTokens([{ key: 'owner', viewer: { via: 'memberId' } }], context)).toEqual([]);
+    expect(navFilterTokens([{ key: 'owner', viewer: { via: 'memberId' } }], { ...context, viewerLinks: { owner: [] } })).toEqual([]);
   });
 
   it('o termo de valor passa como está', () => {

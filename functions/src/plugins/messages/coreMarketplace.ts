@@ -516,7 +516,7 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
   'issue.package.nav.filter.not-filterable':
     'Menu item "{id}" opens the list filtered by "{key}", which is not a filterable field of the screen "{screen}". filter: takes the key of a field declared with filterable: true (a date also as "<key>:ate", the end of the range); { key, empty } takes the field itself.',
   'issue.package.nav.filter.shape':
-    'Menu item "{id}" ({where}) declares a filter that is not a list of terms, each with a key and exactly one form: { key, values } with at least one value, { key, empty: true | false }, { key, viewer: true }, or { key, from, until } with at least one of the two.',
+    'Menu item "{id}" ({where}) declares a filter that is not a list of terms, each with a key and exactly one form: { key, values } with at least one value, { key, empty: true | false }, { key, viewer: true }, { key, viewer: { via: "<field>" } }, or { key, from, until } with at least one of the two.',
   'issue.package.nav.filter.presence':
     'Menu item "{id}" filters "{key}" by whether it is empty, but a checkbox is never empty: unchecked is "false". Filter it with { key: "{key}", values: ["false"] }.',
   'issue.package.nav.filter.kernel':
@@ -524,7 +524,13 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
   'issue.package.nav.filter.relative-kernel':
     'Menu item "{id}" opens the list filtered by the person looking ({ key, viewer }) or by a day relative to today ({ key, from, until }), which only exist from kernel {minimum} on — declare `kernel: "^{minimum}"` (or later) in the manifest. An older kernel refuses the filter.',
   'issue.package.nav.filter.viewer':
-    'Menu item "{id}" filters "{key}" by the person looking (viewer: true), but "{key}" is not a reference to members: only a member\'s id can be the person looking.',
+    'Menu item "{id}" filters "{key}" by the person looking (viewer: true), but "{key}" is not a reference to members: only a member\'s id can be the person looking. When "{key}" points at a register whose records carry the member, write viewer: { via: "<that register\'s member field>" }.',
+  'issue.package.nav.filter.viewer-via.field':
+    'Menu item "{id}" filters "{key}" by the person looking through a register (viewer: { via }), but "{key}" is not a reference to a screen. Over a reference to members, write viewer: true.',
+  'issue.package.nav.filter.viewer-via.member':
+    'Menu item "{id}" filters "{key}" by the person looking through "{via}", but "{via}" is not a reference to members in the screen "{screen}": via names the field of that screen that points at the member.',
+  'issue.package.nav.filter.viewer-via.kernel':
+    'Menu item "{id}" filters by the person looking through a register ({ key, viewer: { via } }), which only exists from kernel {minimum} on — declare `kernel: "^{minimum}"` (or later) in the manifest. An older kernel refuses the filter.',
   'issue.package.nav.filter.day':
     'Menu item "{id}" filters "{key}" from or until "{value}", which is not a day relative to today. Write "today", "today+N" or "today-N" (N whole days); a fixed day goes in values, as YYYY-MM-DD.',
   'issue.package.nav.filter.day-field':

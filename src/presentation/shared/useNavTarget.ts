@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { ScreenDefinition } from '../../domain/entities';
 import type { UiMenuAction, UiNavFilter, UiNavTarget, UiPageMetadata } from '../../domain/schema/ui/uiExtensionPoints';
 import { setNavigationIntent } from '../../infrastructure/navigation/navigationIntent';
@@ -12,6 +12,9 @@ import { useWorkspace } from '../../stores/useWorkspace';
 import { useScreenDefinitions } from '../../stores/useScreenDefinitions';
 import { usePageContributions } from './useUiContributions';
 import { useExprViewer } from './useExprViewer';
+import { useViewerLinks, viewerLinkTerms } from './useViewerLinks';
+import { useNotification } from '../../stores/useNotification';
+import { useLabel, useT } from './i18n/useT';
 
 export interface ResolvedNavTarget {
   tabKey: string;
@@ -117,16 +120,50 @@ export const useNavTargetResolver = (): ((target: UiNavTarget) => string | null)
  *
  * O dia é o do escritório (`ambientTimeZone`, o mesmo fuso de `today()` no selo), lido AQUI, no
  * clique, para o atalho e o selo falarem do mesmo dia.
+ *
+ * O termo `viewer: { via }` (#164) espera a consulta ao cadastro, e só então a aba abre: aberta antes, a
+ * lista leria a coleção inteira para jogar fora. Sem ele, o clique continua imediato. Do clique que ainda
+ * esperava quando outro veio, a resposta é descartada — o último atalho é o que a pessoa quer. O registro
+ * de quem olha que não foi achado abre a lista sem aquele termo, e com o aviso: o vazio calado diria
+ * "você não tem nada", e a lista de todos sem aviso diria que tudo é dele.
  */
 export const useOpenNavEntry = (): ((entry: NavEntry) => void) => {
   const { openTab } = useWorkspace();
   const viewer = useExprViewer();
+  const { dynamicScreens } = useScreenDefinitions();
+  const resolveLinks = useViewerLinks();
+  const { notify } = useNotification();
+  const t = useT('core.workspace');
+  const label = useLabel();
+  const clickSeq = useRef(0);
+
   return useCallback((entry) => {
-    if (entry.intent) {
-      const today = dayInTimeZone(ambientInstant(), ambientTimeZone());
-      const tokens = entryTokens(entry.intent, { viewerId: viewer.id, today });
-      if (tokens.length > 0) setNavigationIntent(entry.intent.screenKey, tokens);
+    clickSeq.current += 1;
+    const click = clickSeq.current;
+    const intent = entry.intent;
+    const open = (viewerLinks?: Record<string, string[]>): void => {
+      if (intent) {
+        const today = dayInTimeZone(ambientInstant(), ambientTimeZone());
+        const tokens = entryTokens(intent, { viewerId: viewer.id, today, viewerLinks });
+        if (tokens.length > 0) setNavigationIntent(intent.screenKey, tokens);
+      }
+      openTab(entry.tabKey);
+    };
+
+    const terms = intent
+      ? viewerLinkTerms(intent.filter, dynamicScreens.find((screen) => screen.id === intent.screenKey), dynamicScreens, viewer.id)
+      : [];
+    if (terms.length === 0) {
+      open();
+      return;
     }
-    openTab(entry.tabKey);
-  }, [openTab, viewer.id]);
+    void resolveLinks(terms, viewer.id).then((links) => {
+      if (click !== clickSeq.current) return;
+      for (const term of terms) {
+        if ((links[term.termKey] ?? []).length > 0) continue;
+        notify(t('nav.viewer.unlinked', { screen: term.register ? label(term.register.titlePlural) : term.termKey }), 'warning');
+      }
+      open(links);
+    });
+  }, [openTab, viewer.id, dynamicScreens, resolveLinks, notify, t, label]);
 };
