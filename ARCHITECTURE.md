@@ -18198,7 +18198,7 @@ apontar para `@core.tenant/…` nas duas pontas.
 
 ---
 
-## Casca móvel — `/m` (#157, #158, #160, #163)
+## Casca móvel — `/m` (#157, #158, #160, #163, #165)
 
 No telefone o espaço de trabalho abre numa casca própria (`layout/MobileShell`): uma tela por vez, **leitura**,
 um menu só com as telas escolhidas e a barra de baixo (Telas, Tarefas, Assistente, Avisos, Mais). Não é o computador
@@ -18218,10 +18218,10 @@ reaproveita são os view models — a busca, os campos escondidos, as travas e a
 | `MobileShell/menuEntries` | o menu: telas com `mobile.enabled` e páginas com `mobile` |
 | `MobileShell/MobilePage` | uma página com `mobile: true`: rola na casca, e entrega aos relatórios dela a regra de `useFreshReports` |
 | `MobileShell/MobileHome` | os widgets de `mobile.home` acima da lista de telas, um por linha; com algum, a porta "Telas" vira "Início" |
-| `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde criar, importar e os gestos do cartão. A view de extensão a lê de `@microteia/data` (`WORKSPACE_DEVICE_SINCE_KERNEL`) |
+| `useWorkspaceDevice()` | `'phone'` na casca móvel. É por ela que `RecordListSurface` perde importar e os gestos do cartão, e só oferece criar onde a tela declara `mobile.create`. A view de extensão a lê de `@microteia/data` (`WORKSPACE_DEVICE_SINCE_KERNEL`) |
 
-**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions?, card?, detail? }`), e `mobile: true` numa página (`ui.page`)
-ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`; `card` e `detail`, `MOBILE_TEMPLATE_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
+**O que se declara:** `ScreenDefinition.mobile` (`{ enabled, order?, actions?, card?, detail?, create? }`), e `mobile: true` numa página (`ui.page`)
+ou numa aba de registro (`ui.tab`). Contrato `MOBILE_SINCE_KERNEL`; `actions`, `MOBILE_ACTIONS_SINCE_KERNEL`; `card` e `detail`, `MOBILE_TEMPLATE_SINCE_KERNEL`; `create`, `MOBILE_CREATE_SINCE_KERNEL`. Um painel do dock (`ui.slot` em
 `dock.right`) declara `mobile: true` e, se o título for comprido, `shortTitle` (`SLOT_MOBILE_SINCE_KERNEL`). Um widget (`ui.widget`) na superfície `mobile.home` (`MOBILE_HOME_SURFACE`,
 `MOBILE_HOME_SINCE_KERNEL`) aparece na tela inicial; quais e em que ordem é a configuração `mobile.home.widgets`, declarada por
 `core.workspace`.
@@ -18270,6 +18270,23 @@ A view em código que assina uma coleção inteira fica fora dessa conta, e o gu
 | **Desenho que não rende nada cai na leitura padrão** | todos os nós condicionados a outro estado deixariam o registro em branco |
 | **Na atualização, o desenho da versão nova vence; a que não declara nenhum mantém o do escritório** | a regra do `cardTemplate`. Só `enabled` e `actions` são escolha que sobrevive |
 | **Os dois vocabulários do designer são conferidos contra a DSL** (`mobileDesignerVocabulary.test.ts`) | o nó `section` é um só para o portal e o celular (`sharedNodeSpecs`) |
+
+**Criar no celular — `mobile.create`** (`schema/ui/mobileScreen.ts`, `MobileShell/MobileCreate`, contrato 2.184.0, #165).
+`true` oferece o formulário inteiro; `{ fields: [...] }`, só esses campos, nessa ordem; `false` registra que o
+escritório desligou. "Novo" aparece na lista da tela e na aba dela dentro do pai, mesmo com a tela fora do menu
+(`enabled` escolhe o menu, e não o acesso). O Form Design escolhe na aba "Celular". Alterar continua na versão completa.
+
+| Decisão | Por quê |
+|---|---|
+| **O formulário é o do computador** (`useViewDynamicRecordViewModel` com `phoneCreate`), numa coluna | valores padrão, códigos gerados, `validate`, `rules`, chave única, `optionsFilter` e a volta ao pai já estavam lá; um formulário só do celular seria uma segunda validação a manter em dia |
+| **O campo fora da lista fica no formulário, só não é desenhado** (`mobileCreateFields`, via `hideFieldInForm`) | é como o vínculo com o pai já se escondia: ele continua valendo para regras, valores calculados e `optionsFilter` |
+| **O campo de fora que falha aparece, com o erro** | uma regra pode exigir um campo só em certas condições; a alternativa era um erro sobre algo que não está na tela |
+| **O `check` recusa deixar de fora o obrigatório que nada preenche** (`mobileCreateIssues`), e o painel do Form Design também (`mobileCreateFormIssues`) | toda gravação lá seria recusada. Valor padrão, código gerado, `compute`, `derive` e agregado contam como "algo preenche" |
+| **Mesma permissão e mesma trava do computador** (`<coleção>.create`, a trava do pai); sem elas, "Novo" some ou a tela diz por quê | o celular não é outra porta |
+| **O formulário só lê a coleção quando a tela gera código** (`autoValueFields`) | no computador ele assinava até 500 registros para conferir a unicidade do código; a leitura do registro no celular já evitava isso |
+| **Salvar troca o formulário pelo registro novo no histórico, e não empilha** (`MobileWorkspaceContext`, `closingRef`) | fechar e abrir no mesmo gesto deixava o formulário atrás do registro: o voltar levava de novo a ele |
+| **Na atualização da extensão, a escolha do escritório fica, e só entram os campos NOVOS da versão** (`mergeMobileCreate`) | a regra de `actions`. Desligar grava `false` só onde havia declaração: quem nunca ligou continua recebendo o que a extensão oferecer |
+| **A tela cujo registro abre uma view própria de extensão não cria no celular** | o "novo" dela é da extensão; o celular não sabe o que ela pede |
 
 **Relatórios e páginas no celular** (#163):
 

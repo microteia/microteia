@@ -30,16 +30,65 @@ export interface ScreenMobilePanelProps {
   fields: readonly MobileDrawingField[];
   cardIssues: readonly CardTemplateIssue[];
   detailIssues: readonly CardTemplateIssue[];
+  /** Os campos que "Novo" no celular pode pedir: primeiro os escolhidos, na ordem deles. */
+  createOptions: MobileActionOption[];
+  createIssues: readonly string[];
   onChange: (patch: Partial<MobileFormState>) => void;
 }
 
+interface OrderedChoicesProps {
+  options: readonly MobileActionOption[];
+  chosen: readonly string[];
+  onChange: (chosen: string[]) => void;
+}
+
+/** Marcar e ordenar: as ações do registro e os campos de "Novo" se escolhem do mesmo jeito. */
+const OrderedChoices: React.FC<OrderedChoicesProps> = ({ options, chosen, onChange }) => {
+  const t = useT('core.records');
+  return options.map((option) => {
+    const position = chosen.indexOf(option.key);
+    return (
+      <S.ActionRow key={option.key}>
+        <Checkbox
+          label={option.label}
+          checked={position >= 0}
+          onChange={() => onChange(toggleMobileAction(chosen, option.key))}
+        />
+        {position >= 0 && (
+          <S.Moves>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={position === 0}
+              title={t('mobile.panel.actions.up')}
+              onClick={() => onChange(moveMobileAction(chosen, option.key, -1))}
+            >
+              <RiArrowUpLine size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={position === chosen.length - 1}
+              title={t('mobile.panel.actions.down')}
+              onClick={() => onChange(moveMobileAction(chosen, option.key, 1))}
+            >
+              <RiArrowDownLine size={14} />
+            </Button>
+          </S.Moves>
+        )}
+      </S.ActionRow>
+    );
+  });
+};
+
 /** A aba "Celular" da tela: se ela entra no menu do celular, com que ações e com que desenho. Só desenha o que recebe. */
 export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({
-  form, fromExtension, ownedChild, actionOptions, screenKey, fields, cardIssues, detailIssues, onChange,
+  form, fromExtension, ownedChild, actionOptions, screenKey, fields, cardIssues, detailIssues, createOptions, createIssues, onChange,
 }) => {
   const t = useT('core.records');
   // A chave cuja ação saiu do registro não conta: ela não tem linha, e as setas pulariam um lugar vazio.
   const chosen = (form.actions ?? []).filter((key) => actionOptions.some((option) => option.key === key));
+  const chosenFields = (form.createFields ?? []).filter((key) => createOptions.some((option) => option.key === key));
   return (
     <S.Panel>
       <InfoBanner variant="info" message={t('mobile.panel.hint')} />
@@ -66,43 +115,30 @@ export const ScreenMobilePanel: React.FC<ScreenMobilePanelProps> = ({
               checked={form.actions === null}
               onChange={(all) => onChange({ actions: all ? null : actionOptions.map((option) => option.key) })}
             />
-            {form.actions !== null && actionOptions.map((option) => {
-              const position = chosen.indexOf(option.key);
-              return (
-                <S.ActionRow key={option.key}>
-                  <Checkbox
-                    label={option.label}
-                    checked={position >= 0}
-                    onChange={() => onChange({ actions: toggleMobileAction(chosen, option.key) })}
-                  />
-                  {position >= 0 && (
-                    <S.Moves>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={position === 0}
-                        title={t('mobile.panel.actions.up')}
-                        onClick={() => onChange({ actions: moveMobileAction(chosen, option.key, -1) })}
-                      >
-                        <RiArrowUpLine size={14} />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={position === chosen.length - 1}
-                        title={t('mobile.panel.actions.down')}
-                        onClick={() => onChange({ actions: moveMobileAction(chosen, option.key, 1) })}
-                      >
-                        <RiArrowDownLine size={14} />
-                      </Button>
-                    </S.Moves>
-                  )}
-                </S.ActionRow>
-              );
-            })}
+            {form.actions !== null && (
+              <OrderedChoices options={actionOptions} chosen={chosen} onChange={(actions) => onChange({ actions })} />
+            )}
             <S.Hint>{t('mobile.panel.actions.hint')}</S.Hint>
           </>
         )}
+      </S.Section>
+      <S.Section>
+        <Checkbox label={t('mobile.panel.create')} checked={form.create} onChange={(create) => onChange({ create })} />
+        <S.Hint>{t('mobile.panel.create.hint')}</S.Hint>
+        {form.create && createOptions.length > 0 && (
+          <>
+            <Checkbox
+              label={t('mobile.panel.create.all')}
+              checked={form.createFields === null}
+              onChange={(all) => onChange({ createFields: all ? null : createOptions.map((option) => option.key) })}
+            />
+            {form.createFields !== null && (
+              <OrderedChoices options={createOptions} chosen={chosenFields} onChange={(createFields) => onChange({ createFields })} />
+            )}
+            <S.Hint>{t('mobile.panel.create.fields.hint')}</S.Hint>
+          </>
+        )}
+        {form.create && createIssues.map((issue) => <InfoBanner key={issue} variant="warning" message={issue} />)}
       </S.Section>
       {screenKey && (
         <>

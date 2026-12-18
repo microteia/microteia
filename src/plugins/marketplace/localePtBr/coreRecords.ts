@@ -926,6 +926,14 @@ export const CORE_RECORDS: Record<string, string> = {
   'mobile.panel.actions.empty': 'O registro desta tela não tem ação para oferecer no celular. Escolha as ações dele na aba "Ações".',
   'mobile.panel.actions.up': 'Mover para cima',
   'mobile.panel.actions.down': 'Mover para baixo',
+  'mobile.panel.create': 'Criar registros no celular',
+  'mobile.panel.create.hint':
+    '"Novo" aparece na lista desta tela no celular e na aba dela dentro do registro pai, para quem pode criar aqui no computador. Ao salvar, valem as mesmas regras do formulário do computador.',
+  'mobile.panel.create.all': 'Pedir todos os campos do formulário',
+  'mobile.panel.create.fields.hint':
+    'O celular pede só os campos marcados, nesta ordem. Os outros mantêm os valores padrão, os códigos e as regras, e o que falhar aparece com o erro.',
+  'mobile.panel.create.empty': 'Marque ao menos um campo, ou peça todos os campos do formulário.',
+  'mobile.panel.create.required': '"{field}" é obrigatório e nada o preenche sozinho, então o celular precisa pedi-lo. Marque-o, ou dê a ele um valor padrão.',
   'mobile.panel.card.custom': 'Desenhar o cartão da lista para o celular',
   'mobile.panel.card.hint': 'Sem um desenho, o celular usa o cartão da aba "Cartão".',
   'mobile.panel.card.json-hint':
@@ -936,11 +944,11 @@ export const CORE_RECORDS: Record<string, string> = {
   'mobile.panel.detail.json-hint':
     'Descreva os dados do registro em JSON: seções, linhas e campos com destaque. O título, os avisos, as abas e as ações ficam onde estão. O texto fixo deve ser uma referência de tradução (@namespace/chave) ou um texto escrito pela sua organização.',
   'mobile.panel.preview': 'Pré-visualização na largura de um celular',
-  'mobile.panel.invalid': 'Corrija o desenho do celular antes de salvar. Veja a aba Celular.',
+  'mobile.panel.invalid': 'Corrija a aba Celular antes de salvar.',
   'mobile.designer.root.detail': 'Registro aberto no celular',
   'mobile.designer.hidden-when.hint': 'A mesma condição usada para esconder uma ação do registro. Vazia, o elemento sempre aparece.',
   'mobile.panel.from-extension':
-    'Esta tela veio de uma extensão. Mostrá-la ou não no celular, e quais ações ela oferece lá, são escolhas suas e continuam valendo nas atualizações. A posição e os desenhos seguem a extensão quando uma versão nova os declara, e uma ação que a versão nova traz pode ser acrescentada.',
+    'Esta tela veio de uma extensão. Mostrá-la ou não no celular, quais ações ela oferece lá e se registros são criados lá são escolhas suas e continuam valendo nas atualizações. A posição e os desenhos seguem a extensão quando uma versão nova os declara, e uma ação ou um campo de criação que a versão nova traz pode ser acrescentado.',
   'mobile.issue.not-object': '{where}: a declaração deve ser um objeto com "enabled" e, se quiser, "order", "actions", "card", "detail" e "create".',
   'mobile.issue.template': '{where}: o desenho deve ser um objeto com um "body" que tenha ao menos um nó. Para usar o padrão, remova o desenho.',
   'mobile.issue.card-arrangement': '{where}: o celular mostra sempre um cartão por linha. Remova.',

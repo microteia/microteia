@@ -117,7 +117,7 @@ describe('pacotes distribuíveis das extensões de primeira parte', () => {
  */
 const VERSAO_CONFERIDA: Record<string, { version: string; fingerprint: string }> = {
   'com.microteia.assistant': { version: '1.0.0', fingerprint: 'd07d1c63b1ea' },
-  'com.microteia.locale-pt-br': { version: '1.307.0', fingerprint: 'a2ffca6f3cd0' },
+  'com.microteia.locale-pt-br': { version: '1.307.0', fingerprint: '612526073b75' },
   'com.microteia.agent': { version: '1.2.0', fingerprint: 'b94b8d0f7e84' },
   'com.microteia.brasil': { version: '1.3.0', fingerprint: '69e03925342e' },
   'com.microteia.dashboard': { version: '1.4.0', fingerprint: '8aa1031af276' },

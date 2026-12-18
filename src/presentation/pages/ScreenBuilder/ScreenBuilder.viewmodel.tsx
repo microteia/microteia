@@ -59,7 +59,7 @@ import type { ListOrderPanelField } from './components/ScreenListOrderPanel';
 import { mobileOfferableActions } from '../../../domain/schema/ui/mobileActions';
 import type { MobileActionOption } from './components/ScreenMobilePanel';
 import {
-  EMPTY_MOBILE_FORM, fromMobileForm, mobileCardFormIssues, mobileDetailFormIssues, toMobileForm,
+  EMPTY_MOBILE_FORM, fromMobileForm, mobileCardFormIssues, mobileCreateFormIssues, mobileDetailFormIssues, toMobileForm,
 } from './components/ScreenMobilePanel/screenMobileForm';
 import type { MobileDrawingField } from './components/ScreenMobileDrawingEditor';
 import type { MobileFormState } from './components/ScreenMobilePanel/screenMobileForm';
@@ -559,6 +559,9 @@ export interface ScreenBuilderViewModel {
   mobileFields: MobileDrawingField[];
   mobileCardIssues: CardTemplateIssue[];
   mobileDetailIssues: CardTemplateIssue[];
+  /** Os campos que "Novo" no celular pode pedir: primeiro os escolhidos, na ordem deles. */
+  mobileCreateOptions: MobileActionOption[];
+  mobileCreateIssues: string[];
   /** Os campos da tela aberta, rotulados, para a seção "Ordem dos registros" oferecer os que ordenam. */
   listOrderFields: ListOrderPanelField[];
   /** O que impede gravar a ordem, já como frase. */
@@ -1913,6 +1916,23 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
   }, [screenModal, getDefinitionByKey]);
 
   const mobileCardIssues = useMemo(() => mobileCardFormIssues(screenForm.mobile, mobileFields), [screenForm.mobile, mobileFields]);
+
+  const mobileCreateOptions = useMemo<MobileActionOption[]>(() => {
+    const chosen = screenForm.mobile.createFields ?? [];
+    const rank = (key: string): number => (chosen.includes(key) ? chosen.indexOf(key) : chosen.length);
+    return mobileFields
+      .filter((field) => !field.hidden)
+      .map((field) => ({ key: field.key, label: label(field.label) }))
+      .sort((left, right) => rank(left.key) - rank(right.key));
+  }, [screenForm.mobile.createFields, mobileFields, label]);
+
+  const mobileCreateIssues = useMemo(() => {
+    const def = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;
+    const fields = def?.fields ?? [];
+    const labelOf = (key: string): string => label(fields.find((field) => field.key === key)?.label ?? key);
+    return mobileCreateFormIssues(screenForm.mobile, fields)
+      .map((issue) => label(issue.message, { field: labelOf(issue.messageParams.field ?? '') }));
+  }, [screenModal, getDefinitionByKey, screenForm.mobile, label]);
   const mobileDetailIssues = useMemo(() => mobileDetailFormIssues(screenForm.mobile, mobileFields), [screenForm.mobile, mobileFields]);
 
   const listOrderFields = useMemo<ListOrderPanelField[]>(() => {
@@ -2244,7 +2264,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
       notify(t('list-order.panel.invalid'), 'error');
       return;
     }
-    if (screenForm.mobileTouched && mobileCardIssues.length + mobileDetailIssues.length > 0) {
+    if (screenForm.mobileTouched && mobileCardIssues.length + mobileDetailIssues.length + mobileCreateIssues.length > 0) {
       setScreenModalTab('mobile');
       notify(t('mobile.panel.invalid'), 'error');
       return;
@@ -2342,7 +2362,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
           ...(recordLockValue !== undefined ? { lock: recordLockValue } : {}),
           ...(cardTemplateChanged ? { cardTemplate: fromCardTemplateForm(screenForm.cardTemplate) as ScreenDefinition['cardTemplate'] } : {}),
           ...(listOrderChanged ? { listOrder: fromListOrderForm(screenForm.listOrder) } : {}),
-          ...(screenForm.mobileTouched ? { mobile: fromMobileForm(screenForm.mobile, def.mobile) } : {}),
+          ...(screenForm.mobileTouched ? { mobile: fromMobileForm(screenForm.mobile, def.mobile, (def.fields ?? []).map((field) => field.key)) } : {}),
           ...(rollupsChanged ? { rollups: withPatchedRollups(fromRollupsForm(screenForm.rollups, rollupFields), screenForm.patchedRollups) } : {}),
         });
 
@@ -2430,7 +2450,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     } finally {
       setSavingScreen(false);
     }
-  }, [artifactPrefix, screenForm, screenModal, getDefinitionByKey, saveDefinition, definitions, dynamicDefinitions, childCandidates, persistChildLinks, notify, schemaContext, declareTagList, t, label, canManagePortal, portalPanel, canManageEditWindow, canManageMemberVisibility, memberVisibilityPanel, canManageRecordLock, recordLockPanel, recordLockKind, cardTemplateFields, listOrderIssueTexts, rollupIssueTexts, rollupFields, mobileCardIssues, mobileDetailIssues]);
+  }, [artifactPrefix, screenForm, screenModal, getDefinitionByKey, saveDefinition, definitions, dynamicDefinitions, childCandidates, persistChildLinks, notify, schemaContext, declareTagList, t, label, canManagePortal, portalPanel, canManageEditWindow, canManageMemberVisibility, memberVisibilityPanel, canManageRecordLock, recordLockPanel, recordLockKind, cardTemplateFields, listOrderIssueTexts, rollupIssueTexts, rollupFields, mobileCardIssues, mobileDetailIssues, mobileCreateIssues]);
 
   const toggleScreenEnabled = useCallback(async (screenKey: string) => {
     const def = getDefinitionByKey(screenKey);
@@ -3497,6 +3517,8 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     mobileFields,
     mobileCardIssues,
     mobileDetailIssues,
+    mobileCreateOptions,
+    mobileCreateIssues,
     screenIsOwnedChild: !!screenModalDef && isOwnedByParentScreen(screenModalDef),
     listOrderFields,
     listOrderIssues: listOrderIssueTexts,

@@ -4,6 +4,7 @@ import {
   defaultMobileDetailSource,
   fromMobileForm,
   mobileCardFormIssues,
+  mobileCreateFormIssues,
   mobileDetailFormIssues,
   moveMobileAction,
   toMobileForm,
@@ -34,10 +35,46 @@ describe('as ações na aba "Celular"', () => {
 });
 
 describe('criar no celular na aba "Celular"', () => {
-  it('salvar o painel mantém o `create` gravado, que ele ainda não edita', () => {
-    const declared = { enabled: true, create: { fields: ['title'] } };
-    expect(fromMobileForm({ ...toMobileForm(declared), order: '3' }, declared)).toEqual({ enabled: true, order: 3, create: { fields: ['title'] } });
-    expect(fromMobileForm(toMobileForm({ enabled: true, create: false }), { enabled: true, create: false })).toEqual({ enabled: true, create: false });
+  const fields = [
+    { key: 'title', required: true },
+    { key: 'code', required: true, autoValue: { kind: 'sequence', pattern: '{seq}' } },
+    { key: 'notes' },
+  ];
+  const keys = fields.map((field) => field.key);
+
+  it('a escolha gravada volta como foi: todos os campos, a lista na ordem, ou desligado', () => {
+    const roundTrip = (create: unknown) => {
+      const declared = { enabled: true, create } as Parameters<typeof toMobileForm>[0];
+      return fromMobileForm(toMobileForm(declared), declared, keys);
+    };
+    expect(roundTrip(true)).toEqual({ enabled: true, create: true });
+    expect(roundTrip({ fields: ['notes', 'title'] })).toEqual({ enabled: true, create: { fields: ['notes', 'title'] } });
+    expect(roundTrip(false)).toEqual({ enabled: true, create: false });
+  });
+
+  it('desligar grava `false` só onde havia declaração: quem nunca ligou não declara nada', () => {
+    const off = { ...toMobileForm({ enabled: true, create: true }), create: false };
+    expect(fromMobileForm(off, { enabled: true, create: true })).toEqual({ enabled: true, create: false });
+    expect(fromMobileForm(toMobileForm({ enabled: true }), { enabled: true })).toEqual({ enabled: true });
+    expect(fromMobileForm({ ...toMobileForm(null), create: true })).toEqual({ enabled: false, create: true });
+  });
+
+  it('o campo que saiu da tela não é gravado; tela sem campos próprios grava a lista como está', () => {
+    const form = { ...toMobileForm(null), create: true, createFields: ['ghost', 'title'] };
+    expect(fromMobileForm(form, null, keys).create).toEqual({ fields: ['title'] });
+    expect(fromMobileForm(form, null, []).create).toEqual({ fields: ['ghost', 'title'] });
+  });
+
+  it('a lista vazia e o obrigatório que ninguém preenche impedem gravar; o código gerado, não', () => {
+    const problems = (createFields: string[] | null, create = true) =>
+      mobileCreateFormIssues({ ...toMobileForm(null), create, createFields }, fields)
+        .map((one) => `${one.message.split('/')[1]} ${one.messageParams.field ?? ''}`.trim());
+    expect(problems(['title'])).toEqual([]);
+    expect(problems(null)).toEqual([]);
+    expect(problems(['notes'])).toEqual(['mobile.panel.create.required title']);
+    expect(problems([])).toEqual(['mobile.panel.create.empty']);
+    expect(problems(['ghost'])).toEqual(['mobile.panel.create.empty']);
+    expect(problems([], false)).toEqual([]);
   });
 });
 

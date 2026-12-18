@@ -928,6 +928,14 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'mobile.panel.actions.empty': 'The record of this screen has no action to offer on the phone. Choose its actions in the "Actions" tab.',
   'mobile.panel.actions.up': 'Move up',
   'mobile.panel.actions.down': 'Move down',
+  'mobile.panel.create': 'Create records on the phone',
+  'mobile.panel.create.hint':
+    '"New" appears in the list of this screen on the phone and in its tab inside the parent record, for whoever may create here on the computer. Saving checks the same rules as the computer form.',
+  'mobile.panel.create.all': 'Ask for every field of the form',
+  'mobile.panel.create.fields.hint':
+    'The phone asks only for the checked fields, in this order. The others keep their default values, codes and rules, and one that fails is shown with its error.',
+  'mobile.panel.create.empty': 'Check at least one field, or ask for every field of the form.',
+  'mobile.panel.create.required': '"{field}" is required and nothing fills it in by itself, so the phone must ask for it. Check it, or give it a default value.',
   'mobile.panel.card.custom': 'Draw the card of the list for the phone',
   'mobile.panel.card.hint': 'Without a design, the phone uses the card of the "Card" tab.',
   'mobile.panel.card.json-hint':
@@ -938,11 +946,11 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'mobile.panel.detail.json-hint':
     'Describe the data of the record in JSON: sections, rows and fields with emphasis. The title, the notices, the tabs and the actions stay where they are. Fixed text must be a translation reference (@namespace/key) or text your organization writes.',
   'mobile.panel.preview': 'Preview at the width of a phone',
-  'mobile.panel.invalid': 'Fix the phone design before saving. See the Phone tab.',
+  'mobile.panel.invalid': 'Fix the Phone tab before saving.',
   'mobile.designer.root.detail': 'Open record on the phone',
   'mobile.designer.hidden-when.hint': 'The same condition used to hide an action of the record. Empty, the element always shows.',
   'mobile.panel.from-extension':
-    'This screen came from an extension. Showing it or not on the phone, and which actions it offers there, are your choices and survive its updates. The position and the designs follow the extension when a new version declares them, and an action the new version brings may be added.',
+    'This screen came from an extension. Showing it or not on the phone, which actions it offers there and whether records are created there are your choices and survive its updates. The position and the designs follow the extension when a new version declares them, and an action or a field to create that the new version brings may be added.',
   'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order", "actions", "card", "detail" and "create".',
   'mobile.issue.template': '{where}: the design must be an object with a "body" that has at least one node. To use the standard one, remove the design.',
   'mobile.issue.card-arrangement': '{where}: the phone always shows one card per line. Remove it.',

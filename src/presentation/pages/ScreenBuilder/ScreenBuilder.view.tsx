@@ -554,6 +554,8 @@ const ScreenEditor: React.FC<{ vm: ScreenBuilderViewModel }> = ({ vm }) => {
               fields={vm.mobileFields}
               cardIssues={vm.mobileCardIssues}
               detailIssues={vm.mobileDetailIssues}
+              createOptions={vm.mobileCreateOptions}
+              createIssues={vm.mobileCreateIssues}
               onChange={vm.updateMobileForm}
             />
           </S.ModalForm>
