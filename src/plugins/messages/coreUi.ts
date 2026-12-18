@@ -307,6 +307,7 @@ export const CORE_UI_MESSAGES: Record<string, string> = {
   'phone.home.updated': 'Updated {time}',
   'phone.home.refresh': 'Refresh',
   'phone.record.more-actions': 'More actions',
+  'phone.create.blocked': 'You cannot add a record here: you do not have permission to create it, or the record it belongs to no longer accepts changes.',
   'phone.unavailable': 'This screen is not available on the phone. Open the full version, in "More", to use it.',
   'phone.menu.empty': 'No screen on the phone yet',
   'phone.menu.empty.choose': 'Choose the screens to show here in Form Design, on a computer: open a screen and use the "Phone" tab.',

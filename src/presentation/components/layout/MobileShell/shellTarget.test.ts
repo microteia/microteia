@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ScreenDefinition } from '../../../../domain/entities';
 import type { QualifiedContribution } from '../../../../domain/schema/plugin/contribution';
-import { buildListTabKey, buildNewTabKey, buildViewTabKey } from '../../../../shared/constants/dynamicScreenKeys';
+import { buildChildNewTabKey, buildCloneTabKey, buildListTabKey, buildNewTabKey, buildViewTabKey } from '../../../../shared/constants/dynamicScreenKeys';
 import { recordLinkTabKey } from '../../../../domain/schema/recordLink';
 import { resolveMobileTarget } from './shellTarget';
 
@@ -19,8 +19,14 @@ describe('resolveMobileTarget', () => {
     expect(resolveMobileTarget(buildViewTabKey('clientes', '1'), [], SCREENS).kind).toBe('record');
   });
 
-  it('um registro novo é da versão completa', () => {
+  it('um registro novo é da versão completa, a menos que a tela declare `mobile.create` (#165)', () => {
     expect(resolveMobileTarget(buildNewTabKey('clientes'), [], SCREENS).kind).toBe('unavailable');
+    const comCriar = [screen('clientes', { mobile: { enabled: false, create: true } })];
+    expect(resolveMobileTarget(buildNewTabKey('clientes'), [], comCriar).kind).toBe('create');
+    expect(resolveMobileTarget(buildChildNewTabKey('clientes', 'pais', 'p1', 'pai'), [], comCriar).kind).toBe('create');
+    expect(resolveMobileTarget(buildCloneTabKey('clientes', '1'), [], comCriar).kind).toBe('unavailable');
+    expect(resolveMobileTarget(buildNewTabKey('clientes'), [], [screen('clientes', { mobile: { enabled: true, create: false } })]).kind)
+      .toBe('unavailable');
   });
 
   it('o link do registro vai para a aba dele', () => {

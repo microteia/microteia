@@ -1,6 +1,7 @@
 import type { ScreenDefinition } from '../../../../domain/entities';
 import type { QualifiedContribution } from '../../../../domain/schema/plugin/contribution';
 import { parseRecordLinkTabKey } from '../../../../domain/schema/recordLink';
+import { readMobileCreate } from '../../../../domain/schema/ui/mobileScreen';
 import { screenDataCollection } from '../../../../domain/services/screenDataCollection';
 import { buildListTabKey, buildViewTabKey, parseDynamicTabKey } from '../../../../shared/constants/dynamicScreenKeys';
 import { recordOfOwnTab } from '../../../shared/openTabScreen';
@@ -12,9 +13,11 @@ export type MobileTarget =
   | { kind: 'page' }
   | { kind: 'list' }
   | { kind: 'record' }
+  /** O registro novo de uma tela que declarou `mobile.create` (#165). */
+  | { kind: 'create' }
   /** A mesma coisa tem outro endereço aqui — a leitura genérica do registro que outra aba editaria. */
   | { kind: 'redirect'; tabKey: string }
-  /** Só existe na versão completa: um formulário de registro novo, uma tela de administração. */
+  /** Só existe na versão completa: o registro novo da tela que não o declarou, a cópia, a administração. */
   | { kind: 'unavailable' };
 
 /**
@@ -42,6 +45,10 @@ export const resolveMobileTarget = (
   const dynamic = parseDynamicTabKey(tabKey);
   if (dynamic?.kind === 'list') return { kind: 'list' };
   if (dynamic?.kind === 'view') return { kind: 'record' };
+  if (dynamic?.kind === 'new' && !dynamic.cloneSourceId) {
+    const screen = screens.find((definition) => definition.id === dynamic.screenKey);
+    if (screen && readMobileCreate(screen.mobile)) return { kind: 'create' };
+  }
   if (dynamic) return { kind: 'unavailable' };
 
   // A extensão que trouxe a própria página para a lista de uma tela (a chave da página É a da tela).

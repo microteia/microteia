@@ -32,6 +32,26 @@ describe('useListSurfaceViewModel', () => {
     expect(vm.getCardActions({} as never)).toEqual([]);
   });
 
+  it('no celular, cria só na tela que declarou `mobile.create`, e só quem já podia criar (#165)', () => {
+    const phoneVm = (vm: RecordListViewModel, definition: ScreenDefinition) =>
+      renderHook(() => useListSurfaceViewModel(vm, definition), { wrapper: onPhone }).result.current.vm;
+    expect(phoneVm(source, definitionWith({ mobile: { enabled: true, create: true } })).canCreate).toBe(true);
+    expect(phoneVm(source, definitionWith({ mobile: { enabled: true, create: { fields: ['a'] } } })).canCreate).toBe(true);
+    expect(phoneVm(source, definitionWith({ mobile: { enabled: true, create: false } })).canCreate).toBe(false);
+    expect(phoneVm({ ...source, canCreate: false }, definitionWith({ mobile: { enabled: true, create: true } })).canCreate).toBe(false);
+  });
+
+  it('a prop de quem usa a superfície restringe o "Novo", e no celular não o liga sozinha', () => {
+    const shown = (prop: boolean | undefined, definition: ScreenDefinition, phone: boolean) =>
+      renderHook(() => useListSurfaceViewModel(source, definition, prop), phone ? { wrapper: onPhone } : {}).result.current.canCreate;
+    const comCriar = definitionWith({ mobile: { enabled: true, create: true } });
+    expect(shown(undefined, comCriar, true)).toBe(true);
+    expect(shown(false, comCriar, true)).toBe(false);
+    expect(shown(true, definitionWith({}), true)).toBe(false);
+    expect(shown(false, definitionWith({}), false)).toBe(false);
+    expect(shown(undefined, definitionWith({}), false)).toBe(true);
+  });
+
   describe('o cartão da lista', () => {
     const wide = { layout: 'grid' as const, body: [{ type: 'title' as const }, { type: 'tags' as const }] };
     const narrow = { body: [{ type: 'title' as const }] };

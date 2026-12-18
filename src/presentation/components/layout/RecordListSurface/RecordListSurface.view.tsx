@@ -74,7 +74,7 @@ interface RecordListSurfaceProps {
  */
 export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm: source, definition, variant = 'page', renderSubtitle, renderBelowHeader, renderMetaRows, accentColor, onOpenRecord, onNewRecord, canCreate, emptyTitle, emptyActionLabel, headerActions, summary }) => {
   const t = useT('core.records');
-  const { vm, onPhone, cardTemplate } = useListSurfaceViewModel(source, definition);
+  const { vm, onPhone, cardTemplate, canCreate: showCreate } = useListSurfaceViewModel(source, definition, canCreate);
   // O título da tela é DECLARATIVO: referência numa tela de extensão, texto digitado numa do
   // escritório. `resolveLabel` atende os dois.
   const label = useLabel();
@@ -126,7 +126,7 @@ export const RecordListSurface: React.FC<RecordListSurfaceProps> = ({ vm: source
       titleIcon={getScreenIcon(definition.icon, 22)}
       onNew={openNewRecord}
       compact={onPhone}
-      canCreate={onPhone ? false : canCreate ?? vm.canCreate}
+      canCreate={showCreate}
       newTitle={newRecordTitle(definition)}
       filterDefs={vm.filterDefs}
       filterTokens={vm.filterTokens}

@@ -24,6 +24,7 @@ import type { MountedDockPanel } from '../WorkspaceDock/WorkspaceDock.viewmodel'
 import { useTenantLink } from '../../../shared/useTenantLink';
 import { useUnreadNotifications } from '../../../shared/useUnreadNotifications';
 import { useLabel, useT } from '../../../shared/i18n/useT';
+import { useNewRecordTitle } from '../../../shared/entityScreen/useNewRecordTitle';
 import { resolveMobileTarget } from './shellTarget';
 import type { MobileTarget } from './shellTarget';
 
@@ -91,6 +92,7 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
   const location = useLocation();
   const navigate = useNavigate();
   const label = useLabel();
+  const newRecordTitle = useNewRecordTitle();
   const t = useT('core.ui');
 
   const tenantId = currentTenant?.id ?? '';
@@ -175,8 +177,9 @@ export const useMobileShellViewModel = (): MobileShellViewModel => {
     const dynamic = parseDynamicTabKey(activeTabKey);
     const screen = dynamic && dynamicScreens.find((candidate) => candidate.id === dynamic.screenKey);
     if (!screen) return '';
+    if (dynamic.kind === 'new') return newRecordTitle(screen);
     return label(dynamic.kind === 'list' ? screen.titlePlural : screen.titleSingular);
-  }, [view, activePanel, barPanel, tabKeys, activeTabKey, barPageKeys, tabTitleOverrides, activeTarget, resolvePage, dynamicScreens, label, t]);
+  }, [view, activePanel, barPanel, tabKeys, activeTabKey, barPageKeys, tabTitleOverrides, activeTarget, resolvePage, dynamicScreens, label, t, newRecordTitle]);
 
   const goBack = useCallback(() => {
     if (history.depth > 0) navigate(-1);

@@ -306,6 +306,7 @@ export const CORE_UI: Record<string, string> = {
   'phone.home.updated': 'Atualizado em {time}',
   'phone.home.refresh': 'Atualizar',
   'phone.record.more-actions': 'Mais ações',
+  'phone.create.blocked': 'Você não pode incluir um registro aqui: não tem permissão para criá-lo, ou o registro a que ele pertence já não aceita alterações.',
   'phone.unavailable': 'Esta tela não está disponível no celular. Para usá-la, abra a versão completa, em "Mais".',
   'phone.menu.empty': 'Nenhuma tela no celular ainda',
   'phone.menu.empty.choose': 'Escolha no Form Design, pelo computador, as telas que aparecem aqui: abra uma tela e use a aba "Celular".',

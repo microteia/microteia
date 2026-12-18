@@ -142,10 +142,15 @@ const NO_DEMAND: readonly string[] = [];
  * `readOnly` é a leitura do celular: ela não gera código nem confere unicidade, e por isso não precisa da
  * coleção na memória — abrir UM registro por um aviso lia até 500. O registro vem por id, a menos que já
  * esteja entre os carregados.
+ *
+ * `phoneCreate` é o registro novo no celular (#165). Ele só pede a coleção quando a tela gera código, que é
+ * o único que a confere no aparelho — a chave única é recusada pela gravação de qualquer jeito. E o filho
+ * criado volta ao pai FECHANDO o formulário: o pai já está embaixo, e a chave que o computador monta para
+ * voltar nem sempre é a mesma com que o celular o abriu.
  */
 export const useViewDynamicRecordViewModel = (
   tabKey: string,
-  { readOnly = false }: { readOnly?: boolean } = {},
+  { readOnly = false, phoneCreate = false }: { readOnly?: boolean; phoneCreate?: boolean } = {},
 ): ViewDynamicRecordViewModel => {
   const t = useT('core.records');
   const label = useLabel();
@@ -184,10 +189,6 @@ export const useViewDynamicRecordViewModel = (
 
   // Tela que é VISÃO sobre outra coleção lê e grava lá, e herda os campos da entidade alvo.
   const collection = definition ? screenDataCollection(definition) : screenKey;
-  // O registro é procurado entre os carregados (o fora da janela vem por id), e o código gerado
-  // (`autoValue`) confere a unicidade contra eles: a tela aberta pede a coleção.
-  const collectionDemand = useMemo(() => (collection && !readOnly ? [collection] : NO_DEMAND), [collection, readOnly]);
-  useRecordDemand(collectionDemand);
   const canDeleteRecords = can(`${collection}.delete`);
   // Anexar e anotar completam o registro sem alterá-lo: quem altera faz os dois, e quem só tem
   // `.attach`/`.annotate` também — a mesma alternativa das regras.
@@ -204,6 +205,13 @@ export const useViewDynamicRecordViewModel = (
     [isBound, boundFields.fields, definition],
   );
   const sortedFields = useResolvedFields(declaredFields);
+
+  // O registro é procurado entre os carregados (o fora da janela vem por id), e o código gerado
+  // (`autoValue`) confere a unicidade contra eles: a tela aberta pede a coleção.
+  const generatesCode = useMemo(() => autoValueFields(sortedFields).length > 0, [sortedFields]);
+  const demandsCollection = !readOnly && (!phoneCreate || generatesCode);
+  const collectionDemand = useMemo(() => (collection && demandsCollection ? [collection] : NO_DEMAND), [collection, demandsCollection]);
+  useRecordDemand(collectionDemand);
   const titleFieldKey = definition?.titleFieldKey ?? '';
 
   const listing = useCustomFieldListing(sortedFields);
@@ -371,7 +379,8 @@ export const useViewDynamicRecordViewModel = (
     hasNotes: !!definition?.hasNotes,
     hasDocuments: !!definition?.hasDocuments,
     // No celular a ação que grava deixa a pessoa no registro: quem a leva ao pai é o voltar.
-    returnTabKey: readOnly ? undefined : returnTabKey,
+    returnTabKey: readOnly || (phoneCreate && parentContext) ? undefined : returnTabKey,
+    ...(phoneCreate && parentContext ? { afterCreate: 'close' as const } : {}),
     readOnly,
     newId,
     lockScreen: definition,

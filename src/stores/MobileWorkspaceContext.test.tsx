@@ -68,9 +68,9 @@ describe('MobileWorkspaceProvider', () => {
     expect(openKeys(result)).toEqual(['lista', 'registro:1', 'registro:2']);
   });
 
-  it('fechar a aba aberta por um link leva ao menu, e não para fora do app', () => {
+  it('fechar a aba aberta por um link leva ao menu, e não para fora do app', async () => {
     const { result } = at('/m/t/registro%3A1');
-    act(() => result.current.workspace.closeTab('registro:1', 'phone'));
+    await act(async () => result.current.workspace.closeTab('registro:1', 'phone'));
     expect(result.current.location.pathname).toBe('/m');
   });
 
@@ -82,5 +82,42 @@ describe('MobileWorkspaceProvider', () => {
       result.current.workspace.closeTab('a', 'phone');
     });
     expect(result.current.location.pathname).toBe('/m/t/b');
+  });
+
+  it('fechar a atual e abrir outra no mesmo gesto troca uma pela outra no histórico (#165)', async () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('lista'));
+    act(() => result.current.workspace.openTab('novo'));
+    await act(async () => {
+      result.current.workspace.closeTab('novo', 'phone');
+      result.current.workspace.openTab('registro:1');
+    });
+    expect(result.current.location.pathname).toBe('/m/t/registro%3A1');
+    expect(openKeys(result)).toEqual(['lista', 'registro:1']);
+    await act(async () => { void result.current.navigate(-1); });
+    expect(result.current.location.pathname).toBe('/m/t/lista');
+  });
+
+  it('se a outra é a tela de baixo — o pai que abriu o formulário —, só volta a ela (#165)', async () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('lista'));
+    act(() => result.current.workspace.openTab('pai'));
+    act(() => result.current.workspace.openTab('novo-filho'));
+    await act(async () => {
+      result.current.workspace.closeTab('novo-filho', 'phone');
+      result.current.workspace.openTab('pai');
+    });
+    expect(result.current.location.pathname).toBe('/m/t/pai');
+    expect(openKeys(result)).toEqual(['lista', 'pai']);
+    await act(async () => { void result.current.navigate(-1); });
+    expect(result.current.location.pathname).toBe('/m/t/lista');
+  });
+
+  it('fechar sozinho ainda volta uma tela', async () => {
+    const { result } = at('/m');
+    act(() => result.current.workspace.openTab('lista'));
+    act(() => result.current.workspace.openTab('registro:1'));
+    await act(async () => result.current.workspace.closeTab('registro:1', 'phone'));
+    expect(result.current.location.pathname).toBe('/m/t/lista');
   });
 });

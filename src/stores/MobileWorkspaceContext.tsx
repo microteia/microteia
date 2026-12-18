@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { WorkspaceContext, useWorkspace } from './useWorkspace';
 import type { WorkspaceContextValue } from './useWorkspace';
 import { WorkspaceDeviceContext } from './useWorkspaceDevice';
-import { pushMobileTab, readMobileHistory } from './mobileNavigation';
+import { pushMobileTab, readMobileHistory, replaceMobileTab } from './mobileNavigation';
 import { MOBILE_PATH, isMobilePath, mobileTabPath, parseMobilePath } from '../shared/constants/mobilePaths';
 
 const PANEL_ID = 'phone';
@@ -33,13 +33,30 @@ export const MobileWorkspaceProvider: React.FC<{ children: React.ReactNode }> = 
   // A navegação já pedida e ainda não desenhada. Fechar a aba atual logo depois de abrir outra é o que o
   // salvar e o excluir fazem, e voltar ali desfaria a abertura.
   const pendingRef = useRef(false);
+  // A ordem inversa — fechar e, no mesmo gesto, abrir — é a do formulário que acabou de criar (#165). Voltar
+  // é assíncrono e empilhar não: a volta cairia sobre a entrada nova e devolveria a pessoa ao formulário.
+  // Por isso o fechar espera o fim do gesto, e a abertura que chega antes o transforma numa TROCA.
+  const closingRef = useRef(false);
   useEffect(() => {
     pendingRef.current = false;
   }, [location]);
 
+  const leave = useCallback(() => {
+    if (depth > 0) navigate(-1);
+    else navigate(MOBILE_PATH, { replace: true });
+  }, [depth, navigate]);
+
   const openTab = useCallback((key: string) => {
     if (!key || key === currentKey) return;
     pendingRef.current = true;
+    if (closingRef.current && currentKey !== null) {
+      closingRef.current = false;
+      const below = stack.filter((existing) => existing !== currentKey);
+      // O destino é a tela de baixo (o pai que abriu o formulário): voltar a ela, sem duplicá-la no histórico.
+      if (depth > 0 && below[below.length - 1] === key) navigate(-1);
+      else navigate(mobileTabPath(key), { replace: true, state: { stack: replaceMobileTab(stack, currentKey, key), depth } });
+      return;
+    }
     navigate(mobileTabPath(key), { state: { stack: pushMobileTab(stack, key), depth: depth + 1 } });
   }, [navigate, currentKey, stack, depth]);
 
@@ -48,10 +65,14 @@ export const MobileWorkspaceProvider: React.FC<{ children: React.ReactNode }> = 
   }, [openTab]);
 
   const closeTab = useCallback((key: string) => {
-    if (key !== currentKey || pendingRef.current) return;
-    if (depth > 0) navigate(-1);
-    else navigate(MOBILE_PATH, { replace: true });
-  }, [currentKey, depth, navigate]);
+    if (key !== currentKey || pendingRef.current || closingRef.current) return;
+    closingRef.current = true;
+    queueMicrotask(() => {
+      if (!closingRef.current) return;
+      closingRef.current = false;
+      leave();
+    });
+  }, [currentKey, leave]);
 
   const setTabTitle = useCallback((key: string, title: string) => {
     setTitles((previous) => (previous[key] === title ? previous : { ...previous, [key]: title }));

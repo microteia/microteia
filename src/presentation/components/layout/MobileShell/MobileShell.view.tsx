@@ -17,6 +17,7 @@ import { DockPanel } from '../DockPanel';
 import { WorkspaceDockProvider } from '../../../../stores/WorkspaceDockContext';
 import { getScreenIcon } from '../../../shared/screenIcons';
 import { useT } from '../../../shared/i18n/useT';
+import { MobileCreate } from './MobileCreate';
 import { MobileMenu } from './MobileMenu';
 import { MobileMore } from './MobileMore';
 import { MobilePage } from './MobilePage';
@@ -42,6 +43,8 @@ const PaneContent: React.FC<{ pane: MobilePane }> = ({ pane }) => {
       return <DynamicRecordListView tabKey={pane.tabKey} />;
     case 'record':
       return <MobileRecord tabKey={pane.tabKey} active={pane.active} />;
+    case 'create':
+      return <MobileCreate tabKey={pane.tabKey} />;
     case 'page':
       return pane.Component
         ? <MobilePage Component={pane.Component} tabKey={pane.tabKey} active={pane.active} />
