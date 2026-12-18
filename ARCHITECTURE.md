@@ -20009,6 +20009,21 @@ relatório por raiz abriria somando todas.
 | Versão | token `presentation.prompt.container` (aviso num kernel anterior, que abre o filtro vazio); kernel 2.162.0 |
 | Fora | o passo `run-report` (a execução não carrega container). A barra `filters` do painel ganhou o próprio `fromContainer` na #123 — ver "Painel de verdade" |
 
+**O filtro respondido por quem olha (#164) é um `default`, e não propriedade própria.** A issue pedia um
+`fromViewer` ao lado do `fromContainer`; não foi preciso. `default: { kind: 'Expression', expression: 'actor.id' }`
+já era resolvido no servidor (`promptAnswer` → `resolveMapping`), e a callable do relatório e o `run_report`
+do agente montam o `actor`. O caminho pode atravessar o cadastro que carrega o membro
+(`responsibleId.memberId`): a junção pelo pai (#128) consulta primeiro esse cadastro, pelo `memberId`, e
+depois lê as linhas com `responsibleId in [ids]`.
+
+| Ponto | Decisão |
+|---|---|
+| Sem pessoa | `actor.id` lê `null` (membro nulo), e o `required: true` recusa com `prompt.required.missing`: o passo `run-report` disparado por gatilho não conta os de todos |
+| A tela | a aba completa mostra o filtro VAZIO — o `default` por expressão é do servidor, como o `today()` —, e o número já é o de quem olha. O `metric` e o `report` compacto não têm barra, e por isso a tela inicial do celular não sofre disso |
+| Permissão | atravessar o cadastro cobra `<cadastro>.read`, como todo caminho que cruza uma referência |
+| Por que não `fromViewer` | o único ganho seria mostrar "eu" no filtro da aba completa; não compra um token de contrato. Volta à mesa se esse vazio virar queixa |
+| Guarda | `runReportQuery.test.ts` ("o filtro respondido por quem olha") e o guia de autoria, que ensina a receita |
+
 **A raiz de um registro aberto (#75).** O `RecordStore` aceita, numa consulta (`watchQuery(spec, { root })`)
 e na busca (`searchRecords(..., root)`), a raiz que ela precisa alcançar. `narrowFilterToRoot` troca o
 filtro de raízes por aquela raiz SÓ quando o filtro a deixa de fora — o container de trabalho escolheu

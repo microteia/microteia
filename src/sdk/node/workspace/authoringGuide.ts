@@ -5384,6 +5384,16 @@ A reference or an option list is answered as a LIST of the chosen ones, so decla
   answers it with the call's \`container\`; a \`run-report\` step has no container, and asks for it as
   for any other prompt. Needs kernel ${REPORT_PROMPT_CONTAINER_SINCE_KERNEL}: an older one warns and opens
   it empty.
+- **The person looking** is a \`default\`, not a property of its own:
+  \`default: { kind: 'Expression', expression: 'actor.id' }\` answers the prompt with the uid of whoever runs
+  the report — on the screen, in a \`metric\` or \`report\` widget, in an agent's \`run_report\`. Point the
+  path at a reference to \`members\` (\`ownerId\`), or THROUGH the register that carries the member
+  (\`path: 'responsibleId.memberId'\`, where \`responsibleId\` points at \`people\` and \`people.memberId\` at
+  \`members\`): the server reads the reader's records of that register first and then only their rows. Add
+  \`required: true\`: a \`run-report\` step started by a trigger has no person, \`actor.id\` reads \`null\`, and
+  the run is refused instead of counting everyone's. Crossing the register needs \`<register>.read\`, like
+  any path that crosses a reference. The full report tab shows that prompt empty — an \`Expression\` default
+  is resolved by the server — while the number is already the reader's own.
 - **\`control: 'period'\`** on a DATE path asks for a relative period instead of a value:
   ${inlineList(REPORT_PERIODS)}. The server turns it into a range of days counted from today in the
   organization's time zone, weeks starting on Monday like the \`week\` bucket; \`op\` is not read.

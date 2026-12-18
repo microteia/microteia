@@ -2446,3 +2446,101 @@ describe('runReportQuery — o rollup lido em páginas (#126, fase 2a)', () => {
     expect(outcome.value.totals?.count).toBe(1);
   });
 });
+
+/**
+ * "Os meus" (#164): o filtro respondido por QUEM OLHA é um `default` por expressão, e não propriedade
+ * própria. A issue pedia um `fromViewer`; o servidor já resolvia `actor.id` no `default`, e a junção pelo
+ * pai (#128) já levava o caminho através do cadastro que carrega o membro. Estes testes guardam a receita
+ * que o guia de autoria ensina — se um dia ela deixar de valer, o número do celular volta a ser o do
+ * escritório inteiro, sem erro nenhum.
+ */
+describe('runReportQuery — o filtro respondido por quem olha (#164)', () => {
+  const pessoas: SchemaScreen = {
+    id: 'pessoas',
+    titleSingular: 'Pessoa',
+    titleFieldKey: 'nome',
+    fields: [
+      { key: 'nome', label: 'Nome', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'membroId', label: 'Membro', type: 'reference', refEntity: 'members', required: false, order: 1, origin: 'design' },
+    ],
+  };
+  const prazos: SchemaScreen = {
+    id: 'prazos',
+    titleSingular: 'Prazo',
+    titleFieldKey: 'titulo',
+    fields: [
+      { key: 'titulo', label: 'Título', type: 'text', required: false, order: 0, origin: 'design' },
+      { key: 'situacao', label: 'Situação', type: 'text', required: false, order: 1, origin: 'design' },
+      { key: 'responsavelId', label: 'Responsável', type: 'reference', refEntity: 'pessoas', required: false, order: 2, origin: 'design' },
+      { key: 'donoId', label: 'Dono', type: 'reference', refEntity: 'members', required: false, order: 3, origin: 'design' },
+    ],
+  };
+  const cadastro: Record<string, Record<string, unknown>> = {
+    p1: { nome: 'Ana', membroId: 'ana' },
+    p2: { nome: 'Bia', membroId: 'bia' },
+  };
+  const linhas: WorkflowQueryRow[] = [
+    { id: 'd1', data: { titulo: 'a', situacao: 'pendente', responsavelId: 'p1', donoId: 'ana' } },
+    { id: 'd2', data: { titulo: 'b', situacao: 'pendente', responsavelId: 'p2', donoId: 'bia' } },
+    { id: 'd3', data: { titulo: 'c', situacao: 'pendente', responsavelId: 'p1', donoId: 'bia' } },
+  ];
+  const depsDe = () => ({
+    queryRepository: new FakeQueryRepository(linhas, {
+      pessoas: Object.entries(cadastro).map(([id, data]) => ({ id, data })),
+    }),
+    fetcher: new FakeFetcher(cadastro),
+    screenProvider: fakeScreenProvider([pessoas, prazos]),
+  });
+  const meus = (path: string): ReportSpec => ({
+    v: 1,
+    dataset: {
+      table: 'prazos',
+      dimensions: [{ key: 'situacao', path: 'situacao' }],
+      measures: [{ key: 'n', op: 'count' }],
+    },
+    shape: { kind: 'summary', groupBy: [{ dimension: 'situacao' }], values: ['n'] },
+    presentation: {
+      prompts: [{ key: 'meus', path, op: 'eq', required: true, default: { kind: 'Expression', expression: 'actor.id' } }],
+    },
+  });
+  const semAtor = (): WorkflowContext => ({ ...context(), actor: undefined });
+
+  it('pela referência direta a members, conta só os de quem olha — e a pergunta desce ao banco', async () => {
+    const d = depsDe();
+    const outcome = await runReportQuery({ spec: meus('donoId'), context: context(), deps: d });
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.totals?.values.n).toBe(1);
+    expect((d.queryRepository as FakeQueryRepository).calls[0].filters).toEqual([{ path: 'donoId', value: 'ana' }]);
+  });
+
+  it('pelo cadastro que carrega o membro, acha primeiro o registro de quem olha e lê só as linhas dele', async () => {
+    const d = depsDe();
+    const outcome = await runReportQuery({ spec: meus('responsavelId.membroId'), context: context(), deps: d });
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.totals?.values.n).toBe(2);
+    const calls = (d.queryRepository as FakeQueryRepository).calls;
+    expect(calls[0]).toMatchObject({ collection: 'pessoas', filters: [{ path: 'membroId', value: 'ana' }] });
+    expect(calls[1].filters).toEqual([{ path: 'responsavelId', op: 'in', value: ['p1'] }]);
+  });
+
+  it('a resposta enviada vence quem olha: o leitor ainda pode perguntar pelos de outra pessoa', async () => {
+    const outcome = await runReportQuery({
+      spec: meus('donoId'), prompts: { meus: 'bia' }, context: context(), deps: depsDe(),
+    });
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.value.totals?.values.n).toBe(2);
+  });
+
+  it('sem pessoa (passo disparado por gatilho), o obrigatório recusa em vez de contar os de todos', async () => {
+    for (const path of ['donoId', 'responsavelId.membroId']) {
+      const outcome = await runReportQuery({ spec: meus(path), context: semAtor(), deps: depsDe() });
+      expect(outcome).toMatchObject({ ok: false, error: '@core.reports/prompt.required.missing', errorParams: { keys: 'meus' } });
+    }
+  });
+});
