@@ -154,24 +154,13 @@ export const S = {
     transition: background ${({ theme }) => theme.transitions.fast}, color ${({ theme }) => theme.transitions.fast};
   `,
 
-  Chips: styled.div`
-    display: flex;
-    gap: ${({ theme }) => theme.spacing.xs};
-    flex-wrap: wrap;
-  `,
+  TypeSelect: styled.div`
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 320px;
 
-  Chip: styled.button<{ $active: boolean }>`
-    padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
-    border-radius: ${({ theme }) => theme.borderRadius.full};
-    border: 1px solid ${({ theme, $active }) => ($active ? theme.colors.primary : theme.colors.border)};
-    background: ${({ theme, $active }) => ($active ? theme.colors.primaryLight : 'transparent')};
-    color: ${({ theme, $active }) => ($active ? theme.colors.primary : theme.colors.textSecondary)};
-    font-size: ${({ theme }) => theme.fontSizes.xs};
-    font-weight: 600;
-    transition: border-color ${({ theme }) => theme.transitions.fast};
-
-    &:hover {
-      border-color: ${({ theme }) => theme.colors.primary};
+    @media (max-width: ${NARROW}) {
+      max-width: none;
     }
   `,
 

@@ -8,6 +8,7 @@ import { useOptionalLocale } from '../../../stores/useLocale';
 import { useLabel, useLocaleFormat, useT } from '../../shared/i18n/useT';
 import { useOpenLink } from '../../shared/useOpenLink';
 import { usePointContributions } from '../../shared/extensions/usePointContributions';
+import type { SearchSelectOption } from '../../components/ui/SearchSelect';
 import type { DevicePushStatus, InboxNotification } from '../../../domain/entities/InboxNotification';
 import {
   asNotificationCategory,
@@ -79,10 +80,10 @@ export interface NotificationsViewModel {
   hasUnread: boolean;
   unreadOnly: boolean;
   setUnreadOnly: (unreadOnly: boolean) => void;
-  /** `null` = todos os tipos; `''` = os gerais. */
-  category: string | null;
-  setCategory: (category: string | null) => void;
-  typeFilters: Array<{ id: string | null; label: string }>;
+  /** O valor do seletor de tipo: `''` = todos os tipos (é o que o "limpar" do seletor devolve). */
+  typeValue: string;
+  setTypeValue: (value: string) => void;
+  typeOptions: SearchSelectOption[];
   groups: NotificationDayGroup[];
   loading: boolean;
   failed: boolean;
@@ -106,6 +107,12 @@ const CHANNEL_LABELS: Record<PersonalNotificationChannel, string> = {
 };
 
 const DEFAULT_ICON = 'notification';
+
+/**
+ * A opção dos avisos SEM tipo. O vazio já é "todos os tipos" no seletor — é o que o "limpar" dele
+ * devolve —, então os gerais precisam de um valor que nenhum id de tipo (`plugin/chave`) pode ter.
+ */
+const UNTYPED_OPTION = '~';
 
 const dayKeyOf = (date: Date): string => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
@@ -299,11 +306,17 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
   const enablePush = useCallback(() => changePush(true), [changePush]);
   const disablePush = useCallback(() => changePush(false), [changePush]);
 
-  const typeFilters = useMemo(() => [
-    { id: null, label: t('notifications.page.filter.type.all') },
-    ...categories.map((one) => ({ id: one.id as string | null, label: one.title })),
-    { id: '', label: t('notifications.page.category.none') },
+  // Um seletor, e não um botão por tipo: com muitas extensões os botões empurravam os avisos para
+  // fora da tela do celular (#166).
+  const typeOptions = useMemo<SearchSelectOption[]>(() => [
+    ...categories.map((one) => ({ value: one.id, label: one.title })),
+    { value: UNTYPED_OPTION, label: t('notifications.page.category.none') },
   ], [categories, t]);
+
+  const typeValue = category === null ? '' : category === '' ? UNTYPED_OPTION : category;
+  const setTypeValue = useCallback((value: string) => {
+    setCategory(value === '' ? null : value === UNTYPED_OPTION ? '' : value);
+  }, [setCategory]);
 
   return {
     tab,
@@ -315,9 +328,9 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
     hasUnread: unreadCount > 0,
     unreadOnly,
     setUnreadOnly,
-    category,
-    setCategory,
-    typeFilters,
+    typeValue,
+    setTypeValue,
+    typeOptions,
     groups,
     loading: loadedKey !== requestKey && failedKey !== requestKey,
     failed: failedKey === requestKey,

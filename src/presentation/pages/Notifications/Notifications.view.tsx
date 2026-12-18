@@ -3,6 +3,7 @@ import { RiCheckDoubleLine, RiExternalLinkLine, RiMailLine, RiMailOpenLine, RiNo
 import { S } from './Notifications.styles';
 import { useNotificationsViewModel } from './Notifications.viewmodel';
 import { Spinner } from '../../components/ui/Spinner';
+import { SearchSelect } from '../../components/ui/SearchSelect';
 import { getScreenIcon } from '../../shared/screenIcons';
 import { useT } from '../../shared/i18n/useT';
 
@@ -50,13 +51,14 @@ export const NotificationsView: React.FC = () => {
                 {t('notifications.page.filter.unread')}
               </S.Segment>
             </S.Segmented>
-            <S.Chips>
-              {vm.typeFilters.map((filter) => (
-                <S.Chip key={filter.id ?? '*'} type="button" $active={vm.category === filter.id} onClick={() => vm.setCategory(filter.id)}>
-                  {filter.label}
-                </S.Chip>
-              ))}
-            </S.Chips>
+            <S.TypeSelect>
+              <SearchSelect
+                options={vm.typeOptions}
+                value={vm.typeValue}
+                onChange={vm.setTypeValue}
+                placeholder={t('notifications.page.filter.type.all')}
+              />
+            </S.TypeSelect>
           </S.Toolbar>
 
           <S.Content>
