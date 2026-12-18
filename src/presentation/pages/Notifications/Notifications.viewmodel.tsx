@@ -98,6 +98,9 @@ export interface NotificationsViewModel {
   pushBusy: boolean;
   enablePush: () => void;
   disablePush: () => void;
+  /** O convite para ativar o push no alto da caixa de entrada: só enquanto ainda não está ativo aqui. */
+  showPushOffer: boolean;
+  dismissPushOffer: () => void;
 }
 
 const CHANNEL_LABELS: Record<PersonalNotificationChannel, string> = {
@@ -113,6 +116,17 @@ const DEFAULT_ICON = 'notification';
  * devolve —, então os gerais precisam de um valor que nenhum id de tipo (`plugin/chave`) pode ter.
  */
 const UNTYPED_OPTION = '~';
+
+/** Por APARELHO, não por pessoa: é o aparelho que recebe ou não, e o convite fala dele. */
+const PUSH_OFFER_DISMISSED_KEY = 'microteia:pushOfferDismissed';
+
+const pushOfferDismissed = (): boolean => {
+  try {
+    return localStorage.getItem(PUSH_OFFER_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 const dayKeyOf = (date: Date): string => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
@@ -151,6 +165,7 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [pushStatus, setPushStatus] = useState<DevicePushStatus>('unsupported');
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushOffer, setPushOffer] = useState(false);
 
   // A chave do pedido: o que chegou para outro filtro não conta como carregado para este.
   const requestKey = `${tenantId}|${userId}|${unreadOnly}|${category ?? '*'}|${max}`;
@@ -182,6 +197,15 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
     uc.push.status(userId)
       .then((status) => { if (!cancelled) setPushStatus(status); })
       .catch(() => { if (!cancelled) setPushStatus('unsupported'); });
+    return () => { cancelled = true; };
+  }, [tab, userId, uc]);
+
+  useEffect(() => {
+    if (tab !== 'inbox' || !userId || pushOfferDismissed()) return;
+    let cancelled = false;
+    uc.push.canOffer()
+      .then((offer) => { if (!cancelled) setPushOffer(offer); })
+      .catch(() => { if (!cancelled) setPushOffer(false); });
     return () => { cancelled = true; };
   }, [tab, userId, uc]);
 
@@ -297,6 +321,7 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
     (enable ? uc.push.enable(userId) : uc.push.disable(userId))
       .then((status) => {
         setPushStatus(status);
+        setPushOffer(status === 'available');
         if (enable && status === 'denied') notify(t('notifications.push.denied'), 'warning');
       })
       .catch(() => notify(t('notifications.push.failed'), 'error'))
@@ -305,6 +330,15 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
 
   const enablePush = useCallback(() => changePush(true), [changePush]);
   const disablePush = useCallback(() => changePush(false), [changePush]);
+
+  const dismissPushOffer = useCallback(() => {
+    setPushOffer(false);
+    try {
+      localStorage.setItem(PUSH_OFFER_DISMISSED_KEY, '1');
+    } catch {
+      // Sem armazenamento (navegação privada), o convite só some nesta visita.
+    }
+  }, []);
 
   // Um seletor, e não um botão por tipo: com muitas extensões os botões empurravam os avisos para
   // fora da tela do celular (#166).
@@ -345,5 +379,7 @@ export const useNotificationsViewModel = (): NotificationsViewModel => {
     pushBusy,
     enablePush,
     disablePush,
+    showPushOffer: pushOffer,
+    dismissPushOffer,
   };
 };

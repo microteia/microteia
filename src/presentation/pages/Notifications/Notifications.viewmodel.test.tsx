@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNotificationsViewModel } from './Notifications.viewmodel';
 
@@ -72,5 +72,35 @@ describe('página de avisos', () => {
 
     act(() => result.current.setTypeValue(''));
     expect(result.current.typeValue).toBe('');
+  });
+
+  it('convida a ativar o push enquanto o aparelho pode recebê-lo, e some ao ativar (#167)', async () => {
+    const { result } = render();
+    await waitFor(() => expect(result.current.showPushOffer).toBe(true));
+    expect(state.status).not.toHaveBeenCalled();
+
+    act(() => result.current.enablePush());
+    await waitFor(() => expect(result.current.showPushOffer).toBe(false));
+    expect(state.enable).toHaveBeenCalledWith('u1');
+  });
+
+  it('dispensado, o convite não volta neste aparelho (#167)', async () => {
+    const first = render();
+    await waitFor(() => expect(first.result.current.showPushOffer).toBe(true));
+    act(() => first.result.current.dismissPushOffer());
+    expect(first.result.current.showPushOffer).toBe(false);
+    first.unmount();
+
+    state.canOffer.mockClear();
+    const again = render();
+    expect(again.result.current.showPushOffer).toBe(false);
+    expect(state.canOffer).not.toHaveBeenCalled();
+  });
+
+  it('sem como receber, não há convite (#167)', async () => {
+    state.canOffer.mockResolvedValue(false);
+    const { result } = render();
+    await waitFor(() => expect(state.canOffer).toHaveBeenCalled());
+    expect(result.current.showPushOffer).toBe(false);
   });
 });

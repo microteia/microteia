@@ -1,5 +1,5 @@
 import React from 'react';
-import { RiCheckDoubleLine, RiExternalLinkLine, RiMailLine, RiMailOpenLine, RiNotification3Line } from 'react-icons/ri';
+import { RiCheckDoubleLine, RiExternalLinkLine, RiMailLine, RiMailOpenLine, RiNotification3Line, RiNotification2Line } from 'react-icons/ri';
 import { S } from './Notifications.styles';
 import { useNotificationsViewModel } from './Notifications.viewmodel';
 import { Spinner } from '../../components/ui/Spinner';
@@ -42,6 +42,23 @@ export const NotificationsView: React.FC = () => {
 
       {vm.tab === 'inbox' ? (
         <>
+          {vm.showPushOffer && (
+            <S.PushOffer>
+              <S.PushOfferIcon><RiNotification2Line size={20} /></S.PushOfferIcon>
+              <S.PushOfferText>
+                <S.PushOfferTitle>{t('notifications.push.offer-card.title')}</S.PushOfferTitle>
+                <S.PushOfferMessage>{t('notifications.push.offer-card.message')}</S.PushOfferMessage>
+              </S.PushOfferText>
+              <S.PushOfferActions>
+                <S.GhostButton type="button" onClick={vm.dismissPushOffer}>
+                  {t('notifications.push.offer-card.dismiss')}
+                </S.GhostButton>
+                <S.PrimaryButton type="button" onClick={vm.enablePush} disabled={vm.pushBusy}>
+                  {t('notifications.push.enable')}
+                </S.PrimaryButton>
+              </S.PushOfferActions>
+            </S.PushOffer>
+          )}
           <S.Toolbar>
             <S.Segmented>
               <S.Segment type="button" $active={!vm.unreadOnly} onClick={() => vm.setUnreadOnly(false)}>

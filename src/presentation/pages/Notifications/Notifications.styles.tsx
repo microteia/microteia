@@ -96,6 +96,84 @@ export const S = {
     }
   `,
 
+  PrimaryButton: styled.button`
+    display: inline-flex;
+    align-items: center;
+    padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+    border-radius: ${({ theme }) => theme.borderRadius.sm};
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    font-weight: 600;
+    color: ${({ theme }) => theme.colors.white};
+    background: ${({ theme }) => theme.colors.primary};
+    white-space: nowrap;
+    transition: background ${({ theme }) => theme.transitions.fast};
+
+    &:hover:not(:disabled) {
+      background: ${({ theme }) => theme.colors.primaryHover};
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  `,
+
+  PushOffer: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.md};
+    margin: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.xl} 0;
+    padding: ${({ theme }) => theme.spacing.md};
+    max-width: 880px;
+    border-radius: ${({ theme }) => theme.borderRadius.md};
+    border: 1px solid ${({ theme }) => theme.colors.primary};
+    background: ${({ theme }) => theme.colors.primaryLight};
+    flex-shrink: 0;
+    flex-wrap: wrap;
+
+    @media (max-width: ${NARROW}) {
+      margin: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md} 0;
+    }
+  `,
+
+  PushOfferIcon: styled.span`
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: ${({ theme }) => theme.borderRadius.full};
+    background: ${({ theme }) => theme.colors.surface};
+    color: ${({ theme }) => theme.colors.primary};
+    flex-shrink: 0;
+  `,
+
+  PushOfferText: styled.div`
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 200px;
+    min-width: 0;
+  `,
+
+  PushOfferTitle: styled.span`
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    font-weight: 600;
+    color: ${({ theme }) => theme.colors.text};
+  `,
+
+  PushOfferMessage: styled.span`
+    font-size: ${({ theme }) => theme.fontSizes.xs};
+    color: ${({ theme }) => theme.colors.textSecondary};
+  `,
+
+  PushOfferActions: styled.div`
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing.xs};
+    margin-left: auto;
+  `,
+
   Tabs: styled.div`
     display: flex;
     gap: ${({ theme }) => theme.spacing.lg};

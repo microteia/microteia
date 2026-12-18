@@ -54,6 +54,11 @@ export class BrowserDevicePushService implements IDevicePushService {
     return stored.exists() ? 'enabled' : 'available';
   }
 
+  async canOffer(): Promise<boolean> {
+    if (!isSupported() || Notification.permission === 'denied') return false;
+    return (await currentSubscription()) === null;
+  }
+
   async enable(userId: string): Promise<DevicePushStatus> {
     if (!isSupported()) return 'unsupported';
     const permission = await Notification.requestPermission();

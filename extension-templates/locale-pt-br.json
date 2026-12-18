@@ -3,7 +3,7 @@
   "workflows": [],
   "manifest": {
     "id": "com.microteia.locale-pt-br",
-    "version": "1.305.0",
+    "version": "1.306.0",
     "kernel": "^2.0.0",
     "name": "Português (Brasil)",
     "description": "Tradução da Microteia para português do Brasil.",
@@ -5638,6 +5638,9 @@
             "notifications.push.disable": "Desativar",
             "notifications.push.denied": "O navegador não permitiu as notificações.",
             "notifications.push.failed": "Não foi possível alterar as notificações push neste navegador.",
+            "notifications.push.offer-card.title": "Receba os avisos neste aparelho",
+            "notifications.push.offer-card.message": "Ative os alertas para que um aviso novo chegue até você mesmo com o app fechado.",
+            "notifications.push.offer-card.dismiss": "Agora não",
             "notifications.email.tab": "Notificações",
             "notifications.settings-tab.server": "Servidor de e-mail",
             "notifications.settings-tab.appearance": "Aparência",

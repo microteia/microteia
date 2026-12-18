@@ -37,6 +37,12 @@ export interface INotificationInboxRepository {
 /** O push NESTE navegador: o aparelho é da pessoa, e por isso a inscrição não leva escritório. */
 export interface IDevicePushService {
   status(userId: string): Promise<DevicePushStatus>;
+  /**
+   * Se vale OFERECER o push neste aparelho: ele recebe, ninguém bloqueou e não há inscrição. Pergunta
+   * só ao navegador — o `status` confere a gravação no Firestore, e o convite da caixa de entrada não
+   * pode custar uma leitura a cada abertura da página (#167).
+   */
+  canOffer(): Promise<boolean>;
   enable(userId: string): Promise<DevicePushStatus>;
   disable(userId: string): Promise<DevicePushStatus>;
 }
