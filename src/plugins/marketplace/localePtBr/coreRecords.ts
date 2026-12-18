@@ -941,7 +941,7 @@ export const CORE_RECORDS: Record<string, string> = {
   'mobile.designer.hidden-when.hint': 'A mesma condição usada para esconder uma ação do registro. Vazia, o elemento sempre aparece.',
   'mobile.panel.from-extension':
     'Esta tela veio de uma extensão. Mostrá-la ou não no celular, e quais ações ela oferece lá, são escolhas suas e continuam valendo nas atualizações. A posição e os desenhos seguem a extensão quando uma versão nova os declara, e uma ação que a versão nova traz pode ser acrescentada.',
-  'mobile.issue.not-object': '{where}: a declaração deve ser um objeto com "enabled" e, se quiser, "order", "actions", "card" e "detail".',
+  'mobile.issue.not-object': '{where}: a declaração deve ser um objeto com "enabled" e, se quiser, "order", "actions", "card", "detail" e "create".',
   'mobile.issue.template': '{where}: o desenho deve ser um objeto com um "body" que tenha ao menos um nó. Para usar o padrão, remova o desenho.',
   'mobile.issue.card-arrangement': '{where}: o celular mostra sempre um cartão por linha. Remova.',
   'mobile.issue.card-node': '{where}: "{type}" não existe no cartão do celular. Um toque abre o registro, e as ações dele estão lá.',
@@ -950,6 +950,9 @@ export const CORE_RECORDS: Record<string, string> = {
   'mobile.issue.enabled': '{where}: deve ser true ou false.',
   'mobile.issue.order': '{where}: deve ser um número.',
   'mobile.issue.actions': '{where}: deve ser uma lista de chaves de ação, sem repetição.',
+  'mobile.issue.create': '{where}: deve ser true, false ou { "fields": [...] } com ao menos uma chave de campo, sem repetição.',
+  'mobile.issue.create-field': '{where}: "{field}" não é um campo desta tela.',
+  'mobile.issue.create-required': '{where}: "{field}" é obrigatório e não tem valor padrão, então o celular não pode deixá-lo de fora. Inclua-o na lista ou dê a ele um "defaultValue".',
   'mobile.issue.action-unknown':
     '{where}: "{action}" não é a chave de uma ação do pacote que esta tela põe no registro. Liste as chaves das ações que estão em "viewActionIds".',
   'mobile.issue.action-excluded':

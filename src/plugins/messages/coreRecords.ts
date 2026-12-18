@@ -943,7 +943,7 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'mobile.designer.hidden-when.hint': 'The same condition used to hide an action of the record. Empty, the element always shows.',
   'mobile.panel.from-extension':
     'This screen came from an extension. Showing it or not on the phone, and which actions it offers there, are your choices and survive its updates. The position and the designs follow the extension when a new version declares them, and an action the new version brings may be added.',
-  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order", "actions", "card" and "detail".',
+  'mobile.issue.not-object': '{where}: the declaration must be an object with "enabled" and, optionally, "order", "actions", "card", "detail" and "create".',
   'mobile.issue.template': '{where}: the design must be an object with a "body" that has at least one node. To use the standard one, remove the design.',
   'mobile.issue.card-arrangement': '{where}: the phone always shows one card per line. Remove it.',
   'mobile.issue.card-node': '{where}: "{type}" does not exist on the phone card. A tap opens the record, and its actions are there.',
@@ -952,6 +952,9 @@ export const CORE_RECORDS_MESSAGES: Record<string, string> = {
   'mobile.issue.enabled': '{where}: it must be true or false.',
   'mobile.issue.order': '{where}: it must be a number.',
   'mobile.issue.actions': '{where}: it must be a list of action keys, without repetition.',
+  'mobile.issue.create': '{where}: it must be true, false or { "fields": [...] } with at least one field key, without repetition.',
+  'mobile.issue.create-field': '{where}: "{field}" is not a field of this screen.',
+  'mobile.issue.create-required': '{where}: "{field}" is required and has no default value, so the phone cannot leave it out. Add it to the list or give it a "defaultValue".',
   'mobile.issue.action-unknown':
     '{where}: "{action}" is not the key of an action of the package that this screen places on the record. List the keys of actions that are in "viewActionIds".',
   'mobile.issue.action-excluded':

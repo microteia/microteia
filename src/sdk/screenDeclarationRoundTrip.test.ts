@@ -113,6 +113,16 @@ describe('mobile atravessa build → validate → install', () => {
     expect(input.mobile).toEqual(mobile);
   });
 
+  it('criar no celular chega à tela instalada, e a lista sem o obrigatório é recusada na validação', () => {
+    const mobile: ScreenDefinition['mobile'] = { enabled: true, create: { fields: ['titulo'] } };
+    const { issues, template, input } = roundTrip({ ...noCelular, mobile });
+    expect(issues).toEqual([]);
+    expect(template.mobile).toEqual(mobile);
+    expect(input.mobile).toEqual(mobile);
+    const semObrigatorio = roundTrip({ ...noCelular, fields: [...noCelular.fields, { key: 'nota', label: 'Nota', type: 'text', required: false, order: 1, origin: 'design' }], mobile: { enabled: true, create: { fields: ['nota'] } } });
+    expect(semObrigatorio.issues.map((one) => one.message)).toContain('@core.records/mobile.issue.create-required');
+  });
+
   it('ausente, não aparece no pacote e a tela instalada fica fora do menu do celular', () => {
     const { template, input } = roundTrip({ ...noCelular, mobile: null });
     expect('mobile' in template).toBe(false);

@@ -8,6 +8,7 @@ import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import { mobileActionIssues } from '../../schema/ui/mobileActions';
 import { mobileScreenIssues, readMobileScreen } from '../../schema/ui/mobileScreen';
 import { mobileTemplateIssues } from '../../schema/ui/mobileTemplateIssues';
+import { mobileCreateIssues } from '../../schema/ui/mobileCreateIssues';
 import type { LocalizedIssue } from './pluginReferences';
 
 /**
@@ -26,6 +27,7 @@ export const packageMobileScreenIssues = (pkg: MarketplacePlugin): LocalizedIssu
     return [
       ...mobileActionIssues({ viewActionIds: screen.viewActionIds, mobile: readMobileScreen(screen.mobile) }, actions, where),
       ...mobileTemplateIssues(screen.mobile, fields, where),
+      ...mobileCreateIssues(screen.mobile, screen.fields ?? [], where),
     ];
   });
 };

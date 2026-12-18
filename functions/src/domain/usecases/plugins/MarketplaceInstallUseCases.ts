@@ -460,7 +460,12 @@ const upsertPluginScreens = async (
           // um total que relatórios leem não pode ser efeito colateral de atualizar a extensão. Os que outra
           // extensão acrescentou por complemento (#104) não são da declaração da tela e ficam sempre.
           rollups: mergedOwnerRollups(input.rollups, existing.rollups, pluginId),
-          mobile: mergeMobileScreen(input.mobile, existing.mobile, addedActionKeys(plugin, input, existing, actionMap)),
+          mobile: mergeMobileScreen(
+            input.mobile,
+            existing.mobile,
+            addedActionKeys(plugin, input, existing, actionMap),
+            addedFieldKeys(input, existing),
+          ),
         }
       : input;
     await deps.screenRepository.upsert(tenantId, screenKey, merged);
@@ -481,6 +486,15 @@ const addedActionKeys = (
   return new Set((plugin.actions ?? [])
     .filter((template) => added.has(actionMap.get(template.templateId) ?? template.templateId))
     .map((template) => template.key));
+};
+
+/** As `key`s dos campos que esta versão do pacote põe na tela e que a tela instalada ainda não tinha. */
+const addedFieldKeys = (
+  input: Pick<ScreenDefinitionInput, 'fields'>,
+  existing: Pick<ScreenDefinition, 'fields'>,
+): Set<string> => {
+  const had = new Set((existing.fields ?? []).map((field) => field.key));
+  return new Set((input.fields ?? []).map((field) => field.key).filter((key) => !had.has(key)));
 };
 
 /**

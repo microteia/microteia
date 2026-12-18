@@ -33,6 +33,14 @@ describe('as ações na aba "Celular"', () => {
   });
 });
 
+describe('criar no celular na aba "Celular"', () => {
+  it('salvar o painel mantém o `create` gravado, que ele ainda não edita', () => {
+    const declared = { enabled: true, create: { fields: ['title'] } };
+    expect(fromMobileForm({ ...toMobileForm(declared), order: '3' }, declared)).toEqual({ enabled: true, order: 3, create: { fields: ['title'] } });
+    expect(fromMobileForm(toMobileForm({ enabled: true, create: false }), { enabled: true, create: false })).toEqual({ enabled: true, create: false });
+  });
+});
+
 describe('os desenhos na aba "Celular"', () => {
   const fields = [
     { key: 'name', type: 'text', section: null, hidden: false },

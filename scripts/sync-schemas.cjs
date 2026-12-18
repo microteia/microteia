@@ -247,6 +247,7 @@ const SHARED_FILES = [
   'domain/schema/plugin/backendSource.ts',
   'domain/schema/referenceScope.ts',
   'domain/schema/ui/cardTemplateIssues.ts',
+  'domain/schema/ui/mobileCreateIssues.ts',
   'domain/schema/ui/mobileTemplateIssues.ts',
   'domain/schema/ui/portalTemplateIssues.ts',
   'domain/schema/ui/portalWidgetIssues.ts',

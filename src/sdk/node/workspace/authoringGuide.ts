@@ -62,7 +62,7 @@ import {
 } from '../../../domain/services/recordListQuery';
 import { RECORD_WINDOW_DEFAULT } from '../../../domain/repositories/IRecordRepository';
 import { CARD_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/cardTemplate';
-import { MOBILE_ACTIONS_SINCE_KERNEL, MOBILE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileScreen';
+import { MOBILE_ACTIONS_SINCE_KERNEL, MOBILE_CREATE_SINCE_KERNEL, MOBILE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileScreen';
 import { MOBILE_EXCLUDED_COMMANDS } from '../../../domain/schema/ui/mobileActions';
 import { MOBILE_DETAIL_NODE_TYPES, MOBILE_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileTemplate';
 import {
@@ -2140,6 +2140,7 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
 | \`mobile: { enabled: true, actions: ['complete'] }\` | a screen | which record actions the phone offers, by \`key\`, in this order; from kernel ${MOBILE_ACTIONS_SINCE_KERNEL} |
 | \`mobile: { enabled: true, card: { body: […] } }\` | a screen | the card of the list on the phone; from kernel ${MOBILE_TEMPLATE_SINCE_KERNEL} |
 | \`mobile: { enabled: true, detail: { body: […] } }\` | a screen | how the data of the open record is arranged; from kernel ${MOBILE_TEMPLATE_SINCE_KERNEL} |
+| \`mobile: { enabled: true, create: true }\` or \`create: { fields: ['title', 'dueDate'] }\` | a screen | the phone offers "New" on the list, with all the form's fields or only these, in this order; from kernel ${MOBILE_CREATE_SINCE_KERNEL} |
 | \`surface: MOBILE_HOME_SURFACE\` | \`surfaceWidgetSpec()\` or \`surfaceWidget()\` | the widget shows on the phone's first screen, above the list of screens; from kernel ${MOBILE_HOME_SINCE_KERNEL} |
 | \`mobile: true\` | \`page()\` | the page opens on the phone as it is; without it, the page is offered only in the full version |
 | \`mobile: true\` | \`surfaceTab()\` on a record | your tab shows in the record's phone reading |
@@ -2159,6 +2160,10 @@ there; an older kernel ignores them, so they need no higher \`kernel\` range.
   parameters. Absent, the phone offers all of them; \`[]\`, none. The first two are buttons and the rest open
   in a list, so put first what people do away from a desk. An action whose \`command\` is one of
   ${codeList(MOBILE_EXCLUDED_COMMANDS)} never appears there. \`check\` refuses a listed key that would not become a button.
+- **\`create\` is the one form the phone has**: the same validation, rules, defaults and generated codes as the
+  computer's, in one column. A required field with no \`defaultValue\` must be in \`fields\`, and \`check\` refuses
+  the list that leaves it out. Absent or \`false\`, the phone only reads. Once the organization chooses the
+  fields in Form Design, an update keeps its choice and adds only the fields new in that version.
 - **An action that only fills the form ends nowhere on the phone**: there is no form to fill, and the person
   is told to finish in the full version. Return \`['merge', 'save']\` instead of \`['merge']\`, or write the
   record in the workflow.

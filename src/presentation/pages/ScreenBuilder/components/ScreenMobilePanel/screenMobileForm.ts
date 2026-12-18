@@ -76,7 +76,8 @@ export const mobileDetailFormIssues = (form: MobileFormState, fields: readonly C
  * Desligada, a declaração é gravada com `enabled: false`, e não apagada: é ela que segura a escolha do
  * escritório quando a extensão dona da tela se atualiza (`mergeMobileScreen`). Pela mesma razão, voltar a
  * "todas" numa tela que tinha lista (`declared`) grava `null`: a chave ausente deixaria a lista do pacote voltar.
- * O desenho que não parseia não tem o que gravar: quem chama confere os problemas antes.
+ * O desenho que não parseia não tem o que gravar: quem chama confere os problemas antes. O `create` que o
+ * painel ainda não edita (#165) atravessa intacto: salvar a ordem não pode tirar do celular o botão "Novo".
  */
 export const fromMobileForm = (
   form: MobileFormState,
@@ -91,6 +92,7 @@ export const fromMobileForm = (
     ...(form.actions ? { actions: form.actions } : declared?.actions === undefined ? {} : { actions: null }),
     ...(card ? { card: card as unknown as MobileScreenDeclaration['card'] } : {}),
     ...(detail ? { detail: detail as unknown as MobileScreenDeclaration['detail'] } : {}),
+    ...(declared?.create === undefined ? {} : { create: declared.create }),
   };
 };
 
