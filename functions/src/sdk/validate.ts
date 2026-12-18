@@ -15,7 +15,7 @@ import { packageIssues, validatePackage } from '../domain/usecases/plugins/plugi
 import { workflowStepIssues } from '../domain/usecases/plugins/workflowIntegrity';
 import type { NavTargetOwner } from '../domain/usecases/plugins/navTargets';
 import { navTargetIssues } from '../domain/usecases/plugins/navTargets';
-import { navFilterIssues } from '../domain/usecases/plugins/navFilters';
+import { navBadgeIssues, navFilterIssues } from '../domain/usecases/plugins/navFilters';
 import { slotKernelIssues } from '../domain/usecases/plugins/slotKernelGate';
 import { messageRefIssues } from '../domain/usecases/plugins/messageRefs';
 
@@ -113,6 +113,12 @@ export const validatePluginPackage = (
   // O filtro com que o atalho abre a lista. Uma chave que a lista não reconhece abria a lista inteira,
   // e o selo voltava a contar um recorte que o clique não mostrava.
   ...navFilterIssues(pkg).map((issue) => ({
+    source: 'package' as const,
+    message: issue.message,
+    messageParams: issue.messageParams,
+  })),
+  // O selo que atravessa uma referência num kernel que lê o id: contaria zero, calado (#164).
+  ...navBadgeIssues(pkg).map((issue) => ({
     source: 'package' as const,
     message: issue.message,
     messageParams: issue.messageParams,

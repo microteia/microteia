@@ -89,7 +89,7 @@ import { REPORT_PROMPT_CONTAINER_SINCE_KERNEL } from '../../../domain/schema/rep
 import { REPORT_MEASURE_PROMPT_SINCE_KERNEL } from '../../../domain/schema/report/reportPromptOperand';
 import { REPORT_TREE_BY_ROOT_SINCE_KERNEL, REPORT_TREE_MAX_NODES, REPORT_TREE_SINCE_KERNEL } from '../../../domain/schema/report/reportTree';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL, WORKSPACE_DEVICE_SINCE_KERNEL,
+  NAV_BADGE_NAVIGATE_SINCE_KERNEL, NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, MOBILE_HOME_FRESH_MINUTES, MOBILE_HOME_SINCE_KERNEL, SLOT_DOCK_SINCE_KERNEL, SLOT_MOBILE_SINCE_KERNEL, WORKSPACE_DEVICE_SINCE_KERNEL,
 } from '../../../domain/schema/ui/uiExtensionPoints';
 import { PORTAL_DETAIL_ONLY_NODE_TYPES, PORTAL_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/portalTemplate';
 import {
@@ -2055,8 +2055,8 @@ nav({ screen: 'conversations', label: label('nav.conversations'), icon: 'message
   whose \`via\` is the person looking (as the person: what they cannot read does not count) and opens the
   list on those records; the filter bar shows their names. A person with no record there gets the list
   without that term and a warning saying so — never an empty list that reads as "nothing is yours".
-  Requires \`kernel: "^${NAV_FILTER_VIEWER_VIA_SINCE_KERNEL}"\`. A badge cannot yet count through the
-  register: until it can, a badge over that slice counts the whole organization's.
+  Requires \`kernel: "^${NAV_FILTER_VIEWER_VIA_SINCE_KERNEL}"\`. The badge over the same slice reads
+  through the same reference: \`when: 'responsibleId.memberId == user.id'\` (see \`nav().badge\` below).
 - **\`{ key, from, until }\` opens on a day relative to today** — the \`dateDiff(dueDate, today(), "days")\`
   of a badge. Each bound is \`"today"\`, \`"today+N"\` or \`"today-N"\` (whole days), both inclusive, at
   least one of them; it takes a filterable date field (the field itself, never \`<key>:ate\`). Today is the
@@ -2137,6 +2137,20 @@ Two things follow from the same wiring:
   == "open"' }\`. The expression sees each record's fields plus \`user\` (§9), which is what lets a badge
   count what *this* person has not dealt with. Give the entry the same slice as a \`filter\` (above, "The
   list the entry opens") and the click shows what the badge counted.
+- **The badge's \`when\` reads through a single reference**, like an action's \`hiddenWhen\`:
+  \`responsibleId.memberId == user.id\` reads \`memberId\` from the record \`responsibleId\` points at — "mine"
+  when the person responsible is a record of a register and not a member. \`responsibleId\` read on its own
+  is still the id. The register is read from memory, as the person: one they cannot read, or a record
+  outside the loaded window, reads \`null\` and does not count. A multi reference is not followed. Requires
+  \`kernel: "^${NAV_BADGE_NAVIGATE_SINCE_KERNEL}"\` — an older kernel reads the id, never matches, and the badge
+  always shows zero, so \`check\` refuses it there.
+
+\`\`\`ts
+// My open tickets, when the person responsible is a record of 'people' (people.memberId → members).
+nav({ screen: 'tickets', label: label('nav.my-tickets'), icon: 'flag', order: 20,
+  badge: { collection: 'tickets', when: 'responsibleId.memberId == user.id and status == "open"' },
+  filter: [{ key: 'responsibleId', viewer: { via: 'memberId' } }, { key: 'status', values: ['open'] }] }),
+\`\`\`
 
 ### On the phone
 

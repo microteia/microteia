@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin, ScreenModuleTemplate, TemplateField } from '../../entities/MarketplacePlugin';
 import type { Contribution } from '../../schema/plugin/contribution';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, UI_API_VERSION, UI_NAV_POINT,
+  NAV_BADGE_NAVIGATE_SINCE_KERNEL, NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL,
+  NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, UI_API_VERSION, UI_NAV_POINT,
 } from '../../schema/ui/uiExtensionPoints';
 import { FILTER_EMPTY_KEY, FILTER_FILLED_KEY } from '../../services/customFieldValues';
-import { navFilterIssues, navFilterTokens, resolveRelativeDay, viewerViaOf } from './navFilters';
+import {
+  badgeNavigatedFields, navBadgeIssues, navFilterIssues, navFilterTokens, resolveRelativeDay, viewerViaOf,
+} from './navFilters';
 
 const FIELDS: TemplateField[] = [
   { key: 'title', label: 'Title', type: 'text', order: 0 },
@@ -311,6 +314,37 @@ describe('quem olha pelo cadastro que carrega o membro — viewer: { via }', () 
     expect(viewerViaOf({ key: 'owner', viewer: { via: 'memberId' } })).toBe('memberId');
     expect(viewerViaOf({ key: 'assigneeId', viewer: true })).toBeNull();
     expect(viewerViaOf({ key: 'status', values: ['waiting'] })).toBeNull();
+  });
+});
+
+/**
+ * O selo que atravessa uma referência (#164). Num kernel anterior o `when` lê o id no lugar do registro e
+ * conta zero, calado — por isso o pacote que admite esse kernel é recusado.
+ */
+describe('o selo que navega uma referência', () => {
+  const badgeOf = (when: string, collection = 'conversations') =>
+    navBadgeIssues(pkgWith(navOf({ screen: 'conversations', badge: { collection, when } }), RELATIVE_KERNEL))
+      .map((issue) => [issue.message, issue.messageParams?.key]);
+
+  it('recusa o when que atravessa uma referência num kernel que lê o id', () => {
+    expect(badgeOf('owner.memberId == user.id')).toEqual([['@core.marketplace/issue.package.nav.badge.navigate-kernel', 'owner']]);
+  });
+
+  it('aceita no kernel que navega', () => {
+    expect(navBadgeIssues(pkgWith(
+      navOf({ screen: 'conversations', badge: { collection: 'conversations', when: 'owner.memberId == user.id' } }),
+      `^${NAV_BADGE_NAVIGATE_SINCE_KERNEL}`,
+    ))).toEqual([]);
+  });
+
+  it('não confunde user.id, campo sem ponto nem a coleção de uma dependência com navegação', () => {
+    expect(badgeOf('assigneeId == user.id and status == "waiting"')).toEqual([]);
+    expect(badgeOf('not contains(readBy, user.id)')).toEqual([]);
+    expect(badgeOf('owner.memberId == user.id', 'tickets')).toEqual([]);
+  });
+
+  it('badgeNavigatedFields lista cada referência atravessada uma vez', () => {
+    expect(badgeNavigatedFields('owner.memberId == user.id or owner.name == "x" or title == "y"', screen)).toEqual(['owner']);
   });
 });
 

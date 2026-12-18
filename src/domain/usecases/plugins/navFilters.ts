@@ -1,8 +1,10 @@
 import type { MarketplacePlugin, ScreenModuleTemplate, TemplateField } from '../../entities/MarketplacePlugin';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
 import { isMemberReferenceField } from '../../schema/memberVisibility';
+import { extractFieldExpressionPaths } from '../../schema/fieldExpression';
 import {
-  NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL, NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, UI_NAV_POINT,
+  NAV_BADGE_NAVIGATE_SINCE_KERNEL, NAV_FILTER_PRESENCE_SINCE_KERNEL, NAV_FILTER_RELATIVE_SINCE_KERNEL,
+  NAV_FILTER_VIEWER_VIA_SINCE_KERNEL, UI_NAV_POINT,
   type UiNavDayFilter, type UiNavFilter,
   type UiNavPresenceFilter, type UiNavValueFilter, type UiNavViewerFilter,
 } from '../../schema/ui/uiExtensionPoints';
@@ -322,3 +324,45 @@ export const navFilterIssues = (pkg: MarketplacePlugin): LocalizedIssue[] =>
         }));
     }));
   });
+
+/** As raízes do escopo do selo que não são campo do registro. */
+const BADGE_RESERVED_ROOTS = new Set(['user']);
+
+/**
+ * Os campos de referência da tela que o `when` atravessa (`responsibleId.memberId` → `responsibleId`).
+ * Só o primeiro salto decide: é ele que separa o kernel que navega do que lê um id e conta zero.
+ */
+export const badgeNavigatedFields = (when: string | undefined, screen: ScreenModuleTemplate): string[] => {
+  const references = new Set(screen.fields.filter((field) => field.type === 'reference').map((field) => field.key));
+  return [...new Set(extractFieldExpressionPaths(when)
+    .map((path) => path.split('.'))
+    .filter((segments) => segments.length > 1 && !BADGE_RESERVED_ROOTS.has(segments[0]) && references.has(segments[0]))
+    .map((segments) => segments[0]))];
+};
+
+/**
+ * O selo que atravessa uma referência num pacote que admite kernel anterior a
+ * `NAV_BADGE_NAVIGATE_SINCE_KERNEL` (#164). Ali o `when` lê o id no lugar do registro, nunca casa, e o menu
+ * mostra zero sem erro nenhum — o pior jeito de falhar, porque parece "nada pendente".
+ *
+ * Só a coleção que é tela DESTE pacote é conferida: a de uma dependência não tem os campos à vista, e um
+ * caminho com ponto sobre ela pode ser um campo de objeto, que sempre funcionou.
+ */
+export const navBadgeIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => {
+  const range = pkg.manifest?.kernel ?? '';
+  if (rangeExcludesBelow(range, NAV_BADGE_NAVIGATE_SINCE_KERNEL)) return [];
+  return (pkg.manifest?.contributes ?? []).flatMap((contribution): LocalizedIssue[] => {
+    if (contribution?.point !== UI_NAV_POINT) return [];
+    const badge = (contribution.metadata ?? {}).badge as { collection?: unknown; when?: unknown } | undefined;
+    const collection = text(badge?.collection);
+    const when = text(badge?.when);
+    if (collection === undefined || when === undefined) return [];
+    const screen = (pkg.screens ?? []).find((candidate) => candidate.key === collection);
+    if (!screen) return [];
+    const fields = badgeNavigatedFields(when, screen);
+    return fields.length === 0 ? [] : [{
+      message: '@core.marketplace/issue.package.nav.badge.navigate-kernel',
+      messageParams: { id: String(contribution.id), key: fields.join(', '), minimum: NAV_BADGE_NAVIGATE_SINCE_KERNEL },
+    }];
+  });
+};

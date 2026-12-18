@@ -92,9 +92,19 @@ export interface UiPageMetadata {
 export interface UiNavBadge {
   /** Coleção contada. Sem tela que a descreva, o selo simplesmente não aparece. */
   collection: string;
-  /** Expressão booleana sobre cada registro (campos na raiz). Ausente, conta todos. */
+  /**
+   * Expressão booleana sobre cada registro (campos na raiz), mais `user`. Ausente, conta todos. Desde
+   * `NAV_BADGE_NAVIGATE_SINCE_KERNEL` ela atravessa uma referência simples (`responsibleId.memberId`) —
+   * a mesma regra das expressões de Ação.
+   */
   when?: string;
 }
+
+/**
+ * O kernel em que o `when` do selo NAVEGA referências (#164). Antes, `responsibleId.memberId` lia um id e
+ * o selo contava zero, calado — por isso o pacote que navega e admite kernel anterior é recusado.
+ */
+export const NAV_BADGE_NAVIGATE_SINCE_KERNEL = '2.186.0';
 
 /**
  * PARA ONDE um item de menu leva — UM destes três, nunca dois.

@@ -18476,8 +18476,24 @@ membro por uma referência (`memberId`), e o "responsável" do prazo aponta esse
 - **Sem registro ligado** (não cadastrado, sem `<cadastro>.read`, cadastro que sumiu, ou 10 s sem resposta):
   a lista abre SEM o termo, com o aviso `core.workspace/nav.viewer.unlinked`. A lista vazia diria "nada é
   seu" e mostraria o uid cru no chip; a lista de todos sem aviso diria que tudo é seu.
-- **Falta o selo** (fase 2 da #164): o `when` ainda avalia o registro cru, e `responsibleId.memberId` lê um
-  id. Até lá, um selo sobre esse recorte conta o escritório inteiro — o guia de autoria diz isso.
+- **O selo do mesmo recorte** (fase 2 da #164): `when: 'responsibleId.memberId == user.id'` — ver abaixo.
+
+#### O selo navega uma referência (#164)
+
+O `when` do selo avaliava o registro cru: `responsibleId.memberId` lia um id, nunca casava, e o selo de "os
+meus" mostrava zero para todo mundo. Agora ele atravessa UMA referência simples, pelas MESMAS peças das
+expressões de Ação (`planReferenceNavigation` + `navigateReferences`, ver "Expressões de AÇÃO navegam
+referências"): só o nome que a expressão atravessa vira registro, e `responsibleId` lido sozinho segue sendo
+o id. `user` é raiz reservada do escopo, e não caminho a planejar.
+
+| Ponto | Decisão |
+|---|---|
+| De onde lê o apontado | da MEMÓRIA (`useActionReferences().lookup`), síncrono — o selo se recalcula a cada mudança da coleção, e uma busca por registro a cada cálculo seria leitura sem fim |
+| O que assina | além da coleção contada, a que o `when` atravessa (`badgeNavigationPlan(...).levels`), SÓ se quem olha pode lê-la. Sem a leitura, o salto responde `null` e o registro não conta: o selo não é um jeito de contar o que a pessoa não abriria |
+| Janela | o apontado fora da janela assinada responde `null`. É o limite que o selo já tinha na coleção contada; um cadastro de pessoas cabe nela |
+| Referência múltipla | não é navegada, como nas Ações |
+| Sem navegação | sem plano (`null`), e o selo conta exatamente como antes — nenhuma assinatura nova |
+| Versão | `NAV_BADGE_NAVIGATE_SINCE_KERNEL` (2.186.0). `navBadgeIssues` RECUSA o pacote que admite kernel anterior e atravessa uma referência de tela DELE: lá o selo mostraria zero, calado, o que parece "nada pendente". Sobre a coleção de uma dependência não há veredito — um caminho com ponto pode ser campo de objeto, que sempre funcionou |
 
 ### A região é um NOME, e os nomes moram numa constante
 

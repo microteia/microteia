@@ -529,6 +529,8 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
     'Menu item "{id}" filters "{key}" by the person looking through a register (viewer: { via }), but "{key}" is not a reference to a screen. Over a reference to members, write viewer: true.',
   'issue.package.nav.filter.viewer-via.member':
     'Menu item "{id}" filters "{key}" by the person looking through "{via}", but "{via}" is not a reference to members in the screen "{screen}": via names the field of that screen that points at the member.',
+  'issue.package.nav.badge.navigate-kernel':
+    'Menu item "{id}" has a badge whose when reads through the reference "{key}", which a badge only follows from kernel {minimum} on — declare `kernel: "^{minimum}"` (or later) in the manifest. An older kernel reads the id instead of the record, and the badge would always show zero.',
   'issue.package.nav.filter.viewer-via.kernel':
     'Menu item "{id}" filters by the person looking through a register ({ key, viewer: { via } }), which only exists from kernel {minimum} on — declare `kernel: "^{minimum}"` (or later) in the manifest. An older kernel refuses the filter.',
   'issue.package.nav.filter.day':

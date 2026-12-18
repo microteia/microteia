@@ -522,6 +522,8 @@ export const CORE_MARKETPLACE: Record<string, string> = {
     'O item de menu "{id}" filtra "{key}" por quem está olhando através de um cadastro (viewer: { via }), mas "{key}" não é uma referência a uma tela. Sobre uma referência a members, escreva viewer: true.',
   'issue.package.nav.filter.viewer-via.member':
     'O item de menu "{id}" filtra "{key}" por quem está olhando através de "{via}", mas "{via}" não é uma referência a members na tela "{screen}": via nomeia o campo dessa tela que aponta o membro.',
+  'issue.package.nav.badge.navigate-kernel':
+    'O item de menu "{id}" tem um selo cujo when lê através da referência "{key}", que um selo só segue a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel mais antigo lê o id no lugar do registro, e o selo mostraria sempre zero.',
   'issue.package.nav.filter.viewer-via.kernel':
     'O item de menu "{id}" filtra por quem está olhando através de um cadastro ({ key, viewer: { via } }), o que só existe a partir do kernel {minimum} — declare `kernel: "^{minimum}"` (ou posterior) no manifest. Um kernel mais antigo recusa o filtro.',
   'issue.package.nav.filter.day':
