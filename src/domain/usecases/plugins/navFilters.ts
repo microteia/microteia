@@ -227,7 +227,12 @@ const viewerViaIssues = (
   if (field.type !== 'reference' || register === undefined || isMemberReferenceField(field)) {
     return [{ message: '@core.marketplace/issue.package.nav.filter.viewer-via.field', messageParams: { id, key } }];
   }
-  const registerScreen = (pkg.screens ?? []).find((candidate) => candidate.key === register);
+  // `refEntity` nomeia a COLEÇÃO (#172): a tela que a descreve, a que declara o `via` primeiro, e a chave só
+  // como último recurso — a mesma leitura do clique (`viewerRegisterScreen`).
+  const screens = pkg.screens ?? [];
+  const byCollection = screens.filter((candidate) => (candidate.dataCollection ?? candidate.key) === register);
+  const pool = byCollection.length > 0 ? byCollection : screens.filter((candidate) => candidate.key === register);
+  const registerScreen = pool.find((candidate) => candidate.fields.some((one) => one.key === via && isMemberReferenceField(one))) ?? pool[0];
   if (!registerScreen) return [];
   const viaField = registerScreen.fields.find((candidate) => candidate.key === via);
   return viaField && isMemberReferenceField(viaField)

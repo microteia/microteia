@@ -30,6 +30,25 @@ export interface ViewerLinkTerm {
 }
 
 /**
+ * A tela do cadastro que a referência aponta. `refEntity` nomeia a COLEÇÃO, como todo vínculo — o selo e o
+ * atalho para o registro já a liam assim, e o filtro procurava pela chave da tela: um cadastro declarado com
+ * `key: 'pessoas', dataCollection: 'persons'` nunca era achado, e a lista abria sem o termo (#172).
+ *
+ * Mais de uma tela pode descrever a coleção (a nua, que a instalação grava com o nome dela, e a declarada):
+ * vale a que tem o campo `via` apontando `members`. A chave da tela fica como último recurso, pela mesma
+ * razão de `useReferenceOpener` — declarações antigas gravaram a chave onde hoje se grava a coleção.
+ */
+export const viewerRegisterScreen = (
+  refEntity: string,
+  via: string,
+  screens: readonly ScreenDefinition[],
+): ScreenDefinition | undefined => {
+  const byCollection = screens.filter((candidate) => screenDataCollection(candidate) === refEntity);
+  const pool = byCollection.length > 0 ? byCollection : screens.filter((candidate) => candidate.id === refEntity);
+  return pool.find((candidate) => candidate.fields.some((field) => field.key === via && isMemberReferenceField(field))) ?? pool[0];
+};
+
+/**
  * Os termos `viewer: { via }` do filtro, com a consulta de cada um. É no clique, e não no pacote, porque os
  * nomes vêm da tela INSTALADA: a referência pode apontar `pessoas_2`, e o pacote só conhecia `pessoas`.
  */
@@ -43,7 +62,7 @@ export const viewerLinkTerms = (
   if (via === null) return [];
   const field = screen?.fields.find((candidate) => candidate.key === term.key);
   const register = field?.type === 'reference' && field.refEntity
-    ? screens.find((candidate) => candidate.id === field.refEntity)
+    ? viewerRegisterScreen(field.refEntity, via, screens)
     : undefined;
   const viaField = register?.fields.find((candidate) => candidate.key === via);
   if (!register || !viaField || !isMemberReferenceField(viaField) || !viewerId) return [{ termKey: term.key, via, register }];

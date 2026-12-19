@@ -294,6 +294,27 @@ describe('quem olha pelo cadastro que carrega o membro — viewer: { via }', () 
     }
   });
 
+  it('acha o cadastro pela COLEÇÃO que a referência nomeia, e não pela chave da tela (#172)', () => {
+    const declared: ScreenModuleTemplate = { ...people, key: 'pessoas', dataCollection: 'people' };
+    const pkg = (via: string) => ({
+      ...pkgWith(navOf({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via } }] }), VIA_KERNEL),
+      screens: [screen, declared],
+    });
+    expect(navFilterIssues(pkg('memberId'))).toEqual([]);
+    expect(navFilterIssues(pkg('teamId')).map((issue) => issue.message))
+      .toEqual(['@core.marketplace/issue.package.nav.filter.viewer-via.member']);
+  });
+
+  it('entre as telas da mesma coleção, vale a que declara o via (#172)', () => {
+    const bare: ScreenModuleTemplate = { ...people, key: 'people', fields: [] };
+    const declared: ScreenModuleTemplate = { ...people, key: 'pessoas', dataCollection: 'people' };
+    const pkg = {
+      ...pkgWith(navOf({ screen: 'conversations', filter: [{ key: 'owner', viewer: { via: 'memberId' } }] }), VIA_KERNEL),
+      screens: [screen, bare, declared],
+    };
+    expect(navFilterIssues(pkg)).toEqual([]);
+  });
+
   it('o cadastro de uma dependência não tem os campos à vista, e passa sem veredito', () => {
     const elsewhere: ScreenModuleTemplate = {
       ...screen,

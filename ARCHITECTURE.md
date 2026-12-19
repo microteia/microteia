@@ -18464,6 +18464,12 @@ membro por uma referência (`memberId`), e o "responsável" do prazo aponta esse
   múltiplo), até 30 registros — o teto do `in` da lista —, e os ids viram o token comum `{ key, values }`
   (`NavFilterContext.viewerLinks`). Os nomes saem da tela INSTALADA (`viewerLinkTerms`): a referência pode
   apontar `pessoas_2`. Daí em diante a lista não sabe que foi relativo, como no #143.
+- **O cadastro é achado pela COLEÇÃO** (`viewerRegisterScreen`, #172): `refEntity` nomeia a coleção, como
+  todo vínculo. Procurado pela chave da tela, um cadastro `key: 'pessoas', dataCollection: 'persons'` nunca
+  era achado — a lista abria sem o termo enquanto o selo, que lê pela coleção, contava certo. Entre as telas
+  da mesma coleção (a nua que a instalação grava e a declarada) vale a que declara o `via`; a chave da tela
+  fica como último recurso, como em `useReferenceOpener`. O `check` (`viewerViaIssues`) lê igual, e o aviso
+  de "sem registro" nomeia o campo pelo rótulo, nunca pela chave.
 - **Pelo `RecordStore`, e não pelo repositório**: é ele que soma a visibilidade por registro de quem lê —
   pelo repositório, a regra recusaria a consulta de quem só lê o que o nomeia. Pela mesma razão o resultado
   é conferido de novo em memória (`linkedRecordIds`): a janela restrita que chega no lugar da consulta não

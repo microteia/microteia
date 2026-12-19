@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityRecord, ScreenDefinition } from '../../domain/entities';
 import { recordQueryKey } from '../../stores/useRecordQuery';
 import {
-  VIEWER_LINKS_MAX, VIEWER_LINKS_TIMEOUT_MS, linkedRecordIds, useViewerLinks, viewerLinkTerms,
+  VIEWER_LINKS_MAX, VIEWER_LINKS_TIMEOUT_MS, linkedRecordIds, useViewerLinks, viewerLinkTerms, viewerRegisterScreen,
 } from './useViewerLinks';
 
 const store = vi.hoisted(() => ({
@@ -57,6 +57,23 @@ describe('viewerLinkTerms (#164)', () => {
     const bound = screenOf('people_2', people.fields, { dataCollection: 'staff' } as Partial<ScreenDefinition>);
     const [term] = viewerLinkTerms([{ key: 'responsibleId', viewer: { via: 'memberId' } }], deadlines, [deadlines, bound], 'ana');
     expect(term.query?.collection).toBe('staff');
+  });
+
+  it('acha o cadastro pela COLEÇÃO que a referência nomeia, e não pela chave da tela (#172)', () => {
+    const tasks = screenOf('prazos', [{ key: 'responsibleId', type: 'reference', refEntity: 'persons' }], { dataCollection: 'deadlines' } as Partial<ScreenDefinition>);
+    const register = screenOf('pessoas', people.fields, { dataCollection: 'persons' } as Partial<ScreenDefinition>);
+    const [term] = viewerLinkTerms([{ key: 'responsibleId', viewer: { via: 'memberId' } }], tasks, [tasks, register], 'ana');
+    expect(term.register?.id).toBe('pessoas');
+    expect(term.query?.collection).toBe('persons');
+  });
+
+  it('entre as telas da mesma coleção, vale a que declara o via (#172)', () => {
+    const tasks = screenOf('prazos', [{ key: 'responsibleId', type: 'reference', refEntity: 'persons' }]);
+    const bare = screenOf('persons', []);
+    const register = screenOf('pessoas', people.fields, { dataCollection: 'persons' } as Partial<ScreenDefinition>);
+    expect(viewerRegisterScreen('persons', 'memberId', [tasks, bare, register])?.id).toBe('pessoas');
+    const [term] = viewerLinkTerms([{ key: 'responsibleId', viewer: { via: 'memberId' } }], tasks, [tasks, bare, register], 'ana');
+    expect(term.query?.collection).toBe('persons');
   });
 
   it('sem como responder neste escritório, o termo vem sem consulta — e quem chama avisa', () => {

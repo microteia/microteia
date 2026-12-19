@@ -150,9 +150,14 @@ export const useOpenNavEntry = (): ((entry: NavEntry) => void) => {
       openTab(entry.tabKey);
     };
 
-    const terms = intent
-      ? viewerLinkTerms(intent.filter, dynamicScreens.find((screen) => screen.id === intent.screenKey), dynamicScreens, viewer.id)
-      : [];
+    const listScreen = intent ? dynamicScreens.find((screen) => screen.id === intent.screenKey) : undefined;
+    const terms = intent ? viewerLinkTerms(intent.filter, listScreen, dynamicScreens, viewer.id) : [];
+    // Sem cadastro achado, o aviso nomeia o CAMPO como a pessoa o vê, e não a chave dele (#172).
+    const termName = (term: (typeof terms)[number]): string => {
+      if (term.register) return label(term.register.titlePlural);
+      const field = listScreen?.fields.find((candidate) => candidate.key === term.termKey);
+      return field ? label(field.listLabel || field.label) : term.termKey;
+    };
     if (terms.length === 0) {
       open();
       return;
@@ -161,7 +166,7 @@ export const useOpenNavEntry = (): ((entry: NavEntry) => void) => {
       if (click !== clickSeq.current) return;
       for (const term of terms) {
         if ((links[term.termKey] ?? []).length > 0) continue;
-        notify(t('nav.viewer.unlinked', { screen: term.register ? label(term.register.titlePlural) : term.termKey }), 'warning');
+        notify(t('nav.viewer.unlinked', { screen: termName(term) }), 'warning');
       }
       open(links);
     });
