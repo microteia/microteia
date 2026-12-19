@@ -18387,6 +18387,14 @@ existia (`setNavigationIntent`, consumido pelo `useRecordListViewModel` — é p
   conferida campo a campo; a de uma dependência e a lista de opções do escritório passam sem veredito.
 - **Selo e filtro são duas declarações** (`when` é expressão; `filter`, termos) e nada as amarra
   além do autor. Quem olha e o dia relativo entraram depois (#143, abaixo).
+- **O recado é da LISTA da tela, quem quer que a desenhe** (#171). A página de código que substitui a
+  lista (`page({ key: <chave da tela> })` com `useEntityList(sourceId)`) o recebe pelo mesmo
+  `useRecordListViewModel`, e ele vence os `defaultFilterTokens` dela. A lista presa a um pai (`parent`:
+  a aba da tela-filha, `useEntityList({ parent })`) NÃO o escuta: as abas do espaço de trabalho ficam
+  montadas, e a aba de um registro aberto em segundo plano recebia o recado pela assinatura —
+  `setNavigationIntent` entrega a quem assina e não guarda —, enquanto a lista que o item abria ficava
+  sem ele. Era o selo dizendo "2" e a lista mostrando o padrão da página. Um `useOpeningFilter()` para a
+  página que desenha a lista sem `useEntityList` foi considerado e adiado: nenhuma página precisa dele hoje.
 
 #### Campo vazio ou preenchido — o termo de presença (`{ key, empty }`)
 

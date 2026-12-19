@@ -16,6 +16,9 @@ export interface EntityListOptions {
    * Filtros com que a listagem ABRE. Existe para a tela cuja visão útil não é "tudo": o Financeiro
    * abre no mês corrente, senão a primeira coisa que o usuário vê é o histórico inteiro do
    * escritório. É ponto de partida — o usuário troca à vontade, e a troca não volta atrás.
+   *
+   * O item de menu que abre a tela com `filter` vence este valor: o recado é da lista da tela, quem quer
+   * que a desenhe, e é por ele que o selo e a lista falam do mesmo recorte (#171).
    */
   defaultFilterTokens?: FilterToken[];
   /**

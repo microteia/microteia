@@ -1321,6 +1321,9 @@ const DATA_MODULE_DEFS = `declare module '@microteia/data' {
     /**
      * The filters the list OPENS with, when "everything" is not the useful view (Finance opens on the
      * current month). The user changes them freely afterwards - a starting point, not a lock.
+     * A menu entry that opens this screen with a filter (nav({ screen, filter })) opens the list on
+     * that filter instead, whoever draws the list - so the badge and the list count the same slice.
+     * A list locked to a parent (options.parent) never takes the entry's filter.
      */
     defaultFilterTokens?: { key: string; values: string[] }[];
     /**

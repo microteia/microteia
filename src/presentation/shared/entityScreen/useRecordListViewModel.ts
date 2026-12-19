@@ -261,9 +261,15 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
    * São dois caminhos porque são duas situações: a aba que ainda vai abrir recebe o recado guardado
    * (`consume`, na primeira montagem), e a que já está aberta recebe pela assinatura — sem ela, clicar
    * de novo no painel traria a mesma tela com o filtro anterior.
+   *
+   * O recado é da LISTA da tela, desenhada pela plataforma ou por uma página de código
+   * (`useEntityList`). A lista presa a um pai — a aba da tela-filha, a aba contribuída com
+   * `useEntityList({ parent })` — não é ela, e não o escuta: aberta num registro em segundo plano, ela
+   * recebia o recado pela assinatura, e a lista que o item do menu abria ficava sem ele (#171).
    */
+  const takesNavigationIntent = !!screenKey && !ignoreNavigationIntent && !parent;
   const [filterTokens, setFilterTokens] = useState<FilterToken[]>(
-    () => (screenKey && !ignoreNavigationIntent ? consumeNavigationIntent(screenKey) as FilterToken[] | undefined : undefined)
+    () => (takesNavigationIntent ? consumeNavigationIntent(screenKey) as FilterToken[] | undefined : undefined)
       ?? defaultFilterTokens
       ?? [],
   );
@@ -274,10 +280,10 @@ export const useRecordListViewModel = (source: RecordListSource): RecordListView
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
 
   useEffect(
-    () => (screenKey && !ignoreNavigationIntent
+    () => (takesNavigationIntent
       ? subscribeNavigationIntent(screenKey, (tokens) => setFilterTokens(tokens as FilterToken[]))
       : undefined),
-    [screenKey, ignoreNavigationIntent],
+    [screenKey, takesNavigationIntent],
   );
 
   const stored = useMemo(() => getDefinition(screenKey) ?? null, [getDefinition, screenKey]);

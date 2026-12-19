@@ -371,6 +371,23 @@ describe('useRecordListViewModel — intenção de navegação', () => {
     expect(result.current.filteredRecords.map((r) => r.id)).toEqual(['b']);
   });
 
+  it('a lista presa a um pai, aberta em segundo plano, não toma o recado da lista da tela (#171)', () => {
+    const naAbaDoPai = listar(source({ parent: { entityKey: 'cases', fieldKeys: ['caseId'], recordId: 'p1' } }));
+
+    act(() => setNavigationIntent('prazos', [{ key: 'status', values: ['Vencido'] }]));
+    expect(naAbaDoPai.result.current.filterTokens).toEqual([]);
+
+    const { result } = listar(source({ defaultFilterTokens: [{ key: 'status', values: ['Pendente'] }] }));
+    expect(result.current.filterTokens).toEqual([{ key: 'status', values: ['Vencido'] }]);
+  });
+
+  it('o recado vence os filtros de partida de quem desenha a lista em código (#171)', () => {
+    setNavigationIntent('prazos', [{ key: 'status', values: ['Vencido'] }]);
+
+    const { result } = listar(source({ defaultFilterTokens: [{ key: 'status', values: ['Pendente'] }] }));
+    expect(result.current.filteredRecords.map((r) => r.id)).toEqual(['b']);
+  });
+
   it('sem recado, valem os filtros de partida declarados pela tela', () => {
     const { result } = listar(source({ defaultFilterTokens: [{ key: 'status', values: ['Pendente'] }] }));
     expect(result.current.filteredRecords.map((r) => r.id)).toEqual(['a', 'c']);

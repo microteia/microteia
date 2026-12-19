@@ -2070,6 +2070,10 @@ nav({ screen: 'conversations', label: label('nav.conversations'), icon: 'message
 - **A term has exactly one form**: \`values\`, \`empty\`, \`viewer\` (\`true\` or \`{ via }\`) or \`from\` / \`until\`.
 - **It is an ordinary filter**, shown in the filter bar and removable like one the person picked. It is
   where the list starts, never a restriction: the person can always widen it.
+- **It reaches the list whoever draws it.** When a page of yours replaces the screen's list
+  (\`page({ key: '<screen key>' }, view)\` drawing \`useEntityList(sourceId)\`), the entry opens that page
+  and the list opens on the entry's filter, in place of its \`defaultFilterTokens\` — no code to read it.
+  A list locked to a parent (\`useEntityList(sourceId, { parent })\`, a child tab) never takes it.
 - **It belongs to the ENTRY, not to the screen.** The automatic menu entry, a saved tab and a link open
   the list unfiltered; clicking this entry again brings its slice back. Two entries over the same screen
   cannot each carry a filter — they resolve to the same tab, and the first one declared wins.
