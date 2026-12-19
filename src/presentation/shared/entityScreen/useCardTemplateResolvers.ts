@@ -3,6 +3,8 @@ import { deriveListRows } from '../deriveEntitySchema';
 import { useSchemaContext } from '../useSchemaContext';
 import { useListRowResolver } from '../listRows';
 import { useLabel } from '../i18n/useT';
+import { useReferenceOpener } from '../useReferenceOpener';
+import { readValueByPath } from '../../../domain/services/customFieldValues';
 import type { EntityRecord } from '../../../domain/entities';
 import type { CardTemplateResolvers } from './resolveCardTemplate';
 import type { RecordListViewModel } from './useRecordListViewModel';
@@ -16,6 +18,7 @@ export const useCardTemplateResolvers = (vm: RecordListViewModel): CardTemplateR
   const label = useLabel();
   const schemaContext = useSchemaContext();
   const resolveRow = useListRowResolver();
+  const resolveReferenceOpener = useReferenceOpener();
   const subtitleFieldKey = vm.definition?.subtitleFieldKey;
   const fields = vm.definition?.fields;
 
@@ -34,6 +37,13 @@ export const useCardTemplateResolvers = (vm: RecordListViewModel): CardTemplateR
       const field = fields?.find((candidate) => candidate.key === fieldKey);
       return field ? label(field.listLabel || field.label) : undefined;
     },
+    fieldLink: (record: EntityRecord, fieldKey: string) => {
+      const field = fields?.find((candidate) => candidate.key === fieldKey);
+      if (field?.type !== 'reference' || field.multi) return null;
+      const target = readValueByPath(record, fieldKey);
+      const open = typeof target === 'string' && target !== '' ? resolveReferenceOpener(field.refEntity) : null;
+      return open ? () => open(target as string) : null;
+    },
     fields: vm.getCardItems,
     metaRows: (record: EntityRecord) => listRows
       .map((row) => ({ key: row.key, iconKey: row.icon, value: resolveRow(record as unknown as Record<string, unknown>, row) }))
@@ -42,5 +52,5 @@ export const useCardTemplateResolvers = (vm: RecordListViewModel): CardTemplateR
     actions: vm.getCardActions,
     isHidden: vm.isCardNodeHidden,
     label: (text: string) => label(text),
-  }), [vm.getCardTitle, vm.getCardSubtitle, vm.cardSubtitleIconKey, vm.getCardImageUrl, vm.getCardFieldItem, vm.getCardItems, vm.tags, vm.getCardActions, vm.isCardNodeHidden, fields, label, listRows, resolveRow]);
+  }), [vm.getCardTitle, vm.getCardSubtitle, vm.cardSubtitleIconKey, vm.getCardImageUrl, vm.getCardFieldItem, vm.getCardItems, vm.tags, vm.getCardActions, vm.isCardNodeHidden, fields, label, listRows, resolveRow, resolveReferenceOpener]);
 };

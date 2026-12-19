@@ -19,6 +19,7 @@ vi.mock('./EntityListModals', () => ({ EntityListModals: () => null }));
 vi.mock('../../../shared/useSchemaContext', () => ({ useSchemaContext: () => ({}) }));
 vi.mock('../../../shared/deriveEntitySchema', () => ({ deriveListRows: () => [] }));
 vi.mock('../../../shared/listRows', () => ({ useListRowResolver: () => () => '' }));
+vi.mock('../../../shared/useReferenceOpener', () => ({ useReferenceOpener: () => () => null }));
 
 const record = { id: 'r1', nome: 'Ana', tagIds: [] } as unknown as EntityRecord;
 

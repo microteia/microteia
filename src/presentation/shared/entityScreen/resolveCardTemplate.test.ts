@@ -28,6 +28,7 @@ const resolvers = (overrides: Partial<CardTemplateResolvers> = {}): CardTemplate
     type: 'text',
   }),
   fieldLabel: (fieldKey) => `Rótulo ${fieldKey}`,
+  fieldLink: () => null,
   fields: () => [],
   metaRows: () => [],
   tags: () => [{ id: 't1', name: 'Urgente', color: '#ff0000' }],
@@ -51,6 +52,20 @@ describe('resolveCardNodes', () => {
 
   it('contêiner que fica sem filhos some — o cartão não desenha moldura vazia', () => {
     expect(resolve([{ type: 'row', children: [{ type: 'subtitle' }, { type: 'title', hiddenWhen: 'esconde' }] }])).toEqual([]);
+  });
+
+  it('link pede o atalho do campo, e só o leva quando há para onde ir (#170)', () => {
+    const open = vi.fn();
+    const fieldLink = vi.fn((_record: EntityRecord, fieldKey: string) => (fieldKey === 'nome' ? open : null));
+    const [linked, unreachable, plain] = resolve([
+      { type: 'field', field: 'nome', link: true },
+      { type: 'field', field: 'situacao', link: true },
+      { type: 'field', field: 'nome' },
+    ], { fieldLink });
+    expect(linked).toMatchObject({ kind: 'field', onOpenLink: open });
+    expect(unreachable).not.toHaveProperty('onOpenLink');
+    expect(plain).not.toHaveProperty('onOpenLink');
+    expect(fieldLink).toHaveBeenCalledTimes(2);
   });
 
   it('campo vazio não ocupa espaço, salvo showEmpty', () => {

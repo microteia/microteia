@@ -83,6 +83,7 @@ export const useScreenCardTemplatePanelViewModel = ({
   const previewResolvers = useMemo<CardTemplateResolvers>(() => ({
     ...resolvers,
     actions: (record) => resolvers.actions(record).map((action) => ({ ...action, onClick: noop })),
+    fieldLink: (record, fieldKey) => (resolvers.fieldLink(record, fieldKey) ? noop : null),
   }), [resolvers]);
 
   const designIssues = useMemo(() => cardTemplateFormIssues(form, fields), [form, fields]);

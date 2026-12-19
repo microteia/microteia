@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
+import type { MouseEvent } from 'react';
 import { useTheme } from 'styled-components';
 import { resolveCardNodes } from '../../../shared/entityScreen/resolveCardTemplate';
 import type { CardTemplateResolvers, ResolvedCardNode } from '../../../shared/entityScreen/resolveCardTemplate';
@@ -26,6 +27,8 @@ export interface RecordCardTemplateViewModel {
   /** O lado do avatar em pixels, pelo token do tema — `UserAvatar` recebe número. */
   avatarPixels: Record<CardWidth, number>;
   onOpen: () => void;
+  /** O clique no atalho de um campo (`link`, #170): abre o apontado e NÃO chega ao cartão. */
+  openLink: (open: () => void) => (event: MouseEvent) => void;
 }
 
 export const useRecordCardTemplateViewModel = ({
@@ -44,5 +47,9 @@ export const useRecordCardTemplateViewModel = ({
     md: parseInt(theme.listCard.avatar.md, 10),
     lg: parseInt(theme.listCard.avatar.lg, 10),
   }), [theme]);
-  return { nodes, accentColor, screenIcon, titleYields, avatarPixels, onOpen };
+  const openLink = useCallback((open: () => void) => (event: MouseEvent) => {
+    event.stopPropagation();
+    open();
+  }, []);
+  return { nodes, accentColor, screenIcon, titleYields, avatarPixels, onOpen, openLink };
 };

@@ -29,6 +29,22 @@ const ActionButtons: React.FC<{ actions: RecordCardAction[] }> = ({ actions }) =
   </>
 );
 
+type ResolvedFieldNode = Extract<ResolvedCardNode, { kind: 'field' }>;
+
+const FieldContent: React.FC<{ node: ResolvedFieldNode }> = ({ node }) => (
+  node.item.badges && node.item.badges.length > 0 ? (
+    <S.BadgeWrap>
+      {node.item.badges.map((badge, index) => (
+        <Badge key={`${node.key}-${index}`} color={badge.color}>{badge.label}</Badge>
+      ))}
+    </S.BadgeWrap>
+  ) : node.item.type === 'markdown' ? (
+    <MarkdownContent>{node.item.value}</MarkdownContent>
+  ) : (
+    <S.FieldValue>{node.item.value}</S.FieldValue>
+  )
+);
+
 const CardNodeView: React.FC<{ node: ResolvedCardNode; vm: RecordCardTemplateViewModel }> = ({ node, vm }) => {
   switch (node.kind) {
     case 'row':
@@ -69,17 +85,11 @@ const CardNodeView: React.FC<{ node: ResolvedCardNode; vm: RecordCardTemplateVie
         <S.Field $variant={node.variant} $size={node.size}>
           {node.iconKey && getScreenIcon(node.iconKey, 12)}
           {node.label && <S.FieldLabel>{node.label}:</S.FieldLabel>}
-          {node.item.badges && node.item.badges.length > 0 ? (
-            <S.BadgeWrap>
-              {node.item.badges.map((badge, index) => (
-                <Badge key={`${node.key}-${index}`} color={badge.color}>{badge.label}</Badge>
-              ))}
-            </S.BadgeWrap>
-          ) : node.item.type === 'markdown' ? (
-            <MarkdownContent>{node.item.value}</MarkdownContent>
-          ) : (
-            <S.FieldValue>{node.item.value}</S.FieldValue>
-          )}
+          {node.onOpenLink ? (
+            <S.FieldLink type="button" onClick={vm.openLink(node.onOpenLink)}>
+              <FieldContent node={node} />
+            </S.FieldLink>
+          ) : <FieldContent node={node} />}
         </S.Field>
       );
     case 'fields':

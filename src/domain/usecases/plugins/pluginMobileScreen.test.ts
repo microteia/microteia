@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import { packageMobileScreenIssues } from './pluginMobileScreen';
 import { packageIssues } from './pluginReferences';
+import { packageCardTemplateIssues } from './pluginCardTemplates';
+import { CARD_FIELD_LINK_SINCE_KERNEL } from '../../schema/ui/cardTemplate';
 
 const pkg = (mobile: unknown): MarketplacePlugin => ({
   summary: 'x',
@@ -50,5 +52,41 @@ describe('mobile no pacote', () => {
       messageParams: { where: 'screens[0].mobile.detail.body[0].field', field: 'ghost' },
     }));
     expect(packageMobileScreenIssues(pkg({ enabled: true, card: { body: [{ type: 'field', field: 'name' }] } }))).toEqual([]);
+  });
+});
+
+describe('link no pacote (#170)', () => {
+  const withCase = (base: MarketplacePlugin, kernel: string, extra: Record<string, unknown> = {}): MarketplacePlugin => ({
+    ...base,
+    manifest: { ...base.manifest, kernel },
+    screens: base.screens?.map((screen) => ({
+      ...screen,
+      fields: [...screen.fields, { key: 'caseId', label: 'Case', type: 'reference', refEntity: 'cases', required: false, order: 1 }],
+      ...extra,
+    })),
+  });
+  const LINKED = { body: [{ type: 'field', field: 'caseId', link: true }] };
+
+  it('o cartão do celular com link exige o kernel que o abre', () => {
+    const base = pkg({ enabled: true, card: LINKED });
+    expect(packageMobileScreenIssues(withCase(base, '^2.0.0'))).toEqual([{
+      message: '@core.marketplace/issue.card-template.link-kernel',
+      messageParams: { where: 'screens[0].mobile.card', minimum: CARD_FIELD_LINK_SINCE_KERNEL },
+    }]);
+    expect(packageMobileScreenIssues(withCase(base, `^${CARD_FIELD_LINK_SINCE_KERNEL}`))).toEqual([]);
+  });
+
+  it('o cartão da listagem também', () => {
+    const base = withCase(pkg(undefined), '^2.0.0', { cardTemplate: LINKED });
+    expect(packageCardTemplateIssues(base).map((issue) => issue.message)).toEqual(['@core.marketplace/issue.card-template.link-kernel']);
+    expect(packageCardTemplateIssues({ ...base, manifest: { ...base.manifest, kernel: `^${CARD_FIELD_LINK_SINCE_KERNEL}` } })).toEqual([]);
+  });
+
+  it('no registro aberto do celular link é recusa: ali toda referência já abre o que aponta', () => {
+    const base = withCase(pkg({ enabled: true, detail: LINKED }), `^${CARD_FIELD_LINK_SINCE_KERNEL}`);
+    expect(packageMobileScreenIssues(base)).toEqual([{
+      message: '@core.records/card-template.issue.link-where',
+      messageParams: { where: 'screens[0].mobile.detail.body[0].link' },
+    }]);
   });
 });

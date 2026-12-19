@@ -12,7 +12,7 @@ import {
   CARD_TEMPLATE_MAX_NODES,
   DEFAULT_CARD_BODY,
 } from '../../../domain/schema/ui/cardTemplate';
-import type { TemplateVocabulary } from './templateVocabulary';
+import type { TemplateNodeSpec, TemplatePropertySpec, TemplateVocabulary } from './templateVocabulary';
 import {
   PLACEMENT_OPTIONS,
   WIDTH_OPTIONS,
@@ -32,6 +32,22 @@ import {
 
 const HIDDEN_WHEN = hiddenWhenProperty('@core.records/card-template.designer.hidden-when.hint');
 const shared = sharedNodeSpecs(HIDDEN_WHEN);
+
+/**
+ * O campo do CARTÃO pode abrir o registro apontado (`link`, #170). Só aqui, e não nos nós compartilhados:
+ * no registro aberto e no portal a chave não vale, e o designer não oferece o que o portão recusaria.
+ */
+const CARD_FIELD: TemplateNodeSpec = {
+  ...shared.field,
+  properties: shared.field.properties.flatMap((property): TemplatePropertySpec[] => (property.key === 'showEmpty'
+    ? [property, {
+      kind: 'boolean',
+      key: 'link',
+      label: '@core.records/template-designer.property.link',
+      hint: '@core.records/template-designer.property.link.hint',
+    }]
+    : [property])),
+};
 
 export const CARD_DESIGNER_VOCABULARY: TemplateVocabulary = {
   rootLabel: '@core.records/card-template.designer.root',
@@ -90,7 +106,7 @@ export const CARD_DESIGNER_VOCABULARY: TemplateVocabulary = {
         HIDDEN_WHEN,
       ],
     },
-    shared.field,
+    CARD_FIELD,
     shared.text,
     shared.icon,
     shared.row,

@@ -39,6 +39,8 @@ export interface TemplateDesignerField {
   /** Rótulo declarativo do campo — resolvido aqui, como em qualquer ponto de render. */
   label: string;
   type: string;
+  /** Referência múltipla — é o que diz ao portão se o `link` de um `field` vale (#170). */
+  multi?: boolean | null;
 }
 
 export interface TemplateDesignerOption {

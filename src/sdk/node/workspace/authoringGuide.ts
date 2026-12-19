@@ -61,7 +61,7 @@ import {
   SERVER_RECORDS_API_SINCE_KERNEL,
 } from '../../../domain/services/recordListQuery';
 import { RECORD_WINDOW_DEFAULT } from '../../../domain/repositories/IRecordRepository';
-import { CARD_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/cardTemplate';
+import { CARD_FIELD_LINK_SINCE_KERNEL, CARD_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/cardTemplate';
 import { MOBILE_ACTIONS_SINCE_KERNEL, MOBILE_CREATE_SINCE_KERNEL, MOBILE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileScreen';
 import { MOBILE_EXCLUDED_COMMANDS } from '../../../domain/schema/ui/mobileActions';
 import { MOBILE_DETAIL_NODE_TYPES, MOBILE_TEMPLATE_SINCE_KERNEL } from '../../../domain/schema/ui/mobileTemplate';
@@ -2806,7 +2806,7 @@ cardTemplate: {
 | \`row\`, \`stack\` | children side by side / one under the other (\`gap\`, \`align\`, \`justify\`, \`wrap\`) |
 | \`spacer\`, \`divider\` | pushes the rest of a row to the end / a line |
 | \`avatar\`, \`title\`, \`subtitle\` | the record's image (\`imageFieldKey\`) or the screen icon, \`titleFieldKey\`, \`subtitleFieldKey\` |
-| \`field\` | one field, formatted by its type. \`label: true\` shows its list label; \`variant\`: \`text\`, \`muted\`, \`strong\` or \`badge\` (the chosen options as colored badges); an empty field takes no space unless \`showEmpty\` |
+| \`field\` | one field, formatted by its type. \`label: true\` shows its list label; \`variant\`: \`text\`, \`muted\`, \`strong\` or \`badge\` (the chosen options as colored badges); an empty field takes no space unless \`showEmpty\`; \`link: true\` on a single reference makes the value open the record it points at |
 | \`fields\`, \`metaRows\` | the standard card's \`showInList\` block and \`listIcon\` rows, placed where you want them |
 | \`tags\` | the record's tags, on a screen with tags |
 | \`actions\` | the card actions — the same ones, same order, same rules. \`placement: 'hover'\` shows them on hover, top-right; \`include\`/\`exclude\` pick by the platform action key or your action's \`key\`/\`sourceId\` |
@@ -2816,9 +2816,20 @@ Every node accepts \`hiddenWhen\`: the same expression, over the same scope, as 
 Fixed text is a \`label('…')\` reference — never a sentence, which no catalog would translate. A value
 composed of several fields is a \`derive\` field (§9) placed with \`field\`, not a template.
 
-\`check\` refuses an unknown node, a field the screen does not have, an icon outside the catalog and an
-expression that does not parse. A kernel older than ${CARD_TEMPLATE_SINCE_KERNEL} ignores the
-declaration and draws the standard card, so no \`kernel\` range is required. The organization can redraw
+**A reference that opens what it points at** — \`{ type: 'field', field: 'customerId', link: true }\`. A tap on
+the value opens the record \`customerId\` points at; a tap anywhere else on the card still opens the card's own
+record. It is the gesture a code page used to draw with \`useOpenRecord\` and \`stopPropagation\`, and
+declaring it keeps the platform's list — with the menu entry's \`filter\` and badge — on the desktop and on
+the phone alike. The link follows the person's access: when they cannot read the target collection, or the
+field is empty, the value shows as plain text. It works on the list card (\`cardTemplate\` and
+\`mobile.card\`); in the open record every reference already opens what it points at. Requires
+\`kernel: "^${CARD_FIELD_LINK_SINCE_KERNEL}"\` — an older kernel draws the value as text, and a tap on it opens
+the card's record, the opposite of what was declared.
+
+\`check\` refuses an unknown node, a field the screen does not have, an icon outside the catalog, an
+expression that does not parse, and \`link\` on anything but a single reference, outside a list card or on a
+kernel range below ${CARD_FIELD_LINK_SINCE_KERNEL}. A kernel older than ${CARD_TEMPLATE_SINCE_KERNEL} ignores the
+declaration and draws the standard card, so no \`kernel\` range is required for the rest. The organization can redraw
 the card in the Form Design ("Card" tab); an update of your extension that declares a card replaces
 theirs, and one that declares none keeps it.
 

@@ -6765,6 +6765,23 @@ e os tetos (`CARD_TEMPLATE_MAX_DEPTH` = 6, `CARD_TEMPLATE_MAX_NODES` = 80) corta
 (`packageCardTemplateIssues`, dentro de `packageIssues`) — e aponta cada defeito com o caminho dele:
 tipo, opção, campo da tela, ícone do catálogo, sintaxe da expressão e os tetos.
 
+**O campo que abre o registro apontado — `link` (#170).** `{ type: 'field', field: 'caseId', link: true }`
+torna o VALOR o atalho para o registro que a referência aponta; o resto do cartão continua abrindo o
+registro dele. Era o único motivo de muita página de código (`renderSubtitle` + `useOpenRecord` +
+`stopPropagation`), e a página de código tem custos que nada têm a ver com o atalho: o administrador a
+reaprova a cada mudança, ela substitui a lista da tela (o `filter` do item de menu chegava torto, #171) e o
+celular, que usa o cartão declarado, ficava com outro desenho.
+
+| Ponto | Decisão |
+|---|---|
+| Onde vale | `cardTemplate` e `mobile.card` (o dialeto do CARTÃO, `TemplateDialect.link`). No `mobile.detail` é recusa (`link-where`): no registro aberto toda referência já é atalho (`RecordReading`). O portal fica de fora: lá o alvo precisaria estar no portal (`portalTargetScreen`), e nenhum caso pediu |
+| Sobre que campo | referência SIMPLES (`link-field`): numa múltipla não há UM registro, e em outro tipo nenhum. Por isso `CardTemplateFieldInfo` ganhou `multi` |
+| Quem decide se há atalho | `useCardTemplateResolvers.fieldLink`, por `useReferenceOpener`: há tela que descreve a coleção e quem olha a lê. Sem isso, ou com o campo vazio, o valor é texto, como antes. A visibilidade por registro é a do destino, como no atalho do formulário |
+| Gesto | `RecordCardTemplate` desenha um `button` (teclado, foco) e o `openLink` do viewmodel para a propagação: o toque não chega ao `onClick` do cartão |
+| Pré-visualização | inerte, como as ações: o atalho aparece, mas não abre aba (Form Design, aba Cartão e Celular) |
+| Designer | propriedade "Abrir o registro apontado" só no `field` do cartão (`CARD_FIELD` em `cardDesignerVocabulary.ts`), não nos nós compartilhados com o portal e o registro do celular |
+| Versão | `CARD_FIELD_LINK_SINCE_KERNEL` (2.187.0). O `check` RECUSA a faixa que admite kernel anterior (`issue.card-template.link-kernel`, por `cardBodyDeclaresLink`): lá o valor seria texto e o toque abriria o registro do CARTÃO, o contrário do declarado |
+
 **Código continua dono do que desenha.** Se quem hospeda `RecordListSurface` passa slots de cartão
 (`renderSubtitle`, `renderBelowHeader`, `renderMetaRows`, `accentColor`), o cartão de código vence e o
 template só contribui o arranjo.

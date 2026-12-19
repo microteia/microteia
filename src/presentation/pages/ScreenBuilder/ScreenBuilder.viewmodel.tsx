@@ -1901,7 +1901,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
 
   const cardTemplateFields = useMemo<CardTemplatePanelField[]>(() => {
     const def = screenModal?.screenKey ? getDefinitionByKey(screenModal.screenKey) : undefined;
-    return (def?.fields ?? []).map((field) => ({ key: field.key, type: field.type, label: field.label }));
+    return (def?.fields ?? []).map((field) => ({ key: field.key, type: field.type, multi: field.multi ?? null, label: field.label }));
   }, [screenModal, getDefinitionByKey]);
 
   const mobileFields = useMemo<MobileDrawingField[]>(() => {
@@ -1909,6 +1909,7 @@ export const useScreenBuilderViewModel = (): ScreenBuilderViewModel => {
     return sortFieldsByOrder(def?.fields ?? []).map((field) => ({
       key: field.key,
       type: field.type,
+      multi: field.multi ?? null,
       label: field.label,
       section: field.section ?? null,
       hidden: !fieldShownIn(field, 'form'),

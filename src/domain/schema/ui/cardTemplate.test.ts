@@ -3,6 +3,7 @@ import {
   CARD_TEMPLATE_MAX_DEPTH,
   CARD_TEMPLATE_MAX_NODES,
   DEFAULT_CARD_BODY,
+  cardBodyDeclaresLink,
   readCardTemplate,
 } from './cardTemplate';
 import { cardTemplateIssues } from './cardTemplateIssues';
@@ -11,6 +12,8 @@ const FIELDS = [
   { key: 'nome', type: 'text' },
   { key: 'situacao', type: 'select' },
   { key: 'valor', type: 'currency' },
+  { key: 'processoId', type: 'reference' },
+  { key: 'partes', type: 'reference', multi: true },
 ];
 
 const nest = (levels: number): unknown => {
@@ -132,5 +135,34 @@ describe('cardTemplateIssues — o portão da autoria', () => {
 
   it('uma expressão válida e um ícone do catálogo passam', () => {
     expect(codes({ body: [{ type: 'field', field: 'nome', icon: 'calendar', hiddenWhen: 'isEmpty(nome)' }] })).toEqual([]);
+  });
+});
+
+describe('link — o campo que abre o registro apontado (#170)', () => {
+  it('a leitura guarda link só quando é true', () => {
+    expect(readCardTemplate({ body: [{ type: 'field', field: 'processoId', link: true }] })?.body)
+      .toEqual([{ type: 'field', field: 'processoId', link: true }]);
+    expect(readCardTemplate({ body: [{ type: 'field', field: 'processoId', link: 'sim' }] })?.body)
+      .toEqual([{ type: 'field', field: 'processoId' }]);
+  });
+
+  it('aceita link na referência simples, também dentro de um contêiner', () => {
+    expect(codes({ body: [{ type: 'row', children: [{ type: 'field', field: 'processoId', link: true }] }] })).toEqual([]);
+    expect(codes({ body: [{ type: 'field', field: 'nome', link: false }] })).toEqual([]);
+  });
+
+  it('recusa link em referência múltipla, em outro tipo e fora de true/false', () => {
+    expect(cardTemplateIssues({ body: [{ type: 'field', field: 'partes', link: true }] }, FIELDS)).toEqual([{
+      message: '@core.records/card-template.issue.link-field',
+      messageParams: { where: 'cardTemplate.body[0].link', field: 'partes' },
+    }]);
+    expect(codes({ body: [{ type: 'field', field: 'nome', link: true }] })).toEqual(['link-field']);
+    expect(codes({ body: [{ type: 'field', field: 'processoId', link: 'yes' }] })).toEqual(['link-type']);
+  });
+
+  it('cardBodyDeclaresLink acha o link em qualquer profundidade, e só o verdadeiro', () => {
+    expect(cardBodyDeclaresLink([{ type: 'stack', children: [{ type: 'row', children: [{ type: 'field', field: 'x', link: true }] }] }])).toBe(true);
+    expect(cardBodyDeclaresLink([{ type: 'field', field: 'x', link: false }, { type: 'title' }])).toBe(false);
+    expect(cardBodyDeclaresLink(undefined)).toBe(false);
   });
 });

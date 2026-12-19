@@ -95,6 +95,28 @@ export const S = {
     white-space: nowrap;
   `,
 
+  /**
+   * O valor que abre o registro apontado (`link`, #170). Um botão, e não o texto com `onClick`: alcança-se
+   * pelo teclado, e o toque nele não sobe para o cartão.
+   */
+  FieldLink: styled.button`
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: ${({ theme }) => theme.colors.primary};
+    text-align: left;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+    }
+  `,
+
   BadgeWrap: styled.span`
     display: inline-flex;
     flex-wrap: wrap;

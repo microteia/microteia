@@ -9,6 +9,7 @@ import { mobileActionIssues } from '../../schema/ui/mobileActions';
 import { mobileScreenIssues, readMobileScreen } from '../../schema/ui/mobileScreen';
 import { mobileTemplateIssues } from '../../schema/ui/mobileTemplateIssues';
 import { mobileCreateIssues } from '../../schema/ui/mobileCreateIssues';
+import { cardLinkKernelIssues } from './pluginCardTemplates';
 import type { LocalizedIssue } from './pluginReferences';
 
 /**
@@ -23,11 +24,12 @@ export const packageMobileScreenIssues = (pkg: MarketplacePlugin): LocalizedIssu
     const where = `screens[${index}].mobile`;
     const malformed = mobileScreenIssues(screen.mobile, where);
     if (malformed.length > 0) return malformed;
-    const fields = (screen.fields ?? []).map((field) => ({ key: field.key, type: field.type }));
+    const fields = (screen.fields ?? []).map((field) => ({ key: field.key, type: field.type, multi: field.multi ?? null }));
     return [
       ...mobileActionIssues({ viewActionIds: screen.viewActionIds, mobile: readMobileScreen(screen.mobile) }, actions, where),
       ...mobileTemplateIssues(screen.mobile, fields, where),
       ...mobileCreateIssues(screen.mobile, screen.fields ?? [], where),
+      ...cardLinkKernelIssues(pkg, screen.mobile?.card, `${where}.card`),
     ];
   });
 };

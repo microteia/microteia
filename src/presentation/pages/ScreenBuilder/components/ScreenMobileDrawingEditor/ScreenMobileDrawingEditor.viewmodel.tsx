@@ -80,7 +80,12 @@ export const useScreenMobileDrawingEditorViewModel = ({
     savedFiltersKey: `mobile-drawing-preview:${screenKey}`,
     ignoreNavigationIntent: true,
   });
-  const cardResolvers = useCardTemplateResolvers(listVm);
+  const listResolvers = useCardTemplateResolvers(listVm);
+  // A pré-visualização é INERTE: o atalho de um campo (`link`) aparece, mas não abre aba nenhuma.
+  const cardResolvers = useMemo<CardTemplateResolvers>(() => ({
+    ...listResolvers,
+    fieldLink: (one, fieldKey) => (listResolvers.fieldLink(one, fieldKey) ? noop : null),
+  }), [listResolvers]);
   const recordFields = useResolvedFields(listVm.definition?.fields ?? NO_FIELDS);
 
   const designFields = useMemo(() => (surface === 'card' ? fields : fields.filter((field) => !field.hidden)), [surface, fields]);

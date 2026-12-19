@@ -38,7 +38,11 @@ export type ResolvedCardNode =
   | { kind: 'avatar'; key: string; size: CardWidth; imageUrl: string | null; name: string }
   | { kind: 'title'; key: string; text: string; size?: CardTextSize }
   | { kind: 'subtitle'; key: string; text: string; iconKey: string | null }
-  | { kind: 'field'; key: string; item: CustomFieldCardItem; label?: string; iconKey?: string; variant: CardFieldVariant; size?: CardTextSize }
+  | {
+    kind: 'field'; key: string; item: CustomFieldCardItem; label?: string; iconKey?: string; variant: CardFieldVariant; size?: CardTextSize;
+    /** O atalho para o registro apontado (`link`, #170) — ausente quando não há para onde ir. */
+    onOpenLink?: () => void;
+  }
   | { kind: 'fields'; key: string; items: CustomFieldCardItem[] }
   | { kind: 'metaRows'; key: string; rows: CardMetaRowValue[] }
   | { kind: 'tags'; key: string; tags: CardTagValue[] }
@@ -56,6 +60,11 @@ export interface CardTemplateResolvers {
   subtitleIconKey: string | null;
   imageUrl: (record: EntityRecord) => string | null;
   fieldItem: (record: EntityRecord, fieldKey: string, options?: { badges?: boolean }) => CustomFieldCardItem | null;
+  /**
+   * O gesto que abre o registro que o campo aponta, ou `null` quando não há para onde ir: o campo não é uma
+   * referência simples, está vazio, ou quem olha não lê a coleção dele (`useReferenceOpener`).
+   */
+  fieldLink: (record: EntityRecord, fieldKey: string) => (() => void) | null;
   /** O rótulo resolvido do campo — `label: true` num nó `field` sem rótulo de listagem. */
   fieldLabel: (fieldKey: string) => string | undefined;
   fields: (record: EntityRecord) => CustomFieldCardItem[];
@@ -115,7 +124,8 @@ const resolveNode = (
       const label = node.label === true
         ? item.label ?? resolvers.fieldLabel(node.field)
         : node.label ? resolvers.label(node.label) : undefined;
-      return { kind: 'field', key, item, label, iconKey: node.icon, variant, size: node.size };
+      const onOpenLink = node.link ? resolvers.fieldLink(record, node.field) : null;
+      return { kind: 'field', key, item, label, iconKey: node.icon, variant, size: node.size, ...(onOpenLink ? { onOpenLink } : {}) };
     }
     case 'fields': {
       const items = resolvers.fields(record);

@@ -8,9 +8,10 @@ import type { CardTemplateResolvers } from '../../../shared/entityScreen/resolve
 import type { CardNode } from '../../../../domain/schema/ui/cardTemplate';
 import type { EntityRecord } from '../../../../domain/entities';
 
-const record = { id: 'r1', nome: 'Ana', situacao: 'nova', valor: 10, tagIds: ['t1'] } as unknown as EntityRecord;
+const record = { id: 'r1', nome: 'Ana', situacao: 'nova', valor: 10, processoId: 'p1', tagIds: ['t1'] } as unknown as EntityRecord;
 
 const runAction = vi.fn();
+const openCase = vi.fn();
 
 const resolvers: CardTemplateResolvers = {
   title: () => 'Ana Souza',
@@ -24,6 +25,7 @@ const resolvers: CardTemplateResolvers = {
     type: 'text',
   }),
   fieldLabel: () => 'Valor',
+  fieldLink: (_record, fieldKey) => (fieldKey === 'processoId' ? openCase : null),
   fields: () => [],
   metaRows: () => [],
   tags: () => [{ id: 't1', name: 'Urgente', color: '#ff0000' }],
@@ -74,6 +76,21 @@ describe('RecordCardTemplate', () => {
       expect(runAction).toHaveBeenCalledTimes(1);
       expect(onOpen).not.toHaveBeenCalled();
     }
+  });
+
+  it('o campo com link abre o registro apontado, e NÃO o do cartão (#170)', () => {
+    openCase.mockClear();
+    const onOpen = draw([{ type: 'field', field: 'processoId', link: true }]);
+    fireEvent.click(screen.getByRole('button', { name: 'R$ 10,00' }));
+    expect(openCase).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('sem link declarado, ou sem para onde ir, o campo é texto e o toque abre o cartão (#170)', () => {
+    const onOpen = draw([{ type: 'field', field: 'processoId' }, { type: 'field', field: 'valor', link: true }]);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    fireEvent.click(screen.getAllByText('R$ 10,00')[0]);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it('clicar numa etiqueta não abre o registro', () => {

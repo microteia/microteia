@@ -77,6 +77,11 @@ export interface CardFieldNode extends CardNodeBase {
   size?: CardTextSize;
   /** Mostra o campo mesmo vazio (com o traço). Ausente, campo vazio não ocupa espaço. */
   showEmpty?: boolean;
+  /**
+   * Só numa referência SIMPLES: o valor vira o atalho para o registro apontado, e o toque nele não abre o
+   * registro do cartão (#170). Sem leitura do alvo, o campo aparece como sempre, sem atalho.
+   */
+  link?: boolean;
 }
 
 /** O bloco "exibir na listagem" do cartão padrão. */
@@ -160,6 +165,12 @@ export const CARD_ACTIONS_PLACEMENTS: readonly CardActionsPlacement[] = ['hover'
 /** O primeiro kernel que desenha o cartão declarado. Um anterior ignora a chave e mostra o padrão. */
 export const CARD_TEMPLATE_SINCE_KERNEL = '2.86.0';
 
+/**
+ * O primeiro kernel que abre o registro apontado por um `field` com `link` (#170). Um anterior desenha o
+ * campo sem o atalho, calado — e o toque nele abriria o registro do cartão, o contrário do declarado.
+ */
+export const CARD_FIELD_LINK_SINCE_KERNEL = '2.187.0';
+
 /** Profundidade máxima de aninhamento: o cartão raiz conta como nível 1. */
 export const CARD_TEMPLATE_MAX_DEPTH = 6;
 /** Nós no cartão inteiro. É um cartão, desenhado uma vez por registro da lista. */
@@ -235,6 +246,7 @@ const readNode = (raw: unknown, depth: number, budget: Budget): CardNode | null 
           variant: oneOf(CARD_FIELD_VARIANTS, raw.variant),
           size: oneOf(CARD_TEXT_SIZES, raw.size),
           showEmpty: raw.showEmpty === true ? true : undefined,
+          link: raw.link === true ? true : undefined,
           hiddenWhen,
         });
       }
@@ -315,6 +327,14 @@ export const DEFAULT_CARD_BODY: readonly CardNode[] = [
   { type: 'fields' },
   { type: 'tags' },
 ];
+
+/**
+ * O corpo declarado (cru, como o pacote o traz) pede `link` em algum `field`, em qualquer profundidade. É o
+ * que o portão do pacote pergunta para exigir `CARD_FIELD_LINK_SINCE_KERNEL`.
+ */
+export const cardBodyDeclaresLink = (raw: unknown): boolean =>
+  Array.isArray(raw) && raw.some((node) => isPlainCardObject(node)
+    && ((node.type === 'field' && node.link === true) || cardBodyDeclaresLink(node.children)));
 
 /** Os filhos de um nó de layout — sempre um array. */
 export const cardNodeChildren = (node: CardNode): CardNode[] =>

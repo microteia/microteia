@@ -13,6 +13,7 @@ const CARD_DIALECT: TemplateDialect = {
   types: CARD_NODE_TYPES,
   isContainer: isCardContainerType,
   excluded: { types: MOBILE_CARD_EXCLUDED_NODE_TYPES, message: '@core.records/mobile.issue.card-node' },
+  link: true,
 };
 
 const DETAIL_DIALECT: TemplateDialect = {

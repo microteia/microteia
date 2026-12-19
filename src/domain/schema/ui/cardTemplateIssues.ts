@@ -26,6 +26,8 @@ export interface CardTemplateIssue {
 export interface CardTemplateFieldInfo {
   key: string;
   type: string;
+  /** Referência múltipla — `link` não vale nela (#170). */
+  multi?: boolean | null;
 }
 
 /** As frases de cada problema — literais, para que `verify-messages` confira que existem. */
@@ -47,6 +49,9 @@ const ISSUE_KEYS = {
   'expression-type': '@core.records/card-template.issue.expression-type',
   'too-deep': '@core.records/card-template.issue.too-deep',
   'too-many': '@core.records/card-template.issue.too-many',
+  'link-type': '@core.records/card-template.issue.link-type',
+  'link-field': '@core.records/card-template.issue.link-field',
+  'link-where': '@core.records/card-template.issue.link-where',
 } as const;
 
 type IssueCode = keyof typeof ISSUE_KEYS;
@@ -65,9 +70,14 @@ export interface TemplateDialect {
   isContainer: (type: unknown) => boolean;
   /** O nó que existe em outro desenho e não neste: a frase que diz por quê, no lugar de "desconhecido". */
   excluded?: { types: readonly string[]; message: string };
+  /**
+   * O `field` aceita `link` (#170). Só o CARTÃO de uma lista: ali o toque abre o registro, e o atalho é o que
+   * separa os dois gestos. No registro aberto (`mobile.detail`) toda referência já é atalho, e a chave seria ruído.
+   */
+  link?: boolean;
 }
 
-const CARD_DIALECT: TemplateDialect = { types: CARD_NODE_TYPES, isContainer: isCardContainerType };
+const CARD_DIALECT: TemplateDialect = { types: CARD_NODE_TYPES, isContainer: isCardContainerType, link: true };
 
 const ENUM_PROPERTIES: Partial<Record<string, Record<string, readonly string[]>>> = {
   row: { gap: CARD_GAPS, align: CARD_ALIGNS, justify: CARD_JUSTIFIES },
@@ -102,6 +112,21 @@ const enumIssues = (node: Record<string, unknown>, type: string, where: string):
 const fieldIssues = (field: unknown, where: string, walk: Walk): CardTemplateIssue[] => {
   if (!isText(field)) return [issue('field-missing', where)];
   return walk.fields.has(field.trim()) ? [] : [issue('field-unknown', where, { field })];
+};
+
+/**
+ * `link` só sobre a referência SIMPLES que a tela declara: numa múltipla não há UM registro a abrir, e em
+ * outro tipo não há registro nenhum. O campo que a tela não tem já é recusado por `fieldIssues`.
+ */
+const linkIssues = (node: Record<string, unknown>, where: string, walk: Walk): CardTemplateIssue[] => {
+  if (node.link === undefined || node.link === null) return [];
+  if (!walk.dialect.link) return [issue('link-where', `${where}.link`)];
+  if (typeof node.link !== 'boolean') return [issue('link-type', `${where}.link`)];
+  if (!node.link || !isText(node.field)) return [];
+  const field = walk.fields.get(node.field.trim());
+  return field && (field.type !== 'reference' || field.multi === true)
+    ? [issue('link-field', `${where}.link`, { field: field.key })]
+    : [];
 };
 
 const iconIssues = (icon: unknown, where: string): CardTemplateIssue[] =>
@@ -146,7 +171,11 @@ const walkNode = (raw: unknown, where: string, depth: number, walk: Walk): void 
 
   switch (type) {
     case 'field':
-      walk.issues.push(...fieldIssues(raw.field, `${where}.field`, walk), ...iconIssues(raw.icon, `${where}.icon`));
+      walk.issues.push(
+        ...fieldIssues(raw.field, `${where}.field`, walk),
+        ...iconIssues(raw.icon, `${where}.icon`),
+        ...linkIssues(raw, where, walk),
+      );
       if (raw.label !== undefined && raw.label !== true && raw.label !== false && !isText(raw.label)) {
         walk.issues.push(issue('label', `${where}.label`));
       }
