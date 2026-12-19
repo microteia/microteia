@@ -20,6 +20,12 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.320.0] — 2026-12-19
+
+- feat(cards): a reference field on a declared card can open the record it points at — `{ type: 'field', field: 'customerId', link: true }` in `cardTemplate` and `mobile.card` turns the value into a button that opens the referenced record while the rest of the card still opens its own, following the viewer's access (no readable target or an empty field shows plain text); previews stay inert, Form Design offers "Open the record it points at" on the card's field node, and check refuses `link` on anything but a single reference, in `mobile.detail` (where every reference already opens) and on a kernel range below 2.187.0; contract 2.187.0, locale-pt-br 1.310.0 (#170)
+- fix(nav): a menu filter's `viewer: { via }` finds the register by the collection its reference names — a register declared as `key: 'pessoas', dataCollection: 'persons'` was looked up by screen key, never found, and the list opened without the term while the badge counted right; among screens of the same collection the one declaring `via` wins, check reads the reference the same way, and the "not found" warning names the field by its label instead of its key (#172)
+- fix(lists): a menu entry's filter reaches the screen's list whoever draws it — a list locked to a parent (a child tab, `useEntityList({ parent })`) kept mounted on a record in the background took the entry's filter through its subscription, so the code page the entry opened showed its own `defaultFilterTokens` while the badge counted the slice; a parent-locked list no longer listens, and the guide says a page drawing `useEntityList(sourceId)` opens on the entry's filter in place of its defaults (#171)
+
 #### [9.319.0] — 2026-12-18
 
 - feat(automation): the page where a person answers what an automation asked them is called Decisions — in the menu, in its title and in the phone's bottom bar, where it was "My tasks" and "Tasks" and collided with an organization's own Tasks screen; its notification type, refusals, toasts and the assistant's step labels speak of a decision; locale-pt-br 1.305.0 (#168)
