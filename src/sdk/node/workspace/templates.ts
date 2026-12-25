@@ -288,6 +288,7 @@ those files are ours, shipped with kernel contract ${input.kernelVersion}, and r
 | \`<folder>/VERSIONS.md\` | its release notes — one new entry per version, never skipped |
 | \`dist/\` | **generated.** Never hand-edit it; run \`build\` — one \`<id>.json\` per extension |
 | \`<folder>/functions/\` | that extension's own Cloud Functions — deployed where it is installed |
+| \`<folder>/skills/\` | the procedures it teaches the AI agents of the organization — one folder per skill, bundled by \`build\` |
 | \`../functions/\` | Cloud Functions shared by several extensions — deployed always |
 | \`CLAUDE.md\`, \`README.md\` | yours. Nothing rewrites them — write what is specific to this organization here |
 | \`AGENTS.md\`, \`AUTHORING.md\` | **generated.** Rewritten whole on the next platform version, so edits are lost — write in \`CLAUDE.md\` instead |
@@ -601,6 +602,7 @@ before anything is installed. Hand-editing a generated \`.json\` still works: it
       plugin.test.ts   runs the platform's own validation against the built package
       views/*.tsx      its pages, as real files the compiler checks
       functions/       its own Cloud Functions (optional)
+      skills/<name>/   a SKILL.md for the AI agents of the organization (optional)
 
 What \`build\` writes goes to \`dist/<id>.json\`, beside \`package.json\` — one folder for every
 extension here. It is GENERATED: do not hand-edit it, do not commit it.

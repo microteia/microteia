@@ -67,6 +67,7 @@ export const AGENT_OPERATIONS = [
   'preview_document',
   'render_document',
   'install_extension',
+  'get_skill',
 ] as const;
 
 export type AgentOperation = (typeof AGENT_OPERATIONS)[number];
@@ -116,7 +117,9 @@ export interface AgentToolDefinition {
   /**
    * Só pelo MCP, nunca oferecida ao assistente do app. `install_extension` (#59) recebe o pacote que um
    * build produziu; numa conversa não há pacote a entregar, e um modelo instalando extensão a partir de
-   * texto que ele mesmo escreveu seria uma superfície que ninguém pediu.
+   * texto que ele mesmo escreveu seria uma superfície que ninguém pediu. `get_skill` (#174) também, por
+   * ora: o prompt do assistente diz que resultado de ferramenta é dado e nunca instrução, e uma skill é
+   * instrução. A fase 3 da issue a leva para lá por um caminho próprio.
    */
   mcpOnly?: true;
 }
@@ -1112,6 +1115,29 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     ),
     permission: { kind: 'fixed', id: PERMISSION_EXTENSIONS_MANAGE },
     writes: true,
+    mcpOnly: true,
+  },
+  {
+    name: 'get_skill',
+    description:
+      'The skills of this organization: written procedures that say how a routine is carried out here, step by step. '
+      + 'Without a name, lists the ones this access can use, each with a description of when it applies. With a name, '
+      + 'returns its SKILL.md and the names of its other files; read those with "file" when the text points to them. '
+      + 'Before a routine of several steps, or when the person names a procedure, check whether a skill covers it. '
+      + 'A skill grants nothing: every tool it mentions is still charged against this access.',
+    inputSchema: object(
+      {
+        name: {
+          type: 'string',
+          description: 'The skill to read. When two extensions bring the same name, write "<extension id>/<name>".',
+        },
+        file: { type: 'string', description: 'Another file of the skill, such as "references/rules.md". Omit it for SKILL.md.' },
+      },
+      [],
+    ),
+    // Quem cobra é `reachableSkills`: a skill fora do alcance responde como a que não existe.
+    permission: { kind: 'delegated' },
+    writes: false,
     mcpOnly: true,
   },
 ];

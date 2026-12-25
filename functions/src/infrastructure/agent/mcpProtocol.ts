@@ -2,7 +2,7 @@ import { AGENT_RESOURCES, AGENT_TOOLS } from '../../domain/schema/agent/agentOps
 import { KERNEL_VERSION } from '../../domain/schema/plugin/kernelVersion';
 
 /**
- * A revisão do MCP que este servidor fala.
+ * A revisão do MCP que este servidor fala com quem abre por `initialize`. A outra está em `mcpModern.ts`.
  *
  * `2025-03-26` e não a que o MCP de AUTORIA declara (`2024-11-05`) porque é ela que introduziu o
  * transporte HTTP — e é o transporte, não a superfície, que difere entre os dois servidores.
@@ -26,8 +26,13 @@ export const JSON_RPC_INVALID_PARAMS = -32602;
 export const rpcResult = (id: unknown, result: unknown): Record<string, unknown> =>
   ({ jsonrpc: '2.0', id, result });
 
-export const rpcError = (id: unknown, code: number, message: string): Record<string, unknown> =>
-  ({ jsonrpc: '2.0', id, error: { code, message } });
+export const rpcError = (
+  id: unknown,
+  code: number,
+  message: string,
+  data?: Record<string, unknown>,
+): Record<string, unknown> =>
+  ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
 
 export const initializeResult = (): Record<string, unknown> => ({
   protocolVersion: MCP_PROTOCOL_VERSION,

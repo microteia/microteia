@@ -263,6 +263,8 @@ const PACKAGE_REACH: Record<keyof MarketplacePlugin, string | null> = {
   migrations: 'plan.migrationsRequired names the conversion; the routine itself is code',
   // Não é o plano que a preenche: é o build, a partir de `functions/` ao lado do `plugin.ts`.
   backendSource: null,
+  // Idem, a partir de `skills/`. E o procedimento de um trabalho não é estrutura: o modelo não o descreve.
+  skills: null,
   overview: null,
 };
 
@@ -272,6 +274,7 @@ const PACKAGE_NOTES: Record<string, string> = {
   reports: 'a question asked of the data — what to cover, how to fold it, how to show it. The model describes what the\n    business IS, not what one wants to know about it, and no field of it says either',
   views: 'a code page. A rule that needs a screen the platform cannot draw is outside this vocabulary',
   startup: 'code that runs when the extension loads. Same reason',
+  skills: 'the written procedure an AI agent follows here. The model describes what the business IS, not how a routine\n    over it is carried out',
   overview: 'the rich description of the extension. Product text, like the summary',
 };
 

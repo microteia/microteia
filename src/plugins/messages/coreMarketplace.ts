@@ -190,6 +190,9 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
   'extension.badge.imported.hint': 'Brought in from a file. It can be activated, installed and published, but not edited or downloaded: its source belongs to whoever wrote it.',
   'extension.badge.has-code': 'With code',
   'extension.badge.unreviewed': 'Code not reviewed',
+  'extension.badge.skills': 'AI skills',
+  'extension.badge.skills.hint':
+    'Teaches the AI agents connected to this organization: {names}. A skill guides the agent and grants no permission.',
   'extension.badge.server-code': 'Server code',
   'extension.badge.server-code.hint':
     'Brings the code of its own Cloud Functions. It runs on the server, with access to every organization '
@@ -241,6 +244,30 @@ export const CORE_MARKETPLACE_MESSAGES: Record<string, string> = {
   'issue.backend-source.undeclared':
     'This package bundles server code but declares no Cloud Function in manifest.backend.functions, so '
     + 'nothing would ever deploy it. Declare the functions it exports, or remove the functions/ folder.',
+  'issue.skill.shape': 'The skill "{skill}" is malformed: it needs a name and its files as text.',
+  'issue.skill.too-many': 'This package brings {skill} skills, and the limit is {limit}.',
+  'issue.skill.duplicate': 'Two skills of this package are named "{skill}". Rename one of the folders.',
+  'issue.skill.name':
+    '"{skill}" cannot name a skill. Use 1 to 64 lowercase letters, digits and single hyphens, such as "triage-requests".',
+  'issue.skill.permissions': 'The skill "{skill}" has an invalid requiredPermissions: it takes a list of permission ids.',
+  'issue.skill.no-skill-file': 'The skill "{skill}" has no SKILL.md at the root of its folder.',
+  'issue.skill.too-many-files': 'The skill "{skill}" has more than {limit} files.',
+  'issue.skill.path':
+    'The skill "{skill}" has a file that cannot travel: "{path}". Use only letters, digits, ".", "-" and "_" in names, '
+    + 'without hidden files, and at most 8 levels.',
+  'issue.skill.text': 'The file "{path}" of the skill "{skill}" is not valid text. A skill carries only text files.',
+  'issue.skill.frontmatter-missing':
+    'The SKILL.md of "{skill}" must start with a "---" line, then the name and description, then another "---" line.',
+  'issue.skill.frontmatter':
+    'Line {line} of the SKILL.md of "{skill}" can be read differently by each AI client, and the skill would not load. '
+    + 'Write one "key: value" per line and put the value in double quotes.',
+  'issue.skill.frontmatter-name':
+    'The "name" in the SKILL.md of "{skill}" must be the name of its folder, written as text.',
+  'issue.skill.description': 'The SKILL.md of "{skill}" needs a "description" in text, with up to 1024 characters.',
+  'issue.skill.frontmatter-size': 'The header of the SKILL.md of "{skill}" is too large. Move the text below the second "---".',
+  'issue.skill.kernel':
+    'This package brings skills, which exist from platform contract {minimum} on. Declare "kernel": "^{minimum}", or an '
+    + 'older installation would ignore them without a warning.',
   'extension.badge.migration-pending': 'Data update pending',
   'extension.migration-pending.detail':
     'This extension needs to update data written by an earlier version of it, so it is installed but '

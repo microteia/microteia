@@ -14948,7 +14948,7 @@ Existem DOIS servidores MCP neste projeto, e confundi-los é o primeiro erro pos
 |---|---|---|
 | Para quem | quem ESCREVE extensão | quem USA o escritório |
 | Onde roda | máquina do autor, offline por desenho | Cloud Function do projeto do escritório |
-| Transporte | JSON-RPC sobre stdio | MCP Streamable HTTP (`2025-03-26`) |
+| Transporte | JSON-RPC sobre stdio | MCP Streamable HTTP (`2025-03-26` e `2026-07-28`) |
 | Fala com o Firestore | **nunca** — lê um retrato exportado | sim, é a razão de existir |
 | Arquivos | `src/sdk/node/mcp.ts` | `functions/src/infrastructure/{agent,handlers/agentMcp.ts}` |
 
@@ -14961,7 +14961,7 @@ O caminho natural seria uma API por extensão instalada. Ele é impossível aqui
 de negócio seria o defeito que este projeto existe para não ter.
 
 A saída não é "uma API flexível o bastante". É que a superfície **não tem nome de negócio nenhum**:
-vinte e seis ferramentas genéricas em que a coleção é ARGUMENTO, mais a descoberta de esquema que diz ao
+vinte e oito ferramentas genéricas em que a coleção é ARGUMENTO, mais a descoberta de esquema que diz ao
 agente o que existe naquele escritório. `search_records(collection, …)`, nunca `search_processo`. É
 exatamente a propriedade que `FirebaseRecordRepository` e `RecordStore` já têm — recebem a coleção
 como argumento e servem qualquer uma — levada até a superfície de ferramentas.
@@ -15024,6 +15024,48 @@ referência que voltou. Nenhuma regra de negócio, nenhuma validação de campo.
 > e não uma limitação deste caminho: levar as permissões no payload persistiria um retrato do acesso
 > de alguém dentro do barramento, e um retrato envelhece. `get_workflow_run` lê o desfecho depois, e
 > diz `pending` quando o motor ainda não começou — vazio não é "nada vai acontecer".
+
+### Skills — o procedimento viaja com a extensão (#174)
+
+Uma skill é uma pasta de texto (`SKILL.md` e o que ele aponta) que diz a um agente COMO uma rotina é feita
+naquele escritório. A extensão a traz em `package.skills` (`domain/schema/plugin/skill.ts`), e o `agentMcp`
+a serve. O kernel não a interpreta, e nada dela roda no servidor.
+
+| Peça | Onde | O que faz |
+|---|---|---|
+| captura | `attachSkills` (`sdk/node/skillFiles.ts`) | lê `skills/<nome>/` ao lado do `plugin.ts`; a declaração em `skills[]` só acrescenta `requiredPermissions`; `files` declarado e diferente da pasta é recusa |
+| conferência | `packageSkillIssues`, dentro de `validatePluginPackage` | nome, `SKILL.md`, caminhos, texto, cabeçalho, e a faixa de kernel (2.188.0) |
+| leitura | `InstalledExtensionCache.skills` | as das extensões LIGADAS; a malformada fica de fora, porque uma só faria o cliente descartar a lista inteira |
+| alcance | `reachableSkills` (`infrastructure/agent/agentSkills.ts`) | a única porta: exige TODAS as `requiredPermissions` do teto do token. `skills/list`, `skills/get`, `resources/read` e `get_skill` passam por ela, e a skill fora do alcance responde como a que não existe |
+
+- **A skill não concede nada.** Ela orienta; cada ferramenta continua cobrada. `requiredPermissions` decide a
+  quem a rotina é oferecida, e não protege dado nenhum.
+- **Serve-se a cópia instalada, sem gravar artefato.** Desligar tira do ar e atualizar troca, dentro da
+  validade do cache de extensões e da do cliente (um minuto). É também por que o escritório não a edita.
+- **O cabeçalho tem gramática própria (`skillFrontmatter.ts`), e não uma biblioteca de YAML.** O servidor o
+  manda como JSON, o cliente relê o arquivo com o parser DELE e recusa a skill em qualquer diferença. Uma
+  biblioteca só provaria que concorda com ela mesma; a gramática aceita o que todo parser lê igual e recusa
+  o resto (`yes`, `12:30`, `0755`, texto sem aspas em duas linhas) no `check`, com a linha.
+- **O resumo e o tamanho são dos BYTES que `resources/read` entrega.** Por isso o build preserva o arquivo
+  como está, e um BOM é recusado em vez de apagado.
+- **`get_skill` existe porque nem todo cliente carrega skill do MCP** — a mesma lição de `list_screens`. É
+  `mcpOnly`: o prompt do assistente do workspace diz que resultado de ferramenta é dado, e uma skill é
+  instrução; levá-la para lá é outra fase da issue.
+
+#### Duas revisões do protocolo no mesmo endpoint
+
+Skills só existem na revisão `2026-07-28`, que não tem `initialize`: cada requisição diz a própria versão no
+corpo (`_meta`) e repete versão, método e nome em cabeçalhos. `mcpModern.ts` decide a era por REQUISIÇÃO — não
+há sessão — e a de `2025-03-26` responde como sempre respondeu.
+
+- `initialize` é sempre a era antiga; `_meta` com versão, um método que só existe na nova, ou um cabeçalho de
+  versão posterior a `2025-11-25` são a nova.
+- Na nova, cabeçalho ausente ou diferente do corpo é 400 (`-32020`), versão desconhecida é 400 (`-32022`, com
+  as aceitas) e método desconhecido é 404. O 401 com o ponteiro de descoberta continua vindo antes de tudo.
+- Toda resposta guardável é `cacheScope: 'private'`, mesmo a igual para todos: ela só existe depois de um
+  token. A validade é de `MCP_TTL`; recurso do escritório é dado vivo e não vale nada depois de lido.
+- **O `Origin` não é restringido**, embora a especificação o peça a servidores locais: a credencial é um
+  token no cabeçalho, que uma página de terceiro não tem como fazer o navegador enviar sozinho.
 
 ### A superfície é CONFERIDA, não só anunciada
 
@@ -15605,7 +15647,7 @@ produto; onde não sabe, o token continua sendo a saída honesta.
 | Arquivo | O que é |
 |---|---|
 | `domain/schema/agent/agentGrant.ts` | formato do token, hash, validade, a INTERSEÇÃO (sincronizado) |
-| `domain/schema/agent/agentOps.ts` | as vinte e seis ferramentas, os quatro recursos, a regra de cobrança de cada uma, e o texto de API (`accepts`, exemplos, a gramática dos modelos em `DOCUMENT_TEMPLATE_GRAMMAR`) |
+| `domain/schema/agent/agentOps.ts` | as vinte e oito ferramentas, os quatro recursos, a regra de cobrança de cada uma, e o texto de API (`accepts`, exemplos, a gramática dos modelos em `DOCUMENT_TEMPLATE_GRAMMAR`) |
 | `functions/src/infrastructure/agent/agentDocumentTemplates.ts` | os modelos de documento pelo agente: listar, ler, guia, salvar e os gestos da tela de modelos |
 | `domain/schema/document/templatePaths.ts` | a conferência dos caminhos de um modelo contra a tela (sincronizado) |
 | `domain/schema/agent/agentInput.ts` | a conferência dos argumentos contra o esquema publicado (sincronizado) |
@@ -15615,6 +15657,8 @@ produto; onde não sabe, o token continua sendo a saída honesta.
 | `functions/src/infrastructure/agent/agentWorkflows.ts` | `describe_workflow`, o ensaio de `dry_run` e as ações de uma tela |
 | `domain/schema/agent/agentOAuth.ts` | metadados, PKCE, redirecionamento, e a recusa da troca de código (sincronizado) |
 | `domain/schema/agent/agentBackend.ts` | os nomes das seis functions — contrato entre `index.ts`, o manifest e o portão |
+| `functions/src/infrastructure/agent/mcpModern.ts` | a revisão `2026-07-28`: qual era a requisição fala, o que recusar antes do método, e a forma do resultado |
+| `functions/src/infrastructure/agent/agentSkills.ts` | as skills que o acesso alcança, as entradas de `skills/list` e a ferramenta `get_skill` |
 | `functions/src/infrastructure/agent/authenticateAgent.ts` | token → sessão, com a ordem das recusas |
 | `functions/src/infrastructure/agent/runAgentOperation.ts` | o despacho |
 | `functions/src/infrastructure/agent/agentAuthorization.ts` | qual permissão cada chamada cobra |

@@ -12,6 +12,7 @@ import { transpileScriptSource } from '../../domain/services/scriptSource';
 import type { SdkIssue } from '../validate';
 import { validatePluginPackage } from '../validate';
 import { attachBackendSource } from './backendSource';
+import { attachSkills } from './skillFiles';
 
 /**
  * O compilador de extensão: um módulo TypeScript entra, o `.json` que a plataforma instala sai.
@@ -339,7 +340,9 @@ export const buildPlugin = (input: BuildPluginInput): BuildPluginResult => {
   // A fonte das Cloud Functions vem de `functions/` ao lado do `plugin.ts`: é onde o autor já as escreve
   // para o Console da instalação dele, e é o que faz a extensão funcionar numa instalação que não tem
   // essa pasta. Ver `PackagedBackendSource`.
-  const pkg = attachBackendSource(inlineAuthoredCode(authored, dirname(entry)), dirname(entry));
+  const baseDir = dirname(entry);
+  // As skills vêm de `skills/` pelo mesmo motivo: são arquivos, e é como arquivo que se escreve Markdown.
+  const pkg = attachSkills(attachBackendSource(inlineAuthoredCode(authored, baseDir), baseDir), baseDir);
   return { package: pkg, json: `${serializePackage(pkg)}\n`, issues: validatePluginPackage(pkg), exportName };
 };
 

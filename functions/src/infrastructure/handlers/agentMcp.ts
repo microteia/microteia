@@ -14,6 +14,8 @@ import { officeInfo, officeReports, officeWorkflows } from '../agent/agentResour
 import { officeScreens } from '../agent/describeScreen';
 import { installationIssuer } from '../agent/agentOrigin';
 import { bearerChallenge } from '../../domain/schema/agent/agentOAuth';
+import { findSkillByUri, reachableSkills, readSkillFile, skillEntry } from '../agent/agentSkills';
+import { MCP_TTL, discoverResult, isModernRequest, modernRefusal, modernResult } from '../agent/mcpModern';
 import type { JsonRpcRequest } from '../agent/mcpProtocol';
 import {
   JSON_RPC_INVALID_PARAMS,
@@ -164,25 +166,72 @@ export const agentMcp = onRequest(
       return;
     }
 
+    const modern = isModernRequest(body, request.headers);
+    const refusal = modern ? modernRefusal(body, request.headers) : null;
+    if (refusal !== null) {
+      response.status(refusal.status).json(refusal.body);
+      return;
+    }
+    /** O mesmo resultado nas duas eras: a nova acrescenta o tipo, a identidade do servidor e a validade. */
+    const reply = (result: Record<string, unknown>, ttlMs?: number): void => {
+      response.json(rpcResult(id, modern ? modernResult(result, ttlMs) : result));
+    };
+
     if (method === 'initialize') {
-      response.json(rpcResult(id, initializeResult()));
+      reply(initializeResult());
       return;
     }
     if (method === 'ping') {
-      response.json(rpcResult(id, {}));
+      reply({});
+      return;
+    }
+    if (method === 'server/discover') {
+      reply(discoverResult(), MCP_TTL.surface);
       return;
     }
     if (method === 'tools/list') {
-      response.json(rpcResult(id, toolsListResult()));
+      reply(toolsListResult(), MCP_TTL.surface);
       return;
     }
     if (method === 'resources/list') {
-      response.json(rpcResult(id, resourcesListResult()));
+      reply(resourcesListResult(), MCP_TTL.surface);
+      return;
+    }
+    if (method === 'skills/list') {
+      reply({ skills: (await reachableSkills(session)).map(skillEntry) }, MCP_TTL.skills);
+      await touch(session);
+      return;
+    }
+    if (method === 'skills/get') {
+      const uri = typeof body.params?.uri === 'string' ? body.params.uri : '';
+      const found = findSkillByUri(await reachableSkills(session), uri);
+      if (found === null) {
+        response.json(rpcError(id, JSON_RPC_INVALID_PARAMS, `No skill is served at "${uri}".`));
+        return;
+      }
+      reply({ skill: skillEntry(found) }, MCP_TTL.skills);
+      await touch(session);
       return;
     }
 
     if (method !== 'tools/call' && method !== 'resources/read') {
+      // Na revisão nova o status faz parte da resposta: é o que separa "não conheço o método" de um
+      // endereço que não é um servidor MCP.
+      if (modern) response.status(404);
       response.json(rpcError(id, JSON_RPC_METHOD_NOT_FOUND, `Unknown method "${method}".`));
+      return;
+    }
+
+    // O arquivo de uma skill vem antes do catálogo de mensagens: ele sai como o autor o escreveu, sem
+    // nada a traduzir. Fora da lista de recursos de propósito — quem a lê não sabe o que é uma skill.
+    if (method === 'resources/read' && typeof body.params?.uri === 'string' && body.params.uri.startsWith('skill://')) {
+      const contents = readSkillFile(await reachableSkills(session), body.params.uri);
+      if (contents === null) {
+        response.json(rpcError(id, JSON_RPC_INVALID_PARAMS, `Unknown resource "${body.params.uri}".`));
+        return;
+      }
+      reply({ contents: [contents] }, MCP_TTL.skills);
+      await touch(session);
       return;
     }
 
@@ -197,7 +246,7 @@ export const agentMcp = onRequest(
         response.json(rpcError(id, JSON_RPC_INVALID_PARAMS, `Unknown resource "${uri}".`));
         return;
       }
-      response.json(rpcResult(id, resourceContent(uri, await readResource(uri, session, catalog))));
+      reply(resourceContent(uri, await readResource(uri, session, catalog)), MCP_TTL.live);
       await touch(session);
       return;
     }
@@ -220,7 +269,7 @@ export const agentMcp = onRequest(
       : {}) as Record<string, unknown>;
 
     const outcome = await runAgentOperation(name, input, session, catalog);
-    response.json(rpcResult(id, outcome.ok ? toolContent(outcome.value) : toolFailure(outcome.error)));
+    reply(outcome.ok ? toolContent(outcome.value) : toolFailure(outcome.error));
     await touch(session);
   },
 );

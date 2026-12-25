@@ -627,6 +627,8 @@ export const usePluginAuthorViewModel = (tabKey?: string): PluginAuthorViewModel
       // Migração de dados não se autora nesta tela — ela vem do pacote em edição e é preservada.
       // Sem isto, reexportar uma extensão perderia em silêncio o conserto de dado que ela carrega.
       migrations: editingPackage?.migrations,
+      // Pelo mesmo motivo: as skills são arquivos ao lado do `plugin.ts`, e esta tela não as edita.
+      skills: editingPackage?.skills,
       carried: foreignCarried,
       // Quem edita uma extensão edita a TELA INSTALADA, no Form Design: é dela que o template
       // carregado é reancorado, senão reexportar reemitiria a versão velha.

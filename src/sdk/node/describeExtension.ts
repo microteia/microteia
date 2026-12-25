@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
 import type { Contribution } from '../../domain/schema/plugin/contribution';
+import { skillFrontmatter } from '../../domain/schema/plugin/skill';
 import { exportedSurface } from '../../domain/usecases/plugins/crossExtensionRefs';
 import { buildPlugin } from './compile';
 import {
@@ -200,6 +201,7 @@ const projectPackage = (
       codeViews: (pkg.views ?? []).map((one) => one.key),
       hasStartupCode: pkg.startup !== undefined,
       migrations: (pkg.migrations ?? []).map((one) => one.id),
+      skills: (pkg.skills ?? []).map((one) => ({ name: one.name, description: skillFrontmatter(one)?.description ?? null })),
     },
     surface: {
       /**

@@ -4,6 +4,7 @@ import type { ScreenSeed } from '../schema/screenSeed';
 import type { PluginManifest } from '../schema/plugin/pluginManifest';
 import type { PluginMigration } from '../schema/plugin/migration';
 import type { PackagedBackendSource } from '../schema/plugin/backendSource';
+import type { SkillModuleTemplate } from '../schema/plugin/skill';
 import type { ReportModuleTemplate as ReportModuleTemplateType } from './Report';
 import type { WorkflowDefinition } from './Workflow';
 import type { Script } from './Script';
@@ -299,6 +300,12 @@ export interface MarketplacePlugin {
    * quem opera o projeto aprova o hash. Ver `PackagedBackendSource`.
    */
   backendSource?: PackagedBackendSource;
+  /**
+   * As SKILLS que a extensão entrega aos agentes de IA do escritório, capturadas pelo build do SDK da
+   * pasta `skills/` ao lado do `plugin.ts`. Servidas pelo MCP enquanto a extensão está ligada, sempre da
+   * cópia instalada — não viram artefato do escritório. Ver `SkillModuleTemplate`.
+   */
+  skills?: SkillModuleTemplate[];
   /**
    * MIGRAÇÕES DE DADOS: código que roda uma vez por escritório para converter o dado que uma versão
    * anterior desta mesma extensão escreveu. Viajam no pacote e NÃO são materializadas como Scripts do

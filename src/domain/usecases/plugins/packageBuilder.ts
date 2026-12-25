@@ -52,6 +52,8 @@ export interface BuildPackageInput extends PackageSelection {
    * conserto de dado que a versão anterior deles exige.
    */
   migrations?: PluginMigration[];
+  /** Vindas do pacote em edição: esta tela não as edita. */
+  skills?: MarketplacePlugin['skills'];
   /** Templates embarcados a preservar (extensão importada em edição). Mesclados por chave/templateId. */
   carried?: CarriedTemplates;
   /** Listas do tenant, para dar rótulo às que as telas exportadas referenciam. */
@@ -465,5 +467,6 @@ export const buildPackage = (input: BuildPackageInput): MarketplacePlugin => {
     ...((input.views?.length ?? 0) > 0 ? { views: input.views } : {}),
     ...(input.startup && input.startup.trim() !== '' ? { startup: input.startup } : {}),
     ...((input.migrations?.length ?? 0) > 0 ? { migrations: input.migrations } : {}),
+    ...((input.skills?.length ?? 0) > 0 ? { skills: input.skills } : {}),
   };
 };

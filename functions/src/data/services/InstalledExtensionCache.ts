@@ -26,6 +26,8 @@ import {
 } from '../../domain/schema/dataExtensionPoints';
 import type { FieldRulePreset } from '../../domain/schema/fieldRulePresets';
 import type { LookupProviderSpec } from '../../domain/schema/lookupProviderSpec';
+import type { SkillModuleTemplate } from '../../domain/schema/plugin/skill';
+import { skillIssues } from '../../domain/schema/plugin/skill';
 import type { FirestoreIndexSpec } from '../../domain/schema/plugin/backendRequirement';
 import { RevisionedTenantCache, SCHEMA_CACHE_TTL_MS, SCHEMA_REVISION_CHECK_MS } from './schemaRevision';
 
@@ -63,6 +65,8 @@ interface CacheEntry {
   installedPluginIds: Set<string>;
   /** Os índices compostos que as extensões ligadas declaram em `backend.indexes`. */
   declaredIndexes: FirestoreIndexSpec[];
+  /** As skills que as extensões ligadas trazem para os agentes de IA, com a extensão dona. */
+  skills: { owner: string; skill: SkillModuleTemplate }[];
 }
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -221,6 +225,14 @@ export class InstalledExtensionCache {
     return (await this.load(tenantId)).declaredIndexes;
   }
 
+  /**
+   * As skills das extensões LIGADAS (#174). A malformada fica de fora: a porta da instalação já a recusa, e
+   * uma que tenha entrado por outro caminho faria o cliente do MCP descartar a lista inteira.
+   */
+  async skills(tenantId: string): Promise<readonly { owner: string; skill: SkillModuleTemplate }[]> {
+    return (await this.load(tenantId)).skills;
+  }
+
   invalidate(tenantId: string): void {
     this.cache.invalidate(tenantId);
   }
@@ -244,6 +256,7 @@ export class InstalledExtensionCache {
     const portalPageSpecs: PortalPageSpecDescriptor[] = [];
     const themes: QualifiedContribution[] = [];
     const declaredIndexes: FirestoreIndexSpec[] = [];
+    const skills: CacheEntry['skills'] = [];
 
     for (const doc of snapshot.docs) {
       const data = doc.data();
@@ -259,6 +272,13 @@ export class InstalledExtensionCache {
       if (Array.isArray(indexes)) {
         for (const index of indexes as FirestoreIndexSpec[]) {
           if (typeof index?.collectionGroup === 'string' && Array.isArray(index.fields)) declaredIndexes.push(index);
+        }
+      }
+
+      const packaged: unknown = data.package?.skills;
+      if (Array.isArray(packaged)) {
+        for (const skill of packaged) {
+          if (skillIssues(skill).length === 0) skills.push({ owner: doc.id, skill: skill as SkillModuleTemplate });
         }
       }
 
@@ -315,6 +335,7 @@ export class InstalledExtensionCache {
       extensionSteps,
       installedPluginIds,
       declaredIndexes,
+      skills,
     };
     return entry;
   }

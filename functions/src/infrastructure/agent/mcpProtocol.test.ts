@@ -50,6 +50,7 @@ describe('a superfície publicada', () => {
       'preview_document',
       'render_document',
       'install_extension',
+      'get_skill',
     ]);
   });
 

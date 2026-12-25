@@ -459,6 +459,7 @@ const buildOne = (args: Args, entry: string, write: boolean, taken?: Map<string,
   push('script(s)', result.package.scripts?.length ?? 0);
   push('view(s)', result.package.views?.length ?? 0);
   push('migration(s)', result.package.migrations?.length ?? 0);
+  push('skill(s)', result.package.skills?.length ?? 0);
   if (counts.length > 0) say(`  ${DIM}${counts.join(', ')}${RESET}`);
 
   if (result.issues.length > 0) {

@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -237,6 +238,10 @@ export const stageExamples = async (repo: string, target: string): Promise<strin
           await writeFile(join(directory, folder, name), await readFile(join(from, name), 'utf8'));
         }
       }
+
+      // Uma skill é uma ÁRVORE de texto, e viaja inteira: `references/` faz parte dela.
+      const skills = join(source, 'skills');
+      if (existsSync(skills)) await cp(skills, join(directory, 'skills'), { recursive: true });
     }
 
     written.push(id);

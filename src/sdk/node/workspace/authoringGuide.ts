@@ -3,6 +3,7 @@ import { FIELD_SURFACES, FIELD_VISIBLE_IN_SINCE_KERNEL } from '../../../domain/s
 import { WORKFLOW_PARALLEL_SINCE_KERNEL } from '../../../domain/schema/workflowParallel';
 import { MAX_SOURCE_TEXT_CHARACTERS, PARAMETER_FILL_FROM_SINCE_KERNEL } from '../../../domain/schema/invocationSource';
 import { READ_DOCUMENT_SINCE_KERNEL } from '../../../domain/schema/documentRead';
+import { SKILL_MAX_FILES, SKILLS_SINCE_KERNEL } from '../../../domain/schema/plugin/skill';
 import { EXECUTION_HISTORY_RETENTION_DAYS } from '../../../domain/schema/executionHistory';
 import { RECORD_SURFACE_PREFIX, USER_MENU_SURFACE, WORKSPACE_SLOT_SURFACES } from '../../../domain/schema/ui/uiExtensionPoints';
 import { KERNEL_EXTENSION_POINTS } from '../../../domain/schema/extensionPoints';
@@ -725,6 +726,7 @@ export default {
   views: [],           // pages delivered as code
   startup: '',         // code that runs once when the extension loads
   migrations: [],      // converting data an earlier version of YOURS wrote
+  skills: [],          // procedures for AI agents — read from skills/, declared only to restrict them
   overview: {},        // a rich description, in Widget DSL
 } satisfies AuthoredPlugin;
 \`\`\`
@@ -5122,6 +5124,56 @@ person picked, separated by a form feed —, so a document with the header on pa
 last one reaches the script whole when the person picks both.
 
 \`read-document\` needs kernel ${READ_DOCUMENT_SINCE_KERNEL} or later.
+
+### Skills — teaching an AI agent the routine
+
+An organization can connect an AI agent, and the agent can already read and write whatever its access
+allows. What it does not know is how the work is done *here*: which list to start from, what to check
+first, when to ask. A **skill** is that procedure in writing, and it travels with your extension.
+
+    <folder>/
+      plugin.ts
+      skills/
+        triage-requests/        the folder name IS the skill name
+          SKILL.md              required
+          references/rules.md   anything else it points to, by relative path
+
+\`\`\`md
+---
+name: triage-requests
+description: "Go through the open requests and record a decision on each. Use it when someone asks to triage requests."
+---
+
+1. Call \`search_records\` on \`request\`, with \`status\` equal to \`open\`.
+2. ...
+\`\`\`
+
+\`build\` bundles every folder under \`skills/\`; there is nothing to declare. Declare one only to say who
+is offered it — the agent needs ALL of the permissions listed:
+
+\`\`\`ts
+skills: [{ name: 'triage-requests', requiredPermissions: ['request.read', 'request.update'] }],
+\`\`\`
+
+- **A skill grants nothing.** Every tool it mentions is still charged against the access that runs it.
+  \`requiredPermissions\` keeps a routine away from who could not finish it; it is not what protects the data,
+  and a skill is no place for a password or a token.
+- **The description decides whether it is ever used.** It is all the agent sees before opening the skill:
+  say what the routine does and when to use it, in the words a person would use to ask for it.
+- **Point to the platform instead of copying it.** Field keys and action ids come from \`describe_screen\`
+  at run time. A list of fields written into a skill is wrong after the next version of the screen.
+- **Say where a person decides.** The agent stops only where the text tells it to.
+- **Text files only**, up to ${SKILL_MAX_FILES} per skill, and they count towards the size limit of the package. Hidden
+  files and \`node_modules\` are left out. Link to an image or a spreadsheet instead of bringing it.
+- **The header is read strictly.** The agent's own client compares it with what the platform sends, field by
+  field, and drops the skill on any difference — so \`check\` refuses a value that two readers could
+  understand differently. One \`key: value\` per line, with the value in double quotes, always passes.
+- **An installed skill follows the extension**: served while it is active, replaced when it is updated,
+  gone when it is disabled. Nobody edits it in the organization.
+
+An agent whose client loads skills from MCP receives them by itself; any other reads the same text with the
+\`get_skill\` tool. \`examples/automation-example\` brings one. Skills need kernel ${SKILLS_SINCE_KERNEL} or later: an
+older one installs the package and ignores them, so \`check\` asks for that range.
 
 ## 11. Reports — questions asked of the data
 

@@ -107,11 +107,18 @@ const DATASET_NAME = /\.datasets\[\d+\]\.name$/;
  */
 const RECORD_KEY_NAME = /\.keys\[\d+\]\.name$/;
 
+/**
+ * O `name` de uma skill é o da PASTA dela, e tem de ser igual ao do cabeçalho do `SKILL.md`: é por ele que
+ * o agente a chama. O texto dela, como o do modelo de documento, é lido por quem a segue, não pela tela.
+ */
+const SKILL_NAME = /\.skills\[\d+\]\.name$/;
+
 const isPointer = (path: string): boolean =>
   NOT_TEXT_PATHS.some((suffix) => path.endsWith(suffix)) ||
   OPTION_VALUE.test(path) ||
   DATASET_NAME.test(path) ||
-  RECORD_KEY_NAME.test(path);
+  RECORD_KEY_NAME.test(path) ||
+  SKILL_NAME.test(path);
 
 const textsOf = (plugin: MarketplacePlugin): Array<{ path: string; value: string }> => {
   const found: Array<{ path: string; value: string }> = [];

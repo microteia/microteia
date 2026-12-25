@@ -66,6 +66,7 @@ import { asAssistantTool } from '../../domain/services/assistantTools';
 import { attachAgentDocument, describeDocuments, listAgentDocuments } from './agentDocuments';
 import type { TemplateOutcome } from './agentDocumentTemplates';
 import { installAgentExtensions } from './agentExtensions';
+import { getSkillForAgent, reachableSkills } from './agentSkills';
 import {
   agentDocumentAuthor,
   agentDocumentTemplateGuide,
@@ -259,6 +260,9 @@ export const runAgentOperation = async (
   switch (tool.name) {
     case 'list_screens':
       return { ok: true, value: officeScreens(schema, catalog, session) };
+
+    case 'get_skill':
+      return getSkillForAgent(await reachableSkills(session), input, catalog);
 
     case 'describe_screen': {
       const collection = asText(input.collection);

@@ -21,7 +21,7 @@
 export const EXAMPLE_NOTES: Record<string, string> = {
   'automation-example': 'The complete automation path, and the ONLY example that has one: three workflows, '
     + 'two record actions, and the two screens they act on. Read it before writing a workflow, an action or a '
-    + 'condition for the first time.',
+    + 'condition for the first time. It also carries a skill: the procedure an AI agent follows over those screens.',
   agent: 'The smallest first-party extension there is, and the one that shows what `manifest.backend` is FOR: it contributes one settings toggle and claims three Cloud Functions of the platform. Claiming them is what takes them out of the package baseline, so they are deployed only in the projects of offices that installed it — read it when your extension needs a backend artifact that no declaration can replace, and for how a `prerequisites` entry says what only a person can do in the Google console.',
   assistant: 'A switch for a kernel feature, and the only first-party extension that claims a composite INDEX: '
     + 'besides two Cloud Functions, `manifest.backend.indexes` declares the index its conversation list needs, so an '

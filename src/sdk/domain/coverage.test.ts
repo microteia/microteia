@@ -111,6 +111,7 @@ const LACUNAS_CONFERIDAS = [
   'package-artifact\tviews',
   'package-artifact\tstartup',
   'package-artifact\tbackendSource',
+  'package-artifact\tskills',
   'package-artifact\toverview',
 
   // As propriedades de tela. `sourceId` SAIU desta lista: era a mais consequente de todas — sem ela a

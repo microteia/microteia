@@ -148,6 +148,8 @@ export interface ExtensionRow {
   summary: string;
   version: string;
   author: Author;
+  /** As skills que ela entrega aos agentes de IA, separadas por vírgula. Vazio quando não traz nenhuma. */
+  skillNames: string;
   hasCode: boolean;
   /**
    * Traz a fonte das próprias Cloud Functions. Selo à parte de "com código" porque o alcance é outro:
@@ -326,6 +328,8 @@ export interface ImportTarget {
   name: string;
   version: string;
   hasCode: boolean;
+  /** As skills para agentes de IA que o pacote traz, separadas por vírgula. Vazio quando nenhuma. */
+  skillNames: string;
   /** O catálogo global está aberto para ESTE pacote nas mãos de quem importa. */
   canPublish: boolean;
   /**
@@ -508,6 +512,8 @@ export interface MarketplaceViewModel {
   reject: (id: string) => Promise<void>;
   deprecate: (id: string) => Promise<void>;
 }
+
+const skillNamesOf = (pkg: MarketplacePlugin): string => (pkg.skills ?? []).map((skill) => skill.name).join(', ');
 
 const hasCodeOf = (views: unknown[] | undefined): boolean => (views?.length ?? 0) > 0;
 
@@ -1118,6 +1124,7 @@ export const useMarketplaceViewModel = (): MarketplaceViewModel => {
         summary: label(pkg.summary),
         version: pkg.manifest.version,
         author: { name: pkg.manifest.publisher?.name ?? null, photoURL: null },
+        skillNames: '',
         hasCode: false,
         hasServerCode: false,
         overview: pkg.overview ?? null,
@@ -1230,6 +1237,7 @@ export const useMarketplaceViewModel = (): MarketplaceViewModel => {
         summary: label(pkg.summary),
         version: inst?.installedVersion ?? priv?.package.manifest.version ?? pub?.version ?? builtin?.manifest.version ?? '',
         author,
+        skillNames: skillNamesOf(pkg),
         hasCode: hasCodeOf(pkg.views),
         hasServerCode: extensionHasServerCode(pkg),
         overview: pkg.overview ?? null,
@@ -1767,6 +1775,7 @@ export const useMarketplaceViewModel = (): MarketplaceViewModel => {
         name: resolveLabel(ownCatalog, manifest.name) || manifest.id,
         version: manifest.version,
         hasCode,
+        skillNames: skillNamesOf(parsed.package),
         // A regra de publicar é a das Rules (`pkgHasCode`), que conta também a fonte de servidor —
         // oferecer o catálogo a quem ele recusaria seria pedir um gesto que falha.
         canPublish: canPublishPublicly(parsed.package, canModerate),

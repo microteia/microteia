@@ -1,5 +1,6 @@
 import type { MarketplacePlugin, ScriptModuleTemplate, ViewModuleTemplate } from '../domain/entities/MarketplacePlugin';
 import type { PluginMigration } from '../domain/schema/plugin/migration';
+import type { SkillModuleTemplate } from '../domain/schema/plugin/skill';
 
 /**
  * O pacote como o AUTOR o escreve — diferente do que a plataforma instala em um ponto só: a fonte de
@@ -61,12 +62,19 @@ export type AuthoredScript =
 /** Uma migração como o autor a escreve. Ela viaja só com `sourceTs`: o escritório transpila. */
 export type AuthoredMigration = Omit<PluginMigration, 'sourceTs'> & AuthoredScriptCode;
 
+/**
+ * Uma skill como o autor a escreve. Os arquivos vêm de `skills/<name>/`, ao lado do `plugin.ts`, e a
+ * pasta já basta: a declaração só existe para dizer `requiredPermissions`.
+ */
+export type AuthoredSkill = Omit<SkillModuleTemplate, 'files'> & Partial<Pick<SkillModuleTemplate, 'files'>>;
+
 export type AuthoredPlugin =
-  Omit<MarketplacePlugin, 'views' | 'startup' | 'scripts' | 'migrations'>
+  Omit<MarketplacePlugin, 'views' | 'startup' | 'scripts' | 'migrations' | 'skills'>
   & {
     views?: AuthoredView[];
     scripts?: AuthoredScript[];
     migrations?: AuthoredMigration[];
+    skills?: AuthoredSkill[];
     startup?: string | string[];
     /** Caminho do arquivo de `startup` — ou a lista a fundir —, pelo mesmo motivo de `sourceFile`. */
     startupFile?: string | string[];

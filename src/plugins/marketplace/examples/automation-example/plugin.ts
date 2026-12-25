@@ -5,6 +5,7 @@ import type {
   TemplateField,
   WorkflowModuleTemplate,
 } from '../../../../domain/entities/MarketplacePlugin';
+import type { SkillModuleTemplate } from '../../../../domain/schema/plugin/skill';
 import type { QuerySpec } from '../../../../domain/schema/querySpec';
 import type { UpsertStepConfig } from '../../../../domain/schema/mutationSpec';
 import type { MapStepConfig } from '../../../../domain/schema/mapSpec';
@@ -12,6 +13,8 @@ import type { WorkflowStep } from '../../../../domain/entities/Workflow';
 import { automationStep, notificationCategory } from '../../../contributionBuilders';
 import { automationMessagesContribution } from './automationMessages';
 import { automationPtBrContribution } from './automationMessagesPtBr';
+import TRIAGE_SKILL from './skills/triage-requests/SKILL.md?raw';
+import TRIAGE_RULES from './skills/triage-requests/references/decision-rules.md?raw';
 
 /**
  * **Automation, by example** — the worked automation the guide could not show.
@@ -41,6 +44,9 @@ import { automationPtBrContribution } from './automationMessagesPtBr';
  * 7. A notification TYPE (`notificationCategory`). A `notify` step that sets
  *    `category: 'com.microteia.automation-example/large-request'` lets each person choose, on the
  *    Notifications page, which channels bring them that type — without muting everything else.
+ * 9. A SKILL (`skills/triage-requests/`): the written procedure an AI agent connected to the
+ *    organization follows to go through the open requests — in the order, and with the button, that a
+ *    person would use.
  *
  * Read the shapes with `describe_workflow_step` on the MCP server; read the ids that exist with
  * `list_workflow_steps`. Neither answer is written here — both are derived from the kernel.
@@ -434,11 +440,25 @@ const ACTIONS: ActionModuleTemplate[] = [
   },
 ];
 
+/**
+ * The folder `skills/triage-requests/` is the source, and the build bundles it by itself. The entry here
+ * exists for `requiredPermissions` alone: an agent whose access cannot read and change requests is never
+ * offered a routine it could not finish. In your extension, leave `files` out — this one lists them only
+ * because the platform also loads this module without a build.
+ */
+const SKILLS: SkillModuleTemplate[] = [
+  {
+    name: 'triage-requests',
+    requiredPermissions: ['automationRequest.read', 'automationRequest.update'],
+    files: { 'SKILL.md': TRIAGE_SKILL, 'references/decision-rules.md': TRIAGE_RULES },
+  },
+];
+
 export const automationExamplePlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.automation-example',
-    version: '1.4.0',
-    kernel: '^2.122.0',
+    version: '1.5.0',
+    kernel: '^2.188.0',
     name: message('package.name'),
     description: message('package.description'),
     category: message('package.category'),
@@ -467,4 +487,5 @@ export const automationExamplePlugin: MarketplacePlugin = {
   workflows: WORKFLOWS,
   screens: [REQUEST_SCREEN, SUMMARY_SCREEN],
   actions: ACTIONS,
+  skills: SKILLS,
 };

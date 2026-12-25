@@ -202,6 +202,9 @@ export const CORE_ACCESS: Record<string, string> = {
   'agent.search.no-fields':
     'Os registros de "{collection}" não podem ser buscados por texto: a tela não tem campo que a busca leia. Use "where".',
   'agent.search.text-too-short': 'O texto da busca precisa de uma palavra com pelo menos {min} letras ou dígitos.',
+  'agent.skill.not-found': 'Nenhuma skill chamada "{skill}" está disponível para este acesso. Chame get_skill sem nome para listá-las.',
+  'agent.skill.ambiguous': 'Mais de uma extensão traz uma skill chamada "{skill}". Use uma destas: {options}.',
+  'agent.skill.file-not-found': 'A skill "{skill}" não tem o arquivo "{file}". Ela tem: {files}.',
   'agent.params.unknown': 'Parâmetros desconhecidos: {unknown}. Esta automação aceita: {accepted}.',
   'agent.params.unknown-none': 'Parâmetros desconhecidos: {unknown}. Esta automação não declara parâmetros.',
   'agent.prompts.unknown': 'Filtros desconhecidos: {unknown}. Este relatório aceita: {accepted}.',

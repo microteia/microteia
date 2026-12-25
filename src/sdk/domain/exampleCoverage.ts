@@ -121,6 +121,7 @@ const PACKAGE_NOTES: Record<keyof MarketplacePlugin, string> = {
   startup: 'the function that runs at load time and registers what a declaration cannot express',
   migrations: 'code that converts data an earlier version of the package wrote',
   backendSource: 'the source of its own Cloud Functions, bundled by the build from functions/',
+  skills: 'the procedures it teaches the AI agents of the organization, bundled by the build from skills/',
   overview: 'the rich description shown before installing',
 };
 

@@ -50,3 +50,16 @@ describe('InstalledExtensionCache — os índices declarados (#147)', () => {
     expect(await cache.declaredIndexes('t1')).toEqual([index('entry')]);
   });
 });
+
+describe('InstalledExtensionCache — as skills (#174)', () => {
+  const skill = (name: string) => ({ name, files: { 'SKILL.md': `---\nname: ${name}\ndescription: "x"\n---\n` } });
+
+  it('são as das extensões ligadas, com a dona; a desligada e a malformada não entram', async () => {
+    const cache = new InstalledExtensionCache(installed({
+      'com.acme.queue': { package: { manifest: {}, skills: [skill('triage'), { name: 'quebrada', files: {} }, null] } },
+      'com.acme.off': { active: false, package: { manifest: {}, skills: [skill('other')] } },
+      'com.acme.none': { package: { manifest: {} } },
+    }));
+    expect(await cache.skills('t1')).toEqual([{ owner: 'com.acme.queue', skill: skill('triage') }]);
+  });
+});

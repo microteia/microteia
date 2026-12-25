@@ -7,6 +7,7 @@ import { isVersionGreater } from '../src/domain/usecases/plugins/publicExtension
 import { validatePluginPackage } from '../src/sdk/validate';
 import { MARKETPLACE_CATALOG } from '../src/plugins/marketplace/catalog';
 import { attachBackendSource } from '../src/sdk/node/backendSource';
+import { attachSkills } from '../src/sdk/node/skillFiles';
 import { TRAVELLING_EXAMPLES } from '../src/plugins/marketplace/travellingExamples';
 import type { MarketplacePlugin } from '../src/domain/entities/MarketplacePlugin';
 import { READING_ONLY_EXAMPLES } from '../cli/src/vendor/exampleSources.js';
@@ -97,7 +98,7 @@ describe('pacotes distribuíveis das extensões de primeira parte', () => {
       // `functions/` ao lado do `plugin.ts` do exemplo. A conferência faz a mesma conta.
       const folder = join(process.cwd(), 'src/plugins/marketplace/examples', template.file.replace(`${TEMPLATES_DIR}/`, '').replace('.json', ''));
       expect(template.content.trim(), 'desatualizado — rode "npm run build:extensions"')
-        .toBe(serializePackage(attachBackendSource(plugin as MarketplacePlugin, folder)).trim());
+        .toBe(serializePackage(attachSkills(attachBackendSource(plugin as MarketplacePlugin, folder), folder)).trim());
     },
   );
 });
@@ -117,7 +118,7 @@ describe('pacotes distribuíveis das extensões de primeira parte', () => {
  */
 const VERSAO_CONFERIDA: Record<string, { version: string; fingerprint: string }> = {
   'com.microteia.assistant': { version: '1.0.0', fingerprint: 'd07d1c63b1ea' },
-  'com.microteia.locale-pt-br': { version: '1.310.0', fingerprint: 'e6a52b43705f' },
+  'com.microteia.locale-pt-br': { version: '1.311.0', fingerprint: 'b3b8439ddaee' },
   'com.microteia.agent': { version: '1.2.0', fingerprint: 'b94b8d0f7e84' },
   'com.microteia.brasil': { version: '1.3.0', fingerprint: '69e03925342e' },
   'com.microteia.dashboard': { version: '1.4.0', fingerprint: '8aa1031af276' },

@@ -189,6 +189,9 @@ export const CORE_MARKETPLACE: Record<string, string> = {
   'extension.badge.imported.hint': 'Trazida de um arquivo. Pode ser ativada, instalada e publicada, mas não editada nem baixada: a fonte dela pertence a quem a escreveu.',
   'extension.badge.has-code': 'Com código',
   'extension.badge.unreviewed': 'Código não revisado',
+  'extension.badge.skills': 'Skills de IA',
+  'extension.badge.skills.hint':
+    'Ensina aos agentes de IA conectados a esta organização: {names}. Uma skill orienta o agente e não concede permissão.',
   'extension.badge.server-code': 'Código de servidor',
   'extension.badge.server-code.hint':
     'Traz o código das próprias funções de servidor. Ele roda no servidor, com acesso a todos os '
@@ -240,6 +243,30 @@ export const CORE_MARKETPLACE: Record<string, string> = {
   'issue.backend-source.undeclared':
     'Este pacote traz código de servidor, mas não declara nenhuma função em manifest.backend.functions, '
     + 'então nada jamais o publicaria. Declare as funções que ele exporta, ou remova a pasta functions/.',
+  'issue.skill.shape': 'A skill "{skill}" está malformada: ela precisa de um nome e dos arquivos em texto.',
+  'issue.skill.too-many': 'Este pacote traz {skill} skills, e o limite é {limit}.',
+  'issue.skill.duplicate': 'Duas skills deste pacote se chamam "{skill}". Renomeie uma das pastas.',
+  'issue.skill.name':
+    '"{skill}" não serve como nome de skill. Use de 1 a 64 letras minúsculas sem acento, dígitos e hifens simples, como "triar-pedidos".',
+  'issue.skill.permissions': 'A skill "{skill}" tem um requiredPermissions inválido: ele recebe uma lista de permissões.',
+  'issue.skill.no-skill-file': 'A skill "{skill}" não tem um SKILL.md na raiz da pasta.',
+  'issue.skill.too-many-files': 'A skill "{skill}" tem mais de {limit} arquivos.',
+  'issue.skill.path':
+    'A skill "{skill}" tem um arquivo que não pode viajar: "{path}". Use só letras sem acento, dígitos, ".", "-" e "_" nos nomes, '
+    + 'sem arquivos ocultos, e no máximo 8 níveis.',
+  'issue.skill.text': 'O arquivo "{path}" da skill "{skill}" não é um texto válido. Uma skill leva só arquivos de texto.',
+  'issue.skill.frontmatter-missing':
+    'O SKILL.md de "{skill}" precisa começar por uma linha "---", depois o nome e a descrição, depois outra linha "---".',
+  'issue.skill.frontmatter':
+    'A linha {line} do SKILL.md de "{skill}" pode ser lida de um jeito diferente por cada cliente de IA, e a skill não carregaria. '
+    + 'Escreva um "chave: valor" por linha e ponha o valor entre aspas duplas.',
+  'issue.skill.frontmatter-name':
+    'O "name" no SKILL.md de "{skill}" precisa ser o nome da pasta, escrito como texto.',
+  'issue.skill.description': 'O SKILL.md de "{skill}" precisa de uma "description" em texto, com até 1024 caracteres.',
+  'issue.skill.frontmatter-size': 'O cabeçalho do SKILL.md de "{skill}" é grande demais. Leve o texto para baixo do segundo "---".',
+  'issue.skill.kernel':
+    'Este pacote traz skills, que existem a partir do contrato {minimum} da plataforma. Declare "kernel": "^{minimum}", ou uma '
+    + 'instalação mais antiga as ignoraria sem aviso.',
   'extension.badge.migration-pending': 'Atualização de dados pendente',
   'extension.migration-pending.detail':
     'Esta extensão precisa atualizar dados gravados por uma versão anterior dela, então está instalada '

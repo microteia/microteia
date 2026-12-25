@@ -240,6 +240,11 @@ const RowView: React.FC<{ row: ExtensionRow; busy: boolean; vm: ReturnType<typeo
           {row.isDefault && <S.Badge $tone="primary" title={t('extension.badge.default.hint')}>{t('extension.badge.default')}</S.Badge>}
           {row.imported && <S.Badge $tone="neutral" title={t('extension.badge.imported.hint')}>{t('extension.badge.imported')}</S.Badge>}
           {row.hasCode && <S.Badge $tone="info">{t('extension.badge.has-code')}</S.Badge>}
+          {row.skillNames && (
+            <S.Badge $tone="info" title={t('extension.badge.skills.hint', { names: row.skillNames })}>
+              {t('extension.badge.skills')}
+            </S.Badge>
+          )}
           {row.hasServerCode && <S.Badge $tone="warning" title={t('extension.badge.server-code.hint')}>{t('extension.badge.server-code')}</S.Badge>}
           {row.needsCodeReview && <S.Badge $tone="warning">{t('extension.badge.unreviewed')}</S.Badge>}
           {row.backendPending && <S.Badge $tone="warning">{t('extension.badge.backend-pending')}</S.Badge>}
@@ -728,6 +733,9 @@ export const MarketplaceView: React.FC = () => {
           {/* Sem a explicação, a opção que falta parece defeito da tela. */}
           {!vm.importTarget.canPublish && (
             <InfoBanner message={t('import.code-requires-system')} variant="info" />
+          )}
+          {vm.importTarget.skillNames && (
+            <InfoBanner message={t('extension.badge.skills.hint', { names: vm.importTarget.skillNames })} variant="info" />
           )}
           <S.ImportInstall>
             <Checkbox

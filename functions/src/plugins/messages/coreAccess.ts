@@ -208,6 +208,9 @@ export const CORE_ACCESS_MESSAGES: Record<string, string> = {
   'agent.search.no-fields':
     'Records of "{collection}" cannot be searched by text: the screen has no field that text search reads. Use "where" instead.',
   'agent.search.text-too-short': 'The text to search needs a word with at least {min} letters or digits.',
+  'agent.skill.not-found': 'No skill named "{skill}" is available to this access. Call get_skill without a name to list them.',
+  'agent.skill.ambiguous': 'More than one extension brings a skill named "{skill}". Use one of: {options}.',
+  'agent.skill.file-not-found': 'The skill "{skill}" has no file "{file}". It has: {files}.',
   'agent.params.unknown': 'Unknown parameters: {unknown}. This automation accepts: {accepted}.',
   'agent.params.unknown-none': 'Unknown parameters: {unknown}. This automation declares no parameters.',
   'agent.prompts.unknown': 'Unknown report filters: {unknown}. This report accepts: {accepted}.',
