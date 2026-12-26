@@ -15051,12 +15051,18 @@ a serve. O kernel não a interpreta, e nada dela roda no servidor.
 - **`get_skill` existe porque nem todo cliente carrega skill do MCP** — a mesma lição de `list_screens`. É
   `mcpOnly`: o prompt do assistente do workspace diz que resultado de ferramenta é dado, e uma skill é
   instrução; levá-la para lá é outra fase da issue.
+- **A conexão diz que há skills (`skillInstructions`, #175).** Skill só aparece sozinha na revisão nova, e um
+  cliente que a fala cai na antiga quando a primeira resposta demora; e quem carrega ferramenta sob demanda só
+  vê o NOME de `get_skill`. O agente então improvisava a rotina, sem sinal nenhum. `initialize` e
+  `server/discover` mandam em `instructions` os nomes ao alcance e a ordem de ler antes de começar. Só os
+  NOMES, que têm formato validado: a descrição é texto livre do autor e falaria com a voz do servidor. Não
+  custa leitura (a autenticação já carregou o cache de extensões) e, se falhar, a conexão segue sem o texto.
 
 #### Duas revisões do protocolo no mesmo endpoint
 
 Skills só existem na revisão `2026-07-28`, que não tem `initialize`: cada requisição diz a própria versão no
 corpo (`_meta`) e repete versão, método e nome em cabeçalhos. `mcpModern.ts` decide a era por REQUISIÇÃO — não
-há sessão — e a de `2025-03-26` responde como sempre respondeu.
+há sessão — e a de `2025-03-26` responde como sempre respondeu, mais a orientação sobre as skills (#175).
 
 - `initialize` é sempre a era antiga; `_meta` com versão, um método que só existe na nova, ou um cabeçalho de
   versão posterior a `2025-11-25` são a nova.

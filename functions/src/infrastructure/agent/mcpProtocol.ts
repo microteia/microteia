@@ -34,10 +34,11 @@ export const rpcError = (
 ): Record<string, unknown> =>
   ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
 
-export const initializeResult = (): Record<string, unknown> => ({
+export const initializeResult = (instructions?: string): Record<string, unknown> => ({
   protocolVersion: MCP_PROTOCOL_VERSION,
   capabilities: { tools: {}, resources: {} },
   serverInfo: { name: MCP_SERVER_NAME, version: KERNEL_VERSION },
+  ...(instructions === undefined ? {} : { instructions }),
 });
 
 export const toolsListResult = (): Record<string, unknown> => ({

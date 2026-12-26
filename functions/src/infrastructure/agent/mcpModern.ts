@@ -119,7 +119,8 @@ export const modernResult = (
   _meta: { [META_SERVER_INFO]: { name: MCP_SERVER_NAME, version: KERNEL_VERSION } },
 });
 
-export const discoverResult = (): Record<string, unknown> => ({
+export const discoverResult = (instructions?: string): Record<string, unknown> => ({
   supportedVersions: [MCP_MODERN_VERSION],
   capabilities: { tools: {}, resources: {}, extensions: { [SKILLS_EXTENSION]: {} } },
+  ...(instructions === undefined ? {} : { instructions }),
 });

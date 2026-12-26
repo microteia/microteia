@@ -18,7 +18,7 @@ const OPEN = { owner: 'com.acme.queue', skill: { name: 'triage', files } };
 const RESTRICTED = { owner: 'com.acme.other', skill: { name: 'secret', requiredPermissions: ['x.read', 'x.update'], files } };
 
 let permissions: string[] = [];
-let served: unknown[] = [];
+let served: unknown[] | Error = [];
 
 vi.mock('../agent/authenticateAgent', () => ({
   agentAuthDeps: () => ({}),
@@ -33,7 +33,7 @@ vi.mock('../agent/authenticateAgent', () => ({
 vi.mock('../agent/agentLocale', () => ({ agentLocale: async () => 'en' }));
 vi.mock('../di/container', () => ({
   getDI: () => ({
-    getInstalledExtensionCache: () => ({ skills: async () => served, messageBundles: async () => [] }),
+    getInstalledExtensionCache: () => ({ skills: async () => { if (served instanceof Error) throw served; return served; }, messageBundles: async () => [] }),
     getScreenDefinitionCache: () => ({ getSchemaContext: async () => createSchemaContext([], [], []) }),
     getAgentGrantRepository: () => ({ touch: async () => undefined }),
   }),
@@ -196,5 +196,42 @@ describe('o cliente de 2025-03-26 não percebe diferença', () => {
     const { status, body } = await post({ method: 'initialize', params: {} }, { 'mcp-protocol-version': VERSION });
     expect(status).toBe(200);
     expect(body.result?.protocolVersion).toBe('2025-03-26');
+  });
+});
+
+describe('a orientação da conexão (#175)', () => {
+  const both = async (): Promise<unknown[]> => {
+    const init = await post({ method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+    const discover = await modern('server/discover');
+    expect([init.status, discover.status]).toEqual([200, 200]);
+    expect(init.body.result).toHaveProperty('serverInfo');
+    expect(discover.body.result).toHaveProperty('supportedVersions');
+    return [init.body.result?.instructions, discover.body.result?.instructions];
+  };
+
+  it('as duas eras nomeiam as skills do acesso, e só elas', async () => {
+    const [old, current] = await both();
+    expect(old).toBe(current);
+    expect(old).toMatch(/get_skill/);
+    expect(old).toMatch(/Skills: triage\.$/);
+    expect(old).not.toContain('Triage the queue');
+  });
+
+  it('sem skill ao alcance não há orientação', async () => {
+    served = [RESTRICTED];
+    expect(await both()).toEqual([undefined, undefined]);
+  });
+
+  it('não conseguir ler as skills não impede a conexão', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    served = new Error('unavailable');
+    expect(await both()).toEqual([undefined, undefined]);
+    expect(log).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
+
+  it('a resposta do discover vale o mesmo tempo que a lista de skills', async () => {
+    const [discover, list] = [await modern('server/discover'), await modern('skills/list')];
+    expect(discover.body.result?.ttlMs).toBe(list.body.result?.ttlMs);
   });
 });

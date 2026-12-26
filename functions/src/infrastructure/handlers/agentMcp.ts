@@ -14,7 +14,7 @@ import { officeInfo, officeReports, officeWorkflows } from '../agent/agentResour
 import { officeScreens } from '../agent/describeScreen';
 import { installationIssuer } from '../agent/agentOrigin';
 import { bearerChallenge } from '../../domain/schema/agent/agentOAuth';
-import { findSkillByUri, reachableSkills, readSkillFile, skillEntry } from '../agent/agentSkills';
+import { findSkillByUri, reachableSkills, readSkillFile, skillEntry, skillInstructions } from '../agent/agentSkills';
 import { MCP_TTL, discoverResult, isModernRequest, modernRefusal, modernResult } from '../agent/mcpModern';
 import type { JsonRpcRequest } from '../agent/mcpProtocol';
 import {
@@ -178,7 +178,7 @@ export const agentMcp = onRequest(
     };
 
     if (method === 'initialize') {
-      reply(initializeResult());
+      reply(initializeResult(await connectionInstructions(session)));
       return;
     }
     if (method === 'ping') {
@@ -186,7 +186,8 @@ export const agentMcp = onRequest(
       return;
     }
     if (method === 'server/discover') {
-      reply(discoverResult(), MCP_TTL.surface);
+      // A orientação nomeia as skills do acesso, e por isso vale pelo tempo delas.
+      reply(discoverResult(await connectionInstructions(session)), MCP_TTL.skills);
       return;
     }
     if (method === 'tools/list') {
@@ -273,6 +274,16 @@ export const agentMcp = onRequest(
     await touch(session);
   },
 );
+
+/** A orientação sobre as skills, ou nada: não saber quais existem não pode impedir ninguém de conectar. */
+const connectionInstructions = async (session: AgentSession): Promise<string | undefined> => {
+  try {
+    return skillInstructions(await reachableSkills(session));
+  } catch (error) {
+    console.error('[agentMcp] Falha ao ler as skills para a orientação da conexão:', error);
+    return undefined;
+  }
+};
 
 const touch = async (session: AgentSession): Promise<void> => {
   const last = session.lastUsedAt?.getTime() ?? 0;
