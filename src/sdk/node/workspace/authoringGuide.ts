@@ -5152,12 +5152,15 @@ description: "Go through the open requests and record a decision on each. Use it
 is offered it — the agent needs ALL of the permissions listed:
 
 \`\`\`ts
-skills: [{ name: 'triage-requests', requiredPermissions: ['request.read', 'request.update'] }],
+skills: [{ name: 'triage-requests', requiredPermissions: ['request.read', 'automation.run'] }],
 \`\`\`
 
 - **A skill grants nothing.** Every tool it mentions is still charged against the access that runs it.
   \`requiredPermissions\` keeps a routine away from who could not finish it; it is not what protects the data,
   and a skill is no place for a password or a token.
+- **List what the whole routine needs.** Every permission in \`requiredPermissions\` is required, so go through
+  the tools the text calls: a routine that ends in \`run_action\` or \`run_workflow\` needs \`automation.run\`
+  too. Leave it out and the agent does all the reading, asks the person to confirm, and is refused at the end.
 - **The description decides whether it is ever used.** It is all the agent sees before opening the skill:
   say what the routine does and when to use it, in the words a person would use to ask for it.
 - **Point to the platform instead of copying it.** Field keys and action ids come from \`describe_screen\`

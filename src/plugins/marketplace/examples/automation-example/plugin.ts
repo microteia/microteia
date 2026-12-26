@@ -442,14 +442,15 @@ const ACTIONS: ActionModuleTemplate[] = [
 
 /**
  * The folder `skills/triage-requests/` is the source, and the build bundles it by itself. The entry here
- * exists for `requiredPermissions` alone: an agent whose access cannot read and change requests is never
- * offered a routine it could not finish. In your extension, leave `files` out — this one lists them only
- * because the platform also loads this module without a build.
+ * exists for `requiredPermissions` alone: an agent whose access cannot read and change requests, or cannot
+ * run the Review action (`automation.run`), is never offered a routine it could not finish. In your
+ * extension, leave `files` out — this one lists them only because the platform also loads this module
+ * without a build.
  */
 const SKILLS: SkillModuleTemplate[] = [
   {
     name: 'triage-requests',
-    requiredPermissions: ['automationRequest.read', 'automationRequest.update'],
+    requiredPermissions: ['automationRequest.read', 'automationRequest.update', 'automation.run'],
     files: { 'SKILL.md': TRIAGE_SKILL, 'references/decision-rules.md': TRIAGE_RULES },
   },
 ];
@@ -457,7 +458,7 @@ const SKILLS: SkillModuleTemplate[] = [
 export const automationExamplePlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.automation-example',
-    version: '1.5.0',
+    version: '1.5.1',
     kernel: '^2.188.0',
     name: message('package.name'),
     description: message('package.description'),
