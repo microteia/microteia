@@ -32,9 +32,9 @@ const PAGE_KEYS_ANTES_DA_MIGRACAO = [
   'function-reference', 'new-action',
   'new-dyn:',
   'new-script', 'new-workflow', 'new-workflow:clone:',
-  'profile', 'screen-builder', 'scripts', 'tenant-settings',
+  'profile', 'screen-builder', 'scripts', 'skills', 'tenant-settings',
   'tenant-settings:', 'view-action:',
-  'view-dyn:', 'view-script:', 'view-workflow:',
+  'view-dyn:', 'view-script:', 'view-skill:', 'view-workflow:',
   'workflows',
   // Adicionadas depois da migração (a lista é o guarda de "nenhuma tela some", não um congelamento):
   'marketplace', 'plugin-author', 'plugin-author:', 'rep:', 'report-design', 'report-design:',
@@ -124,7 +124,7 @@ describe('core plugins — paridade com o registro anterior', () => {
       // A caixa de tarefas é de todo membro, e fica no alto: é o que está esperando a pessoa.
       [null, ['workflow-tasks', 'reports', 'downloads']],
       [CUSTOMIZATION_NAV_GROUP, ['screen-builder', 'document-templates', 'marketplace']],
-      [AUTOMATION_NAV_GROUP, ['workflows', 'scripts', 'actions', 'data-processor', 'mailboxes']],
+      [AUTOMATION_NAV_GROUP, ['workflows', 'scripts', 'actions', 'data-processor', 'skills', 'mailboxes']],
       [ADMIN_NAV_GROUP, ['tenant-settings', 'settings', 'translations', 'audit-logs', 'access-management']],
     ]);
   });
@@ -195,7 +195,7 @@ describe('core plugins — remoção limpa (critério de aceite da Etapa 2)', ()
     const pages = host.contributions.query(UI_PAGE_POINT);
 
     expect(resolvePageContribution(pages, 'audit-logs')).toBeDefined();
-    expect(host.contributions.query(UI_NAV_POINT).length).toBe(16);
+    expect(host.contributions.query(UI_NAV_POINT).length).toBe(17);
   });
 
   it('remover core.ui derruba todos os módulos de UI, porque ninguém declara os pontos', () => {

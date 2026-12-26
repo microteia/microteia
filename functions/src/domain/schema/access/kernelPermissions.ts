@@ -80,6 +80,14 @@ export const PERMISSION_MAILBOXES_CONNECT = 'mailboxes.connect';
  */
 export const PERMISSION_MAILBOXES_MANAGE = 'mailboxes.manage';
 export const PERMISSION_AGENT_MANAGE = 'agent.manage';
+/**
+ * As skills da ORGANIZAÇÃO — o texto que orienta os agentes de IA dos outros membros. Não concede dado nenhum,
+ * mas dirige o agente de outra pessoa: por isso é uma permissão à parte. O recurso tem hífen pelo motivo de
+ * `record-import`.
+ */
+export const PERMISSION_AGENT_SKILLS_MANAGE = 'agent-skills.manage';
+/** As skills que só o dono vê, e que só chegam aos agentes dele. */
+export const PERMISSION_AGENT_SKILLS_PERSONAL = 'agent-skills.personal';
 export const PERMISSION_TRANSLATIONS_MANAGE = 'translations.manage';
 export const PERMISSION_DATA_PROCESSOR_USE = 'data-processor.use';
 export const PERMISSION_DOCUMENT_TYPES_MANAGE = 'document-types.manage';
@@ -234,6 +242,16 @@ export const KERNEL_PERMISSIONS: AccessPermission[] = [
     description: '@core.access/permission.agent.manage.description',
   },
   {
+    id: PERMISSION_AGENT_SKILLS_MANAGE,
+    name: '@core.access/permission.agent-skills.manage',
+    description: '@core.access/permission.agent-skills.manage.description',
+  },
+  {
+    id: PERMISSION_AGENT_SKILLS_PERSONAL,
+    name: '@core.access/permission.agent-skills.personal',
+    description: '@core.access/permission.agent-skills.personal.description',
+  },
+  {
     id: PERMISSION_TRANSLATIONS_MANAGE,
     name: '@core.access/permission.translations.manage',
     description: '@core.access/permission.translations.manage.description',
@@ -320,6 +338,7 @@ export const KERNEL_PERMISSION_RESOURCES: PermissionResource[] = [
   { id: 'audit', name: '@core.access/resource.audit' },
   { id: 'mfa', name: '@core.access/resource.mfa' },
   { id: 'agent', name: '@core.access/resource.agent' },
+  { id: 'agent-skills', name: '@core.access/resource.agent-skills' },
   { id: 'ai', name: '@core.access/resource.ai' },
   { id: 'integrations', name: '@core.access/resource.integrations' },
   { id: 'mailboxes', name: '@core.access/resource.mailboxes' },

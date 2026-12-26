@@ -3,6 +3,7 @@ import type { Firestore, Query } from 'firebase-admin/firestore';
 import type { AccountEraser } from '../../domain/usecases/DeleteUserAccountUseCase';
 import type { IAssistantUploadStore } from '../../domain/repositories/IAssistantUploadStore';
 import { PERSONAL_REPORTS_COLLECTION } from '../../domain/schema/report/personalReport';
+import { PERSONAL_AGENT_SKILLS_COLLECTION } from '../../domain/schema/agent/agentSkillStore';
 import { ASSISTANT_CONVERSATIONS_COLLECTION } from '../../domain/schema/assistant/assistantConversation';
 import { DOWNLOADS_COLLECTION } from '../../domain/schema/document/documentDownloads';
 import { NOTIFICATION_INBOX_COLLECTION } from '../../domain/schema/notifications';
@@ -25,6 +26,7 @@ export class FirebaseAccountEraser implements AccountEraser {
     const tenant = this.db.collection('tenants').doc(tenantId);
     const owned: Query[] = [
       tenant.collection(PERSONAL_REPORTS_COLLECTION).where('ownerId', '==', userId),
+      tenant.collection(PERSONAL_AGENT_SKILLS_COLLECTION).where('ownerId', '==', userId),
       tenant.collection(ASSISTANT_CONVERSATIONS_COLLECTION).where('ownerId', '==', userId),
       tenant.collection(DOWNLOADS_COLLECTION).where('ownerId', '==', userId),
       tenant.collection(NOTIFICATION_INBOX_COLLECTION).where('recipientId', '==', userId),

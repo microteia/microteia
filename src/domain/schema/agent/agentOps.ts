@@ -1129,7 +1129,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       {
         name: {
           type: 'string',
-          description: 'The skill to read. When two extensions bring the same name, write "<extension id>/<name>".',
+          description: 'The skill to read. When the same name appears more than once, write "<owner>/<name>", with the owner the list shows.',
         },
         file: { type: 'string', description: 'Another file of the skill, such as "references/rules.md". Omit it for SKILL.md.' },
       },

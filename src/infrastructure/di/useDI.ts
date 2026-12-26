@@ -47,6 +47,7 @@ import type { IScriptRepository } from '../../domain/repositories/IScriptReposit
 import type { IDataProcessorRepository } from '../../domain/repositories/IDataProcessorRepository';
 import type { IActionRepository } from '../../domain/repositories/IActionRepository';
 import type { IReportDefinitionRepository } from '../../domain/repositories/IReportDefinitionRepository';
+import type { IAgentSkillRepository } from '../../domain/repositories/IAgentSkillRepository';
 import type { IPersonalReportRepository } from '../../domain/repositories/IPersonalReportRepository';
 import type { IDocumentTemplateRepository } from '../../domain/repositories/IDocumentTemplateRepository';
 import type { IDownloadRepository } from '../../domain/repositories/IDownloadRepository';
@@ -121,6 +122,7 @@ export interface DIContainer {
   actionRepository: IActionRepository;
   reportRepository: IReportDefinitionRepository;
   personalReportRepository: IPersonalReportRepository;
+  agentSkillRepository: IAgentSkillRepository;
   documentTemplateRepository: IDocumentTemplateRepository;
   downloadRepository: IDownloadRepository;
   roleRepository: IRoleRepository;

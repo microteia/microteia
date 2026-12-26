@@ -4,6 +4,7 @@ import type * as Monaco from 'monaco-editor';
 import type { OnChange, OnMount } from '@monaco-editor/react';
 import type { Theme } from '../../../../shared/styles/theme';
 import type { CodeEditorLanguage } from '../../../../infrastructure/monaco/monacoWorkerRoute';
+import { LANGUAGES_WITHOUT_SERVICE } from '../../../../infrastructure/monaco/monacoWorkerRoute';
 
 const AUTO_FORMAT_KEY = 'microteia:scriptEditorAutoFormat';
 const THEME_NAME = 'microteia-script';
@@ -58,12 +59,15 @@ export interface CodeEditorProps {
   extraLib?: string;
   minHeight?: string;
   language?: CodeEditorLanguage;
+  readOnly?: boolean;
 }
 
 export interface CodeEditorViewModel {
   value: string;
   modelPath: string;
   language: CodeEditorLanguage;
+  /** Há o que formatar: a linguagem tem serviço e o texto é de quem o vê. */
+  canFormat: boolean;
   autoFormat: boolean;
   toggleAutoFormat: () => void;
   handleFormat: () => void;
@@ -74,14 +78,16 @@ export interface CodeEditorViewModel {
 }
 
 export const useCodeEditorViewModel = (props: CodeEditorProps): CodeEditorViewModel => {
-  const { value, onChange, extraLib, minHeight = '420px', language = 'typescript' } = props;
+  const { value, onChange, extraLib, minHeight = '420px', language = 'typescript', readOnly = false } = props;
   const theme = useTheme();
 
   const instanceId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const modelPath =
     language === 'json'
       ? `file:///microteia-params-${instanceId}.json`
-      : `file:///microteia-script-${instanceId}.tsx`;  // .tsx para reconhecer JSX!
+      : language === 'markdown'
+        ? `file:///microteia-text-${instanceId}.md`
+        : `file:///microteia-script-${instanceId}.tsx`;  // .tsx para reconhecer JSX!
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -155,14 +161,16 @@ export const useCodeEditorViewModel = (props: CodeEditorProps): CodeEditorViewMo
       padding: { top: 12, bottom: 12 },
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
       fixedOverflowWidgets: true,
+      readOnly,
     }),
-    [theme.fonts.mono, autoFormat],
+    [theme.fonts.mono, autoFormat, readOnly],
   );
 
   return {
     value,
     modelPath,
     language,
+    canFormat: !readOnly && !LANGUAGES_WITHOUT_SERVICE.has(language),
     autoFormat,
     toggleAutoFormat,
     handleFormat,

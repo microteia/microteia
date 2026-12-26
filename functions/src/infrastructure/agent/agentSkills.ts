@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { MessageCatalog } from '../../domain/schema/i18n/messages';
 import { grants } from '../../domain/schema/access/memberPermissions';
+import {
+  ORGANIZATION_SKILL_OWNER,
+  PERSONAL_SKILL_OWNER,
+  extensionSkillKey,
+} from '../../domain/schema/agent/agentSkillStore';
 import type { SkillModuleTemplate } from '../../domain/schema/plugin/skill';
 import { SKILL_FILE, skillFileUri, skillFrontmatter } from '../../domain/schema/plugin/skill';
 import { getDI } from '../di/container';
@@ -8,7 +13,7 @@ import type { AgentSession } from './authenticateAgent';
 import type { AgentText } from './agentMessages';
 import { agentText } from './agentMessages';
 
-/** Uma skill e de quem ela é. Hoje o dono é sempre uma extensão. */
+/** Uma skill e de quem ela é: o id de uma extensão, `organization` ou `personal`. */
 export interface OwnedSkill {
   owner: string;
   skill: SkillModuleTemplate;
@@ -17,10 +22,24 @@ export interface OwnedSkill {
 /**
  * As skills que ESTE acesso alcança. É a única porta: a lista, a leitura de um arquivo e a ferramenta
  * passam por aqui, e por isso a que a pessoa não alcança responde, em todas, como a que não existe.
+ *
+ * A ordem é de quem está mais perto da pessoa, porque o cliente lê só as primeiras cem de um servidor.
  */
-export const reachableSkills = async (session: AgentSession): Promise<OwnedSkill[]> =>
-  (await getDI().getInstalledExtensionCache().skills(session.tenantId)).filter(({ skill }) =>
-    (skill.requiredPermissions ?? []).every((permission) => grants(session.permissions, permission)));
+export const reachableSkills = async (session: AgentSession): Promise<OwnedSkill[]> => {
+  const { tenantId, userId, permissions } = session;
+  const source = getDI().getAgentSkillSource();
+  const [personal, organization, extensions] = await Promise.all([
+    session.personalSkills ? source.personal(tenantId, userId) : [],
+    source.organization(tenantId),
+    getDI().getInstalledExtensionCache().skills(tenantId),
+  ]);
+  return [
+    ...personal.map((skill) => ({ owner: PERSONAL_SKILL_OWNER, skill })),
+    ...organization.skills.map((skill) => ({ owner: ORGANIZATION_SKILL_OWNER, skill })),
+    ...extensions.filter(({ owner, skill }) =>
+      !organization.disabledExtensionSkills.has(extensionSkillKey(owner, skill.name))),
+  ].filter(({ skill }) => (skill.requiredPermissions ?? []).every((permission) => grants(permissions, permission)));
+};
 
 /** O resumo e o tamanho dos BYTES que `resources/read` entrega: o cliente confere os dois. */
 const resourceOf = (uri: string, content: string): Record<string, unknown> => {
@@ -98,7 +117,7 @@ export type SkillToolOutcome =
 /**
  * `get_skill`: o mesmo conteúdo para o cliente que não carrega skill do MCP.
  *
- * O nome basta enquanto for único; com duas extensões trazendo o mesmo, a recusa pede `<extensão>/<nome>`
+ * O nome basta enquanto for único; com o mesmo em dois donos, a recusa pede `<dono>/<nome>`
  * em vez de escolher uma — seguir o procedimento errado é pior que perguntar.
  */
 export const getSkillForAgent = (
@@ -117,7 +136,7 @@ export const getSkillForAgent = (
       value: {
         skills: skills.map((one) => ({
           name: one.skill.name,
-          extension: one.owner,
+          owner: one.owner,
           description: skillFrontmatter(one.skill)?.description,
         })),
       },
@@ -137,7 +156,7 @@ export const getSkillForAgent = (
     ok: true,
     value: {
       name: skill.name,
-      extension: owner,
+      owner,
       file,
       content: skill.files[file],
       otherFiles: Object.keys(skill.files).filter((one) => one !== file),

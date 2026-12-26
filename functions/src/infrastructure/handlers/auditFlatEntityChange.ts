@@ -31,7 +31,7 @@ export const auditFlatEntityChange = onDocumentWritten(
 
     await runRetriedEvent('audit', `${tenantId}/${collection}/${docId}`, event.time, async () => {
       const config = await resolveFlatEntityConfig(getDI().getScreenDefinitionCache(), tenantId, collection);
-      if (!config) return;
+      if (!config || (config.docIds && !config.docIds.includes(docId))) return;
 
       const before = event.data?.before;
       const after = event.data?.after;
@@ -66,15 +66,16 @@ export const auditFlatEntityChange = onDocumentWritten(
         if (fromBackfill) return;
       }
 
+      const view = config.auditView ?? ((data: Record<string, unknown>) => data);
       let diff: { before?: Record<string, unknown>; after?: Record<string, unknown> } | undefined;
       let changedKeys: Record<string, unknown> = {};
       if (action === 'UPDATE') {
-        const fieldDiff = computeChangedFields(beforeData, afterData);
+        const fieldDiff = computeChangedFields(view(beforeData), view(afterData));
         if (Object.keys(fieldDiff.after).length === 0) return;
         diff = fieldDiff;
         changedKeys = fieldDiff.after;
       } else if (action === 'DELETE') {
-        diff = { before: normalizeAllFields(beforeData) };
+        diff = { before: normalizeAllFields(view(beforeData)) };
       }
 
       if (diff) {

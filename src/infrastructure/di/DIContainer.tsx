@@ -44,6 +44,7 @@ import { FirebaseScriptRepository } from '../../data/repositories/FirebaseScript
 import { FirebaseDataProcessorRepository } from '../../data/repositories/FirebaseDataProcessorRepository';
 import { FirebaseActionRepository } from '../../data/repositories/FirebaseActionRepository';
 import { FirebaseReportDefinitionRepository } from '../../data/repositories/FirebaseReportDefinitionRepository';
+import { FirebaseAgentSkillRepository } from '../../data/repositories/FirebaseAgentSkillRepository';
 import { FirebasePersonalReportRepository } from '../../data/repositories/FirebasePersonalReportRepository';
 import { FirebaseDocumentTemplateRepository } from '../../data/repositories/FirebaseDocumentTemplateRepository';
 import { FirebaseDownloadRepository } from '../../data/repositories/FirebaseDownloadRepository';
@@ -122,6 +123,7 @@ export const DIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     actionRepository:         new FirebaseActionRepository(),
     reportRepository:         new FirebaseReportDefinitionRepository(),
     personalReportRepository: new FirebasePersonalReportRepository(),
+    agentSkillRepository: new FirebaseAgentSkillRepository(),
     documentTemplateRepository: new FirebaseDocumentTemplateRepository(),
     downloadRepository:       new FirebaseDownloadRepository(),
     roleRepository:           new FirebaseRoleRepository(),

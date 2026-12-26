@@ -125,6 +125,7 @@ import type { IUserProfileLookupService } from '../../domain/repositories/IUserP
 import type { IFkNameEnricherService } from '../../domain/repositories/IFkNameEnricherService';
 import { FirebaseAIConnectionRepository } from '../../data/repositories/FirebaseAIConnectionRepository';
 import { FirebaseTenantMemberRepository } from '../../data/repositories/FirebaseTenantMemberRepository';
+import { FirebaseAgentSkillSource } from '../../data/repositories/FirebaseAgentSkillSource';
 import { FirebaseAgentGrantRepository } from '../../data/repositories/FirebaseAgentGrantRepository';
 import { FirebaseAssistantConversationRepository } from '../../data/repositories/FirebaseAssistantConversationRepository';
 import { FirebaseAgentAuthRequestRepository } from '../../data/repositories/FirebaseAgentAuthRequestRepository';
@@ -156,6 +157,7 @@ import type { IAIConnectionRepository } from '../../domain/repositories/IAIConne
 import type { ITenantRepository } from '../../domain/repositories/ITenantRepository';
 import type { ITenantSettingsRepository } from '../../domain/repositories/ITenantSettingsRepository';
 import type { ITenantMemberRepository } from '../../domain/repositories/ITenantMemberRepository';
+import type { IAgentSkillSource } from '../../domain/repositories/IAgentSkillSource';
 import type { IAgentGrantRepository } from '../../domain/repositories/IAgentGrantRepository';
 import type { IAssistantUploadStore } from '../../domain/repositories/IAssistantUploadStore';
 import { FirebaseAssistantUploadStore } from '../../data/services/FirebaseAssistantUploadStore';
@@ -377,6 +379,7 @@ class DIContainer {
   private claimNicknameUC?: ClaimNicknameUseCase;
   private tenantMemberRepo?: ITenantMemberRepository;
   private agentGrantRepo?: IAgentGrantRepository;
+  private agentSkillSource?: IAgentSkillSource;
   private assistantConversationRepo?: IAssistantConversationRepository;
   private assistantUploadStore?: IAssistantUploadStore;
   private pdfTextExtractor?: IPdfTextExtractor;
@@ -780,6 +783,11 @@ class DIContainer {
       this.agentGrantRepo = new FirebaseAgentGrantRepository(getDb());
     }
     return this.agentGrantRepo;
+  }
+
+  getAgentSkillSource(): IAgentSkillSource {
+    this.agentSkillSource ??= new FirebaseAgentSkillSource(getDb());
+    return this.agentSkillSource;
   }
 
   getAssistantUploadStore(): IAssistantUploadStore {

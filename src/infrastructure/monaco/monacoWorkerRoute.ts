@@ -6,7 +6,10 @@
  * e com `Missing requestHandler or method` no console. Foi o que o JSON viveu desde que o modo dele
  * entrou (#21). `monacoWorkerRoute.test.ts` reprova linguagem nova aqui sem worker próprio.
  */
-export const CODE_EDITOR_LANGUAGES = ['typescript', 'json'] as const;
+export const CODE_EDITOR_LANGUAGES = ['typescript', 'json', 'markdown'] as const;
+
+/** As que o Monaco só colore: não têm serviço, e o worker genérico é o certo para elas. */
+export const LANGUAGES_WITHOUT_SERVICE: ReadonlySet<string> = new Set<CodeEditorLanguage>(['markdown']);
 
 export type CodeEditorLanguage = (typeof CODE_EDITOR_LANGUAGES)[number];
 

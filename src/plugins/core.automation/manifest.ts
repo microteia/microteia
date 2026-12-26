@@ -3,7 +3,8 @@ import { HTTP_CONNECTION_EXTENSION_POINTS } from '../../domain/schema/httpConnec
 import type { PluginRecord } from '../../kernel';
 import { command, lazyView, nav, page, settingsSection, surfaceSlot, surfaceTab } from '../contributionBuilders';
 import { messageBundleContribution } from '../../domain/schema/i18n/extensionPoints';
-import { PERMISSION_AUTOMATION_MANAGE, PERMISSION_INTEGRATIONS_MANAGE, PERMISSION_MAILBOXES_CONNECT, PERMISSION_SETTINGS_MANAGE } from '../../domain/schema/access';
+import { PERMISSION_AGENT_SKILLS_MANAGE, PERMISSION_AGENT_SKILLS_PERSONAL, PERMISSION_AUTOMATION_MANAGE, PERMISSION_INTEGRATIONS_MANAGE, PERMISSION_MAILBOXES_CONNECT, PERMISSION_SETTINGS_MANAGE } from '../../domain/schema/access';
+import { SKILL_TAB_PREFIX, SKILLS_PAGE_KEY } from '../../shared/constants/skillKeys';
 import { MAILBOXES_PAGE_KEY } from '../../domain/schema/mailbox';
 import { AUTOMATION_NAV_GROUP, WORKSPACE_SLOT_SURFACES } from '../../domain/schema/ui/uiExtensionPoints';
 import {
@@ -30,6 +31,8 @@ export const coreAutomationPlugin: PluginRecord = {
     ViewScriptView: lazyView(() => import('../../presentation/pages/ViewScript/ViewScript.view'), 'ViewScriptView'),
     ActionsView: lazyView(() => import('../../presentation/pages/Actions/Actions.view'), 'ActionsView'),
     ViewActionView: lazyView(() => import('../../presentation/pages/ViewAction/ViewAction.view'), 'ViewActionView'),
+    SkillsView: lazyView(() => import('../../presentation/pages/Skills/Skills.view'), 'SkillsView'),
+    ViewSkillView: lazyView(() => import('../../presentation/pages/ViewSkill/ViewSkill.view'), 'ViewSkillView'),
     FunctionReferenceView: lazyView(() => import('../../presentation/pages/FunctionReference/FunctionReference.view'), 'FunctionReferenceView'),
     DataFunctionReferenceView: lazyView(() => import('../../presentation/pages/DataFunctionReference/DataFunctionReference.view'), 'DataFunctionReferenceView'),
     WorkflowCommandProvider,
@@ -61,6 +64,10 @@ export const coreAutomationPlugin: PluginRecord = {
       page({ key: 'actions', title: '@core.automation/page.actions', icon: 'cursor' }, 'ActionsView'),
       page({ key: 'new-action', title: '@core.automation/page.new-action', icon: 'cursor', restore: false }, 'ViewActionView'),
       page({ key: '', keyPrefix: 'view-action:', title: '@core.automation/page.view-action', icon: 'cursor' }, 'ViewActionView'),
+      // `requiredPermissions` basta uma: quem gerencia as da organização, ou quem escreve as próprias.
+      page({ key: SKILLS_PAGE_KEY, title: '@core.automation/page.skills', icon: 'bookSimple', requiredPermissions: [PERMISSION_AGENT_SKILLS_MANAGE, PERMISSION_AGENT_SKILLS_PERSONAL] }, 'SkillsView'),
+      page({ key: '', keyPrefix: SKILL_TAB_PREFIX, title: '@core.automation/page.view-skill', icon: 'bookSimple', requiredPermissions: [PERMISSION_AGENT_SKILLS_MANAGE, PERMISSION_AGENT_SKILLS_PERSONAL] }, 'ViewSkillView'),
+      nav({ key: SKILLS_PAGE_KEY, label: '@core.automation/page.skills', icon: 'bookSimple', order: 109, group: AUTOMATION_NAV_GROUP, requiredPermissions: [PERMISSION_AGENT_SKILLS_MANAGE, PERMISSION_AGENT_SKILLS_PERSONAL] }),
       page({ key: 'function-reference', title: '@core.automation/page.function-reference', icon: 'bookSimple' }, 'FunctionReferenceView'),
       page({ key: 'data-function-reference', title: '@core.automation/page.data-function-reference', icon: 'database2' }, 'DataFunctionReferenceView'),
       command('workflow', { group: '@core.automation/command.group' }, 'WorkflowCommandProvider'),

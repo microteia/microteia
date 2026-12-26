@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { AGENT_SKILLS_COLLECTION, AGENT_SKILL_SETTINGS_DOC } from '../schema/agent/agentSkillStore';
 import type { AuditAction } from '../entities/AuditLog';
 import type { EntityMetadata } from '../schema/entityRegistry';
 import type { IScreenDefinitionProvider } from '../repositories/IScreenDefinitionProvider';
@@ -17,6 +19,10 @@ export interface AuditableEntityConfig {
   getEntityLink?: (tenantId: string, docId: string, parentId?: string, data?: EntityData) => string;
   /** Restringe quais ações geram log (ex: Pushes só audita UPDATE/DELETE). Sem isso, audita CREATE/UPDATE/DELETE. */
   auditActions?: AuditAction[];
+  /** Só estes documentos da coleção são auditados. Sem isso, todos. */
+  docIds?: readonly string[];
+  /** O que do documento entra no log. Sem isso, ele inteiro. */
+  auditView?: (data: EntityData) => EntityData;
 }
 
 export const truncate = (text: string, max: number): string =>
@@ -24,6 +30,22 @@ export const truncate = (text: string, max: number): string =>
 
 export const asString = (v: unknown, fallback = '@core.admin/audit.entity.unnamed'): string =>
   typeof v === 'string' && v.trim() ? v.trim() : fallback;
+
+/**
+ * O log de uma skill diz QUAL arquivo mudou, com o tamanho e o resumo, e não o texto: antes e depois de uma
+ * skill grande passariam do limite de um documento, e o log é lido por quem não gerencia skills.
+ */
+const skillAuditView = (data: EntityData): EntityData => ({
+  ...data,
+  ...(typeof data.files === 'object' && data.files !== null
+    ? {
+        files: Object.fromEntries(Object.entries(data.files).map(([path, text]) => {
+          const bytes = Buffer.from(String(text), 'utf8');
+          return [path, `${bytes.length} B, sha256:${createHash('sha256').update(bytes).digest('hex').slice(0, 12)}`];
+        })),
+      }
+    : {}),
+});
 
 const FLAT_ENTITY_CONFIG: Record<string, AuditableEntityConfig> = {
   members: {
@@ -38,6 +60,20 @@ const FLAT_ENTITY_CONFIG: Record<string, AuditableEntityConfig> = {
     entityKey: 'ScreenDefinition',
     getDisplayName: (d) => asString(d.titlePlural ?? d.titleSingular),
     getEntityLink: () => 'screen-builder',
+  },
+  // Só a da organização: a pessoal não é lida por ninguém além do dono, e o log seria um segundo leitor.
+  [AGENT_SKILLS_COLLECTION]: {
+    entityKey: 'AgentSkill',
+    getDisplayName: (d) => asString(d.name),
+    getEntityLink: (_tenantId, docId) => `view-skill:organization:${docId}`,
+    auditView: skillAuditView,
+  },
+  // Desligar a skill de uma extensão tira de todo agente o procedimento dela: é o mesmo peso de editar uma.
+  settings: {
+    entityKey: 'AgentSkillSwitch',
+    getDisplayName: () => '@core.admin/audit.entity.agent-skill-switch',
+    getEntityLink: () => 'skills',
+    docIds: [AGENT_SKILL_SETTINGS_DOC],
   },
   // O texto que o escritório pôs no lugar do texto de um pacote, no portal — a lei de um município, a
   // ajuda. O log guarda o antes e o depois de cada idioma: é o que mostra o que o convidado leu e quando.

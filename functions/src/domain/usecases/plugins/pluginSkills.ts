@@ -6,7 +6,9 @@
 
 import type { MarketplacePlugin } from '../../entities/MarketplacePlugin';
 import { rangeExcludesBelow } from '../../schema/plugin/semver';
-import type { SkillIssueCode } from '../../schema/plugin/skill';
+import type { StoredSkillIssue } from '../../schema/agent/agentSkillStore';
+import { STORED_SKILL_MAX_BYTES } from '../../schema/agent/agentSkillStore';
+import type { SkillIssue, SkillIssueCode } from '../../schema/plugin/skill';
 import {
   SKILL_MAX_FILES,
   SKILLS_PER_PACKAGE_MAX,
@@ -37,17 +39,33 @@ const LIMIT: Partial<Record<SkillIssueCode, number>> = {
   'too-many-files': SKILL_MAX_FILES,
 };
 
+const localized = (issue: SkillIssue, message = ISSUE_MESSAGE[issue.code]): LocalizedIssue => ({
+  message,
+  messageParams: {
+    skill: issue.skill,
+    ...(issue.path !== undefined ? { path: issue.path } : {}),
+    ...(issue.line !== undefined ? { line: String(issue.line) } : {}),
+    ...(LIMIT[issue.code] !== undefined ? { limit: String(LIMIT[issue.code]) } : {}),
+  },
+});
+
+/** Os mesmos problemas numa skill escrita na tela, onde não há pasta de que falar. */
+export const storedSkillMessages = (issues: readonly StoredSkillIssue[]): LocalizedIssue[] =>
+  issues.map((issue) => {
+    if (issue.code === 'size') {
+      return {
+        message: '@core.automation/skills.issue.size',
+        messageParams: { limit: String(STORED_SKILL_MAX_BYTES / 1024) },
+      };
+    }
+    if (issue.code === 'frontmatter-name') return localized(issue, '@core.automation/skills.issue.name');
+    if (issue.code === 'no-skill-file') return localized(issue, '@core.automation/skills.issue.no-skill-file');
+    return localized(issue);
+  });
+
 /** As skills que o pacote traz — ver `SkillModuleTemplate`. */
 export const packageSkillIssues = (pkg: MarketplacePlugin): LocalizedIssue[] => {
-  const issues = skillsIssues(pkg.skills).map((issue) => ({
-    message: ISSUE_MESSAGE[issue.code],
-    messageParams: {
-      skill: issue.skill,
-      ...(issue.path !== undefined ? { path: issue.path } : {}),
-      ...(issue.line !== undefined ? { line: String(issue.line) } : {}),
-      ...(LIMIT[issue.code] !== undefined ? { limit: String(LIMIT[issue.code]) } : {}),
-    },
-  }));
+  const issues = skillsIssues(pkg.skills).map((issue) => localized(issue));
   const bringsSkills = Array.isArray(pkg.skills) && pkg.skills.length > 0;
   if (!bringsSkills || rangeExcludesBelow(pkg.manifest?.kernel ?? '', SKILLS_SINCE_KERNEL)) return issues;
   // Num kernel anterior o pacote instalaria e nenhum agente veria a skill, sem erro em lugar nenhum.

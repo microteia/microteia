@@ -613,6 +613,32 @@ service cloud.firestore {
           && request.resource.data.ownerId == request.auth.uid;
       }
 
+      // As skills da ORGANIZAÇÃO (#174): o texto que orienta os agentes de IA dos membros. O id É o nome. Só
+      // quem as gerencia lê e grava daqui; os outros as recebem pelo servidor, que cobra as permissões que cada
+      // uma exige — uma regra que dependesse delas recusaria a lista a todos.
+      match /agentSkills/{skillName} {
+        allow read, delete: if can(tenantId, 'agent-skills.manage');
+        allow create, update: if can(tenantId, 'agent-skills.manage')
+          && isStoredSkill(request.resource.data)
+          && request.resource.data.name == skillName;
+      }
+
+      // As PESSOAIS: só o dono as vê, e nem o dono do escritório as lê. O id leva o dono e o nome. Como nos
+      // relatórios pessoais, quem perdeu a permissão ainda lê e apaga o que é seu.
+      match /personalAgentSkills/{skillId} {
+        allow read: if isMember(tenantId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow delete: if isMember(tenantId) && resource.data.ownerId == request.auth.uid;
+        allow create, update: if isMember(tenantId) && can(tenantId, 'agent-skills.personal')
+          && isStoredSkill(request.resource.data)
+          && request.resource.data.ownerId == request.auth.uid
+          && skillId == request.auth.uid + '_' + request.resource.data.name;
+      }
+
+      // A forma, e só ela: o cabeçalho do SKILL.md não cabe numa regra, e o servidor o confere ao servir.
+      function isStoredSkill(data) {
+        return data.name is string && data.active is bool && data.files is map && 'SKILL.md' in data.files;
+      }
+
       // As conversas do ASSISTENTE de IA (`domain/schema/assistant/assistantConversation.ts`). Só o dono
       // lê — a lista pede por `ownerId == uid`, e a regra recusa a consulta que traria a de outro
       // membro. Ninguém grava pelo cliente: a conversa é conduzida pela function, que é quem chama a
@@ -849,6 +875,7 @@ service cloud.firestore {
       match /settings/{settingsDocId} {
         allow read: if isMember(tenantId);
         //
+        // `agentSkills` guarda as skills de extensão que a organização desligou: decide quem as gerencia (#174).
         // `portal` é a home do PORTAL — boas-vindas, ordem do menu e dos widgets. Quem a configura é quem
         // decide o que sai do escritório (`portal.manage`), e não quem configura o escritório: as duas
         // permissões costumam estar em mãos diferentes. O convidado não a lê; o servidor a entrega.
@@ -856,9 +883,13 @@ service cloud.firestore {
           ? can(tenantId, 'settings.manage') && tenantPrefixWriteAllowed(tenantId)
           : settingsDocId == 'portal'
             ? can(tenantId, 'portal.manage')
-            : settingsDocId == 'user_' + request.auth.uid && isMember(tenantId);
+            : settingsDocId == 'agentSkills'
+              ? can(tenantId, 'agent-skills.manage')
+              : settingsDocId == 'user_' + request.auth.uid && isMember(tenantId);
         allow delete: if settingsDocId == 'portal'
           ? can(tenantId, 'portal.manage')
+          : settingsDocId == 'agentSkills'
+          ? can(tenantId, 'agent-skills.manage')
           : can(tenantId, 'settings.manage')
             && (tenantPrefixOf(resource) == '' || can(tenantId, 'tenant.change-prefix'));
       }
@@ -1057,10 +1088,10 @@ service cloud.firestore {
       // coleção restringe quem lê cada registro.
       function isReservedCollection(name) {
         return name in [
-        'actions', 'agentGrants', 'aggregate_backfills', 'aggregate_claims', 'aiConnections', 'assistantConversations',
+        'actions', 'agentGrants', 'agentSkills', 'aggregate_backfills', 'aggregate_claims', 'aiConnections', 'assistantConversations',
         'documentTemplates', 'documentTypes', 'documents', 'downloads', 'extension_history', 'extension_migrations', 'extension_onboarding', 'extension_seeds', 'extensions',
         'installed_extensions', 'lookupDefinitions', 'members', 'notes', 'notification_inbox', 'notification_dispatches', 'notification_contacts',
-        'personalReports', 'portalIdentityInvites', 'portalRecords', 'portalTexts', 'portalUsers', 'portal_reprojections', 'report_snapshots', 'reports', 'roles',
+        'personalAgentSkills', 'personalReports', 'portalIdentityInvites', 'portalRecords', 'portalTexts', 'portalUsers', 'portal_reprojections', 'report_snapshots', 'reports', 'roles',
         // `plugin_installations` não tem mais código que a leia — foi a instalação de antes de
         // `installed_extensions`. Continua RESERVADA porque os documentos de então continuam nos
         // escritórios, e liberar o nome deixaria uma tela nova nascer por cima deles.

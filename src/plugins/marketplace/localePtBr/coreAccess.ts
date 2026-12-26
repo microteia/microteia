@@ -223,6 +223,12 @@ export const CORE_ACCESS: Record<string, string> = {
   'permission.agent.manage': 'Gerenciar acessos de agente de IA',
   'permission.agent.manage.description':
     'Ver e revogar os acessos de agente de IA de todos os membros. Emitir um acesso para si mesmo não exige esta permissão.',
+  'permission.agent-skills.manage': 'Gerenciar skills da organização',
+  'permission.agent-skills.manage.description':
+    'Escrever, importar e ligar as skills que orientam os agentes de IA dos outros membros, e desligar as que vêm de extensões.',
+  'permission.agent-skills.personal': 'Criar skills pessoais',
+  'permission.agent-skills.personal.description':
+    'Escrever skills que só o autor vê e que só chegam aos agentes de IA que ele conectou. Elas não liberam acesso nenhum.',
   'permission.integrations.manage': 'Gerenciar credenciais de integração',
   'permission.integrations.manage.description':
     'Cadastrar, trocar e remover os segredos que as automações enviam a APIs externas. Ninguém lê um segredo de volta — nem quem o cadastrou.',
@@ -315,6 +321,7 @@ export const CORE_ACCESS: Record<string, string> = {
   'point.requirement.title': 'Dependência acrescentada de permissão',
   'point.resource.title': 'Recurso de permissão',
   'resource.agent': 'Agentes de IA',
+  'resource.agent-skills': 'Skills dos agentes de IA',
   'resource.integrations': 'Integrações',
   'resource.ai': 'Inteligência artificial',
   'resource.audit': 'Auditoria',

@@ -15040,6 +15040,8 @@ a serve. O kernel não a interpreta, e nada dela roda no servidor.
 
 - **A skill não concede nada.** Ela orienta; cada ferramenta continua cobrada. `requiredPermissions` decide a
   quem a rotina é oferecida, e não protege dado nenhum.
+- **Três origens, uma porta.** `reachableSkills` junta as pessoais, as da organização e as de extensão, nesta
+  ordem, porque o cliente lê só as cem primeiras. Ver "Skills da organização e pessoais" logo abaixo.
 - **Serve-se a cópia instalada, sem gravar artefato.** Desligar tira do ar e atualizar troca, dentro da
   validade do cache de extensões e da do cliente (um minuto). É também por que o escritório não a edita.
 - **O cabeçalho tem gramática própria (`skillFrontmatter.ts`), e não uma biblioteca de YAML.** O servidor o
@@ -15055,8 +15057,34 @@ a serve. O kernel não a interpreta, e nada dela roda no servidor.
   cliente que a fala cai na antiga quando a primeira resposta demora; e quem carrega ferramenta sob demanda só
   vê o NOME de `get_skill`. O agente então improvisava a rotina, sem sinal nenhum. `initialize` e
   `server/discover` mandam em `instructions` os nomes ao alcance e a ordem de ler antes de começar. Só os
-  NOMES, que têm formato validado: a descrição é texto livre do autor e falaria com a voz do servidor. Não
-  custa leitura (a autenticação já carregou o cache de extensões) e, se falhar, a conexão segue sem o texto.
+  NOMES, que têm formato validado: a descrição é texto livre do autor e falaria com a voz do servidor. Custa a
+  leitura das skills da organização e das pessoais, guardada por um minuto; se falhar, a conexão segue sem o texto.
+
+#### Skills da organização e pessoais (#174, fase 2)
+
+| O quê | Onde | Quem lê | Quem grava |
+|---|---|---|---|
+| da organização | `tenants/{id}/agentSkills/{nome}` | quem as gerencia; os agentes dos membros, pelo servidor | `agent-skills.manage` |
+| pessoal | `tenants/{id}/personalAgentSkills/{uid}_{nome}` | só o dono — nem o dono do escritório | o dono, com `agent-skills.personal` |
+| de extensão desligada | `settings/agentSkills` (`disabled: ['<extensão>/<nome>']`) | todo membro | `agent-skills.manage` |
+
+- **Os nomes não são `skills`** porque uma tela É uma coleção: reservar a palavra derrubaria a tela que algum
+  escritório já tenha com ela.
+- **A da organização não é legível no app por quem a recebe.** Uma regra que cobrasse as `requiredPermissions` de
+  cada documento recusaria a lista a todos; o servidor as cobra ao servir.
+- **A pessoal segue a permissão VIVA do membro, e não o teto do token** (`AgentSession.personalSkills`): ela
+  não dá acesso a nada, e exigi-la do teto obrigaria a reconectar todo agente já ligado.
+- **Toda skill nasce desligada**, inclusive a copiada e a importada. Importar por cima de uma existente troca o
+  texto e mantém o estado e as permissões dela.
+- **O `.zip` é só transporte** (`infrastructure/skills/skillArchive.ts`): o navegador o abre, confere caminho,
+  quantidade e tamanho ANTES de descompactar, e grava os arquivos. Um arquivo torto recusa o `.zip` inteiro.
+- **A conferência é a mesma nas duas pontas** (`storedSkillIssues`): a gravação recusa, e o servidor deixa de fora
+  a que alguém gravou por outro caminho. A regra do Firestore só confere a forma.
+- **Auditoria:** a da organização e o liga/desliga das de extensão entram, com tamanho e resumo de cada arquivo no
+  lugar do texto (`auditView`). A pessoal não entra: o auditor seria um segundo leitor.
+- **A de extensão não se edita.** Duplica-se e desliga-se a original.
+- Telas `Skills` e `ViewSkill` (plugin `core.automation`), sobre `useAgentSkills`, que assina só enquanto a tela
+  está aberta: o documento traz o texto inteiro. Testes de regra: `rules-tests/agentSkills.test.ts`.
 
 #### Duas revisões do protocolo no mesmo endpoint
 
@@ -15665,6 +15693,8 @@ produto; onde não sabe, o token continua sendo a saída honesta.
 | `domain/schema/agent/agentBackend.ts` | os nomes das seis functions — contrato entre `index.ts`, o manifest e o portão |
 | `functions/src/infrastructure/agent/mcpModern.ts` | a revisão `2026-07-28`: qual era a requisição fala, o que recusar antes do método, e a forma do resultado |
 | `functions/src/infrastructure/agent/agentSkills.ts` | as skills que o acesso alcança, as entradas de `skills/list` e a ferramenta `get_skill` |
+| `functions/src/data/repositories/FirebaseAgentSkillSource.ts` | as skills da organização e as pessoais, com cache de um minuto |
+| `src/domain/schema/agent/agentSkillStore.ts` | a forma da skill gravada, os nomes das coleções e a conferência que as duas pontas usam |
 | `functions/src/infrastructure/agent/authenticateAgent.ts` | token → sessão, com a ordem das recusas |
 | `functions/src/infrastructure/agent/runAgentOperation.ts` | o despacho |
 | `functions/src/infrastructure/agent/agentAuthorization.ts` | qual permissão cada chamada cobra |

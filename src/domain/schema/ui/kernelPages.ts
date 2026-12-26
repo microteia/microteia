@@ -48,6 +48,8 @@ export const KERNEL_PAGES: PageAddress[] = [
   { key: 'actions' },
   { key: 'new-action' },
   { key: '', keyPrefix: 'view-action:' },
+  { key: 'skills' },
+  { key: '', keyPrefix: 'view-skill:' },
   { key: 'function-reference' },
   { key: 'data-function-reference' },
   { key: 'access-management' },

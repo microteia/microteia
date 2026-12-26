@@ -54,6 +54,7 @@ describe('o token que vale', () => {
         userId: 'membro1',
         grantId: 'acesso1',
         grantName: 'Claude no terminal',
+        personalSkills: false,
         permissions: ['clientes.create', 'clientes.read'],
         ceiling: ['clientes.read', 'clientes.create'],
         expiresAt: null,

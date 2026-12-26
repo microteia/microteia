@@ -229,6 +229,12 @@ export const CORE_ACCESS_MESSAGES: Record<string, string> = {
   'permission.agent.manage': 'Manage AI agent access',
   'permission.agent.manage.description':
     'See and revoke the AI agent access of every member. Issuing an access for oneself does not need this.',
+  'permission.agent-skills.manage': 'Manage organization skills',
+  'permission.agent-skills.manage.description':
+    "Write, import and turn on the skills that guide other members' AI agents, and turn off the ones extensions bring.",
+  'permission.agent-skills.personal': 'Create personal skills',
+  'permission.agent-skills.personal.description':
+    'Write skills that only the author sees and that only reach the AI agents the author connected. They grant no access.',
   'permission.integrations.manage': 'Manage integration credentials',
   'permission.integrations.manage.description':
     'Register, replace and remove the secrets automations send to external APIs. Nobody reads a secret back — not even who registered it.',
@@ -326,6 +332,7 @@ export const CORE_ACCESS_MESSAGES: Record<string, string> = {
   'point.requirement.title': 'Added permission dependency',
   'point.resource.title': 'Permission resource',
   'resource.agent': 'AI agents',
+  'resource.agent-skills': 'AI agent skills',
   'resource.integrations': 'Integrations',
   'resource.ai': 'Artificial intelligence',
   'resource.audit': 'Audit trail',

@@ -13,7 +13,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = (props) => {
 
   return (
     <S.Wrapper>
-      <S.Toolbar>
+      {vm.canFormat && <S.Toolbar>
         <S.Toggle>
           <S.HiddenCheckbox
             type="checkbox"
@@ -27,7 +27,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = (props) => {
           <RiMagicLine size={14} />
           {t('code-editor.format')}
         </S.FormatBtn>
-      </S.Toolbar>
+      </S.Toolbar>}
       <S.EditorArea $minHeight={vm.minHeight}>
         <Editor
           height="100%"

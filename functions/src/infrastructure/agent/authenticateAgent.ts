@@ -8,6 +8,8 @@ import {
   parseAgentToken,
   secretHashMatches,
 } from '../../domain/schema/agent/agentGrant';
+import { PERMISSION_AGENT_SKILLS_PERSONAL } from '../../domain/schema/access/kernelPermissions';
+import { grants } from '../../domain/schema/access/memberPermissions';
 import { AGENT_MCP_FUNCTION } from '../../domain/schema/agent/agentBackend';
 import { getDI } from '../di/container';
 import { grantedPermissions } from '../handlers/shared/requirePermission';
@@ -35,6 +37,12 @@ export interface AgentSession {
   grantName: string;
   /** O que este acesso PODE: a interseção, recalculada nesta chamada. */
   permissions: string[];
+  /**
+   * A pessoa pode ter skills pessoais HOJE. Vem do que ELA pode, e não do teto do acesso: o teto diz o que o
+   * agente alcança, a skill pessoal não alcança nada, e cobrá-la dele a esconderia de todo conector ligado
+   * antes de a permissão existir. Ausente é não.
+   */
+  personalSkills?: boolean;
   /** O teto declarado no acesso, para o recurso `office/info` poder mostrar a diferença. */
   ceiling: string[];
   expiresAt: Date | null;
@@ -108,7 +116,8 @@ export const authenticateAgent = async (
   const ceiling = grant.collectionActions.length > 0
     ? agentCeiling(grant, await deps.catalog(parsed.tenantId))
     : [...grant.permissions];
-  const permissions = effectiveAgentPermissions(await deps.granted(parsed.tenantId, grant.userId), ceiling);
+  const granted = await deps.granted(parsed.tenantId, grant.userId);
+  const permissions = effectiveAgentPermissions(granted, ceiling);
   if (permissions.length === 0) return { ok: false, refusal: 'no-access' };
 
   return {
@@ -119,6 +128,7 @@ export const authenticateAgent = async (
       grantId: grant.id,
       grantName: grant.name,
       permissions,
+      personalSkills: grants(granted, PERMISSION_AGENT_SKILLS_PERSONAL),
       ceiling,
       expiresAt: grant.expiresAt,
       lastUsedAt: grant.lastUsedAt,

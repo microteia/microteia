@@ -19,13 +19,16 @@ const RESTRICTED = { owner: 'com.acme.other', skill: { name: 'secret', requiredP
 
 let permissions: string[] = [];
 let served: unknown[] | Error = [];
+let organization: { skills: unknown[]; disabledExtensionSkills: Set<string> } = { skills: [], disabledExtensionSkills: new Set() };
+let personal: Record<string, unknown[]> = {};
+let personalSkills = false;
 
 vi.mock('../agent/authenticateAgent', () => ({
   agentAuthDeps: () => ({}),
   authenticateAgent: async (): Promise<{ ok: true; session: AgentSession }> => ({
     ok: true,
     session: {
-      tenantId: 't1', userId: 'u1', grantId: 'g1', grantName: 'Claude', permissions, ceiling: permissions,
+      tenantId: 't1', userId: 'u1', grantId: 'g1', grantName: 'Claude', permissions, ceiling: permissions, personalSkills,
       expiresAt: null, lastUsedAt: new Date(), containers: [],
     } as unknown as AgentSession,
   }),
@@ -34,6 +37,10 @@ vi.mock('../agent/agentLocale', () => ({ agentLocale: async () => 'en' }));
 vi.mock('../di/container', () => ({
   getDI: () => ({
     getInstalledExtensionCache: () => ({ skills: async () => { if (served instanceof Error) throw served; return served; }, messageBundles: async () => [] }),
+    getAgentSkillSource: () => ({
+      organization: async () => organization,
+      personal: async (_tenantId: string, userId: string) => personal[userId] ?? [],
+    }),
     getScreenDefinitionCache: () => ({ getSchemaContext: async () => createSchemaContext([], [], []) }),
     getAgentGrantRepository: () => ({ touch: async () => undefined }),
   }),
@@ -53,6 +60,9 @@ afterAll(async () => { await new Promise((resolve) => server.close(resolve)); })
 beforeEach(() => {
   permissions = ['queue.read'];
   served = [OPEN, RESTRICTED];
+  organization = { skills: [], disabledExtensionSkills: new Set() };
+  personal = {};
+  personalSkills = false;
 });
 
 const VERSION = '2026-07-28';
@@ -177,6 +187,39 @@ describe('a revisão 2026-07-28', () => {
     expect((await call({ name: 'triage', file: 'constructor' })).isError).toBe(true);
     served = [OPEN, { ...OPEN, owner: 'com.acme.second' }];
     expect((await call({ name: 'triage' })).isError).toBe(true);
+  });
+});
+
+describe('as skills da organização e as pessoais (#174, fase 2)', () => {
+  const uris = async (): Promise<string[]> =>
+    ((await modern('skills/list')).body.result?.skills as { uri: string }[]).map((one) => one.uri);
+  const text = (name: string) => ({ 'SKILL.md': SKILL_MD.replace('name: triage', `name: ${name}`) });
+  const ORG = 'skill://organization/closing/SKILL.md';
+  const MINE = 'skill://personal/mine/SKILL.md';
+
+  it('a pessoal só chega ao dono, e enquanto ele tem a permissão', async () => {
+    personal = { u1: [{ name: 'mine', files: text('mine') }], u2: [{ name: 'theirs', files: text('theirs') }] };
+    expect(await uris()).toEqual([URI]);
+    expect((await modern('resources/read', { uri: MINE })).body.error?.code).toBe(-32602);
+    personalSkills = true;
+    expect(await uris()).toEqual([MINE, URI]);
+    expect((await modern('resources/read', { uri: 'skill://personal/theirs/SKILL.md' })).body.error?.code).toBe(-32602);
+  });
+
+  it('a da organização cobra as permissões que declara', async () => {
+    organization = { ...organization, skills: [{ name: 'closing', requiredPermissions: ['x.read'], files: text('closing') }] };
+    expect(await uris()).toEqual([URI]);
+    expect((await modern('skills/get', { uri: ORG })).body.error?.code).toBe(-32602);
+    permissions = ['x.read'];
+    expect(await uris()).toEqual([ORG, URI]);
+  });
+
+  it('a de extensão desligada some, e a cópia da organização fica no lugar', async () => {
+    organization = { skills: [{ name: 'triage', files: text('triage') }], disabledExtensionSkills: new Set(['com.acme.queue/triage']) };
+    expect(await uris()).toEqual(['skill://organization/triage/SKILL.md']);
+    const { body } = await modern('tools/call', { name: 'get_skill', arguments: { name: 'triage' } });
+    expect(body.result?.isError).not.toBe(true);
+    expect(JSON.stringify(body.result)).toContain('organization');
   });
 });
 

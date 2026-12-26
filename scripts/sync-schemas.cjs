@@ -161,6 +161,7 @@ const SHARED_FILES = [
   'domain/schema/tenantCollections.ts',
   'domain/schema/agent/agentBackend.ts',
   'domain/schema/agent/agentGrant.ts',
+  'domain/schema/agent/agentSkillStore.ts',
   'domain/schema/agent/agentOAuth.ts',
   'domain/schema/agent/agentOps.ts',
   'domain/schema/agent/agentInput.ts',

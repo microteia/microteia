@@ -15,6 +15,8 @@ export const CORE_ADMIN: Record<string, string> = {
   'audit.entity.record-note': 'Nota de Registro',
   'audit.entity.role': 'Perfil de acesso',
   'audit.entity.screen-definition': 'Tela Personalizada',
+  'audit.entity.agent-skill': 'Skill',
+  'audit.entity.agent-skill-switch': 'Skills de extensões',
   'audit.entity.portal-text': 'Texto do portal',
   'audit.entity.system': 'Sistema',
   'audit.entity.tenant': 'Escritório',
