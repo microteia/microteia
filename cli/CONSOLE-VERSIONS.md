@@ -22,6 +22,10 @@
 - fix(command): what was broken, and what it did to whoever hit it.
 -->
 
+#### [2.54.0] — 2026-12-26
+
+- feat(agent): an extension can teach the AI agents of the organization how a routine is done — each folder under `skills/` next to `plugin.ts` (a SKILL.md and the text files it points to) is bundled by the build and served by the organization's MCP endpoint while the extension is active, listed only to the accesses holding every permission in `requiredPermissions`; the endpoint now also speaks MCP 2026-07-28 (`server/discover`, `skills/list`, `skills/get`), clients of 2025-03-26 see no change, and the `get_skill` tool serves the same text to clients that do not load skills; check refuses what an agent's client would drop in silence (name, paths, non-text files, a header two YAML readers could read differently) and a kernel range below 2.188.0; the extension card and the import dialog name the skills a package brings; contract 2.188.0, locale-pt-br 1.311.0 (#174)
+
 #### [2.53.0] — 2026-12-17
 
 - feat(app): the workspace can be installed on a phone from the browser, with no store — it now ships a web app manifest, so the installed app has a name, an icon and a start page and can receive notifications on an iPhone; name, color and icon come from the installation's brand, and deploy warns when the brand has no square PNG of at least 144 px; a phone is invited once to install, with a button where the browser offers one and the steps where it does not; nothing changes on a computer and nothing is cached offline (#155)

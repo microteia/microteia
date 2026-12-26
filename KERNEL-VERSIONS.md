@@ -20,6 +20,11 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.321.0] — 2026-12-26
+
+- feat(agent): an extension can teach the AI agents of the organization how a routine is done — each folder under `skills/` next to `plugin.ts` (a SKILL.md and the text files it points to) is bundled by the build and served by the organization's MCP endpoint while the extension is active, listed only to the accesses holding every permission in `requiredPermissions`; the endpoint now also speaks MCP 2026-07-28 (`server/discover`, `skills/list`, `skills/get`), clients of 2025-03-26 see no change, and the `get_skill` tool serves the same text to clients that do not load skills; check refuses what an agent's client would drop in silence (name, paths, non-text files, a header two YAML readers could read differently) and a kernel range below 2.188.0; the extension card and the import dialog name the skills a package brings; contract 2.188.0, locale-pt-br 1.311.0 (#174)
+- fix(sdk): the example skill is offered only to an access that can finish it — `triage-requests` ends in the Review action, which takes `automation.run`, but its `requiredPermissions` listed only reading and changing requests, so an agent did the whole triage, asked the person to confirm and was refused at the end; the authoring guide now says to list what every tool in the text needs, `automation.run` included for `run_action` and `run_workflow`; automation-example 1.5.1 (#174)
+
 #### [9.320.0] — 2026-12-19
 
 - feat(cards): a reference field on a declared card can open the record it points at — `{ type: 'field', field: 'customerId', link: true }` in `cardTemplate` and `mobile.card` turns the value into a button that opens the referenced record while the rest of the card still opens its own, following the viewer's access (no readable target or an empty field shows plain text); previews stay inert, Form Design offers "Open the record it points at" on the card's field node, and check refuses `link` on anything but a single reference, in `mobile.detail` (where every reference already opens) and on a kernel range below 2.187.0; contract 2.187.0, locale-pt-br 1.310.0 (#170)
