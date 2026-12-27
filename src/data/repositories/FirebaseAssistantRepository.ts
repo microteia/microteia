@@ -5,6 +5,7 @@ import { db, functions, storage } from '../../infrastructure/firebase/config';
 import type { AssistantConversation, AssistantFileUpload, IAssistantRepository } from '../../domain/repositories/IAssistantRepository';
 import type {
   AssistantMessageRecord,
+  AssistantSkillCommand,
   AssistantStreamChunk,
   AssistantTurnRequest,
   AssistantTurnResult,
@@ -96,6 +97,11 @@ export class FirebaseAssistantRepository implements IAssistantRepository {
 
   async stopTurn(tenantId: string, conversationId: string): Promise<void> {
     await httpsCallable(functions, ASSISTANT_CONVERSATION_FUNCTION)({ tenantId, conversationId, action: 'stop' });
+  }
+
+  async listSkills(tenantId: string): Promise<AssistantSkillCommand[]> {
+    const call = httpsCallable<object, { skills?: AssistantSkillCommand[] }>(functions, ASSISTANT_CONVERSATION_FUNCTION);
+    return (await call({ tenantId, action: 'skills' })).data.skills ?? [];
   }
 
   async renameConversation(tenantId: string, conversationId: string, title: string): Promise<void> {

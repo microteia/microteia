@@ -42,6 +42,7 @@ import {
   type AssistantToolStatus,
 } from '../assistantItems';
 import { useAssistantFiles } from '../useAssistantFiles';
+import { useAssistantSkills } from '../useAssistantSkills';
 import type { AssistantFilesController } from '../useAssistantFiles';
 import { useAssistantView } from '../useAssistantView';
 import { storeEvents, StoreEvents } from '../../../../infrastructure/events/StoreEventEmitter';
@@ -90,6 +91,7 @@ export interface AssistantPanelViewModel {
   viewLabel: string | null;
   dismissView: () => void;
   commands: AssistantComposerCommand[];
+  loadSkills: () => void;
   /** Callback ref da lista: o elemento fica num ref interno, lido só em efeito e em handler. */
   attachList: (element: HTMLDivElement | null) => void;
   attachApproval: (element: HTMLDivElement | null) => void;
@@ -304,6 +306,8 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const files = useAssistantFiles(assistantRepository, tenantId, userId, addNotice);
   const { take: takeFiles, restore: restoreFiles } = files;
 
+  const { skills, load: loadSkills } = useAssistantSkills(assistantRepository, tenantId);
+
   const runTurn = useCallback(async (request: Omit<AssistantTurnRequest, 'tenantId'>, pendingUser: AssistantQuestion | null) => {
     if (!tenantId || abortRef.current) return;
     const controller = new AbortController();
@@ -374,17 +378,33 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     resetView();
   }, [busy, tenantId, resetView]);
 
+  const ask = useCallback((text: string) => {
+    if (abortRef.current) return;
+    const sent = takeFiles();
+    void runTurn({
+      conversationId: selectedId ?? undefined,
+      ...(text ? { message: text } : {}),
+      ...(sent.length > 0 ? { files: sent.map((file) => file.uploadId) } : {}),
+      ...(openView ? { view: openView } : {}),
+    }, { text, files: sent });
+  }, [runTurn, selectedId, openView, takeFiles]);
+
+  // O texto vai como a pessoa o escreveu: é o prompt que diz ao modelo que a barra pede uma skill.
+  const askSkill = useCallback(async (name: string) => {
+    setError(null);
+    try {
+      const reachable = await loadSkills();
+      if (reachable.some(({ command }) => command === name)) ask(`/${name}`);
+      else setNotices([t('command.unknown', { command: name })]);
+    } catch (failure) {
+      setError(describeFailure(failure));
+    }
+  }, [loadSkills, ask, describeFailure, t]);
+
   const send = useCallback((text: string) => {
     const parsed = parseSlashCommand(text);
     if (!parsed) {
-      if (abortRef.current) return;
-      const sent = takeFiles();
-      void runTurn({
-        conversationId: selectedId ?? undefined,
-        ...(text ? { message: text } : {}),
-        ...(sent.length > 0 ? { files: sent.map((file) => file.uploadId) } : {}),
-        ...(openView ? { view: openView } : {}),
-      }, { text, files: sent });
+      ask(text);
       return;
     }
     switch (parsed.command) {
@@ -399,9 +419,9 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
         setNotices([t('command.help.text')]);
         break;
       default:
-        setNotices([t('command.unknown', { command: parsed.name })]);
+        void askSkill(parsed.name);
     }
-  }, [runTurn, selectedId, newConversation, openView, takeFiles, t]);
+  }, [runTurn, selectedId, newConversation, ask, askSkill, t]);
 
   // A pergunta feita antes de o app ser recarregado continua no servidor: sem este aviso, a tela mostraria só a
   // pergunta, como se ninguém fosse responder. A trava vencida é de uma execução que morreu.
@@ -548,8 +568,11 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
   const openAISettings = useCallback(() => openTab('tenant-settings:ai'), [openTab]);
 
   const commands = useMemo<AssistantComposerCommand[]>(
-    () => ASSISTANT_SLASH_COMMANDS.map((name) => ({ name, description: t(`command.${name}`) })),
-    [t],
+    () => [
+      ...ASSISTANT_SLASH_COMMANDS.map((name) => ({ name, description: t(`command.${name}`) })),
+      ...skills.map(({ command, description }) => ({ name: command, description, completes: true })),
+    ],
+    [t, skills],
   );
 
   const conversationOptions = useMemo<AssistantConversationOption[]>(
@@ -584,6 +607,8 @@ export const useAssistantPanelViewModel = (): AssistantPanelViewModel => {
     viewLabel: openView ? openViewLabel : null,
     dismissView,
     commands,
+    // Sem a lista, a barra ainda oferece os comandos da tela; quem insiste no nome vê a falha.
+    loadSkills: () => { loadSkills().catch(() => undefined); },
     attachList,
     attachApproval,
     renameOpen: renameState.open,

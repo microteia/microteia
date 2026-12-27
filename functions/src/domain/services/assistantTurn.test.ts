@@ -473,3 +473,24 @@ describe('assistantSystemPrompt', () => {
     expect(assistantSystemPrompt({ ...base, timeZone: 'Nowhere/Invalid', writeMode: 'auto' })).toContain('2026-11-13');
   });
 });
+
+describe('o resultado de get_skill (#174)', () => {
+  it('não leva o corte das outras ferramentas: metade de um procedimento seria seguida como se fosse ele inteiro', async () => {
+    const long = 'p'.repeat(40_000);
+    const lengths: number[] = [];
+    for (const name of ['get_skill', 'search_records']) {
+      const { deps, saved } = harness([callTool('c', name), reply('ok')], { runTool: async () => ({ content: long, isError: false }) });
+      await runAssistantTurn(deps, { history: [], userText: 'oi' });
+      const result = saved.flatMap((message) => message.parts).find((part) => part.type === 'tool_result');
+      lengths.push(result?.type === 'tool_result' ? result.content.length : 0);
+    }
+    expect(lengths).toEqual([40_000, 16_001]);
+  });
+
+  it('a gravação que uma skill manda fazer para e pede aprovação como qualquer outra', async () => {
+    const { deps, toolCalls } = harness([callTool('a', 'get_skill', { name: 'triar' }), callTool('b', 'create_record')]);
+    const outcome = await runAssistantTurn(deps, { history: [], userText: '/triar' });
+    expect(outcome.status).toBe('awaiting-approval');
+    expect(toolCalls).toEqual(['get_skill']);
+  });
+});

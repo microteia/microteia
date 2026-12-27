@@ -118,6 +118,7 @@ export const AssistantPanelView: React.FC = () => {
         sendLabel={t('composer.send')}
         stopLabel={t('composer.stop')}
         commands={vm.commands}
+        onCommandStarted={vm.loadSkills}
         files={vm.files}
         onSend={vm.send}
         onStop={vm.stop}

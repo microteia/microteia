@@ -7,6 +7,8 @@ import type { AssistantDraftFile, AssistantFilesController } from '../useAssista
 export interface AssistantComposerCommand {
   name: string;
   description: string;
+  /** Escolher só preenche o campo: a skill costuma levar um complemento ("só os de hoje"). */
+  completes?: boolean;
 }
 
 export interface AssistantComposerProps {
@@ -17,6 +19,8 @@ export interface AssistantComposerProps {
   sendLabel: string;
   stopLabel: string;
   commands: AssistantComposerCommand[];
+  /** A pessoa começou um comando: é a hora de saber quais skills existem. */
+  onCommandStarted: () => void;
   files: AssistantFilesController;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -45,14 +49,14 @@ export interface AssistantComposerViewModel {
   change: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
   keyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   submit: () => void;
-  pick: (name: string) => void;
+  pick: (command: AssistantComposerCommand) => void;
 }
 
 /** A altura máxima do campo, em pixels: daí em diante ele rola em vez de empurrar a conversa. */
 const MAX_HEIGHT = 200;
 
 export const useAssistantComposerViewModel = (props: AssistantComposerProps): AssistantComposerViewModel => {
-  const { busy, commands, onSend } = props;
+  const { busy, commands, onSend, onCommandStarted } = props;
   const { files: chosen, uploading, room, add } = props.files;
   const phone = useWorkspaceDevice() === 'phone';
   const t = useT('core.assistant');
@@ -99,10 +103,10 @@ export const useAssistantComposerViewModel = (props: AssistantComposerProps): As
 
   // As sugestões aparecem enquanto o texto é só uma barra seguida do começo de um nome.
   const suggestions = useMemo(() => {
-    const match = /^\/([a-z-]*)$/i.exec(text);
+    const match = /^\/([a-z0-9./-]*)$/i.exec(text);
     if (!match) return [];
     const prefix = match[1].toLowerCase();
-    return commands.filter((command) => command.name.startsWith(prefix));
+    return commands.filter(({ name }) => name.startsWith(prefix) || name.split('/').pop()?.startsWith(prefix));
   }, [text, commands]);
 
   const canSend = !busy && !uploading && (text.trim().length > 0 || chosen.some((file) => file.status === 'ready'));
@@ -114,20 +118,28 @@ export const useAssistantComposerViewModel = (props: AssistantComposerProps): As
     setText('');
   }, [text, canSend, onSend]);
 
-  const pick = useCallback((name: string) => {
-    if (busy) return;
-    onSend(`/${name}`);
-    setText('');
+  const pick = useCallback(({ name, completes }: AssistantComposerCommand) => {
+    if (busy && !completes) return;
+    if (completes) {
+      setText(`/${name} `);
+    } else {
+      onSend(`/${name}`);
+      setText('');
+    }
     textareaRef.current?.focus();
   }, [busy, onSend]);
 
-  const change = useCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value), []);
+  const change = useCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const next = event.target.value;
+    if (next.startsWith('/') && !text.startsWith('/')) onCommandStarted();
+    setText(next);
+  }, [text, onCommandStarted]);
 
   const keyDown = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (suggestions.length === 1 && text !== `/${suggestions[0].name}`) {
-      pick(suggestions[0].name);
+      pick(suggestions[0]);
       return;
     }
     submit();

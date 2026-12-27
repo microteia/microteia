@@ -15050,9 +15050,8 @@ a serve. O kernel não a interpreta, e nada dela roda no servidor.
   o resto (`yes`, `12:30`, `0755`, texto sem aspas em duas linhas) no `check`, com a linha.
 - **O resumo e o tamanho são dos BYTES que `resources/read` entrega.** Por isso o build preserva o arquivo
   como está, e um BOM é recusado em vez de apagado.
-- **`get_skill` existe porque nem todo cliente carrega skill do MCP** — a mesma lição de `list_screens`. É
-  `mcpOnly`: o prompt do assistente do workspace diz que resultado de ferramenta é dado, e uma skill é
-  instrução; levá-la para lá é outra fase da issue.
+- **`get_skill` existe porque nem todo cliente carrega skill do MCP** — a mesma lição de `list_screens`. O
+  assistente do workspace usa a mesma ferramenta: ver "Skills no assistente".
 - **A conexão diz que há skills (`skillInstructions`, #175).** Skill só aparece sozinha na revisão nova, e um
   cliente que a fala cai na antiga quando a primeira resposta demora; e quem carrega ferramenta sob demanda só
   vê o NOME de `get_skill`. O agente então improvisava a rotina, sem sinal nenhum. `initialize` e
@@ -15850,6 +15849,26 @@ Ajuste do escritório, declarado pela extensão: `confirm` (padrão), `auto` ou 
   Ele diz para responder no locale da pessoa e para linkar registros como
   `[rótulo](/microteia/record:<coleção>:<id>)` — o link de registro que o Markdown do produto já abre numa
   aba (`recordLinkTabKey`).
+
+### Skills no assistente (#174, fase 3)
+
+O assistente segue as MESMAS skills que a pessoa teria pelo MCP: `assistantSkills` (`infrastructure/agent/assistantSession.ts`)
+passa por `reachableSkills`, com as permissões dela no lugar do teto do token.
+
+- **O prompt lista nome e descrição** (`domain/services/assistantSkills.ts`), com teto; sem skill ao alcance, nem a
+  lista nem `get_skill` são enviadas. No MCP só o nome vai na orientação; aqui a descrição entra porque é ela que
+  diz quando a skill serve, e vai como texto de JSON, para não abrir uma linha nova no prompt.
+- **`get_skill` é a única exceção a "resultado de ferramenta é dado".** A regra diz o limite: só para a rotina
+  pedida, sem conceder nada e sem dispensar aprovação. Quem garante isso não é o texto: `needsApproval` olha a
+  ferramenta chamada, e não de onde veio a ideia de chamá-la.
+- **Um arquivo longo vem em PARTES** (`ASSISTANT_SKILL_PART_MAX_CHARS`, `nextOffset`). O corte de
+  `ASSISTANT_TOOL_RESULT_MAX_CHARS` faria o modelo seguir meio procedimento sem saber.
+- **O resumo da compactação guarda o nome da skill e o passo**, e manda lê-la de novo.
+- **`/nome` na tela.** O texto vai como a pessoa o escreveu, e uma linha fixa do prompt diz o que a barra pede: não há
+  campo novo no pedido. A lista vem de `assistantConversation` (`action: 'skills'`), quando a pessoa digita a barra
+  — as da organização não são legíveis no banco por quem só as recebe. Escolher preenche o campo, para o
+  complemento; o nome sozinho é conferido antes de gastar uma chamada ao modelo. Nome repetido, ou igual ao de um
+  comando da tela (`ASSISTANT_COMMAND_NAMES`), é chamado por `<dono>/<nome>`.
 
 ### Coleção, regras e índice
 

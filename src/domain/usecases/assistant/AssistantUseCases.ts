@@ -1,6 +1,7 @@
 import type { AssistantConversation, AssistantFileUpload, IAssistantRepository } from '../../repositories/IAssistantRepository';
 import type {
   AssistantMessageRecord,
+  AssistantSkillCommand,
   AssistantStreamChunk,
   AssistantTurnRequest,
   AssistantTurnResult,
@@ -50,6 +51,14 @@ export type StopAssistantTurnUseCase = {
 
 export const makeStopAssistantTurnUseCase = (repo: IAssistantRepository): StopAssistantTurnUseCase => ({
   execute: (tenantId, conversationId) => repo.stopTurn(tenantId, conversationId),
+});
+
+export type ListAssistantSkillsUseCase = {
+  execute: (tenantId: string) => Promise<AssistantSkillCommand[]>;
+};
+
+export const makeListAssistantSkillsUseCase = (repo: IAssistantRepository): ListAssistantSkillsUseCase => ({
+  execute: (tenantId) => repo.listSkills(tenantId),
 });
 
 export type RenameAssistantConversationUseCase = {

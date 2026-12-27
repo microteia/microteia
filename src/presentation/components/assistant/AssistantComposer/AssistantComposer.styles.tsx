@@ -179,18 +179,21 @@ export const S = {
     border-radius: ${({ theme }) => theme.borderRadius.md};
     box-shadow: 0 8px 24px ${({ theme }) => theme.colors.shadow};
     z-index: 5;
+    max-height: 40vh;
+    overflow-y: auto;
   `,
 
+  /** O nome fica acima da descrição: o de uma skill vai a 64 caracteres, e lado a lado ele espremia o texto. */
   Suggestion: styled.li`
     display: flex;
-    gap: ${({ theme }) => theme.spacing.sm};
+    flex-direction: column;
     padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
     border-radius: ${({ theme }) => theme.borderRadius.sm};
     font-size: ${({ theme }) => theme.fontSizes.sm};
     cursor: pointer;
 
     @media (max-width: 720px) {
-      align-items: center;
+      justify-content: center;
       min-height: 44px;
     }
 
@@ -202,9 +205,14 @@ export const S = {
   CommandName: styled.span`
     font-family: ${({ theme }) => theme.fonts.mono};
     color: ${({ theme }) => theme.colors.primary};
+    overflow-wrap: anywhere;
   `,
 
   CommandDescription: styled.span`
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     color: ${({ theme }) => theme.colors.textSecondary};
   `,
 };

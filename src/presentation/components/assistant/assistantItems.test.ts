@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantMessageRecord } from '../../../domain/schema/assistant/assistantConversation';
+import { ASSISTANT_COMMAND_NAMES } from '../../../domain/schema/assistant/assistantConversation';
 import { EMPTY_DRAFT, applyAssistantChunk, buildAssistantItems, contextLabel, parseSlashCommand } from './assistantItems';
 
 const record = (seq: number, role: 'user' | 'assistant', parts: AssistantMessageRecord['parts'], extra: Partial<AssistantMessageRecord> = {}): AssistantMessageRecord =>
@@ -135,6 +136,10 @@ describe('buildAssistantItems', () => {
 });
 
 describe('parseSlashCommand', () => {
+  it('os nomes que o servidor reserva são os que a tela entende', () => {
+    for (const name of ASSISTANT_COMMAND_NAMES) expect(parseSlashCommand(`/${name}`)?.command, name).not.toBeNull();
+  });
+
   it('reconhece os comandos e o apelido', () => {
     expect(parseSlashCommand('/new')).toEqual({ command: 'new', name: 'new' });
     expect(parseSlashCommand(' /CLEAR ')).toEqual({ command: 'new', name: 'clear' });
@@ -143,10 +148,12 @@ describe('parseSlashCommand', () => {
 
   it('comando desconhecido é reconhecido como comando, sem ação', () => {
     expect(parseSlashCommand('/foo')).toEqual({ command: null, name: 'foo' });
+    expect(parseSlashCommand('/com.acme.x/triar-2')).toEqual({ command: null, name: 'com.acme.x/triar-2' });
   });
 
   it('frase que começa com barra não é comando', () => {
     expect(parseSlashCommand('/ ou -')).toBeNull();
+    expect(parseSlashCommand('/triar só os de hoje')).toBeNull();
     expect(parseSlashCommand('quero /new')).toBeNull();
   });
 });

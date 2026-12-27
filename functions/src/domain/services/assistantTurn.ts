@@ -13,7 +13,7 @@ import type {
   AssistantPendingCall,
   AssistantStreamChunk,
 } from '../schema/assistant/assistantConversation';
-import { ASSISTANT_TOOL_RESULT_MAX_CHARS } from '../schema/assistant/assistantConversation';
+import { ASSISTANT_SKILL_PART_MAX_CHARS, ASSISTANT_TOOL_RESULT_MAX_CHARS } from '../schema/assistant/assistantConversation';
 import type { AssistantFilePart } from '../schema/assistant/assistantFile';
 import type { AssistantFileParts } from './assistantHistory';
 import { COMPACTION_REQUEST, COMPACTION_SYSTEM_PROMPT } from './assistantPrompt';
@@ -72,8 +72,13 @@ export interface AssistantTurnOutcome {
   lastInputTokens: number | null;
 }
 
-const clip = (text: string): string =>
-  text.length <= ASSISTANT_TOOL_RESULT_MAX_CHARS ? text : `${text.slice(0, ASSISTANT_TOOL_RESULT_MAX_CHARS)}…`;
+/** Acima da parte de uma skill, que já vem no tamanho certo: o que sobra é a lista dos outros arquivos dela. */
+const SKILL_RESULT_MAX_CHARS = ASSISTANT_SKILL_PART_MAX_CHARS + 8_000;
+
+const clip = (toolName: string, text: string): string => {
+  const max = toolName === 'get_skill' ? SKILL_RESULT_MAX_CHARS : ASSISTANT_TOOL_RESULT_MAX_CHARS;
+  return text.length <= max ? text : `${text.slice(0, max)}…`;
+};
 
 const toolCallsOf = (message: ChatReply): Extract<ChatReplyPart, { type: 'tool_call' }>[] =>
   message.parts.filter((part): part is Extract<ChatReplyPart, { type: 'tool_call' }> => part.type === 'tool_call');
@@ -103,7 +108,7 @@ const executeCalls = async (
     }
     deps.emit({ t: 'tool', id: call.id, name: call.name, phase: 'start' });
     const outcome = await deps.runTool(call.name, call.input);
-    results.push({ type: 'tool_result', callId: call.id, content: clip(outcome.content), isError: outcome.isError });
+    results.push({ type: 'tool_result', callId: call.id, content: clip(call.name, outcome.content), isError: outcome.isError });
     deps.emit({ t: 'tool', id: call.id, name: call.name, phase: 'end', ok: !outcome.isError });
   }
   return results;

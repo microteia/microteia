@@ -1,14 +1,16 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { ASSISTANT_TITLE_MAX_CHARS } from '../../domain/schema/assistant/assistantConversation';
+import type { AssistantSkillCommand } from '../../domain/schema/assistant/assistantConversation';
+import { ASSISTANT_TITLE_MAX_CHARS, ASSISTANT_USE_PERMISSION } from '../../domain/schema/assistant/assistantConversation';
 import { getDI } from '../di/container';
-import { requireMemberSession } from './shared/requirePermission';
+import { assistantSession, assistantSkills } from '../agent/assistantSession';
+import { requireMemberSession, requirePermission } from './shared/requirePermission';
 
 const REGION = 'southamerica-east1';
 
 interface AssistantConversationRequest {
   tenantId: string;
   conversationId: string;
-  action: 'rename' | 'delete' | 'stop';
+  action: 'rename' | 'delete' | 'stop' | 'skills';
   title?: string;
 }
 
@@ -19,13 +21,21 @@ interface AssistantConversationRequest {
  *
  * Só exige ser DONO, e não `assistant.use`: quem perdeu a permissão continua podendo limpar o que é
  * seu — o mesmo critério dos relatórios pessoais.
+ *
+ * `skills` (#174) não é de conversa nenhuma: é a lista que a tela oferece depois da barra, e pede
+ * `assistant.use`. Vem do servidor porque a pessoa não lê no banco as skills da organização que a alcançam. Fica
+ * aqui, e não numa function nova, para não custar a cada instalação mais uma no ar.
  */
 export const assistantConversation = onCall(
   { region: REGION, cors: true },
-  async (request): Promise<{ ok: true }> => {
+  async (request): Promise<{ ok: true; skills?: AssistantSkillCommand[] }> => {
     if (!request.auth) throw new HttpsError('unauthenticated', '@core.automation/handler.unauthenticated');
     const raw = (request.data ?? {}) as Partial<AssistantConversationRequest>;
     const tenantId = typeof raw.tenantId === 'string' ? raw.tenantId.trim() : '';
+    if (raw.action === 'skills' && tenantId) {
+      const permissions = await requirePermission(tenantId, request.auth, ASSISTANT_USE_PERMISSION);
+      return { ok: true, skills: await assistantSkills(assistantSession(tenantId, request.auth.uid, permissions)) };
+    }
     const conversationId = typeof raw.conversationId === 'string' ? raw.conversationId.trim() : '';
     if (!tenantId || !conversationId || (raw.action !== 'rename' && raw.action !== 'delete' && raw.action !== 'stop')) {
       throw new HttpsError('invalid-argument', '@core.assistant/error.invalid-request');

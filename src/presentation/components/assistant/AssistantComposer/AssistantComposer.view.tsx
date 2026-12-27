@@ -17,9 +17,9 @@ export const AssistantComposer: React.FC<AssistantComposerProps> = (props) => {
       {vm.suggestions.length > 0 && (
         <S.Suggestions role="listbox">
           {vm.suggestions.map((command) => (
-            <S.Suggestion key={command.name} role="option" aria-selected={false} onMouseDown={(event) => { event.preventDefault(); vm.pick(command.name); }}>
+            <S.Suggestion key={command.name} role="option" aria-selected={false} onMouseDown={(event) => { event.preventDefault(); vm.pick(command); }}>
               <S.CommandName>/{command.name}</S.CommandName>
-              <S.CommandDescription>{command.description}</S.CommandDescription>
+              <S.CommandDescription title={command.description}>{command.description}</S.CommandDescription>
             </S.Suggestion>
           ))}
         </S.Suggestions>

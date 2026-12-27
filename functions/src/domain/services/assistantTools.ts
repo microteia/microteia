@@ -12,12 +12,23 @@ const ATTACH_TOOL_DESCRIPTION =
 const FILE_NAME_DESCRIPTION = 'A new name for the file, with its extension. Omit it to keep the name it was sent with.';
 const UPLOAD_ID_DESCRIPTION = 'The uploadId of the file, from its note in the conversation.';
 
+const SKILL_OFFSET_DESCRIPTION =
+  'Where to continue a long file: the "nextOffset" of the previous part. Omit it to read from the start.';
+
 /**
  * A ferramenta como o assistente a vê. `attach_document` pede o arquivo em base64, que um cliente do MCP tem em
  * mãos e um modelo numa conversa não tem como escrever: aqui ele diz QUAL dos arquivos enviados anexar (#162).
+ * `get_skill` ganha a continuação de um arquivo longo, que aqui vem em partes (#174).
  * Vale para o que o modelo recebe e para a conferência da chamada, que cobra este mesmo esquema.
  */
 export const asAssistantTool = (tool: AgentToolDefinition): AgentToolDefinition => {
+  if (tool.name === 'get_skill') {
+    const { properties } = tool.inputSchema as { properties: Record<string, unknown> };
+    return {
+      ...tool,
+      inputSchema: { ...tool.inputSchema, properties: { ...properties, offset: { type: 'integer', description: SKILL_OFFSET_DESCRIPTION } } },
+    };
+  }
   if (tool.name !== 'attach_document') return tool;
   const properties = Object.fromEntries(
     Object.entries((tool.inputSchema as { properties: Record<string, unknown> }).properties)
@@ -42,10 +53,16 @@ export const asAssistantTool = (tool: AgentToolDefinition): AgentToolDefinition 
  * As ferramentas que o modelo recebe. Fora as de escrita quando o escritório desligou a escrita, e
  * fora as de permissão FIXA que a pessoa não tem — cada definição custa contexto em toda chamada, e
  * oferecer uma ferramenta que certamente recusa só ensina o modelo a tentar. As de coleção ficam: se
- * a pessoa pode ou não, depende da coleção que o modelo escolher, e a recusa explica.
+ * a pessoa pode ou não, depende da coleção que o modelo escolher, e a recusa explica. `get_skill` só entra
+ * quando há skill ao alcance.
  */
-export const assistantTools = (permissions: string[], writeMode: AssistantWriteMode): AgentToolDefinition[] =>
+export const assistantTools = (
+  permissions: string[],
+  writeMode: AssistantWriteMode,
+  { hasSkills }: { hasSkills: boolean },
+): AgentToolDefinition[] =>
   AGENT_TOOLS.filter((tool) => tool.mcpOnly !== true)
+    .filter((tool) => tool.name !== 'get_skill' || hasSkills)
     .filter((tool) => !(tool.writes && writeMode === 'off'))
     .filter((tool) => tool.permission.kind !== 'fixed' || grants(permissions, tool.permission.id))
     .map(asAssistantTool);

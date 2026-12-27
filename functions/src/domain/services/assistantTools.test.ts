@@ -9,12 +9,12 @@ const viaAssistant = AGENT_TOOLS.filter((tool) => tool.mcpOnly !== true).map((to
 
 describe('assistantTools', () => {
   it('com o curinga e escrita ligada, oferece todas', () => {
-    expect(names(assistantTools(['*'], 'confirm'))).toEqual(viaAssistant);
-    expect(names(assistantTools(['*'], 'auto'))).toEqual(viaAssistant);
+    expect(names(assistantTools(['*'], 'confirm', { hasSkills: true }))).toEqual(viaAssistant);
+    expect(names(assistantTools(['*'], 'auto', { hasSkills: true }))).toEqual(viaAssistant);
   });
 
   it('com a escrita desligada, nenhuma ferramenta que grava chega ao modelo', () => {
-    const offered = assistantTools(['*'], 'off');
+    const offered = assistantTools(['*'], 'off', { hasSkills: true });
     expect(offered.length).toBeGreaterThan(0);
     expect(offered.every((tool) => !tool.writes)).toBe(true);
     expect(names(offered)).toContain('search_records');
@@ -22,7 +22,7 @@ describe('assistantTools', () => {
   });
 
   it('tira a de permissão fixa que a pessoa não tem, e mantém as de coleção', () => {
-    const offered = names(assistantTools([], 'confirm'));
+    const offered = names(assistantTools([], 'confirm', { hasSkills: true }));
     for (const tool of fixed) expect(offered).not.toContain(tool.name);
     expect(offered).toContain('search_records');
     expect(offered).toContain('create_record');
@@ -31,13 +31,13 @@ describe('assistantTools', () => {
   it('a permissão fixa concedida traz a ferramenta de volta', () => {
     const one = fixed[0];
     if (one.permission.kind !== 'fixed') throw new Error('fixture');
-    expect(names(assistantTools([one.permission.id], 'confirm'))).toContain(one.name);
+    expect(names(assistantTools([one.permission.id], 'confirm', { hasSkills: true }))).toContain(one.name);
   });
 });
 
 describe('attach_document no assistente (#162)', () => {
   it('pede o id do arquivo enviado, e não o conteúdo — que o modelo não tem como escrever', () => {
-    const attach = assistantTools(['*'], 'confirm').find((tool) => tool.name === 'attach_document')!;
+    const attach = assistantTools(['*'], 'confirm', { hasSkills: true }).find((tool) => tool.name === 'attach_document')!;
     const schema = attach.inputSchema as { properties: Record<string, unknown>; required: string[] };
     expect(schema.required).toEqual(['collection', 'recordId', 'uploadId']);
     expect(Object.keys(schema.properties)).toEqual(expect.arrayContaining(['uploadId', 'fileName', 'type', 'description']));
@@ -45,6 +45,15 @@ describe('attach_document no assistente (#162)', () => {
     expect(schema.properties).not.toHaveProperty('contentType');
     // O do MCP continua com o arquivo na chamada.
     expect((agentToolByName('attach_document')!.inputSchema as { properties: object }).properties).toHaveProperty('content');
+  });
+});
+
+describe('get_skill no assistente (#174)', () => {
+  it('só é oferecida quando há skill ao alcance, e lê em partes', () => {
+    expect(names(assistantTools(['*'], 'confirm', { hasSkills: false }))).not.toContain('get_skill');
+    const tool = assistantTools([], 'off', { hasSkills: true }).find((one) => one.name === 'get_skill')!;
+    expect((tool.inputSchema as { properties: object }).properties).toHaveProperty('offset');
+    expect((agentToolByName('get_skill')!.inputSchema as { properties: object }).properties).not.toHaveProperty('offset');
   });
 });
 
@@ -59,7 +68,7 @@ describe('toolNeedsApproval', () => {
 
 describe('ferramenta só do MCP (#59)', () => {
   it('install_extension nunca é oferecida ao assistente, nem com o curinga', () => {
-    expect(names(assistantTools(['*'], 'auto'))).not.toContain('install_extension');
+    expect(names(assistantTools(['*'], 'auto', { hasSkills: true }))).not.toContain('install_extension');
     expect(agentToolByName('install_extension')?.mcpOnly).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import {
 } from '../../domain/schema/agent/agentSkillStore';
 import type { SkillModuleTemplate } from '../../domain/schema/plugin/skill';
 import { SKILL_FILE, skillFileUri, skillFrontmatter } from '../../domain/schema/plugin/skill';
+import type { AssistantSkillSummary } from '../../domain/services/assistantSkills';
 import { getDI } from '../di/container';
 import type { AgentSession } from './authenticateAgent';
 import type { AgentText } from './agentMessages';
@@ -54,6 +55,10 @@ export const skillEntry = ({ owner, skill }: OwnedSkill): Record<string, unknown
   resources: Object.entries(skill.files).map(([path, content]) =>
     resourceOf(skillFileUri(owner, skill.name, path), content)),
 });
+
+/** As skills como o assistente as anuncia, ao modelo e na tela. */
+export const skillSummaries = (skills: readonly OwnedSkill[]): AssistantSkillSummary[] =>
+  skills.map(({ owner, skill }) => ({ owner, name: skill.name, description: skillFrontmatter(skill)?.description.trim() ?? '' }));
 
 export const findSkillByUri = (skills: readonly OwnedSkill[], uri: string): OwnedSkill | null =>
   skills.find(({ owner, skill }) => skillFileUri(owner, skill.name, SKILL_FILE) === uri) ?? null;
@@ -110,6 +115,15 @@ export const skillInstructions = (skills: readonly OwnedSkill[]): string | undef
   return `${intro}${listed}.`;
 };
 
+/** O pedaço de um arquivo que cabe numa resposta, medido como ele viaja: em JSON, com aspas e quebras escapadas. */
+const partOf = (text: string, offset: number, maxChars: number): { content: string; nextOffset?: number } => {
+  let end = Math.min(text.length, offset + maxChars);
+  while (JSON.stringify(text.slice(offset, end)).length > maxChars + 2) end = offset + Math.floor((end - offset) * 0.9);
+  // Entre as duas metades de um emoji, a parte terminaria num caractere que não existe.
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end -= 1;
+  return { content: text.slice(offset, end), ...(end < text.length ? { nextOffset: end } : {}) };
+};
+
 export type SkillToolOutcome =
   | { ok: true; value: unknown }
   | { ok: false; error: AgentText };
@@ -124,6 +138,8 @@ export const getSkillForAgent = (
   skills: readonly OwnedSkill[],
   input: Record<string, unknown>,
   catalog: MessageCatalog,
+  /** O assistente recebe um arquivo longo em partes; o cliente do MCP, inteiro. */
+  partMaxChars?: number,
 ): SkillToolOutcome => {
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   const path = typeof input.file === 'string' ? input.file.trim() : '';
@@ -152,13 +168,15 @@ export const getSkillForAgent = (
   if (!Object.prototype.hasOwnProperty.call(skill.files, file)) {
     return refuse('file-not-found', { skill: name, file, files: Object.keys(skill.files).join(', ') });
   }
+  const text = skill.files[file];
+  const offset = typeof input.offset === 'number' ? Math.min(Math.max(0, Math.floor(input.offset)), text.length) : 0;
   return {
     ok: true,
     value: {
       name: skill.name,
       owner,
       file,
-      content: skill.files[file],
+      ...(partMaxChars === undefined ? { content: text } : partOf(text, offset, partMaxChars)),
       otherFiles: Object.keys(skill.files).filter((one) => one !== file),
     },
   };

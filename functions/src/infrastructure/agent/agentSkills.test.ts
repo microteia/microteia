@@ -37,3 +37,32 @@ describe('skillInstructions', () => {
     }
   });
 });
+
+describe('um arquivo longo em partes', () => {
+  const read = (text: string, input: Record<string, unknown>, max?: number) => {
+    const outcome = getSkillForAgent([{ owner: 'o', skill: { name: 'x', files: { 'SKILL.md': text } } }], { name: 'x', ...input }, { locale: 'en', messages: {} }, max);
+    return (outcome as unknown as { value: { content: string; nextOffset?: number } }).value;
+  };
+
+  it('juntas, as partes são o arquivo; cada uma cabe no limite medido em JSON', () => {
+    const text = `${'"linha"\n'.repeat(400)}${'😀'.repeat(300)}fim`;
+    let joined = '';
+    let offset: number | undefined = 0;
+    let parts = 0;
+    while (offset !== undefined) {
+      const part: { content: string; nextOffset?: number } = read(text, { offset }, 501);
+      expect(JSON.stringify(part.content).length).toBeLessThanOrEqual(503);
+      expect(part.content).not.toMatch(/[\uD800-\uDFFF]/u);
+      joined += part.content;
+      offset = part.nextOffset;
+      parts += 1;
+    }
+    expect(joined).toBe(text);
+    expect(parts).toBeGreaterThan(5);
+  });
+
+  it('o cliente do MCP recebe o arquivo inteiro, e um offset além do fim devolve vazio', () => {
+    expect(read('a'.repeat(100_000), {})).toMatchObject({ content: 'a'.repeat(100_000) });
+    expect(read('abc', { offset: 99 }, 501)).toMatchObject({ content: '' });
+  });
+});

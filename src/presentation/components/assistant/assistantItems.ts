@@ -192,12 +192,13 @@ export const ASSISTANT_SLASH_COMMANDS: readonly AssistantSlashCommand[] = ['new'
 const ALIASES: Record<string, AssistantSlashCommand> = { new: 'new', clear: 'new', compact: 'compact', help: 'help' };
 
 /**
- * `/new`, `/clear`, `/compact`, `/help`. Devolve `null` quando o texto não é comando — inclusive uma
- * frase que só COMEÇA com barra e tem espaço depois ("/ ou -"), que é pergunta, não comando.
+ * `/new`, `/clear`, `/compact`, `/help`, ou o nome de uma skill (`/triar`, `/<dono>/triar`), que sai com
+ * `command: null`: quem sabe quais existem é a tela. Devolve `null` quando o texto não é comando — inclusive uma
+ * frase que só COMEÇA com barra e tem espaço depois ("/ ou -", "/triar só os de hoje"), que é pergunta.
  */
 export const parseSlashCommand = (text: string): { command: AssistantSlashCommand | null; name: string } | null => {
   const trimmed = text.trim();
-  const match = /^\/([a-z-]+)$/i.exec(trimmed);
+  const match = /^\/([a-z][a-z0-9.-]*(?:\/[a-z0-9-]+)?)$/i.exec(trimmed);
   if (!match) return null;
   const name = match[1].toLowerCase();
   return { command: ALIASES[name] ?? null, name };

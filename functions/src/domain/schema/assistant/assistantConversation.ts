@@ -56,6 +56,22 @@ export const ASSISTANT_MAX_STEPS = 12;
  */
 export const ASSISTANT_TOOL_RESULT_MAX_CHARS = 16_000;
 
+/**
+ * O texto de uma skill é a exceção (#174): cortado, o agente seguiria meio procedimento sem saber. Ele vem em
+ * PARTES deste tamanho, e cada uma diz onde a próxima começa.
+ */
+export const ASSISTANT_SKILL_PART_MAX_CHARS = 40_000;
+
+/** Os comandos da própria tela. Uma skill com um destes nomes é chamada por `<dono>/<nome>`. */
+export const ASSISTANT_COMMAND_NAMES: readonly string[] = ['new', 'clear', 'compact', 'help'];
+
+/** Uma skill que a pessoa pode chamar com `/` (#174). */
+export interface AssistantSkillCommand {
+  /** O que vem depois da barra: o nome, ou `<dono>/<nome>`. */
+  command: string;
+  description: string;
+}
+
 /** Uma pergunta, e não um documento colado: o documento entra como arquivo (`assistantFile.ts`). */
 export const ASSISTANT_MESSAGE_MAX_CHARS = 8_000;
 export const ASSISTANT_TITLE_MAX_CHARS = 80;

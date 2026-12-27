@@ -1,6 +1,7 @@
 import type {
   AssistantConversationRecord,
   AssistantMessageRecord,
+  AssistantSkillCommand,
   AssistantStreamChunk,
   AssistantTurnRequest,
   AssistantTurnResult,
@@ -41,6 +42,8 @@ export interface IAssistantRepository {
   ): Promise<AssistantTurnResult>;
   /** Pede ao servidor que pare a pergunta em andamento. Não espera ela terminar. */
   stopTurn(tenantId: string, conversationId: string): Promise<void>;
+  /** As skills que a pessoa pode chamar com `/`, na forma em que as chama. */
+  listSkills(tenantId: string): Promise<AssistantSkillCommand[]>;
   renameConversation(tenantId: string, conversationId: string, title: string): Promise<void>;
   deleteConversation(tenantId: string, conversationId: string): Promise<void>;
   /** Envia um arquivo para a pasta da pessoa. `onProgress` recebe de 0 a 1; abortar o sinal cancela o envio. */

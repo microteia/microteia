@@ -62,6 +62,7 @@ import type { PreparedParameters } from './agentParameters';
 import { ACTION_SYSTEM_PARAMETERS, prepareParameters } from './agentParameters';
 import { describeAgentWorkflow, listAgentWorkflows, previewAgentWorkflow, screenActions } from './agentWorkflows';
 import type { AgentDocumentOutcome, AgentUploads } from './agentDocuments';
+import { ASSISTANT_SKILL_PART_MAX_CHARS } from '../../domain/schema/assistant/assistantConversation';
 import { asAssistantTool } from '../../domain/services/assistantTools';
 import { attachAgentDocument, describeDocuments, listAgentDocuments } from './agentDocuments';
 import type { TemplateOutcome } from './agentDocumentTemplates';
@@ -262,7 +263,7 @@ export const runAgentOperation = async (
       return { ok: true, value: officeScreens(schema, catalog, session) };
 
     case 'get_skill':
-      return getSkillForAgent(await reachableSkills(session), input, catalog);
+      return getSkillForAgent(await reachableSkills(session), input, catalog, uploads ? ASSISTANT_SKILL_PART_MAX_CHARS : undefined);
 
     case 'describe_screen': {
       const collection = asText(input.collection);

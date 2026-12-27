@@ -1144,7 +1144,6 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     // Quem cobra é `reachableSkills`: a skill fora do alcance responde como a que não existe.
     permission: { kind: 'delegated' },
     writes: false,
-    mcpOnly: true,
   },
 ];
 

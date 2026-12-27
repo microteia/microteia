@@ -10,6 +10,7 @@ const io = vi.hoisted(() => ({
   conversations: null as Listener | null,
   messages: new Map<string, Listener>(),
   turns: [] as Turn[],
+  skills: [] as { command: string; description: string }[] | null,
   stops: [] as { id: string; answer: () => void; fail: (failure: Error) => void }[],
 }));
 const di = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const di = vi.hoisted(() => ({
       signal.addEventListener('abort', () => reject(new Error('aborted')));
     }),
     uploadFile: async () => undefined,
+    listSkills: async () => { if (io.skills === null) throw new Error('offline'); return io.skills; },
     stopTurn: (_t: string, id: string) => new Promise<void>((resolve, reject) => { io.stops.push({ id, answer: resolve, fail: reject }); }),
   },
 }));
@@ -200,5 +202,30 @@ describe('parar a resposta (#161)', () => {
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(result.current.answering).toBe(false);
     vi.useRealTimers();
+  });
+});
+
+describe('chamar uma skill com a barra (#174)', () => {
+  beforeEach(() => { window.localStorage.clear(); io.messages.clear(); io.turns = []; io.skills = [{ command: 'triar-2', description: 'd' }]; });
+  const settle = (action: () => void) => act(async () => { action(); });
+
+  it('a que existe vira a pergunta, como foi escrita; a que não existe é dita, sem gastar uma chamada', async () => {
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    await settle(() => result.current.send('/outra'));
+    expect(io.turns).toHaveLength(0);
+    expect(result.current.notices).toEqual(['command.unknown']);
+    await settle(() => result.current.send('/triar-2'));
+    expect(io.turns[0].request).toMatchObject({ message: '/triar-2' });
+    expect(result.current.commands.at(-1)).toEqual({ name: 'triar-2', description: 'd', completes: true });
+  });
+
+  it('com complemento, vai direto; sem conseguir a lista, a falha aparece', async () => {
+    io.skills = null;
+    const { result } = renderHook(() => useAssistantPanelViewModel());
+    await settle(() => result.current.send('/triar-2'));
+    expect(io.turns).toHaveLength(0);
+    expect(result.current.error).toBe('panel.action-failed');
+    act(() => result.current.send('/triar-2 só os de hoje'));
+    expect(io.turns[0].request).toMatchObject({ message: '/triar-2 só os de hoje' });
   });
 });

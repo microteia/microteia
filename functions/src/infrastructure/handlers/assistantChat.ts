@@ -37,7 +37,7 @@ import { assistantSystemPrompt } from '../../domain/services/assistantPrompt';
 import { ChatProviderError, isRequestRefusal } from '../../data/services/chat/chatHttp';
 import { getDI } from '../di/container';
 import { requirePermission } from './shared/requirePermission';
-import type { AgentSession } from '../agent/authenticateAgent';
+import { assistantSession, assistantSkills } from '../agent/assistantSession';
 import { runAgentOperation } from '../agent/runAgentOperation';
 import { agentCatalog } from '../agent/agentMessages';
 import { agentLocale } from '../agent/agentLocale';
@@ -245,18 +245,13 @@ export const assistantChat = onCall(
         throw new HttpsError('failed-precondition', '@core.assistant/error.nothing-pending');
       }
 
-      const session: AgentSession = {
-        tenantId,
-        userId: uid,
-        grantId: '',
-        grantName: '',
-        permissions,
-        ceiling: [],
-        expiresAt: null,
-        lastUsedAt: null,
-        containers: [],
-      };
-      const [bundles, locale, timeZone, tenant] = await Promise.all([
+      const session = assistantSession(tenantId, uid, permissions);
+      const [skills, bundles, locale, timeZone, tenant] = await Promise.all([
+        // Não saber quais skills existem não pode deixar a pessoa sem resposta.
+        assistantSkills(session).catch((failure: unknown) => {
+          console.error('[assistantChat] Falha ao ler as skills:', failure);
+          return [];
+        }),
         getDI().getInstalledExtensionCache().messageBundles(tenantId),
         agentLocale(tenantId, uid),
         tenantTimeZone(tenantId, uid),
@@ -306,8 +301,9 @@ export const assistantChat = onCall(
             now: new Date(),
             writeMode,
             workingContainer,
+            skills,
           }),
-          tools: assistantTools(permissions, writeMode).map(asChatTool),
+          tools: assistantTools(permissions, writeMode, { hasSkills: skills.length > 0 }).map(asChatTool),
           needsApproval: (name) => toolNeedsApproval(agentToolByName(name), writeMode),
           prepareInput: (name, toolInput) => withWorkingContainer(agentToolByName(name), toolInput, workingContainer?.id ?? null),
           runTool: async (name, toolInput) => {
