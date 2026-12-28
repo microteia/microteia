@@ -20,6 +20,10 @@
 - fix(scope): what was broken, and what it did to whoever hit it.
 -->
 
+#### [9.323.0] — 2026-12-28
+
+- feat(agent): skills written in the organization keep their versions — each change to the text or to who receives a skill stores an immutable version with its date and author, and the skill page compares any of the last 50 with the current text, file by file, and restores it as a new version; renaming a skill carries its history, the versions of a deleted organization skill are kept, and those of a personal one are seen by its author alone and leave with it; the first change to an existing skill also keeps the text from before; locale-pt-br 1.314.0 (#176)
+
 #### [9.322.0] — 2026-12-26
 
 - feat(agent): an organization and its members can write their own skills for AI agents — the new Skills page (Automation) creates, edits, duplicates, turns on and off, imports and exports them as .zip; organization skills need `agent-skills.manage` and reach the agents of the members holding the permissions each one requires, personal ones need `agent-skills.personal` and are seen by their author alone, the tenant owner included; every skill starts off; an archive with a path outside the skill folder, a binary file or a size above the limit is refused before anything is stored; an extension's skill stays read-only and can be turned off for the organization or duplicated; changes to organization skills are audited by file digest; the `extension` field of `get_skill` is now `owner`; locale-pt-br 1.312.0 (#174)
