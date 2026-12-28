@@ -3,6 +3,7 @@ import { initFirebase } from './infrastructure/firebase/initFirebase';
 initFirebase();
 
 export { agentMcp } from './infrastructure/handlers/agentMcp';
+export { versionAgentSkill, versionPersonalAgentSkill } from './infrastructure/handlers/agentSkillVersions';
 export { createAgentGrant } from './infrastructure/handlers/createAgentGrant';
 export { revokeAgentGrant } from './infrastructure/handlers/revokeAgentGrant';
 export { agentOAuth } from './infrastructure/handlers/agentOAuth';

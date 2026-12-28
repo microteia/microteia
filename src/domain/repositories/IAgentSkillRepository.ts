@@ -1,5 +1,5 @@
 import type { DeletionActor } from '../entities';
-import type { StoredSkill } from '../schema/agent/agentSkillStore';
+import type { SkillVersion, StoredSkill } from '../schema/agent/agentSkillStore';
 
 /** De quem é a skill que se grava aqui. A de extensão não se grava: segue a versão instalada. */
 export type StoredSkillOrigin = 'organization' | 'personal';
@@ -25,6 +25,15 @@ export interface IAgentSkillRepository {
   ): Promise<void>;
   setActive(tenantId: string, origin: StoredSkillOrigin, userId: string, name: string, active: boolean): Promise<void>;
   delete(tenantId: string, origin: StoredSkillOrigin, actor: DeletionActor, name: string): Promise<void>;
+  /** As versões guardadas, da mais nova para a mais antiga. Quem as grava é o servidor, segundos depois da skill. */
+  subscribeToVersions(
+    tenantId: string,
+    origin: StoredSkillOrigin,
+    userId: string,
+    name: string,
+    onUpdate: (versions: SkillVersion[]) => void,
+    onError: (error: Error) => void,
+  ): () => void;
   /** As skills de extensão desligadas, como `<extensão>/<nome>`. */
   subscribeToDisabled(tenantId: string, onUpdate: (keys: string[]) => void): () => void;
   setExtensionSkillEnabled(tenantId: string, userId: string, key: string, enabled: boolean): Promise<void>;

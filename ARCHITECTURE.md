@@ -15082,6 +15082,21 @@ a serve. O kernel não a interpreta, e nada dela roda no servidor.
 - **Auditoria:** a da organização e o liga/desliga das de extensão entram, com tamanho e resumo de cada arquivo no
   lugar do texto (`auditView`). A pessoal não entra: o auditor seria um segundo leitor.
 - **A de extensão não se edita.** Duplica-se e desliga-se a original.
+- **Versões (#176)** em `<skill>/versions/{revisão}`, gravadas só pelos gatilhos `versionAgentSkill` e
+  `versionPersonalAgentSkill` (`versionSkillOnWrite`): uma por mudança de `files` ou de `requiredPermissions` —
+  ligar e desligar não conta. A seção "Versões" da `ViewSkill` compara com a atual, arquivo por arquivo
+  (`ui/CodeDiff`), e restaura, o que cria uma versão nova.
+  - **O id é a hora em que o banco gravou a skill, e não um número**, ao contrário da automação e do script: lá a
+    execução pausada cita a versão; aqui ninguém a cita. Com ele a entrega repetida ou fora de ordem grava sempre a
+    mesma versão no mesmo lugar, e a troca de nome junta os dois históricos sem renumerar nada.
+  - **A troca de nome leva o histórico.** O nome é o id do documento, então ela é uma criação e uma exclusão na
+    mesma gravação; a nova diz de onde veio (`renamedFrom`, `renamedAt`), e quem move é a entrega da EXCLUSÃO.
+    Restaurar mantém o nome de agora.
+  - **Excluir:** as da organização ficam — ainda se pode precisar saber o que ela dizia — e reaparecem para a skill
+    que nascer com o mesmo nome. As pessoais saem com a skill e com a conta.
+  - A primeira mudança de uma skill anterior às versões guarda também o texto de antes. Teto de
+    `AGENT_SKILL_VERSIONS_MAX` (50) por skill. Agente e assistente leem só a skill, nunca as versões.
+  - Quem lê: as da organização, `agent-skills.manage`; as pessoais, só o dono, pelo começo do id da skill.
 - Telas `Skills` e `ViewSkill` (plugin `core.automation`), sobre `useAgentSkills`, que assina só enquanto a tela
   está aberta: o documento traz o texto inteiro. Testes de regra: `rules-tests/agentSkills.test.ts`.
 

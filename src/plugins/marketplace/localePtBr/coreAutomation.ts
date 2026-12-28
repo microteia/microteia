@@ -30,6 +30,20 @@ export const CORE_AUTOMATION: Record<string, string> = {
   'skills.delete': 'Excluir skill',
   'skills.delete.message':
     'Excluir a skill "{name}"? Os agentes deixam de recebê-la, e isso não pode ser desfeito.',
+  'skills.versions': 'Versões',
+  'skills.versions.empty':
+    'Nenhuma versão guardada ainda. Uma versão é guardada cada vez que a skill é salva com alguma mudança, alguns segundos depois.',
+  'skills.versions.by': 'Por {name}',
+  'skills.versions.unsaved': 'Há mudanças não salvas. Salve-as antes de restaurar uma versão.',
+  'skills.versions.restored':
+    'Versão de {date} restaurada. Ela foi salva como uma versão nova, e a anterior continua guardada.',
+  'skills.versions.no-difference': 'O texto é igual ao da versão atual.',
+  'skills.versions.permissions-changed': 'Quem recebe mudou',
+  'skills.versions.sides': 'À esquerda, a versão de {date}. À direita, o texto atual.',
+  'skills.versions.file.added': '{path} (criado desde então)',
+  'skills.versions.file.removed': '{path} (removido desde então)',
+  'skills.delete.message.organization':
+    'Excluir a skill "{name}"? Os agentes deixam de recebê-la. As versões dela ficam guardadas e reaparecem se uma skill com o mesmo nome for criada.',
   'skills.deleted': 'Skill excluída.',
   'skills.delete-failed': 'Não foi possível excluir a skill.',
   'skills.saved': 'Skill salva.',

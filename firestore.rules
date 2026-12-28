@@ -623,6 +623,18 @@ service cloud.firestore {
           && request.resource.data.name == skillName;
       }
 
+      // As versões das skills (#176): só o servidor grava. As da organização ficam quando ela é excluída, para
+      // ainda se saber o que ela dizia; as pessoais saem junto.
+      match /agentSkills/{skillName}/versions/{version} {
+        allow read: if can(tenantId, 'agent-skills.manage');
+        allow write: if false;
+      }
+      // O dono está no id, e não na versão: a lista não precisa de filtro, e a skill pode nem existir mais.
+      match /personalAgentSkills/{skillId}/versions/{version} {
+        allow read: if isMember(tenantId) && skillId[0:request.auth.uid.size() + 1] == request.auth.uid + '_';
+        allow write: if false;
+      }
+
       // As PESSOAIS: só o dono as vê, e nem o dono do escritório as lê. O id leva o dono e o nome. Como nos
       // relatórios pessoais, quem perdeu a permissão ainda lê e apaga o que é seu.
       match /personalAgentSkills/{skillId} {

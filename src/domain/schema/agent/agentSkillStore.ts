@@ -3,6 +3,7 @@
 // GERADA por scripts/sync-schemas.cjs (npm run sync-schemas). Nunca edite a cópia.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { canonicalJson } from '../contentFingerprint';
 import type { SkillIssue, SkillModuleTemplate } from '../plugin/skill';
 import { SKILL_FILE, skillIssues } from '../plugin/skill';
 import { parseSkillFrontmatter } from '../plugin/skillFrontmatter';
@@ -92,17 +93,76 @@ export const newSkillFiles = (name: string, description: string): Record<string,
   [SKILL_FILE]: `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description.replace(/\s+/g, ' ').trim())}\n---\n\n`,
 });
 
+/** A linha do nome no cabeçalho; `-1` quando ele não está numa linha só. */
+const nameLineOf = (lines: readonly string[]): number => {
+  const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === '---');
+  return lines.findIndex((line, index) => index > 0 && index < end && /^name:/.test(line));
+};
+
+const withNameLine = (files: Record<string, string>, nameLine: string): Record<string, string> | null => {
+  const lines = (files[SKILL_FILE] ?? '').split('\n');
+  const at = nameLineOf(lines);
+  if (at === -1) return null;
+  lines[at] = `${nameLine}${lines[at].endsWith('\r') ? '\r' : ''}`;
+  return { ...files, [SKILL_FILE]: lines.join('\n') };
+};
+
 /**
  * Os arquivos com outro nome no cabeçalho — a cópia de uma skill. Só a linha do nome muda; `null` quando ele
  * não está numa linha só, e aí quem copia mantém o nome.
  */
 export const renameSkillFiles = (files: Record<string, string>, name: string): Record<string, string> | null => {
-  const text = files[SKILL_FILE] ?? '';
-  const lines = text.split('\n');
-  const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === '---');
-  const at = lines.findIndex((line, index) => index > 0 && index < end && /^name:/.test(line));
-  if (at === -1) return null;
-  lines[at] = `name: ${JSON.stringify(name)}${lines[at].endsWith('\r') ? '\r' : ''}`;
-  const renamed = { ...files, [SKILL_FILE]: lines.join('\n') };
-  return declaredSkillName(renamed) === name ? renamed : null;
+  const renamed = withNameLine(files, `name: ${JSON.stringify(name)}`);
+  return renamed && declaredSkillName(renamed) === name ? renamed : null;
 };
+
+/**
+ * Os arquivos de uma versão com o nome que a skill tem AGORA: comparar ou restaurar não desfaz uma troca de
+ * nome. A linha é a do texto atual, letra por letra — reescrevê-la mostraria uma diferença só de aspas.
+ */
+export const underCurrentName = (files: Record<string, string>, current: Record<string, string>): Record<string, string> => {
+  const lines = (current[SKILL_FILE] ?? '').split('\n');
+  const at = nameLineOf(lines);
+  return (at === -1 ? null : withNameLine(files, lines[at].trimEnd())) ?? files;
+};
+
+/** `<coleção da skill>/{id}/versions/{versão}` — imutável; só o servidor grava (#176). */
+export const AGENT_SKILL_VERSIONS_SUBCOLLECTION = 'versions';
+
+/** Uma skill chega a 800 KB, e o histórico dela não tem por que crescer sem fim. */
+export const AGENT_SKILL_VERSIONS_MAX = 50;
+
+/** O que é a SKILL, e não o estado dela: ligar e desligar não é editar. */
+export interface SkillContent {
+  files: Record<string, string>;
+  requiredPermissions: string[];
+}
+
+export interface SkillVersion extends SkillContent {
+  id: string;
+  savedAt: Date;
+  /** Vazio quando quem salvou não tem perfil. */
+  savedByName: string;
+}
+
+export const skillContentOf = (data: Record<string, unknown>): SkillContent => {
+  const { files, requiredPermissions = [] } = readStoredSkill(data);
+  return { files, requiredPermissions };
+};
+
+/** A ordem das permissões não muda a quem a skill chega, e a dos arquivos o Firestore não guarda. */
+export const sameSkillContent = (left: SkillContent, right: SkillContent): boolean =>
+  canonicalJson(left.files) === canonicalJson(right.files)
+  && canonicalJson([...left.requiredPermissions].sort()) === canonicalJson([...right.requiredPermissions].sort());
+
+export interface SkillFileChange {
+  path: string;
+  kind: 'added' | 'removed' | 'changed';
+}
+
+/** Os arquivos que mudaram de `before` para `after`. */
+export const skillFileChanges = (before: Record<string, string>, after: Record<string, string>): SkillFileChange[] =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap((path): SkillFileChange[] => {
+    if (before[path] === after[path]) return [];
+    return [{ path, kind: before[path] === undefined ? 'added' : after[path] === undefined ? 'removed' : 'changed' }];
+  });

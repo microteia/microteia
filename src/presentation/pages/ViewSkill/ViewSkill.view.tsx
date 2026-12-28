@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { RiAddLine, RiDeleteBinLine, RiDownloadLine, RiFileCopyLine, RiSave3Line } from 'react-icons/ri';
 import { SkillDialog } from '../../components/skills/SkillDialog';
+import { SkillVersions } from '../../components/skills/SkillVersions';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { InfoBanner } from '../../components/ui/InfoBanner';
@@ -101,6 +102,18 @@ export const ViewSkillView: React.FC<{ tabKey: string }> = ({ tabKey }) => {
             <S.Hint>{t('skills.permissions.hint')}</S.Hint>
             <PermissionPicker selected={vm.requiredPermissions} onChange={vm.setRequiredPermissions} />
           </S.Section>
+        )}
+
+        {vm.versioned && (
+          <SkillVersions
+            key={`${vm.versioned.origin}/${vm.versioned.name}`}
+            origin={vm.versioned.origin}
+            name={vm.versioned.name}
+            current={vm.versioned.current}
+            canRestore={!vm.isDirty && !vm.saving}
+            hasUnsavedChanges={vm.isDirty}
+            onRestore={vm.restore}
+          />
         )}
       </S.Content>
 

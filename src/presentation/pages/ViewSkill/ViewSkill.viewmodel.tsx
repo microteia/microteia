@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { errorParamsOf } from '../../../domain/errors/LocalizedError';
 import type { StoredSkillOrigin } from '../../../domain/repositories/IAgentSkillRepository';
+import type { SkillContent } from '../../../domain/schema/agent/agentSkillStore';
 import {
   ORGANIZATION_SKILL_OWNER,
   PERSONAL_SKILL_OWNER,
@@ -18,11 +19,6 @@ import { useLabel, useT } from '../../shared/i18n/useT';
 import type { AgentSkills } from '../../shared/skills/useAgentSkills';
 import { useAgentSkills } from '../../shared/skills/useAgentSkills';
 import { useSkillExport } from '../../shared/skills/useSkillExport';
-
-interface Draft {
-  files: Record<string, string>;
-  requiredPermissions: string[];
-}
 
 export interface ViewSkillViewModel {
   skills: AgentSkills;
@@ -54,7 +50,11 @@ export interface ViewSkillViewModel {
   issues: string[];
   isDirty: boolean;
   canSave: boolean;
+  saving: boolean;
   save: () => void;
+  /** De quem são as versões. `null`: a de extensão segue as da extensão, e quem não edita não as lê. */
+  versioned: { origin: StoredSkillOrigin; name: string; current: SkillContent } | null;
+  restore: (content: SkillContent) => Promise<boolean>;
   toggle: (active: boolean) => void;
   dialog: SkillDialogRequest | null;
   duplicate: () => void;
@@ -78,7 +78,7 @@ export const useViewSkillViewModel = (tabKey: string): ViewSkillViewModel => {
   const item = find(owner, name);
 
   // Só o que a pessoa mudou. Sem rascunho a tela mostra o que está gravado, inclusive o que outra pessoa salvou.
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<SkillContent | null>(null);
   const [selectedPath, setSelectedPath] = useState(SKILL_FILE);
   const [newPath, setNewPath] = useState('');
   const [saving, setSaving] = useState(false);
@@ -88,7 +88,7 @@ export const useViewSkillViewModel = (tabKey: string): ViewSkillViewModel => {
 
   const origin = item?.origin === 'extension' ? null : item?.origin ?? null;
   const readOnly = origin === null || !origins.includes(origin);
-  const stored = useMemo<Draft>(
+  const stored = useMemo<SkillContent>(
     () => ({ files: item?.files ?? {}, requiredPermissions: item?.requiredPermissions ?? [] }),
     [item],
   );
@@ -110,7 +110,7 @@ export const useViewSkillViewModel = (tabKey: string): ViewSkillViewModel => {
     [item, readOnly, nextName, files, requiredPermissions, label],
   );
 
-  const edit = (change: Partial<Draft>) =>
+  const edit = (change: Partial<SkillContent>) =>
     setDraft((current) => ({ ...(current ?? stored), ...change }));
 
   const setContent = (content: string) => {
@@ -158,6 +158,20 @@ export const useViewSkillViewModel = (tabKey: string): ViewSkillViewModel => {
       .finally(() => setSaving(false));
   };
 
+  const restore = async (content: SkillContent): Promise<boolean> => {
+    if (!item || origin === null) return false;
+    setSaving(true);
+    try {
+      await saveSkill(origin, { ...content, name, active: item.active }, { previousName: name });
+      return true;
+    } catch (cause) {
+      reportFailure(cause);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const toggle = (active: boolean) => {
     if (item) setActive(item, active).catch(reportFailure);
   };
@@ -194,7 +208,10 @@ export const useViewSkillViewModel = (tabKey: string): ViewSkillViewModel => {
     issues,
     isDirty: draft !== null,
     canSave: !readOnly && draft !== null && issues.length === 0 && !saving,
+    saving,
     save,
+    versioned: origin !== null && !readOnly ? { origin, name, current: stored } : null,
+    restore,
     toggle,
     dialog,
     duplicate: () => setDialog({ kind: 'copy', files, requiredPermissions }),

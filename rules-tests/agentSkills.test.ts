@@ -32,6 +32,10 @@ beforeEach(async () => {
       [TENANT]: {
         'agentSkills/triagem': skill('triagem'),
         'personalAgentSkills/ana_minha': skill('minha', { ownerId: 'ana' }),
+        'agentSkills/triagem/versions/v1': { files: { 'SKILL.md': 'antes' } },
+        'agentSkills/excluida/versions/v1': { files: { 'SKILL.md': 'antes' } },
+        'personalAgentSkills/ana_minha/versions/v1': { files: { 'SKILL.md': 'antes' } },
+        'personalAgentSkills/anabela_minha/versions/v1': { files: { 'SKILL.md': 'antes' } },
         'personalAgentSkills/semPermissao_velha': skill('velha', { ownerId: 'semPermissao' }),
       },
     },
@@ -105,5 +109,35 @@ describe('as skills de extensão desligadas', () => {
     await assertFails(setDoc(at('ana', 'settings/agentSkills'), { disabled: [] }));
     await assertFails(setDoc(at('configura', 'settings/agentSkills'), { disabled: [] }));
     await assertFails(deleteDoc(at('configura', 'settings/agentSkills')));
+  });
+});
+
+describe('versões (#176)', () => {
+  it('as da organização são de quem gerencia, inclusive as de uma skill excluída', async () => {
+    for (const uid of ['gestora', 'dono']) {
+      await assertSucceeds(getDocs(all(uid, 'agentSkills/triagem/versions')));
+      await assertSucceeds(getDocs(all(uid, 'agentSkills/excluida/versions')));
+    }
+    for (const uid of ['ana', 'semPermissao', 'configura', 'deFora']) {
+      await assertFails(getDocs(all(uid, 'agentSkills/triagem/versions')));
+      await assertFails(getDoc(at(uid, 'agentSkills/triagem/versions/v1')));
+    }
+  });
+
+  it('as pessoais são só do dono, e um id que começa igual não basta', async () => {
+    await assertSucceeds(getDocs(all('ana', 'personalAgentSkills/ana_minha/versions')));
+    await assertFails(getDocs(all('ana', 'personalAgentSkills/anabela_minha/versions')));
+    for (const uid of ['bia', 'gestora', 'dono', 'deFora']) {
+      await assertFails(getDocs(all(uid, 'personalAgentSkills/ana_minha/versions')));
+      await assertFails(getDoc(at(uid, 'personalAgentSkills/ana_minha/versions/v1')));
+    }
+  });
+
+  it('ninguém grava, altera ou apaga uma versão', async () => {
+    for (const [uid, skillPath] of [['gestora', 'agentSkills/triagem'], ['dono', 'agentSkills/triagem'], ['ana', 'personalAgentSkills/ana_minha']]) {
+      await assertFails(setDoc(at(uid, `${skillPath}/versions/v2`), { files: {} }));
+      await assertFails(updateDoc(at(uid, `${skillPath}/versions/v1`), { files: {} }));
+      await assertFails(deleteDoc(at(uid, `${skillPath}/versions/v1`)));
+    }
   });
 });

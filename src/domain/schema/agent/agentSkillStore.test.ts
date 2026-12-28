@@ -5,6 +5,8 @@ import {
   newSkillFiles,
   readStoredSkill,
   renameSkillFiles,
+  skillFileChanges,
+  underCurrentName,
   storedSkillIssues,
 } from './agentSkillStore';
 
@@ -46,4 +48,17 @@ it('um documento torto vira uma skill recusada, e não uma exceção', () => {
     expect(skill.active).toBe(false);
     expect(storedSkillIssues(skill).length).toBeGreaterThan(0);
   }
+});
+
+it('a comparação de duas versões diz o que foi criado, removido e alterado', () => {
+  expect(skillFileChanges({ a: '1', b: '1', c: '1' }, { b: '2', c: '1', d: '1' })).toEqual([
+    { path: 'a', kind: 'removed' }, { path: 'b', kind: 'changed' }, { path: 'd', kind: 'added' },
+  ]);
+});
+
+it('uma versão sob o nome de agora repete a linha atual, sem criar diferença de aspas', () => {
+  const file = (line: string, body = 'x') => ({ 'SKILL.md': `---\n${line}\ndescription: "d"\n---\n${body}` });
+  expect(underCurrentName(file('name: a'), file('name: a'))).toEqual(file('name: a'));
+  expect(underCurrentName(file('name: "antiga"', 'y'), file('name: nova'))).toEqual(file('name: nova', 'y'));
+  expect(underCurrentName({ 'SKILL.md': 'torto' }, file('name: nova'))).toEqual({ 'SKILL.md': 'torto' });
 });

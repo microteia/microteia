@@ -4,11 +4,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -16,14 +19,17 @@ import { db } from '../../infrastructure/firebase/config';
 import { LocalizedError } from '../../domain/errors/LocalizedError';
 import type { DeletionActor } from '../../domain/entities';
 import type { IAgentSkillRepository, StoredSkillOrigin } from '../../domain/repositories/IAgentSkillRepository';
-import type { StoredSkill } from '../../domain/schema/agent/agentSkillStore';
+import type { SkillVersion, StoredSkill } from '../../domain/schema/agent/agentSkillStore';
 import {
   AGENT_SKILLS_COLLECTION,
   AGENT_SKILL_SETTINGS_DOC,
+  AGENT_SKILL_VERSIONS_MAX,
+  AGENT_SKILL_VERSIONS_SUBCOLLECTION,
   PERSONAL_AGENT_SKILLS_COLLECTION,
   personalSkillId,
   readDisabledExtensionSkills,
   readStoredSkill,
+  skillContentOf,
 } from '../../domain/schema/agent/agentSkillStore';
 import { stampDeletionActor } from '../utils/stampDeletionActor';
 
@@ -79,6 +85,11 @@ export class FirebaseAgentSkillRepository implements IAgentSkillRepository {
         createdAt: created?.createdAt ?? serverTimestamp(),
         updatedBy: userId,
         updatedAt: serverTimestamp(),
+        // É por aqui que o servidor leva o histórico para o nome novo. A gravação seguinte o conserva: a
+        // exclusão do nome antigo pode ser processada depois dela.
+        ...(renamedFrom
+          ? { renamedFrom: previousName, renamedAt: serverTimestamp() }
+          : created?.renamedFrom ? { renamedFrom: created.renamedFrom, renamedAt: created.renamedAt } : {}),
       });
       if (renamedFrom) transaction.delete(renamedFrom);
     });
@@ -93,6 +104,30 @@ export class FirebaseAgentSkillRepository implements IAgentSkillRepository {
     // A Auditoria lê do documento apagado quem o apagou. A pessoal não é auditada.
     if (origin === 'organization') await stampDeletionActor(ref, actor);
     await deleteDoc(ref);
+  }
+
+  subscribeToVersions(
+    tenantId: string,
+    origin: StoredSkillOrigin,
+    userId: string,
+    name: string,
+    onUpdate: (versions: SkillVersion[]) => void,
+    onError: (error: Error) => void,
+  ): () => void {
+    const versions = collection(docOf(tenantId, origin, userId, name), AGENT_SKILL_VERSIONS_SUBCOLLECTION);
+    return onSnapshot(
+      query(versions, orderBy('savedAt', 'desc'), limit(AGENT_SKILL_VERSIONS_MAX)),
+      (snap) => onUpdate(snap.docs.map((one) => {
+        const data = one.data();
+        return {
+          ...skillContentOf(data),
+          id: one.id,
+          savedAt: data.savedAt instanceof Timestamp ? data.savedAt.toDate() : new Date(0),
+          savedByName: typeof data.savedByName === 'string' ? data.savedByName : '',
+        };
+      })),
+      onError,
+    );
   }
 
   subscribeToDisabled(tenantId: string, onUpdate: (keys: string[]) => void): () => void {

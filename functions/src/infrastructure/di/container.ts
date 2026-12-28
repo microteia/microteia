@@ -126,6 +126,7 @@ import type { IFkNameEnricherService } from '../../domain/repositories/IFkNameEn
 import { FirebaseAIConnectionRepository } from '../../data/repositories/FirebaseAIConnectionRepository';
 import { FirebaseTenantMemberRepository } from '../../data/repositories/FirebaseTenantMemberRepository';
 import { FirebaseAgentSkillSource } from '../../data/repositories/FirebaseAgentSkillSource';
+import { FirestoreAgentSkillVersionStore } from '../../data/repositories/FirestoreAgentSkillVersionStore';
 import { FirebaseAgentGrantRepository } from '../../data/repositories/FirebaseAgentGrantRepository';
 import { FirebaseAssistantConversationRepository } from '../../data/repositories/FirebaseAssistantConversationRepository';
 import { FirebaseAgentAuthRequestRepository } from '../../data/repositories/FirebaseAgentAuthRequestRepository';
@@ -783,6 +784,10 @@ class DIContainer {
       this.agentGrantRepo = new FirebaseAgentGrantRepository(getDb());
     }
     return this.agentGrantRepo;
+  }
+
+  getAgentSkillVersionStore(): FirestoreAgentSkillVersionStore {
+    return new FirestoreAgentSkillVersionStore(getDb());
   }
 
   getAgentSkillSource(): IAgentSkillSource {

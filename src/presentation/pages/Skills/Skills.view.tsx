@@ -85,7 +85,7 @@ export const SkillsView: React.FC = () => {
       <ConfirmModal
         isOpen={vm.deleting !== null}
         title={t('skills.delete')}
-        message={t('skills.delete.message', { name: vm.deleting?.name ?? '' })}
+        message={t(vm.deleting?.origin === 'organization' ? 'skills.delete.message.organization' : 'skills.delete.message', { name: vm.deleting?.name ?? '' })}
         confirmLabel={t('core.ui/action.delete')}
         variant="danger"
         onConfirm={vm.confirmDelete}
