@@ -56,7 +56,11 @@ export const S = {
     flex-wrap: wrap;
     gap: ${({ theme }) => theme.spacing.xs};
 
-    @media (max-width: 720px) { > button { min-height: 44px; } }
+    @media (max-width: 720px) {
+      flex-basis: 100%;
+
+      > button { min-height: 44px; }
+    }
   `,
 
   Messages: styled.div`
