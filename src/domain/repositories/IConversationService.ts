@@ -1,0 +1,52 @@
+import type {
+  ConversationAgent,
+  ConversationChannelSettings,
+  ConversationChannelView,
+  ConversationMessage,
+  ConversationThread,
+  ConversationThreadStatus,
+} from '../schema/conversation/conversation';
+
+export interface ConversationListQuery {
+  statuses: readonly ConversationThreadStatus[];
+  /** Só as desta pessoa. */
+  assigneeId: string | null;
+  max: number;
+}
+
+export interface SaveConversationChannelInput {
+  /** `null`: cria. */
+  id: string | null;
+  settings: ConversationChannelSettings;
+  /** Vazio MANTÉM o gravado. */
+  accessToken: string;
+  appSecret: string;
+}
+
+export type ConversationMove = 'claim' | 'release' | 'close' | 'reopen' | 'markRead';
+
+type Watch<T> = (value: T) => void;
+type WatchError = (error: Error) => void;
+
+/** Lê as conversas direto do Firestore, sob as regras, e muda qualquer coisa pela callable. */
+export interface IConversationService {
+  watchThreads(tenantId: string, query: ConversationListQuery, onChange: Watch<ConversationThread[]>, onError: WatchError): () => void;
+  /** `null`: a conversa foi unida à anterior, ou apagada. */
+  watchThread(tenantId: string, threadId: string, onChange: Watch<ConversationThread | null>, onError: WatchError): () => void;
+  /** As mais recentes primeiro. */
+  watchMessages(tenantId: string, threadId: string, max: number, onChange: Watch<ConversationMessage[]>, onError: WatchError): () => void;
+  mediaUrl(storagePath: string): Promise<string>;
+
+  move(tenantId: string, threadId: string, move: ConversationMove): Promise<void>;
+  transfer(tenantId: string, threadId: string, memberId: string): Promise<void>;
+  agents(tenantId: string): Promise<ConversationAgent[]>;
+  /** `false`: o provedor recusou, e o motivo está na mensagem. */
+  reply(tenantId: string, threadId: string, requestId: string, text: string): Promise<boolean>;
+  note(tenantId: string, threadId: string, requestId: string, text: string): Promise<void>;
+  eraseContact(tenantId: string, threadId: string): Promise<void>;
+
+  channels(tenantId: string): Promise<ConversationChannelView[]>;
+  saveChannel(tenantId: string, input: SaveConversationChannelInput): Promise<string>;
+  testChannel(tenantId: string, id: string): Promise<{ ok: boolean; displayPhone: string | null; error: string | null }>;
+  removeChannel(tenantId: string, id: string): Promise<void>;
+}

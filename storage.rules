@@ -141,7 +141,7 @@ service firebase.storage {
     // `mail_messages` é a mensagem de e-mail entregue, guardada inteira para o passo que salva o anexo:
     // só o servidor lê — ela pode ser de uma caixa pessoal.
     function isReservedStoragePath(collection) {
-      return collection in ['logs', 'downloads', 'portalUploads', 'branding', 'mail_messages'];
+      return collection in ['logs', 'downloads', 'portalUploads', 'branding', 'mail_messages', 'conversationMedia'];
     }
 
     //
@@ -350,6 +350,14 @@ service firebase.storage {
         && canInTenant(tenantId, 'assistant.use');
       allow delete: if request.auth != null && request.auth.uid == userId;
       allow read, update: if false;
+    }
+
+    // ─── Arquivos das conversas com quem é de fora ─────────────────────────────
+    // Path: tenants/{tenantId}/conversationMedia/{threadId}/{messageId}
+    // Quem grava e apaga é só o servidor, que conferiu o tipo pelos primeiros bytes.
+    match /tenants/{tenantId}/conversationMedia/{threadId}/{messageId} {
+      allow read: if request.auth != null && canInTenant(tenantId, 'conversation-inbox.read');
+      allow write: if false;
     }
 
     // ─── Backup frio de Logs de Auditoria ────────────────────────────────────

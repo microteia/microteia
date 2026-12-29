@@ -28,6 +28,7 @@ const NOT_RETRIED: Record<string, string> = {
   runWorkflowClock: 'scheduled: the next tick finds the entries still due',
   pollMailboxes: 'scheduled: the next tick fetches what was not read',
   exportAuditArchive: 'scheduled: the next tick exports the days still pending',
+  sweepConversations: 'scheduled: the next tick erases what is past the retention period',
   sweepDeletedOrganizations: 'scheduled: the next tick erases what is still there',
 };
 

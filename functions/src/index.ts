@@ -10,6 +10,7 @@ export { agentOAuth } from './infrastructure/handlers/agentOAuth';
 export { getAgentAuthRequest, consentAgentAuthRequest } from './infrastructure/handlers/agentOAuthConsent';
 export { assistantChat } from './infrastructure/handlers/assistantChat';
 export { assistantConversation } from './infrastructure/handlers/assistantConversation';
+export { conversationWebhook, onConversationEvent, manageConversations, sweepConversations } from './infrastructure/handlers/conversations';
 export { callAIProxy } from './infrastructure/handlers/callAIProxy';
 export { detectWorkflows } from './infrastructure/handlers/detectWorkflows';
 export { runWorkflow } from './infrastructure/handlers/runWorkflow';

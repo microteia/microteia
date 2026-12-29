@@ -16,6 +16,7 @@ import { coreI18nPlugin } from './core.i18n/manifest';
 import { coreThemePlugin } from './core.theme/manifest';
 import { coreLicensePlugin } from './core.license/manifest';
 import { coreAssistantPlugin } from './core.assistant/manifest';
+import { coreConversationsPlugin } from './core.conversations/manifest';
 import { BUNDLED_LOCALE_PLUGINS } from './bundledLocales';
 import { BUNDLED_THEME_PLUGINS } from './themes/systemThemes';
 
@@ -42,6 +43,7 @@ export const CORE_PLUGINS: PluginRecord[] = [
   coreThemePlugin,
   coreLicensePlugin,
   coreAssistantPlugin,
+  coreConversationsPlugin,
   ...BUNDLED_LOCALE_PLUGINS,
   ...BUNDLED_THEME_PLUGINS,
 ];

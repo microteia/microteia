@@ -21,6 +21,7 @@ import { FirebaseNotificationInboxRepository } from '../../data/repositories/Fir
 import { BrowserDevicePushService } from '../../data/services/BrowserDevicePushService';
 import { BrowserAppInstallService } from '../../data/services/BrowserAppInstallService';
 import { FirebaseNotificationEmailService } from '../../data/services/FirebaseNotificationEmailService';
+import { FirebaseConversationService } from '../../data/services/FirebaseConversationService';
 import { FirebaseMailboxService } from '../../data/services/FirebaseMailboxService';
 import { FirebaseNotificationSmsService } from '../../data/services/FirebaseNotificationSmsService';
 import { FirebaseNotificationOptOutService } from '../../data/services/FirebaseNotificationOptOutService';
@@ -100,6 +101,7 @@ export const DIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     appInstallService:        new BrowserAppInstallService(),
     notificationEmailService: new FirebaseNotificationEmailService(),
     mailboxService: new FirebaseMailboxService(),
+    conversationService: new FirebaseConversationService(),
     notificationSmsService:   new FirebaseNotificationSmsService(),
     notificationOptOutService: new FirebaseNotificationOptOutService(),
     screenDefinitionRepository: new FirebaseScreenDefinitionRepository(),

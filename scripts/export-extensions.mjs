@@ -34,6 +34,7 @@ const CATALOG = 'src/plugins/marketplace/catalog.ts';
 const TEMPLATES = {
   'agent.json': 'agentPlugin',
   'assistant.json': 'assistantPlugin',
+  'conversations.json': 'conversationsPlugin',
   'brasil.json': 'brasilPlugin',
   'news.json': 'newsPlugin',
   'dashboard.json': 'dashboardPlugin',

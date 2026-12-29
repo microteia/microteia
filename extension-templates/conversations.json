@@ -1,0 +1,266 @@
+{
+  "manifest": {
+    "id": "com.microteia.conversations",
+    "version": "1.0.0",
+    "kernel": "^2.0.0",
+    "name": "@com.microteia.conversations/package.name",
+    "description": "@com.microteia.conversations/package.description",
+    "category": "@com.microteia.conversations/package.category",
+    "publisher": {
+      "name": "Microteia"
+    },
+    "contributes": [
+      {
+        "point": "i18n.messages",
+        "id": "en.com.microteia.conversations",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "locale": "en",
+          "namespace": "com.microteia.conversations",
+          "messages": {
+            "package.name": "Conversations",
+            "package.category": "Productivity",
+            "package.description": "An inbox for the WhatsApp messages people send to this organization, answered by the team from the workspace.",
+            "package.summary": "People write to the WhatsApp number of the organization and the team answers from here: each contact in one conversation, with a queue, someone responsible for each one, internal notes and a retention period.",
+            "nav.inbox": "Conversations",
+            "nav.channels": "Conversation channels",
+            "overview.body": "**Conversations** brings the WhatsApp messages people send to the organization into the workspace.\n\n- A new contact enters the **queue**, and only one person takes each conversation.\n- Whoever writes again within the period you choose is asked whether it is the **same subject**.\n- **Internal notes** stay with the team; the contact never sees them.\n- Messages and files are erased after the **retention period**, or at once when the contact asks.\n- The number and the account at Meta are **yours**: Meta charges you directly.",
+            "overview.needs": "What you need",
+            "overview.needs.value": "A Meta app with the WhatsApp Cloud API and a number that is not in use in the WhatsApp app",
+            "overview.limit": "Reply window",
+            "overview.limit.value": "24 hours after the last message of the contact, a rule of WhatsApp",
+            "permission.read": "Read conversations",
+            "permission.read.description": "Read every conversation of the organization with its contacts, files included.",
+            "permission.reply": "Reply to conversations",
+            "permission.reply.description": "Take conversations from the queue, reply, write notes, transfer and close.",
+            "permission.manage": "Manage conversations",
+            "permission.manage.description": "Configure the channels, act on conversations other people are handling and erase the data of a contact.",
+            "settings.section.title": "Conversations",
+            "settings.section.description": "How the organization handles the people who write to it.",
+            "settings.continue": "Ask whether it is the same subject within (hours)",
+            "settings.continue.description": "When someone writes again within this period after a conversation was closed, they are asked whether it continues that one. Zero never asks.",
+            "settings.retention": "Keep conversations for (days)",
+            "settings.retention.description": "Counted from the last message. After that the conversation, its messages and its files are erased.",
+            "settings.notice": "First message notice",
+            "settings.notice.description": "Sent once to each new contact, for example with a link to the privacy notice. Empty sends nothing."
+          }
+        }
+      },
+      {
+        "point": "i18n.messages",
+        "id": "pt-br.com.microteia.conversations",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "locale": "pt-BR",
+          "namespace": "com.microteia.conversations",
+          "messages": {
+            "package.name": "Conversas",
+            "package.category": "Produtividade",
+            "package.description": "Uma caixa de entrada para as mensagens de WhatsApp enviadas a este escritório, respondidas pela equipe do espaço de trabalho.",
+            "package.summary": "As pessoas escrevem para o WhatsApp do escritório e a equipe responde daqui: cada contato numa conversa, com fila, um responsável por conversa, notas internas e prazo de retenção.",
+            "nav.inbox": "Conversas",
+            "nav.channels": "Canais de conversa",
+            "overview.body": "**Conversas** traz para o espaço de trabalho as mensagens de WhatsApp enviadas ao escritório.\n\n- Quem escreve pela primeira vez entra na **fila**, e só uma pessoa assume cada conversa.\n- Quem volta a escrever dentro do prazo que você escolher responde se é o **mesmo assunto**.\n- As **notas internas** ficam com a equipe; o contato nunca as vê.\n- Mensagens e arquivos são apagados no fim do **prazo de retenção**, ou na hora, a pedido do contato.\n- O número e a conta na Meta são **seus**: a Meta cobra diretamente de você.",
+            "overview.needs": "O que é preciso",
+            "overview.needs.value": "Um aplicativo na Meta com a API do WhatsApp na nuvem e um número que não esteja em uso no aplicativo do WhatsApp",
+            "overview.limit": "Prazo para responder",
+            "overview.limit.value": "24 horas após a última mensagem do contato, regra do WhatsApp",
+            "permission.read": "Ler conversas",
+            "permission.read.description": "Ler todas as conversas do escritório com os contatos, inclusive os arquivos.",
+            "permission.reply": "Responder conversas",
+            "permission.reply.description": "Assumir conversas da fila, responder, escrever notas, transferir e encerrar.",
+            "permission.manage": "Gerenciar conversas",
+            "permission.manage.description": "Configurar os canais, agir em conversas que estão com outras pessoas e apagar os dados de um contato.",
+            "settings.section.title": "Conversas",
+            "settings.section.description": "Como o escritório atende quem escreve para ele.",
+            "settings.continue": "Perguntar se é o mesmo assunto em até (horas)",
+            "settings.continue.description": "Quando alguém volta a escrever dentro deste prazo depois de a conversa ser encerrada, é perguntado se é a continuação dela. Zero nunca pergunta.",
+            "settings.retention": "Guardar conversas por (dias)",
+            "settings.retention.description": "Contados da última mensagem. Depois disso a conversa, as mensagens e os arquivos são apagados.",
+            "settings.notice": "Aviso no primeiro contato",
+            "settings.notice.description": "Enviado uma vez a cada contato novo, por exemplo com o link do aviso de privacidade. Vazio não envia nada."
+          }
+        }
+      },
+      {
+        "point": "access.permission",
+        "id": "conversation-inbox-read",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "id": "conversation-inbox.read",
+          "name": "@com.microteia.conversations/permission.read",
+          "description": "@com.microteia.conversations/permission.read.description"
+        }
+      },
+      {
+        "point": "access.permission",
+        "id": "conversation-inbox-reply",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "id": "conversation-inbox.reply",
+          "name": "@com.microteia.conversations/permission.reply",
+          "description": "@com.microteia.conversations/permission.reply.description",
+          "requires": [
+            "conversation-inbox.read"
+          ]
+        }
+      },
+      {
+        "point": "access.permission",
+        "id": "conversation-inbox-manage",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "id": "conversation-inbox.manage",
+          "name": "@com.microteia.conversations/permission.manage",
+          "description": "@com.microteia.conversations/permission.manage.description",
+          "requires": [
+            "conversation-inbox.reply"
+          ]
+        }
+      },
+      {
+        "point": "ui.nav",
+        "id": "conversation-inbox",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "key": "conversation-inbox",
+          "label": "@com.microteia.conversations/nav.inbox",
+          "icon": "chat3",
+          "order": 6,
+          "requiredPermissions": [
+            "conversation-inbox.read"
+          ]
+        }
+      },
+      {
+        "point": "ui.nav",
+        "id": "conversation-channels",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "key": "conversation-channels",
+          "label": "@com.microteia.conversations/nav.channels",
+          "icon": "smartphone",
+          "order": 7,
+          "requiredPermissions": [
+            "conversation-inbox.manage"
+          ]
+        }
+      },
+      {
+        "point": "ui.settings",
+        "id": "conversations",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "key": "conversations",
+          "title": "@com.microteia.conversations/settings.section.title",
+          "description": "@com.microteia.conversations/settings.section.description",
+          "icon": "chat3",
+          "order": 37,
+          "properties": [
+            {
+              "key": "conversations.continueWithinHours",
+              "label": "@com.microteia.conversations/settings.continue",
+              "description": "@com.microteia.conversations/settings.continue.description",
+              "type": "number",
+              "default": 72,
+              "min": 0,
+              "max": 720,
+              "scopes": [
+                "tenant"
+              ]
+            },
+            {
+              "key": "conversations.retentionDays",
+              "label": "@com.microteia.conversations/settings.retention",
+              "description": "@com.microteia.conversations/settings.retention.description",
+              "type": "number",
+              "default": 365,
+              "min": 1,
+              "max": 3650,
+              "scopes": [
+                "tenant"
+              ]
+            },
+            {
+              "key": "conversations.firstContactNotice",
+              "label": "@com.microteia.conversations/settings.notice",
+              "description": "@com.microteia.conversations/settings.notice.description",
+              "type": "text",
+              "default": "",
+              "scopes": [
+                "tenant"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "backend": {
+      "functions": [
+        "conversationWebhook",
+        "onConversationEvent",
+        "manageConversations",
+        "sweepConversations"
+      ],
+      "indexes": [
+        {
+          "collectionGroup": "conversationThreads",
+          "queryScope": "COLLECTION",
+          "fields": [
+            {
+              "fieldPath": "status",
+              "order": "ASCENDING"
+            },
+            {
+              "fieldPath": "lastMessageAt",
+              "order": "DESCENDING"
+            }
+          ]
+        },
+        {
+          "collectionGroup": "conversationThreads",
+          "queryScope": "COLLECTION",
+          "fields": [
+            {
+              "fieldPath": "assigneeId",
+              "order": "ASCENDING"
+            },
+            {
+              "fieldPath": "status",
+              "order": "ASCENDING"
+            },
+            {
+              "fieldPath": "lastMessageAt",
+              "order": "DESCENDING"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "summary": "@com.microteia.conversations/package.summary",
+  "overview": {
+    "type": "stack",
+    "gap": "lg",
+    "children": [
+      {
+        "type": "markdown",
+        "content": "@com.microteia.conversations/overview.body"
+      },
+      {
+        "type": "keyValue",
+        "items": [
+          {
+            "label": "@com.microteia.conversations/overview.needs",
+            "value": "@com.microteia.conversations/overview.needs.value"
+          },
+          {
+            "label": "@com.microteia.conversations/overview.limit",
+            "value": "@com.microteia.conversations/overview.limit.value"
+          }
+        ]
+      }
+    ]
+  },
+  "workflows": []
+}

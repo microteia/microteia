@@ -15,6 +15,7 @@ import { CORE_THEME } from './coreTheme';
 import { CORE_AUTOMATION } from './coreAutomation';
 import { CORE_DATA } from './coreData';
 import { CORE_ASSISTANT } from './coreAssistant';
+import { CORE_CONVERSATIONS } from './coreConversations';
 
 /**
  * **Português (Brasil)** — o primeiro pacote de tradução, e a prova de que o projeto ficou agnóstico
@@ -53,7 +54,7 @@ const bundle = (namespace: string, messages: Record<string, string>): MessageBun
  *
  * Mudou o conteúdo, a impressão muda; o gate para e cobra o `version` junto.
  */
-export const PT_BR_MESSAGES_FINGERPRINT = '0ad535bd9173';
+export const PT_BR_MESSAGES_FINGERPRINT = '7b9a9934db7a';
 
 export const localePtBrPlugin: MarketplacePlugin = {
   summary:
@@ -61,7 +62,7 @@ export const localePtBrPlugin: MarketplacePlugin = {
   workflows: [],
   manifest: {
     id: 'com.microteia.locale-pt-br',
-    version: '1.314.0',
+    version: '1.315.0',
     kernel: '^2.0.0',
     name: 'Português (Brasil)',
     description: 'Tradução da Microteia para português do Brasil.',
@@ -83,6 +84,7 @@ export const localePtBrPlugin: MarketplacePlugin = {
       messageBundleContribution(bundle('core.automation', CORE_AUTOMATION)),
       messageBundleContribution(bundle('core.data', CORE_DATA)),
       messageBundleContribution(bundle('core.assistant', CORE_ASSISTANT)),
+      messageBundleContribution(bundle('core.conversations', CORE_CONVERSATIONS)),
     ],
   },
 };

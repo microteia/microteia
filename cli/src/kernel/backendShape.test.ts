@@ -19,6 +19,7 @@ import type { BackendClaim, FirestoreIndexSpec } from './backendShape.js';
 import { exportedFunctionNames } from './manifest.js';
 import { firstPartyTemplates } from '../vendor/firstPartyTemplates.js';
 import { AGENT_BACKEND_FUNCTIONS } from '../../../src/domain/schema/agent/agentBackend';
+import { CONVERSATION_BACKEND_FUNCTIONS } from '../../../src/domain/schema/conversation/conversationBackend';
 import { ASSISTANT_BACKEND_FUNCTIONS } from '../../../src/domain/schema/assistant/assistantBackend';
 
 /**
@@ -200,17 +201,17 @@ describe('baseline e reivindicado — as contas do pacote', () => {
   it('as extensões de primeira parte que reivindicam backend são exatamente estas', () => {
     const reivindicacoes = claimsFromTemplates(templates());
 
-    expect(reivindicacoes.map((claim) => claim.pluginId).sort()).toEqual(['com.microteia.agent', 'com.microteia.assistant']);
+    expect(reivindicacoes.map((claim) => claim.pluginId).sort()).toEqual(['com.microteia.agent', 'com.microteia.assistant', 'com.microteia.conversations']);
     // Contra as CONSTANTES do domínio, e não contra uma lista escrita aqui: o `plugin.ts` da extensão
     // escreve os nomes por extenso — como um autor de fora escreveria —, e é esta comparação que
     // impede o manifest e o `functions/index.ts` de divergirem em silêncio.
     expect(reivindicacoes.flatMap((claim) => claim.backend.functions ?? []).sort())
-      .toEqual([...AGENT_BACKEND_FUNCTIONS, ...ASSISTANT_BACKEND_FUNCTIONS].sort());
-    // O primeiro índice de extensão: a lista de conversas do assistente. Ele está TAMBÉM na raiz, e é
+      .toEqual([...AGENT_BACKEND_FUNCTIONS, ...ASSISTANT_BACKEND_FUNCTIONS, ...CONVERSATION_BACKEND_FUNCTIONS].sort());
+    // Os índices de extensão: a lista de conversas do assistente e as duas da caixa de entrada. Eles estão TAMBÉM na raiz, e é
     // o `pack` que confere as duas pontas — aqui só se afirma qual é, para que um segundo não entre
     // sem alguém olhar.
     expect(reivindicacoes.flatMap((claim) => claim.backend.indexes ?? []).map((index) => index.collectionGroup))
-      .toEqual(['assistantConversations']);
+      .toEqual(['assistantConversations', 'conversationThreads', 'conversationThreads']);
     expect(reivindicacoes.flatMap((claim) => claim.backend.parameters ?? [])).toEqual([]);
   });
 

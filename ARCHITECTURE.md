@@ -96,6 +96,8 @@ npm run verify          # typecheck + lint + verify-schemas
 | `AgentGrant` (acesso de agente de IA) | `tenants/{tenantId}/agentGrants/{id}` | Sim (só o HASH do segredo; a escrita é `false` para todo cliente) |
 | `AIConnection` | `tenants/{tenantId}/aiConnections/{id}` | Sim |
 | `AssistantConversation` (conversa do assistente de IA) | `tenants/{tenantId}/assistantConversations/{id}` e `.../messages/{seq}` | Sim (só o dono lê; a escrita é `false` para todo cliente — a function conduz a conversa) |
+| Conversas com quem é de fora (conversa e mensagens) | `tenants/{tenantId}/conversationThreads/{id}` e `.../messages/{id}` | Sim (lê quem tem `conversation-inbox.read`; a escrita é `false` para todo cliente — `manageConversations` é a porta) |
+| Conversas: canal, contato, marca e fila de entrada | `tenants/{tenantId}/conversationChannels/{id}` (+ `secrets/current`), `conversationContacts`, `conversationMessageRefs`, `conversationEvents` | Sim (só servidor; ver "Conversas com quem é de fora") |
 | `AIConnectionSecret` | `tenants/{tenantId}/aiConnections/{id}/secrets/current` | Sim (chave de API — nunca trafega para o frontend) |
 | Caixa de e-mail (configuração, ponto de leitura, saúde) | `tenants/{tenantId}/mailboxes/{id}` (+ `secrets/current` com a senha) | Sim (só servidor — `manageMailbox` é a porta; ver "Caixas de e-mail") |
 | Mensagem entregue a alguma automação (a marca de "já entregue") | `tenants/{tenantId}/mail_messages/{hash}` — TTL em `expiresAt` | Sim (só servidor) |
@@ -1289,6 +1291,8 @@ regra que tem uma decisão a defender:
 | `publicExtensions.test.ts` | o catálogo global: sem código o dono publica já aprovada, com código só o `SYSTEM`; e a regra lê o pacote que ESTÁ SENDO ESCRITO, então acrescentar código a um registro próprio é barrado igual |
 | `agentGrants.test.ts` | a leitura assimétrica do acesso de agente e a escrita fechada para todo cliente — quem escolhe o hash escolhe o token |
 | `assistantConversations.test.ts` | a conversa do assistente lida só pelo dono — nem o dono do escritório —, inclusive a subcoleção de mensagens, e a escrita fechada para todo cliente |
+| `conversations.test.ts` | as conversas com quem é de fora, e os arquivos delas, lidos só com `conversation-inbox.read` e escritos por ninguém do cliente; canal, contato, marca e fila fechados até para o dono |
+| `conversationRepository.test.ts` | não são regras: o repositório das conversas contra o Firestore de verdade — entrega repetida, primeiras mensagens simultâneas, junção, disputa pela conversa e apagamento |
 | `extensionHistory.test.ts` | a subcoleção `versions/{revision}`, que o curinga de registros não alcança, e o `delete` permitido que separa excluir de desinstalar |
 | `recordKeys.test.ts` | a unicidade: `create` liberado e `update` negado é o que faz duas gravações no mesmo instante não passarem as duas |
 | `recordKeyAdoptions.test.ts` | o job da adoção lido por todo membro e escrito por ninguém do cliente — quem escrevesse `adopted` daria por única uma chave com duplicatas embaixo |
@@ -15961,6 +15965,77 @@ endpoint MCP no ar.
 | `presentation/components/assistant/` | o painel, o editor da pergunta, a mensagem e o rascunho do stream |
 | `presentation/components/layout/WorkspaceDock/` | o dock — a região `dock.right` |
 | `plugins/marketplace/assistant.ts` | a extensão — o interruptor |
+
+---
+
+## Conversas com quem é de fora (#177)
+
+Alguém escreve para o número do escritório, e a equipe responde do espaço de trabalho. O **canal** (por onde a
+mensagem anda) é separado da **conversa** (o atendimento): só `IConversationTransport` conhece o provedor, e o
+primeiro é a Cloud API da Meta (`WhatsAppCloudTransport`). Cada escritório usa a PRÓPRIA conta na Meta — a
+Microteia não intermedeia mensagem nem cobrança.
+
+Esta é a fase 1 (#178): canal e caixa de entrada. **Ninguém é identificado e nenhum registro é lido**; o número de
+telefone não prova quem escreve. Identificação (#179), assistente (#180), mensagens iniciadas pelo escritório (#181)
+e outros transportes (#182) vêm depois.
+
+### O caminho de uma mensagem
+
+1. `conversationWebhook` (`…/conversationWebhook/<tenantId>/<channelId>`) confere `X-Hub-Signature-256` sobre o corpo
+   CRU, separa os eventos, grava cada um em `conversationEvents` e responde 200. Não baixa mídia nem decide nada: o
+   provedor reentrega o que demora. Assinatura errada e canal inexistente têm a mesma resposta. O `GET` é a validação
+   do endereço, com o token de verificação do canal. Suspenso ou com a extensão desligada, responde 200 e descarta.
+2. `onConversationEvent` processa um evento por vez, reentregue em falha. **Tudo se repete sem efeito dobrado**: a
+   gravação tem marca, o aviso tem `dedupKey`, a mensagem automática tem id fixo. O download da mídia é o último passo,
+   porque é o que mais falha. O evento sai da fila só no fim; o que esgotou as tentativas fica 7 dias.
+3. `conversationMessageRefs/{hash do canal + id no provedor}` é a trava contra a repetição, criada na MESMA transação
+   da mensagem, e também o endereço dela: o aviso de entrega e a mídia a acham pela marca, mesmo depois de uma junção.
+4. A ordem é a hora do transporte (`sentAt`), não a de chegada.
+
+### De que conversa é a mensagem
+
+`routeInbound` (`domain/services/conversations/conversationRouting.ts`) decide, dentro da transação que lê o contato —
+é essa leitura que impede duas conversas abertas na rajada:
+
+- havendo conversa aberta, é dela: **nunca há duas abertas por contato e canal**;
+- citar uma mensagem de conversa encerrada a reabre;
+- encerrada há menos de `conversations.continueWithinHours`, nasce uma conversa **provisória** (`continuationOf`) e a
+  pessoa recebe dois botões. "Mesmo assunto" move as mensagens para a anterior e apaga a provisória; "outro assunto" a
+  confirma. A mensagem fica à vista da equipe desde o início: esperar a resposta a esconderia de quem atende;
+- a provisória que alguém já assumiu, ou com mais de `CONVERSATION_MERGE_MAX_MESSAGES`, não é movida.
+
+O contato é `userId ?? telefone`: quem usa nome de usuário esconde o telefone.
+
+### O atendimento
+
+Toda mudança passa por `manageConversations`, que decide na transação (`ConversationDeskUseCase`): dois que assumem ao
+mesmo tempo, um fica e o outro recebe o nome de quem ficou. Responder exige estar com a conversa e a **janela de 24
+horas** aberta, conferida no servidor. A mensagem é gravada ANTES do envio, com o `requestId` da tela como id — o clique
+repetido não manda duas —, e a recusa do provedor fica nela, com o motivo. A nota interna nunca sai do escritório.
+
+A Auditoria registra assumir, devolver, transferir, encerrar, reabrir e apagar, e o canal salvo ou removido —
+**sem o texto das mensagens**. O aviso à equipe também não o leva: ele sai por e-mail e push.
+
+### Retenção e apagamento
+
+`sweepConversations` (de hora em hora) apaga a conversa cuja última mensagem passou de `conversations.retentionDays`, com
+mensagens, marcas e arquivos. Vale também no escritório suspenso e com a extensão desligada: o prazo foi prometido a
+quem escreveu. Remover um canal apaga a credencial e só MARCA o documento, porque é por ele que a varredura acha o
+escritório. "Apagar dados do contato" (`conversation-inbox.manage`) faz o mesmo na hora, para o contato inteiro,
+e leva também o que dele ainda estiver na fila.
+
+Os arquivos ficam em `tenants/{t}/conversationMedia/{conversa}/{mensagem}`, com o tipo tirado dos primeiros bytes
+(`conversationMediaType`): o que não é reconhecido é servido como download, nunca aberto no navegador. O caminho é lido
+de cada mensagem, e não do prefixo — a junção deixa o arquivo na pasta antiga.
+
+### Quem é dono do quê
+
+| Peça | Dono | Por quê |
+|---|---|---|
+| As coleções reservadas, as quatro functions, o transporte, as páginas `conversation-inbox` e `conversation-channels` | **kernel** (`core.conversations`) | coleção reservada e credencial de provedor |
+| O menu, as permissões `conversation-inbox.read/reply/manage`, os ajustes, `backend.functions` e os índices | **extensão `com.microteia.conversations`** | instalar põe as functions no ar só naquele escritório; desligar para o recebimento |
+
+O prefixo das permissões não é `conversations`: uma tela com esse nome renderia `conversations.read` sozinha.
 
 ---
 

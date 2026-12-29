@@ -28,6 +28,7 @@ const BUILTIN_TEMPLATES = [
   'locale-pt-br.json',
   'agent.json',
   'assistant.json',
+  'conversations.json',
   'brasil.json',
   'dashboard.json',
   'calendar.json',

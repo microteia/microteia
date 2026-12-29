@@ -666,6 +666,20 @@ service cloud.firestore {
         }
       }
 
+      // As CONVERSAS com quem é de fora (`domain/schema/conversation/conversation.ts`). Quem lê a caixa lê
+      // todas; ninguém grava pelo cliente — é a callable que confere a janela de 24 horas, quem está com a
+      // conversa e a Auditoria. Os canais (com a credencial), os contatos, as marcas e a fila de entrada
+      // não têm leitor nenhum aqui: caem no curinga, que recusa os nomes reservados.
+      match /conversationThreads/{threadId} {
+        allow read: if can(tenantId, 'conversation-inbox.read');
+        allow write: if false;
+
+        match /messages/{messageId} {
+          allow read: if can(tenantId, 'conversation-inbox.read');
+          allow write: if false;
+        }
+      }
+
       // As FOTOS dos relatórios (a série de instantâneos). Só o servidor lê e grava: a foto foi tirada com a
       // visão da automação, e quem a lê passa pela callable, que cobra a leitura do relatório de origem.
       match /report_snapshots/{snapshotId} {
@@ -1101,6 +1115,7 @@ service cloud.firestore {
       function isReservedCollection(name) {
         return name in [
         'actions', 'agentGrants', 'agentSkills', 'aggregate_backfills', 'aggregate_claims', 'aiConnections', 'assistantConversations',
+        'conversationChannels', 'conversationContacts', 'conversationEvents', 'conversationMessageRefs', 'conversationThreads',
         'documentTemplates', 'documentTypes', 'documents', 'downloads', 'extension_history', 'extension_migrations', 'extension_onboarding', 'extension_seeds', 'extensions',
         'installed_extensions', 'lookupDefinitions', 'members', 'notes', 'notification_inbox', 'notification_dispatches', 'notification_contacts',
         'personalAgentSkills', 'personalReports', 'portalIdentityInvites', 'portalRecords', 'portalTexts', 'portalUsers', 'portal_reprojections', 'report_snapshots', 'reports', 'roles',

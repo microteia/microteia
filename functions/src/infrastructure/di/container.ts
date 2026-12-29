@@ -1,4 +1,25 @@
-import { isOrganizationSuspended } from '../organization/organizationSuspension';
+import { FirestoreConversationChannelRepository } from '../../data/repositories/FirestoreConversationChannelRepository';
+import { FirestoreConversationRepository } from '../../data/repositories/FirestoreConversationRepository';
+import { StorageConversationMediaStore } from '../../data/services/conversations/StorageConversationMediaStore';
+import { WhatsAppCloudTransport } from '../../data/services/conversations/WhatsAppCloudTransport';
+import type { IConversationChannelRepository, IConversationMediaStore, IConversationRepository } from '../../domain/repositories/IConversationRepository';
+import type { IConversationTransport } from '../../domain/repositories/IConversationTransport';
+import { PERMISSION_CONVERSATIONS_REPLY, conversationPolicyOf } from '../../domain/schema/conversation/conversation';
+import type { ConversationAgent } from '../../domain/schema/conversation/conversation';
+import { CONVERSATION_PROCESS_FUNCTION, CONVERSATION_WEBHOOK_FUNCTION } from '../../domain/schema/conversation/conversationBackend';
+import { makeConversationDeskUseCase } from '../../domain/usecases/ConversationDeskUseCase';
+import type { ConversationDeskUseCase } from '../../domain/usecases/ConversationDeskUseCase';
+import { makeManageConversationChannelsUseCase } from '../../domain/usecases/ManageConversationChannelsUseCase';
+import type { ManageConversationChannelsUseCase } from '../../domain/usecases/ManageConversationChannelsUseCase';
+import { makeProcessConversationEventUseCase } from '../../domain/usecases/ProcessConversationEventUseCase';
+import type { ProcessConversationEventUseCase } from '../../domain/usecases/ProcessConversationEventUseCase';
+import { makeReceiveConversationEventsUseCase } from '../../domain/usecases/ReceiveConversationEventsUseCase';
+import type { ReceiveConversationEventsUseCase } from '../../domain/usecases/ReceiveConversationEventsUseCase';
+import { makeSweepConversationsUseCase } from '../../domain/usecases/SweepConversationsUseCase';
+import type { SweepConversationsUseCase } from '../../domain/usecases/SweepConversationsUseCase';
+import { conversationTexts } from '../conversations/conversationTexts';
+import { conversationTeamNotifier } from '../conversations/conversationTeamNotifier';
+import { isOrganizationGone, isOrganizationSuspended } from '../organization/organizationSuspension';
 import { getBucket, getDb } from '../firebase/initFirebase';
 import { getAuth } from 'firebase-admin/auth';
 import { FirebasePortalAccountService, FirebasePortalInviteQuota, FirebasePortalRepository } from '../../data/repositories/FirebasePortalRepository';
@@ -411,6 +432,10 @@ class DIContainer {
   private notificationEmailConfigRepo?: INotificationEmailConfigRepository;
   private notificationSmsConfigRepo?: INotificationSmsConfigRepository;
   private notificationContactLog?: INotificationContactLog;
+  private conversationTransport?: IConversationTransport;
+  private conversationChannelRepo?: IConversationChannelRepository;
+  private conversationMediaStore?: IConversationMediaStore;
+  private conversationRepo?: IConversationRepository;
   private smsTransport?: ISmsTransport;
   private vapidKeyStore?: VapidKeyStore;
   private dispatchNotificationUC?: DispatchNotificationUseCase;
@@ -1425,6 +1450,135 @@ class DIContainer {
       };
     }
     return this.recordKeyAdoptionDeps;
+  }
+
+  // ── Conversas com quem é de fora (#178) ──────────────────────────────────────
+
+  getConversationTransport(): IConversationTransport {
+    this.conversationTransport ??= new WhatsAppCloudTransport();
+    return this.conversationTransport;
+  }
+
+  getConversationChannelRepository(): IConversationChannelRepository {
+    this.conversationChannelRepo ??= new FirestoreConversationChannelRepository(getDb());
+    return this.conversationChannelRepo;
+  }
+
+  private getConversationMediaStore(): IConversationMediaStore {
+    this.conversationMediaStore ??= new StorageConversationMediaStore(getBucket);
+    return this.conversationMediaStore;
+  }
+
+  getConversationRepository(): IConversationRepository {
+    this.conversationRepo ??= new FirestoreConversationRepository(getDb(), this.getConversationMediaStore());
+    return this.conversationRepo;
+  }
+
+  private readonly conversationPolicy = async (tenantId: string) =>
+    conversationPolicyOf(await this.getTenantSettingsRepository().getTenantValues(tenantId));
+
+  isConversationInboxOn(tenantId: string): Promise<boolean> {
+    return this.getInstalledExtensionCache().claimsFunction(tenantId, CONVERSATION_PROCESS_FUNCTION);
+  }
+
+  async conversationMemberName(tenantId: string, userId: string): Promise<string> {
+    const member = await this.getTenantMemberRepository().getMember(tenantId, userId);
+    return member?.displayName || (await this.getUserRepository().getUserInfo(userId)).displayName || '';
+  }
+
+  /** Quem pode receber uma conversa: o mesmo conjunto que é avisado da fila. */
+  async conversationAgents(tenantId: string): Promise<ConversationAgent[]> {
+    const ids = await new FirestoreNotificationDirectory(getDb()).memberIdsGranting(tenantId, PERMISSION_CONVERSATIONS_REPLY, 200);
+    const agents = await Promise.all(ids.map(async (id) => ({ id, name: await this.conversationMemberName(tenantId, id) })));
+    return agents.sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  getReceiveConversationEventsUseCase(): ReceiveConversationEventsUseCase {
+    return makeReceiveConversationEventsUseCase({
+      channels: this.getConversationChannelRepository(),
+      conversations: this.getConversationRepository(),
+      transport: this.getConversationTransport(),
+      isActive: async (tenantId) => !(await isOrganizationSuspended(tenantId))
+        && await this.getInstalledExtensionCache().claimsFunction(tenantId, CONVERSATION_WEBHOOK_FUNCTION),
+      now: Date.now,
+    });
+  }
+
+  getProcessConversationEventUseCase(): ProcessConversationEventUseCase {
+    return makeProcessConversationEventUseCase({
+      channels: this.getConversationChannelRepository(),
+      conversations: this.getConversationRepository(),
+      transport: this.getConversationTransport(),
+      media: this.getConversationMediaStore(),
+      policy: this.conversationPolicy,
+      texts: conversationTexts(
+        makeNotificationTextCatalog(this.getInstalledExtensionCache()),
+        (tenantId) => new FirestoreNotificationDirectory(getDb()).officeLocale(tenantId),
+      ),
+      notifyTeam: conversationTeamNotifier(this.getDispatchNotificationUseCase()),
+      warn: (message, detail) => console.warn(message, detail),
+      now: Date.now,
+    });
+  }
+
+  getConversationDeskUseCase(): ConversationDeskUseCase {
+    return makeConversationDeskUseCase({
+      channels: this.getConversationChannelRepository(),
+      conversations: this.getConversationRepository(),
+      transport: this.getConversationTransport(),
+      // Quem, o quê e com quem — nunca o texto: a Auditoria é lida por quem não lê as conversas.
+      audit: (tenantId, actor, action, thread, detail) => this.getCreateAuditLogUseCase().execute({
+        tenantId,
+        title: `@core.conversations/audit.${action}`,
+        userId: actor.id,
+        userName: actor.name,
+        photoURL: '',
+        action: action === 'erased' ? 'DELETE' : 'UPDATE',
+        severity: action === 'erased' ? 'HIGH' : 'LOW',
+        entity: 'ConversationThread',
+        entityId: thread.id,
+        text: `@core.conversations/audit.${action}.text`,
+        // O apagado a pedido da pessoa não pode sobreviver no registro de que foi apagado.
+        textParams: { contact: action === 'erased' ? '' : thread.contactName, member: detail?.member ?? '' },
+      }),
+      now: Date.now,
+    });
+  }
+
+  getManageConversationChannelsUseCase(): ManageConversationChannelsUseCase {
+    const project = process.env.GCLOUD_PROJECT ?? '';
+    return makeManageConversationChannelsUseCase({
+      channels: this.getConversationChannelRepository(),
+      transport: this.getConversationTransport(),
+      webhookUrl: (tenantId, channelId) => (project
+        ? `https://southamerica-east1-${project}.cloudfunctions.net/${CONVERSATION_WEBHOOK_FUNCTION}/${tenantId}/${channelId}`
+        : null),
+      audit: async (tenantId, actorId, action, channel) => this.getCreateAuditLogUseCase().execute({
+        tenantId,
+        title: `@core.conversations/audit.channel.${action}`,
+        userId: actorId,
+        userName: await this.conversationMemberName(tenantId, actorId),
+        photoURL: '',
+        action: action === 'removed' ? 'DELETE' : 'UPDATE',
+        severity: 'HIGH',
+        entity: 'ConversationChannel',
+        entityId: channel.id,
+        text: `@core.conversations/audit.channel.${action}.text`,
+        textParams: { name: channel.name },
+      }),
+      now: Date.now,
+    });
+  }
+
+  getSweepConversationsUseCase(): SweepConversationsUseCase {
+    return makeSweepConversationsUseCase({
+      channels: this.getConversationChannelRepository(),
+      conversations: this.getConversationRepository(),
+      policy: this.conversationPolicy,
+      isGone: isOrganizationGone,
+      warn: (message, detail) => console.warn(message, detail),
+      now: Date.now,
+    });
   }
 
   getNotificationEmailConfigRepository(): INotificationEmailConfigRepository {

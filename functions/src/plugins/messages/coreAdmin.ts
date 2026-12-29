@@ -22,6 +22,8 @@ export const CORE_ADMIN_MESSAGES: Record<string, string> = {
   'audit.entity.record-note': 'Record note',
   'audit.entity.role': 'Access profile',
   'audit.entity.screen-definition': 'Custom screen',
+  'audit.entity.conversation-thread': 'Conversation',
+  'audit.entity.conversation-channel': 'Conversation channel',
   'audit.entity.agent-skill': 'Skill',
   'audit.entity.agent-skill-switch': 'Extension skills',
   'audit.entity.portal-text': 'Portal text',

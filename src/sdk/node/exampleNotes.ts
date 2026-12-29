@@ -27,6 +27,9 @@ export const EXAMPLE_NOTES: Record<string, string> = {
     + 'besides two Cloud Functions, `manifest.backend.indexes` declares the index its conversation list needs, so an '
     + 'office that never installed it does not carry it. It also declares a permission (`access.permission`) and a '
     + 'settings section with a `select` and a `number` — read it for the full shape of a backend claim.',
+  conversations: 'Permissions that DEPEND on each other: three `access.permission` contributions chained by `requires`, so '
+    + 'granting the last one brings the others. It also adds menu entries that open pages of the KERNEL, shown only to '
+    + 'whoever holds the permission — read it when your extension turns on something the platform already draws.',
   brasil: 'A contribution-only extension: it installs no screen at all. It declares field presets '
     + '(`data.field.preset`) and an external lookup (`data.external.lookup`) — the shape to copy when what you '
     + 'add to the platform is a capability rather than a screen.',

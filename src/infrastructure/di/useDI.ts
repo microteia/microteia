@@ -24,6 +24,7 @@ import type {
   INotificationOptOutService,
   INotificationSmsService,
 } from '../../domain/repositories/INotificationRepositories';
+import type { IConversationService } from '../../domain/repositories/IConversationService';
 import type { IMailboxService } from '../../domain/repositories/IMailboxService';
 import type { IScreenDefinitionRepository } from '../../domain/repositories/IScreenDefinitionRepository';
 import type {
@@ -99,6 +100,7 @@ export interface DIContainer {
   appInstallService: IAppInstallService;
   notificationEmailService: INotificationEmailService;
   mailboxService: IMailboxService;
+  conversationService: IConversationService;
   notificationSmsService: INotificationSmsService;
   notificationOptOutService: INotificationOptOutService;
   screenDefinitionRepository: IScreenDefinitionRepository;

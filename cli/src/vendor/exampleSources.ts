@@ -38,6 +38,7 @@ export const EXAMPLE_SOURCES: Record<string, string> = {
   'automation-example': 'examples/automation-example',
   agent: 'agent.ts',
   assistant: 'assistant.ts',
+  conversations: 'conversations.ts',
   brasil: 'brasil.ts',
   calendar: 'calendar.ts',
   'business-days': 'businessDays.ts',

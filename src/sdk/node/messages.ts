@@ -6,6 +6,7 @@ import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin'
 import { CORE_ACCESS_MESSAGES } from '../../plugins/messages/coreAccess';
 import { CORE_ADMIN_MESSAGES } from '../../plugins/messages/coreAdmin';
 import { CORE_ASSISTANT_MESSAGES } from '../../plugins/messages/coreAssistant';
+import { CORE_CONVERSATIONS_MESSAGES } from '../../plugins/messages/coreConversations';
 import { CORE_AUTH_MESSAGES } from '../../plugins/messages/coreAuth';
 import { CORE_AUTOMATION_MESSAGES } from '../../plugins/messages/coreAutomation';
 import { CORE_DATA_MESSAGES } from '../../plugins/messages/coreData';
@@ -47,6 +48,7 @@ export const CORE_BUNDLES: MessageBundle[] = [
   ['core.access', CORE_ACCESS_MESSAGES],
   ['core.admin', CORE_ADMIN_MESSAGES],
   ['core.assistant', CORE_ASSISTANT_MESSAGES],
+  ['core.conversations', CORE_CONVERSATIONS_MESSAGES],
   ['core.auth', CORE_AUTH_MESSAGES],
   ['core.automation', CORE_AUTOMATION_MESSAGES],
   ['core.data', CORE_DATA_MESSAGES],

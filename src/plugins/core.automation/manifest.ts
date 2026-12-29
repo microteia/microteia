@@ -112,6 +112,13 @@ export const coreAutomationPlugin: PluginRecord = {
         icon: 'history',
         variables: ['day', 'attempts', 'error'],
       }),
+      notificationCategoryContribution({
+        key: 'conversation-message',
+        title: '@core.conversations/notice.category',
+        description: '@core.conversations/notice.category.description',
+        icon: 'chat3',
+        variables: ['contact', 'channel'],
+      }),
       // A caixa de tarefas é de TODO membro: qualquer um pode ser designado numa aprovação, e quem não é
       // designado em nada vê a caixa vazia — não há permissão a pedir para ver o que é seu.
       page({ key: WORKFLOW_TASKS_PAGE_KEY, title: '@core.automation/page.workflow-tasks', icon: 'checkboxCircle', mobile: true }, 'WorkflowTasksView'),

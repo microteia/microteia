@@ -1,0 +1,49 @@
+import type { ConversationListQuery, ConversationMove, IConversationService, SaveConversationChannelInput } from '../../repositories/IConversationService';
+import type { ConversationAgent, ConversationChannelView, ConversationMessage, ConversationThread } from '../../schema/conversation/conversation';
+import { conversationChannelIssue } from '../../schema/conversation/conversation';
+import { LocalizedError } from '../../errors/LocalizedError';
+
+export type ConversationInboxUseCase = {
+  watchThreads: (tenantId: string, query: ConversationListQuery, onChange: (value: ConversationThread[]) => void, onError: (error: Error) => void) => () => void;
+  watchThread: (tenantId: string, threadId: string, onChange: (value: ConversationThread | null) => void, onError: (error: Error) => void) => () => void;
+  watchMessages: (tenantId: string, threadId: string, max: number, onChange: (value: ConversationMessage[]) => void, onError: (error: Error) => void) => () => void;
+  mediaUrl: (storagePath: string) => Promise<string>;
+  move: (tenantId: string, threadId: string, move: ConversationMove) => Promise<void>;
+  transfer: (tenantId: string, threadId: string, memberId: string) => Promise<void>;
+  agents: (tenantId: string) => Promise<ConversationAgent[]>;
+  reply: (tenantId: string, threadId: string, requestId: string, text: string) => Promise<boolean>;
+  note: (tenantId: string, threadId: string, requestId: string, text: string) => Promise<void>;
+  eraseContact: (tenantId: string, threadId: string) => Promise<void>;
+};
+
+export const makeConversationInboxUseCase = (service: IConversationService): ConversationInboxUseCase => ({
+  watchThreads: (...args) => service.watchThreads(...args),
+  watchThread: (...args) => service.watchThread(...args),
+  watchMessages: (...args) => service.watchMessages(...args),
+  mediaUrl: (storagePath) => service.mediaUrl(storagePath),
+  move: (...args) => service.move(...args),
+  transfer: (...args) => service.transfer(...args),
+  agents: (tenantId) => service.agents(tenantId),
+  reply: (...args) => service.reply(...args),
+  note: (...args) => service.note(...args),
+  eraseContact: (...args) => service.eraseContact(...args),
+});
+
+export type ManageConversationChannelsUseCase = {
+  list: (tenantId: string) => Promise<ConversationChannelView[]>;
+  save: (tenantId: string, input: SaveConversationChannelInput) => Promise<string>;
+  test: (tenantId: string, id: string) => Promise<{ ok: boolean; displayPhone: string | null; error: string | null }>;
+  remove: (tenantId: string, id: string) => Promise<void>;
+};
+
+export const makeManageConversationChannelsUseCase = (service: IConversationService): ManageConversationChannelsUseCase => ({
+  list: (tenantId) => service.channels(tenantId),
+  save: async (tenantId, input) => {
+    const issue = conversationChannelIssue(input.settings);
+    if (issue) throw new LocalizedError(issue);
+    if (!input.id && (!input.accessToken || !input.appSecret)) throw new LocalizedError('@core.conversations/channel.issue.credentials');
+    return service.saveChannel(tenantId, input);
+  },
+  test: (tenantId, id) => service.testChannel(tenantId, id),
+  remove: (tenantId, id) => service.removeChannel(tenantId, id),
+});

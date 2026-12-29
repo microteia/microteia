@@ -38,3 +38,4 @@ export { CORE_AUTOMATION_MESSAGES } from './coreAutomation';
 export { CORE_DATA_MESSAGES } from './coreData';
 export { CORE_LICENSE_MESSAGES } from './coreLicense';
 export { CORE_ASSISTANT_MESSAGES } from './coreAssistant';
+export { CORE_CONVERSATIONS_MESSAGES } from './coreConversations';
