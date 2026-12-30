@@ -7,10 +7,15 @@ export const S = {
     gap: ${({ theme }) => theme.spacing.xs};
   `,
 
+  ImageLink: styled.a`
+    display: flex;
+    align-self: flex-start;
+    max-width: 100%;
+  `,
+
   Image: styled.img`
     max-width: 100%;
-    max-height: ${({ theme }) => theme.listCard.minWidth.sm};
-    align-self: flex-start;
+    max-height: ${({ theme }) => theme.listCard.minWidth.md};
     border-radius: ${({ theme }) => theme.borderRadius.sm};
   `,
 
@@ -27,7 +32,10 @@ export const S = {
   Link: styled.a`
     display: inline-flex;
     align-items: center;
-    gap: ${({ theme }) => theme.spacing.xs};
+    gap: ${({ theme }) => theme.spacing.sm};
+    padding: ${({ theme }) => theme.spacing.sm};
+    border-radius: ${({ theme }) => theme.borderRadius.sm};
+    background: ${({ theme }) => theme.colors.surface};
     font-size: ${({ theme }) => theme.fontSizes.sm};
     color: ${({ theme }) => theme.colors.primary};
     overflow-wrap: anywhere;

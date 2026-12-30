@@ -8,9 +8,12 @@ import {
   currencyForLocale,
   formatDateFor,
   formatDateTimeFor,
+  formatDayFor,
   formatLongDateFor,
   formatMoneyFor,
   formatNumberFor,
+  formatShortWhenFor,
+  formatTimeFor,
 } from '../../../domain/schema/i18n/localeFormat';
 
 export type { TranslateFn };
@@ -50,6 +53,11 @@ export interface LocaleFormatters {
   formatDateTime: (value: unknown) => string;
   /** A data por extenso — "13 de agosto de 2026" —, para cartão e cabeçalho de detalhe. */
   formatLongDate: (value: unknown) => string;
+  formatTime: (value: unknown) => string;
+  /** "hoje", "ontem" ou a data por extenso. */
+  formatDay: (value: unknown, now: number) => string;
+  /** A hora, se foi hoje; a data curta, se não foi. */
+  formatShortWhen: (value: unknown, now: number) => string;
   formatNumber: (value: number | null | undefined, options?: Intl.NumberFormatOptions) => string;
   formatMoney: (value: number | null | undefined, currency?: string) => string;
   compareText: (a: string, b: string) => number;
@@ -65,6 +73,9 @@ export const useLocaleFormat = (): LocaleFormatters => {
       formatDate: (value) => formatDateFor(locale, value),
       formatDateTime: (value) => formatDateTimeFor(locale, value),
       formatLongDate: (value) => formatLongDateFor(locale, value),
+      formatTime: (value) => formatTimeFor(locale, value),
+      formatDay: (value, now) => formatDayFor(locale, value, now),
+      formatShortWhen: (value, now) => formatShortWhenFor(locale, value, now),
       formatNumber: (value, options) => formatNumberFor(locale, value, options),
       formatMoney: (value, currency) => formatMoneyFor(locale, value, currency ?? currencyForLocale(locale)),
       compareText: (a, b) => compareTextFor(locale, a, b),

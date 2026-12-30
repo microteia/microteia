@@ -40,7 +40,7 @@ const PAGE_KEYS_ANTES_DA_MIGRACAO = [
   'marketplace', 'plugin-author', 'plugin-author:', 'rep:', 'report-design', 'report-design:',
   'reports', 'settings', 'translations',
   'license', 'document-templates', 'downloads', 'settings:', 'notifications',
-  'workflow-tasks', 'mailboxes', 'conversation-inbox', 'conversation-channels',
+  'workflow-tasks', 'mailboxes', 'conversation-inbox', 'conversation-channels', 'view-conversation:',
   'document-template-design', 'document-template-design:', 'document-template-clone:',
 ].sort();
 

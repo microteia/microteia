@@ -1,6 +1,6 @@
 import type { DispatchNotificationUseCase } from '../../domain/usecases/DispatchNotificationUseCase';
 import type { ConversationThread } from '../../domain/schema/conversation/conversation';
-import { CONVERSATION_INBOX_PAGE_KEY, PERMISSION_CONVERSATIONS_READ, PERMISSION_CONVERSATIONS_REPLY } from '../../domain/schema/conversation/conversation';
+import { PERMISSION_CONVERSATIONS_READ, PERMISSION_CONVERSATIONS_REPLY, conversationTabKey } from '../../domain/schema/conversation/conversation';
 
 export const CONVERSATION_MESSAGE_CATEGORY = 'core.automation/conversation-message';
 
@@ -16,7 +16,7 @@ export const conversationTeamNotifier = (dispatch: DispatchNotificationUseCase) 
       title: '@core.conversations/notice.title',
       message: thread.assigneeId ? '@core.conversations/notice.assigned' : '@core.conversations/notice.queued',
       params: { contact: thread.contactName, channel: thread.channelName },
-      link: CONVERSATION_INBOX_PAGE_KEY,
+      link: conversationTabKey(thread.id),
       category: CONVERSATION_MESSAGE_CATEGORY,
       dedupKey: `conversation-${ref}`,
       channels: { audit: false, inApp: true, email: true, push: true },

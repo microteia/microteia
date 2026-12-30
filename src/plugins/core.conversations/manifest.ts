@@ -1,7 +1,12 @@
 import type { PluginRecord } from '../../kernel';
 import { lazyView, page } from '../contributionBuilders';
 import { messageBundleContribution } from '../../domain/schema/i18n/extensionPoints';
-import { CONVERSATION_CHANNELS_PAGE_KEY, CONVERSATION_INBOX_PAGE_KEY } from '../../domain/schema/conversation/conversation';
+import {
+  CONVERSATION_CHANNELS_PAGE_KEY,
+  CONVERSATION_INBOX_PAGE_KEY,
+  CONVERSATION_TAB_PREFIX,
+  PERMISSION_CONVERSATIONS_READ,
+} from '../../domain/schema/conversation/conversation';
 import { coreMessage, CORE_CONVERSATIONS_MESSAGES } from '../coreMessages';
 
 /**
@@ -14,6 +19,10 @@ export const coreConversationsPlugin: PluginRecord = {
     ConversationInboxView: lazyView(
       () => import('../../presentation/pages/ConversationInbox/ConversationInbox.view'),
       'ConversationInboxView',
+    ),
+    ViewConversationView: lazyView(
+      () => import('../../presentation/pages/ViewConversation/ViewConversation.view'),
+      'ViewConversationView',
     ),
     ConversationChannelsView: lazyView(
       () => import('../../presentation/pages/ConversationChannels/ConversationChannels.view'),
@@ -30,6 +39,17 @@ export const coreConversationsPlugin: PluginRecord = {
     contributes: [
       messageBundleContribution(coreMessage('core.conversations', CORE_CONVERSATIONS_MESSAGES)),
       page({ key: CONVERSATION_INBOX_PAGE_KEY, title: '@core.conversations/page.inbox', icon: 'chat3', mobile: true }, 'ConversationInboxView'),
+      page(
+        {
+          key: '',
+          keyPrefix: CONVERSATION_TAB_PREFIX,
+          title: '@core.conversations/page.conversation',
+          icon: 'chat3',
+          mobile: true,
+          requiredPermissions: [PERMISSION_CONVERSATIONS_READ],
+        },
+        'ViewConversationView',
+      ),
       page({ key: CONVERSATION_CHANNELS_PAGE_KEY, title: '@core.conversations/page.channels', icon: 'smartphone' }, 'ConversationChannelsView'),
     ],
   },

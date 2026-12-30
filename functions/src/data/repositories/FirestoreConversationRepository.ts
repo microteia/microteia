@@ -182,6 +182,8 @@ export class FirestoreConversationRepository implements IConversationRepository 
         ...(latest ? { preview: conversationPreview(event.text || event.media?.name || ''), lastMessageAt: event.sentAt } : {}),
         lastInboundAt: Math.max(target?.lastInboundAt ?? 0, known?.lastInboundAt ?? 0, event.sentAt),
         unread: unreadBefore + 1,
+        // A provisória que se junta à anterior leva as etiquetas dela: quem a classificou não perde o que fez.
+        tagIds: [...new Set([...(target?.tagIds ?? []), ...(mergeable ? open?.tagIds ?? [] : [])])],
         unreadSinceRef: unreadBefore === 0 ? ref : target?.unreadSinceRef ?? ref,
         continuationOf: route.kind === 'new' ? route.continuationOf : settled || reopened ? null : target?.continuationOf ?? null,
       };

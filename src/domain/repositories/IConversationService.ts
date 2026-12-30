@@ -12,6 +12,8 @@ export interface ConversationListQuery {
   statuses: readonly ConversationThreadStatus[];
   /** Só as desta pessoa. */
   assigneeId: string | null;
+  /** Com qualquer uma destas etiquetas. Vazio não filtra. */
+  tagIds: readonly string[];
   max: number;
 }
 
@@ -40,6 +42,7 @@ export interface IConversationService {
 
   move(tenantId: string, threadId: string, move: ConversationMove): Promise<void>;
   transfer(tenantId: string, threadId: string, memberId: string): Promise<void>;
+  setTags(tenantId: string, threadId: string, tagIds: readonly string[]): Promise<void>;
   agents(tenantId: string): Promise<ConversationAgent[]>;
   /** `false`: o provedor recusou, e o motivo está na mensagem. */
   reply(tenantId: string, threadId: string, requestId: string, text: string): Promise<boolean>;

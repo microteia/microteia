@@ -21,13 +21,14 @@ const threads = (tenantId: string) => collection(db, 'tenants', tenantId, CONVER
 
 export class FirebaseConversationService implements IConversationService {
   watchThreads(
-    tenantId: string, { statuses, assigneeId, max }: ConversationListQuery,
+    tenantId: string, { statuses, assigneeId, tagIds, max }: ConversationListQuery,
     onChange: (value: ConversationThread[]) => void, onError: (error: Error) => void,
   ): () => void {
     return onSnapshot(
       query(
         threads(tenantId),
         ...(assigneeId ? [where('assigneeId', '==', assigneeId)] : []),
+        ...(tagIds.length > 0 ? [where('tagIds', 'array-contains-any', [...tagIds])] : []),
         where('status', 'in', [...statuses]),
         orderBy('lastMessageAt', 'desc'),
         limit(max),
@@ -67,6 +68,10 @@ export class FirebaseConversationService implements IConversationService {
 
   async transfer(tenantId: string, threadId: string, memberId: string): Promise<void> {
     await call({ tenantId, op: 'transfer', threadId, memberId });
+  }
+
+  async setTags(tenantId: string, threadId: string, tagIds: readonly string[]): Promise<void> {
+    await call({ tenantId, op: 'setTags', threadId, tagIds: [...tagIds] });
   }
 
   async agents(tenantId: string): Promise<ConversationAgent[]> {

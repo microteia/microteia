@@ -69,9 +69,11 @@ describe('recordInbound', () => {
     const provisional = (await receive(message('b', NOW + HOUR), NOW + HOUR))!;
     expect(provisional.thread.id).not.toBe(first.thread.id);
     expect(provisional.thread.continuationOf).toBe(first.thread.id);
+    await desk().setTags(TENANT, first.thread.id, ['antiga', 'antiga']);
+    await desk().setTags(TENANT, provisional.thread.id, ['nova']);
 
     const joined = (await receive(message('c', NOW + 2 * HOUR, { choice: conversationChoiceId({ action: 'continue', threadId: provisional.thread.id }) }), NOW + 2 * HOUR))!;
-    expect(joined.thread).toMatchObject({ id: first.thread.id, status: 'queued', closedAt: null, continuationOf: null });
+    expect(joined.thread).toMatchObject({ id: first.thread.id, status: 'queued', closedAt: null, continuationOf: null, tagIds: ['antiga', 'nova'] });
     expect(await texts(first.thread.id)).toEqual(['a', 'b', 'c']);
     expect((await at('conversationThreads').get()).size).toBe(1);
     // A marca acompanhou a mensagem: a entrega repetida ainda é reconhecida depois da junção.

@@ -18,7 +18,7 @@ const message = (key: string): string => `@com.microteia.conversations/${key}`;
 export const conversationsPlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.conversations',
-    version: '1.0.0',
+    version: '1.1.0',
     kernel: '^2.0.0',
     name: message('package.name'),
     description: message('package.description'),
@@ -100,7 +100,7 @@ export const conversationsPlugin: MarketplacePlugin = {
       // The names spelled out, as an author outside would write them. `backendShape.test.ts` compares
       // them with what `functions/index.ts` exports.
       functions: ['conversationWebhook', 'onConversationEvent', 'manageConversations', 'sweepConversations'],
-      // The inbox lists by status, newest first; "Mine" narrows it to one person.
+      // The inbox lists by status, newest first; "Mine" narrows it to one person, and tags narrow both.
       indexes: [
         {
           collectionGroup: 'conversationThreads',
@@ -114,6 +114,25 @@ export const conversationsPlugin: MarketplacePlugin = {
           collectionGroup: 'conversationThreads',
           queryScope: 'COLLECTION',
           fields: [
+            { fieldPath: 'assigneeId', order: 'ASCENDING' },
+            { fieldPath: 'status', order: 'ASCENDING' },
+            { fieldPath: 'lastMessageAt', order: 'DESCENDING' },
+          ],
+        },
+        {
+          collectionGroup: 'conversationThreads',
+          queryScope: 'COLLECTION',
+          fields: [
+            { fieldPath: 'tagIds', arrayConfig: 'CONTAINS' },
+            { fieldPath: 'status', order: 'ASCENDING' },
+            { fieldPath: 'lastMessageAt', order: 'DESCENDING' },
+          ],
+        },
+        {
+          collectionGroup: 'conversationThreads',
+          queryScope: 'COLLECTION',
+          fields: [
+            { fieldPath: 'tagIds', arrayConfig: 'CONTAINS' },
             { fieldPath: 'assigneeId', order: 'ASCENDING' },
             { fieldPath: 'status', order: 'ASCENDING' },
             { fieldPath: 'lastMessageAt', order: 'DESCENDING' },
@@ -137,5 +156,7 @@ export const conversationsPlugin: MarketplacePlugin = {
       },
     ],
   },
+  // The tags are ordinary organization data: this only declares where they live.
+  tagLists: [{ collection: 'conversationTags', label: message('tags.list') }],
   workflows: [],
 };

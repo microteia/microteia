@@ -29,6 +29,17 @@ export const PERMISSION_CONVERSATIONS_MANAGE = 'conversation-inbox.manage';
 
 export const CONVERSATION_INBOX_PAGE_KEY = 'conversation-inbox';
 export const CONVERSATION_CHANNELS_PAGE_KEY = 'conversation-channels';
+/** Cada conversa aberta é uma aba própria. */
+export const CONVERSATION_TAB_PREFIX = 'view-conversation:';
+export const conversationTabKey = (threadId: string): string => `${CONVERSATION_TAB_PREFIX}${threadId}`;
+export const conversationOfTab = (tabKey: string): string => tabKey.slice(CONVERSATION_TAB_PREFIX.length);
+
+/**
+ * O conjunto de etiquetas das conversas. Quem o DECLARA é a extensão (`tagLists`), como qualquer outro: é a
+ * declaração que libera a gravação nas regras e rende as permissões. O kernel só sabe o nome dele.
+ */
+export const CONVERSATION_TAGS_COLLECTION = 'conversationTags';
+export const CONVERSATION_MAX_TAGS = 20;
 
 export const CONVERSATION_TRANSPORTS = ['whatsapp-cloud'] as const;
 export type ConversationTransportKind = (typeof CONVERSATION_TRANSPORTS)[number];
@@ -106,6 +117,8 @@ export interface ConversationThread {
   closedAt: number | null;
   /** A mensagem que abriu a contagem de não lidas: é por ela que a equipe é avisada, uma vez. */
   unreadSinceRef: string | null;
+  /** As etiquetas aplicadas. Ausente nas conversas de antes delas. */
+  tagIds?: string[];
   /** A mensagem que criou a conversa. */
   firstRef: string | null;
   /** A conversa encerrada há pouco que esta pode continuar, enquanto a pessoa não responde qual é. */
@@ -255,6 +268,7 @@ export type ConversationRequest = { tenantId: string } & (
   | { op: 'testChannel' | 'removeChannel'; id: string }
   | { op: 'claim' | 'release' | 'close' | 'reopen' | 'markRead' | 'erase'; threadId: string }
   | { op: 'transfer'; threadId: string; memberId: string }
+  | { op: 'setTags'; threadId: string; tagIds: string[] }
   /** `requestId` nasce na tela: o clique repetido, ou a chamada refeita, não manda duas mensagens. */
   | { op: 'reply' | 'note'; threadId: string; requestId: string; text: string }
   | { op: 'agents' }

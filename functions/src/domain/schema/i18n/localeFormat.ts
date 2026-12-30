@@ -70,6 +70,29 @@ export const formatDateFor = (
 export const formatDateTimeFor = (locale: LocaleCode, value: unknown): string =>
   formatDateFor(locale, value, { dateStyle: 'short', timeStyle: 'short' });
 
+export const formatTimeFor = (locale: LocaleCode, value: unknown): string =>
+  formatDateFor(locale, value, { timeStyle: 'short' });
+
+const DAY_MS = 86_400_000;
+const startOfDay = (date: Date): number => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+/** O dia como se fala dele: "hoje" e "ontem", e a data por extenso dali para trás. */
+export const formatDayFor = (locale: LocaleCode, value: unknown, now: number): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  const days = Math.round((startOfDay(date) - startOfDay(new Date(now))) / DAY_MS);
+  if (days !== 0 && days !== -1) return formatLongDateFor(locale, date);
+  const resolved = safeLocale(locale);
+  return memo(`relative:${resolved}`, () => new Intl.RelativeTimeFormat(resolved, { numeric: 'auto' })).format(days, 'day');
+};
+
+/** O instante no espaço de uma lista: a hora, se foi hoje; a data, se não foi. */
+export const formatShortWhenFor = (locale: LocaleCode, value: unknown, now: number): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  return startOfDay(date) === startOfDay(new Date(now)) ? formatTimeFor(locale, date) : formatDateFor(locale, date, { dateStyle: 'short' });
+};
+
 export const formatLongDateFor = (locale: LocaleCode, value: unknown): string =>
   formatDateFor(locale, value, { dateStyle: 'long' });
 

@@ -12,6 +12,7 @@ import type {
 import {
   CONVERSATION_EVENTS_COLLECTION,
   CONVERSATION_NOTE_MAX_LENGTH,
+  CONVERSATION_MAX_TAGS,
   CONVERSATION_TEXT_MAX_LENGTH,
   CONVERSATION_TRANSPORTS,
   PERMISSION_CONVERSATIONS_MANAGE,
@@ -128,6 +129,11 @@ const threadIdOf = (value: unknown): string => {
   return text(value);
 };
 
+const tagIdsOf = (value: unknown): string[] => {
+  if (!Array.isArray(value) || value.length > CONVERSATION_MAX_TAGS || !value.every((id) => isDocumentId(text(id)))) throw invalid();
+  return value as string[];
+};
+
 const bodyOf = (requestId: unknown, value: unknown, max: number): { requestId: string; text: string } => {
   const body = text(value).trim();
   if (!isConversationRequestId(requestId) || !body || body.length > max) throw invalid();
@@ -197,6 +203,9 @@ export const manageConversations = onCall(
           await desk.transfer(tenantId, threadIdOf(input.threadId), await actorOf(), member);
           return { done: true };
         }
+        case 'setTags':
+          await desk.setTags(tenantId, threadIdOf(input.threadId), tagIdsOf(input.tagIds));
+          return { done: true };
         case 'reply': {
           const body = bodyOf(input.requestId, input.text, CONVERSATION_TEXT_MAX_LENGTH);
           return await desk.reply(tenantId, threadIdOf(input.threadId), await actorOf(), body.requestId, body.text);

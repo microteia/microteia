@@ -4,8 +4,10 @@ import {
   currencyForLocale,
   currencyFractionDigits,
   formatDateFor,
+  formatDayFor,
   formatMoneyFor,
   formatNumberFor,
+  formatShortWhenFor,
   localeDisplayName,
 } from './localeFormat';
 
@@ -106,5 +108,20 @@ describe('localeDisplayName', () => {
   it('escreve o nome do idioma no próprio idioma', () => {
     expect(localeDisplayName('pt-BR').toLowerCase()).toContain('portugu');
     expect(localeDisplayName('en').toLowerCase()).toContain('english');
+  });
+});
+
+describe('o dia e a hora de uma conversa', () => {
+  const now = new Date(2026, 2, 1, 0, 30).getTime();
+  const yesterday = new Date(2026, 1, 28, 23, 50);
+
+  it('hoje e ontem pelo calendário, e não por 24 horas; antes disso, a data', () => {
+    expect(formatDayFor('pt-BR', new Date(now), now)).toBe('hoje');
+    expect(formatDayFor('pt-BR', yesterday, now)).toBe('ontem');
+    expect(formatDayFor('pt-BR', new Date(2026, 1, 27), now)).toBe('27 de fevereiro de 2026');
+  });
+  it('na lista, a hora se foi hoje e a data se não foi', () => {
+    expect(formatShortWhenFor('pt-BR', new Date(now), now)).toBe('00:30');
+    expect(formatShortWhenFor('pt-BR', yesterday, now)).toBe('28/02/2026');
   });
 });

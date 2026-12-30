@@ -36,6 +36,8 @@ export type ConversationDeskUseCase = {
   close: (tenantId: string, threadId: string, actor: DeskActor) => Promise<void>;
   reopen: (tenantId: string, threadId: string, actor: DeskActor) => Promise<void>;
   markRead: (tenantId: string, threadId: string, actor: DeskActor) => Promise<void>;
+  /** Classificar não é atender: vale para quem responde, esteja com quem estiver a conversa, e na encerrada também. */
+  setTags: (tenantId: string, threadId: string, tagIds: readonly string[]) => Promise<void>;
   note: (tenantId: string, threadId: string, actor: DeskActor, requestId: string, text: string) => Promise<void>;
   /** A recusa do provedor não lança: fica na mensagem, com o motivo, onde quem atende a vê. */
   reply: (tenantId: string, threadId: string, actor: DeskActor, requestId: string, text: string) => Promise<{ sent: boolean }>;
@@ -100,6 +102,9 @@ export const makeConversationDeskUseCase = (deps: ConversationDeskDeps): Convers
         ok: true,
         patch: heldBy(thread, actor) && thread.unread > 0 ? { unread: 0, unreadSinceRef: null } : {},
       }));
+    },
+    setTags: async (tenantId, threadId, tagIds) => {
+      await move(tenantId, threadId, () => ({ ok: true, patch: { tagIds: [...new Set(tagIds)] } }));
     },
     note: async (tenantId, threadId, actor, requestId, text) => {
       const result = await deps.conversations.appendOutgoing(

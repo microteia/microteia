@@ -207,11 +207,11 @@ describe('baseline e reivindicado — as contas do pacote', () => {
     // impede o manifest e o `functions/index.ts` de divergirem em silêncio.
     expect(reivindicacoes.flatMap((claim) => claim.backend.functions ?? []).sort())
       .toEqual([...AGENT_BACKEND_FUNCTIONS, ...ASSISTANT_BACKEND_FUNCTIONS, ...CONVERSATION_BACKEND_FUNCTIONS].sort());
-    // Os índices de extensão: a lista de conversas do assistente e as duas da caixa de entrada. Eles estão TAMBÉM na raiz, e é
+    // Os índices de extensão: a lista de conversas do assistente e as quatro da caixa de entrada. Eles estão TAMBÉM na raiz, e é
     // o `pack` que confere as duas pontas — aqui só se afirma qual é, para que um segundo não entre
     // sem alguém olhar.
     expect(reivindicacoes.flatMap((claim) => claim.backend.indexes ?? []).map((index) => index.collectionGroup))
-      .toEqual(['assistantConversations', 'conversationThreads', 'conversationThreads']);
+      .toEqual(['assistantConversations', 'conversationThreads', 'conversationThreads', 'conversationThreads', 'conversationThreads']);
     expect(reivindicacoes.flatMap((claim) => claim.backend.parameters ?? [])).toEqual([]);
   });
 

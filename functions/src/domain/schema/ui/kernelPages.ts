@@ -45,6 +45,7 @@ export const KERNEL_PAGES: PageAddress[] = [
   { key: 'mailboxes' },
   { key: 'conversation-inbox' },
   { key: 'conversation-channels' },
+  { key: '', keyPrefix: 'view-conversation:' },
   { key: 'workflows' },
   { key: 'new-workflow' },
   { key: '', keyPrefix: 'new-workflow:clone:' },

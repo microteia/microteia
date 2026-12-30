@@ -16032,6 +16032,18 @@ repetido não manda duas —, e a recusa do provedor fica nela, com o motivo. A 
 A Auditoria registra assumir, devolver, transferir, encerrar, reabrir e apagar, e o canal salvo ou removido —
 **sem o texto das mensagens**. O aviso à equipe também não o leva: ele sai por e-mail e push.
 
+### A tela: a lista e a conversa na aba dela
+
+`conversation-inbox` é a lista inteira e `view-conversation:<id>` é uma conversa: cada uma na própria aba, como qualquer
+registro. A lista abre em **minhas + na fila** (quem só lê abre em "na fila + com outras pessoas"). "Minhas ou na fila"
+não cabe numa consulta sem trazer as de todo mundo, e por isso são até duas (`planConversationQueries`), juntadas por
+`mergeConversationPages`, que corta no alcance da página cheia — sem o corte a lista teria um buraco no meio. Situação
+e etiqueta vão ao servidor; canal e busca filtram o que foi trazido, e a tela diz sobre quantas olhou.
+
+As **etiquetas** (`tagIds`) são o conjunto `conversationTags`, declarado pela EXTENSÃO em `tagLists`: gravação, permissões
+e a tela de gerir vêm da declaração. Aplicar é `setTags` em `manageConversations`, com `conversation-inbox.reply`, esteja
+com quem estiver a conversa. A provisória que se junta à anterior leva as dela.
+
 ### Retenção e apagamento
 
 `sweepConversations` (de hora em hora) apaga a conversa cuja última mensagem passou de `conversations.retentionDays`, com
