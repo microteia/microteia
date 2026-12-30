@@ -5,9 +5,10 @@ import type {
   DownloadedConversationMedia,
   IConversationTransport,
   OutboundConversationContent,
+  VerifiedConversationLine,
 } from '../../../domain/repositories/IConversationTransport';
 import { ConversationTransportError } from '../../../domain/repositories/IConversationTransport';
-import type { ConversationDeliveryStatus, ConversationMediaKind } from '../../../domain/schema/conversation/conversation';
+import type { ConversationChannelLink, ConversationDeliveryStatus, ConversationMediaKind } from '../../../domain/schema/conversation/conversation';
 
 const GRAPH = 'https://graph.facebook.com/v27.0';
 const TIMEOUT_MS = 20_000;
@@ -31,6 +32,10 @@ const IGNORED_TYPES = ['reaction', 'system'];
 const STATUSES: Record<string, ConversationDeliveryStatus> = {
   sent: 'sent', delivered: 'delivered', read: 'read', played: 'read', failed: 'failed',
 };
+
+/** `OAuthException` 190: vencido, revogado ou ilegível. */
+const INVALID_TOKEN_CODE = 190;
+const ACCOUNT_SCOPE = 'whatsapp_business_management';
 
 const timestampOf = (value: unknown): number => {
   const seconds = Number(value);
@@ -136,9 +141,36 @@ export class WhatsAppCloudTransport implements IConversationTransport {
     return { externalId };
   }
 
-  async verify(credential: ConversationCredential): Promise<{ displayPhone: string | null }> {
-    const response = await this.call(credential, credential.lineId);
-    return { displayPhone: orNull(response.display_phone_number) };
+  async verify(credential: ConversationCredential): Promise<VerifiedConversationLine> {
+    const line = await this.call(credential, credential.lineId);
+    const displayPhone = orNull(line.display_phone_number);
+    let accessTokenExpiresAt: number | null = null;
+    try {
+      const token = object((await this.call(credential, `debug_token?input_token=${encodeURIComponent(credential.accessToken)}`)).data);
+      const seconds = Number(token.expires_at);
+      accessTokenExpiresAt = seconds > 0 ? seconds * 1000 : null;
+      return { displayPhone, accessTokenExpiresAt, link: await this.linkAccount(credential, token) };
+    } catch (error) {
+      // A linha respondeu, então a credencial serve para atender: não poder conferir o resto não a reprova.
+      if (error instanceof ConversationTransportError) return { displayPhone, accessTokenExpiresAt, link: 'unchecked' };
+      throw error;
+    }
+  }
+
+  /** A conta da linha não é um campo dela na Cloud API: vem das que o token alcança. */
+  private async linkAccount(credential: ConversationCredential, token: Json): Promise<ConversationChannelLink> {
+    const appId = text(token.app_id);
+    const reach = list(token.granular_scopes).find((one) => one.scope === ACCOUNT_SCOPE)?.target_ids;
+    const accounts = (Array.isArray(reach) ? reach : []).map(String).filter((id) => /^\d+$/.test(id)).slice(0, 20);
+    if (!appId) return 'unchecked';
+    for (const account of accounts) {
+      const lines = list((await this.call(credential, `${account}/phone_numbers?fields=id&limit=100`)).data);
+      if (!lines.some((one) => one.id === credential.lineId)) continue;
+      const apps = list((await this.call(credential, `${account}/subscribed_apps`)).data);
+      if (apps.some((one) => object(one.whatsapp_business_api_data).id === appId)) return 'linked';
+      return (await this.call(credential, `${account}/subscribed_apps`, {})).success === true ? 'created' : 'unchecked';
+    }
+    return 'unchecked';
   }
 
   async download(credential: ConversationCredential, mediaId: string, maxBytes: number): Promise<DownloadedConversationMedia> {
@@ -163,7 +195,7 @@ export class WhatsAppCloudTransport implements IConversationTransport {
   /** O arquivo que venceu não volta. O resto — credencial trocada inclusive — pode dar certo na reentrega. */
   private refusedDownload(status: number): DownloadedConversationMedia {
     if (status === 400 || status === 404 || status === 410) return { state: 'unavailable' };
-    throw new ConversationTransportError(`media download failed: HTTP ${status}`);
+    throw new ConversationTransportError(`media download failed: HTTP ${status}`, status === 401);
   }
 
   private async call(credential: ConversationCredential, path: string, body?: Json): Promise<Json> {
@@ -180,7 +212,12 @@ export class WhatsAppCloudTransport implements IConversationTransport {
       throw new ConversationTransportError(error instanceof Error ? error.message : String(error));
     }
     const parsed = object(await response.json().catch(() => ({})));
-    if (!response.ok) throw new ConversationTransportError(errorOf(object(parsed.error)).slice(0, 500) || `HTTP ${response.status}`);
+    if (!response.ok) {
+      const failure = object(parsed.error);
+      throw new ConversationTransportError(
+        errorOf(failure).slice(0, 500) || `HTTP ${response.status}`, response.status === 401 || failure.code === INVALID_TOKEN_CODE,
+      );
+    }
     return parsed;
   }
 }

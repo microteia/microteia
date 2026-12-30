@@ -28,7 +28,7 @@ export const ConversationChannelsView: React.FC = () => {
 
       {vm.loading && <Spinner />}
       {!vm.loading && vm.cards.length === 0 && <S.Empty>{t('channel.empty')}</S.Empty>}
-      {vm.cards.map(({ channel, number, status }) => (
+      {vm.cards.map(({ channel, number, status, warning }) => (
         <S.Card key={channel.id}>
           <S.CardHeader>
             <div>
@@ -55,6 +55,7 @@ export const ConversationChannelsView: React.FC = () => {
               </Button>
             </S.Actions>
           </S.CardHeader>
+          {warning && <InfoBanner message={warning} />}
           <S.Meta>{t('channel.webhook')}</S.Meta>
           {channel.webhookUrl && (
             <S.CopyRow><S.Label as="span">{t('channel.webhook.url')}</S.Label><S.Code>{channel.webhookUrl}</S.Code><CopyButton text={channel.webhookUrl} size={14} inline /></S.CopyRow>

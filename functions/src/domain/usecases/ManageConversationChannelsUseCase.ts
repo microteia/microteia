@@ -1,7 +1,8 @@
 import type { IConversationChannelRepository, StoredConversationChannel } from '../repositories/IConversationRepository';
 import type { IConversationTransport } from '../repositories/IConversationTransport';
-import type { ConversationChannelSettings, ConversationChannelView } from '../schema/conversation/conversation';
+import type { ConversationChannelSettings, ConversationChannelTestResult, ConversationChannelView } from '../schema/conversation/conversation';
 import { conversationChannelIssue } from '../schema/conversation/conversation';
+import { watchCredential } from '../services/conversations/watchCredential';
 
 /** A referência da frase que diz por que o canal não foi gravado. */
 export class ConversationChannelRefused extends Error {}
@@ -11,6 +12,7 @@ export interface ManageConversationChannelsDeps {
   transport: Pick<IConversationTransport, 'verify'>;
   webhookUrl: (tenantId: string, channelId: string) => string | null;
   audit: (tenantId: string, actorId: string, action: 'saved' | 'removed', channel: { id: string; name: string }) => Promise<void>;
+  warn: (message: string, detail?: unknown) => void;
   now: () => number;
 }
 
@@ -19,7 +21,7 @@ export type ManageConversationChannelsUseCase = {
   save: (tenantId: string, actorId: string, input: {
     id: string | null; settings: ConversationChannelSettings; accessToken: string | null; appSecret: string | null;
   }) => Promise<{ id: string }>;
-  test: (tenantId: string, id: string) => Promise<{ ok: boolean; displayPhone: string | null; error: string | null }>;
+  test: (tenantId: string, id: string) => Promise<ConversationChannelTestResult>;
   remove: (tenantId: string, actorId: string, id: string) => Promise<void>;
 };
 
@@ -32,8 +34,17 @@ export const makeManageConversationChannelsUseCase = (deps: ManageConversationCh
   return {
     list: async (tenantId) => (await deps.channels.list(tenantId))
       .sort((left, right) => left.settings.name.localeCompare(right.settings.name))
-      .map(({ id, settings, displayPhone, hasAccessToken, hasAppSecret, verifyToken, lastReceivedAt }) => ({
-        ...settings, id, displayPhone, hasAccessToken, hasAppSecret, verifyToken, lastReceivedAt, webhookUrl: deps.webhookUrl(tenantId, id),
+      .map(({ settings, ...channel }) => ({
+        ...settings,
+        id: channel.id,
+        displayPhone: channel.displayPhone,
+        hasAccessToken: channel.hasAccessToken,
+        hasAppSecret: channel.hasAppSecret,
+        verifyToken: channel.verifyToken,
+        lastReceivedAt: channel.lastReceivedAt,
+        accessTokenExpiresAt: channel.accessTokenExpiresAt,
+        credentialRefusedAt: channel.credentialRefusedAt,
+        webhookUrl: deps.webhookUrl(tenantId, channel.id),
       })),
     save: async (tenantId, actorId, { id, settings, accessToken, appSecret }) => {
       const issue = conversationChannelIssue(settings);
@@ -54,11 +65,12 @@ export const makeManageConversationChannelsUseCase = (deps: ManageConversationCh
       const secrets = await deps.channels.secrets(tenantId, id);
       if (!secrets?.accessToken) throw new ConversationChannelRefused('@core.conversations/channel.issue.credentials');
       try {
-        const { displayPhone } = await deps.transport.verify({ lineId: channel.settings.phoneNumberId, accessToken: secrets.accessToken });
-        await deps.channels.setDisplayPhone(tenantId, id, displayPhone);
-        return { ok: true, displayPhone, error: null };
+        const credential = { lineId: channel.settings.phoneNumberId, accessToken: secrets.accessToken };
+        const { link, ...line } = await watchCredential(deps, channel, credential, () => deps.transport.verify(credential));
+        await deps.channels.markVerified(tenantId, id, line);
+        return { ok: true, displayPhone: line.displayPhone, error: null, link };
       } catch (error) {
-        return { ok: false, displayPhone: null, error: error instanceof Error ? error.message : String(error) };
+        return { ok: false, displayPhone: null, error: error instanceof Error ? error.message : String(error), link: null };
       }
     },
     remove: async (tenantId, actorId, id) => {

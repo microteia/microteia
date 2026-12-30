@@ -3,8 +3,8 @@ import { useDI } from '../../../infrastructure/di/useDI';
 import { useNotification } from '../../../stores/useNotification';
 import { useTenant } from '../../../stores/useTenant';
 import { errorParamsOf } from '../../../domain/errors/LocalizedError';
-import type { ConversationChannelSettings, ConversationChannelView } from '../../../domain/schema/conversation/conversation';
-import { EMPTY_CONVERSATION_CHANNEL, conversationChannelIssue } from '../../../domain/schema/conversation/conversation';
+import type { ConversationChannelLink, ConversationChannelSettings, ConversationChannelView } from '../../../domain/schema/conversation/conversation';
+import { EMPTY_CONVERSATION_CHANNEL, conversationChannelIssue, conversationCredentialWarning } from '../../../domain/schema/conversation/conversation';
 import { makeManageConversationChannelsUseCase } from '../../../domain/usecases/conversations/ConversationUseCases';
 import { useLabel, useLocaleFormat, useT } from '../../shared/i18n/useT';
 
@@ -19,6 +19,7 @@ export interface ConversationChannelCard {
   channel: ConversationChannelView;
   number: string;
   status: string;
+  warning: string | null;
 }
 
 export interface ConversationChannelsViewModel {
@@ -44,6 +45,12 @@ export interface ConversationChannelsViewModel {
   confirmRemoval: () => void;
 }
 
+const TESTED: Record<ConversationChannelLink, { key: string; variant: 'success' | 'warning' }> = {
+  linked: { key: 'channel.test.ok', variant: 'success' },
+  created: { key: 'channel.test.link-created', variant: 'success' },
+  unchecked: { key: 'channel.test.link-unchecked', variant: 'warning' },
+};
+
 const EMPTY_FORM: ConversationChannelForm = { ...EMPTY_CONVERSATION_CHANNEL, accessToken: '', appSecret: '' };
 
 export const useConversationChannelsViewModel = (): ConversationChannelsViewModel => {
@@ -57,6 +64,7 @@ export const useConversationChannelsViewModel = (): ConversationChannelsViewMode
   const tenantId = currentTenant?.id ?? '';
 
   const [channels, setChannels] = useState<ConversationChannelView[]>([]);
+  const [loadedAt, setLoadedAt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [listVersion, setListVersion] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -75,21 +83,31 @@ export const useConversationChannelsViewModel = (): ConversationChannelsViewMode
     if (!tenantId) return undefined;
     let cancelled = false;
     uc.list(tenantId)
-      .then((loaded) => { if (!cancelled) setChannels(loaded); })
+      .then((loaded) => {
+        if (cancelled) return;
+        setChannels(loaded);
+        setLoadedAt(Date.now());
+      })
       .catch((error) => { if (!cancelled) fail(error); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [uc, tenantId, listVersion, fail]);
 
+  const warningOf = useCallback((channel: ConversationChannelView): string | null => {
+    const warning = channel.enabled ? conversationCredentialWarning(channel, loadedAt) : null;
+    return warning && t(`channel.credential.${warning.kind}`, { when: formatDateTime(new Date(warning.at)) });
+  }, [loadedAt, t, formatDateTime]);
+
   const cards = useMemo<ConversationChannelCard[]>(() => channels.map((channel) => ({
     channel,
+    warning: warningOf(channel),
     number: channel.displayPhone ?? channel.phoneNumberId,
     status: !channel.enabled
       ? t('channel.status.off')
       : channel.lastReceivedAt === null
         ? t('channel.status.waiting')
         : t('channel.status.received', { when: formatDateTime(new Date(channel.lastReceivedAt)) }),
-  })), [channels, t, formatDateTime]);
+  })), [channels, warningOf, t, formatDateTime]);
 
   const settings = useMemo<ConversationChannelSettings>(() => ({
     name: form.name.trim(), transport: form.transport, phoneNumberId: form.phoneNumberId.trim(), enabled: form.enabled,
@@ -136,8 +154,10 @@ export const useConversationChannelsViewModel = (): ConversationChannelsViewMode
     setTestingId(channel.id);
     try {
       const result = await uc.test(tenantId, channel.id);
-      if (result.ok) notify(t('channel.test.ok', { phone: result.displayPhone ?? channel.phoneNumberId }), 'success');
-      else notify(t('channel.test.failed', { detail: result.error ?? '' }), 'error');
+      if (result.ok) {
+        const { key, variant } = TESTED[result.link ?? 'unchecked'];
+        notify(t(key, { phone: result.displayPhone ?? channel.phoneNumberId }), variant);
+      } else notify(t('channel.test.failed', { detail: result.error ?? '' }), 'error');
       reload();
     } catch (error) {
       fail(error);

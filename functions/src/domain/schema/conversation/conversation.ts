@@ -137,7 +137,41 @@ export interface ConversationChannelView extends ConversationChannelSettings {
   webhookUrl: string | null;
   verifyToken: string;
   lastReceivedAt: number | null;
+  /** Quando o token vence, como o provedor disse no último teste. `null`: não vence, ou ainda não se sabe. */
+  accessTokenExpiresAt: number | null;
+  /** Desde quando o provedor recusa o token gravado. */
+  credentialRefusedAt: number | null;
 }
+
+/**
+ * A conta do provedor precisa mandar os eventos ao aplicativo, e essa ligação é separada do endereço: sem ela
+ * tudo parece certo e nada chega. `created`: faltava, e o teste a criou. `unchecked`: não deu para conferir.
+ */
+export type ConversationChannelLink = 'linked' | 'created' | 'unchecked';
+
+export interface ConversationChannelTestResult {
+  ok: boolean;
+  displayPhone: string | null;
+  error: string | null;
+  link: ConversationChannelLink | null;
+}
+
+export interface ConversationCredentialWarning {
+  kind: 'refused' | 'expired' | 'expiring';
+  at: number;
+}
+
+const CREDENTIAL_NOTICE_MS = 7 * DAY_MS;
+
+export const conversationCredentialWarning = (
+  { credentialRefusedAt, accessTokenExpiresAt }: Pick<ConversationChannelView, 'credentialRefusedAt' | 'accessTokenExpiresAt'>,
+  now: number,
+): ConversationCredentialWarning | null => {
+  if (accessTokenExpiresAt !== null && accessTokenExpiresAt <= now) return { kind: 'expired', at: accessTokenExpiresAt };
+  if (credentialRefusedAt !== null) return { kind: 'refused', at: credentialRefusedAt };
+  if (accessTokenExpiresAt !== null && accessTokenExpiresAt - now < CREDENTIAL_NOTICE_MS) return { kind: 'expiring', at: accessTokenExpiresAt };
+  return null;
+};
 
 export const EMPTY_CONVERSATION_CHANNEL: ConversationChannelSettings = {
   name: '',

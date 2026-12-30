@@ -1500,6 +1500,7 @@ class DIContainer {
       transport: this.getConversationTransport(),
       isActive: async (tenantId) => !(await isOrganizationSuspended(tenantId))
         && await this.getInstalledExtensionCache().claimsFunction(tenantId, CONVERSATION_WEBHOOK_FUNCTION),
+      onDiscard: (discard) => console.info('[conversations] Entrega aceita e descartada:', discard),
       now: Date.now,
     });
   }
@@ -1541,6 +1542,7 @@ class DIContainer {
         // O apagado a pedido da pessoa não pode sobreviver no registro de que foi apagado.
         textParams: { contact: action === 'erased' ? '' : thread.contactName, member: detail?.member ?? '' },
       }),
+      warn: (message, detail) => console.warn(message, detail),
       now: Date.now,
     });
   }
@@ -1566,6 +1568,7 @@ class DIContainer {
         text: `@core.conversations/audit.channel.${action}.text`,
         textParams: { name: channel.name },
       }),
+      warn: (message, detail) => console.warn(message, detail),
       now: Date.now,
     });
   }

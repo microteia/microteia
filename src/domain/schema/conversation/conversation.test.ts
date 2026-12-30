@@ -9,6 +9,7 @@ import {
   PERMISSION_CONVERSATIONS_MANAGE,
   PERMISSION_CONVERSATIONS_READ,
   PERMISSION_CONVERSATIONS_REPLY,
+  conversationCredentialWarning,
   conversationPolicyOf,
   conversationPreview,
   furthestDelivery,
@@ -59,4 +60,20 @@ it('a janela fecha 24 horas depois da última mensagem da pessoa', () => {
 it('a prévia é uma linha só, e cabe', () => {
   expect(conversationPreview('a\n\n b')).toBe('a b');
   expect(conversationPreview('x'.repeat(500))).toHaveLength(140);
+});
+
+describe('o aviso da credencial', () => {
+  const DAY = 86_400_000;
+  const warn = (accessTokenExpiresAt: number | null, credentialRefusedAt: number | null) =>
+    conversationCredentialWarning({ accessTokenExpiresAt, credentialRefusedAt }, 100 * DAY);
+
+  it('vencido explica mais que recusado; perto de vencer só avisa', () => {
+    expect(warn(99 * DAY, 99 * DAY)).toEqual({ kind: 'expired', at: 99 * DAY });
+    expect(warn(null, 98 * DAY)).toEqual({ kind: 'refused', at: 98 * DAY });
+    expect(warn(103 * DAY, null)).toEqual({ kind: 'expiring', at: 103 * DAY });
+  });
+  it('o que não vence, ou vence longe, não avisa', () => {
+    expect(warn(null, null)).toBeNull();
+    expect(warn(160 * DAY, null)).toBeNull();
+  });
 });

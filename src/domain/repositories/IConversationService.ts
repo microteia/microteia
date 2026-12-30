@@ -1,6 +1,7 @@
 import type {
   ConversationAgent,
   ConversationChannelSettings,
+  ConversationChannelTestResult,
   ConversationChannelView,
   ConversationMessage,
   ConversationThread,
@@ -47,6 +48,6 @@ export interface IConversationService {
 
   channels(tenantId: string): Promise<ConversationChannelView[]>;
   saveChannel(tenantId: string, input: SaveConversationChannelInput): Promise<string>;
-  testChannel(tenantId: string, id: string): Promise<{ ok: boolean; displayPhone: string | null; error: string | null }>;
+  testChannel(tenantId: string, id: string): Promise<ConversationChannelTestResult>;
   removeChannel(tenantId: string, id: string): Promise<void>;
 }

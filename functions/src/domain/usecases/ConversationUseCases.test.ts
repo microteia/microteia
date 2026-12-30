@@ -2,7 +2,9 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { IConversationChannelRepository, IConversationRepository, InboundRecord, StoredConversationChannel } from '../repositories/IConversationRepository';
 import type { ConversationEvent, IConversationTransport, InboundConversationMessage } from '../repositories/IConversationTransport';
+import { ConversationTransportError } from '../repositories/IConversationTransport';
 import type { ConversationMedia, ConversationThread } from '../schema/conversation/conversation';
+import { makeManageConversationChannelsUseCase } from './ManageConversationChannelsUseCase';
 import { makeProcessConversationEventUseCase } from './ProcessConversationEventUseCase';
 import { makeReceiveConversationEventsUseCase } from './ReceiveConversationEventsUseCase';
 import { makeSweepConversationsUseCase } from './SweepConversationsUseCase';
@@ -10,7 +12,7 @@ import { makeSweepConversationsUseCase } from './SweepConversationsUseCase';
 const NOW = 1_800_000_000_000;
 const channelOf = (id: string, phoneNumberId: string, enabled = true): StoredConversationChannel => ({
   tenantId: 't', id, settings: { name: id, transport: 'whatsapp-cloud', phoneNumberId, enabled }, displayPhone: null,
-  verifyToken: 'senha', hasAccessToken: true, hasAppSecret: true, lastReceivedAt: null,
+  verifyToken: 'senha', hasAccessToken: true, hasAppSecret: true, lastReceivedAt: null, accessTokenExpiresAt: null, credentialRefusedAt: null,
 });
 const event = (patch: Partial<InboundConversationMessage> = {}): InboundConversationMessage => ({
   kind: 'message', lineId: '111', externalId: 'x', address: { userId: 'u', phone: null }, contactName: 'Ana', sentAt: NOW, text: 'oi',
@@ -20,6 +22,7 @@ const event = (patch: Partial<InboundConversationMessage> = {}): InboundConversa
 describe('a porta do provedor', () => {
   const setup = (events: ConversationEvent[], { active = true, channels = [channelOf('c1', '111'), channelOf('c2', '222'), channelOf('off', '333', false)] } = {}) => {
     const enqueue = vi.fn(async () => undefined);
+    const onDiscard = vi.fn();
     const useCase = makeReceiveConversationEventsUseCase({
       channels: {
         get: async (_tenant: string, id: string) => channels.find((one) => one.id === id) ?? null,
@@ -29,11 +32,12 @@ describe('a porta do provedor', () => {
       conversations: { enqueue },
       transport: { parse: () => events } as unknown as IConversationTransport,
       isActive: async () => active,
+      onDiscard,
       now: () => NOW,
     });
     const rawBody = Buffer.from('{}');
     const signature = `sha256=${createHmac('sha256', 'segredo').update(rawBody).digest('hex')}`;
-    return { enqueue, useCase, input: { tenantId: 't', channelId: 'c1', signature, rawBody } };
+    return { enqueue, onDiscard, useCase, input: { tenantId: 't', channelId: 'c1', signature, rawBody } };
   };
 
   it('a validação devolve o desafio só com a senha certa', async () => {
@@ -50,14 +54,27 @@ describe('a porta do provedor', () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
   it('cada linha vai para o canal dela; a desligada e a desconhecida são descartadas', async () => {
-    const { useCase, input, enqueue } = setup([event(), event({ lineId: '222' }), event({ lineId: '333' }), event({ lineId: '999' })]);
+    const { useCase, input, enqueue, onDiscard } = setup([event(), event({ lineId: '222' }), event({ lineId: '333' }), event({ lineId: '999' })]);
     expect(await useCase.execute(input)).toEqual({ accepted: true, queued: 2 });
     expect(enqueue).toHaveBeenCalledWith([expect.objectContaining({ channelId: 'c1' }), expect.objectContaining({ channelId: 'c2' })], NOW);
+    expect(onDiscard.mock.calls.map(([one]) => one)).toEqual([
+      { tenantId: 't', channelId: 'c1', reason: 'channel-off', lines: ['333'] },
+      { tenantId: 't', channelId: 'c1', reason: 'unknown-line', lines: ['999'] },
+    ]);
   });
   it('suspenso ou com a extensão desligada, responde e não guarda', async () => {
-    const { useCase, input, enqueue } = setup([event()], { active: false });
+    const { useCase, input, enqueue, onDiscard } = setup([event()], { active: false });
     expect(await useCase.execute(input)).toEqual({ accepted: true, queued: 0 });
     expect(enqueue).not.toHaveBeenCalled();
+    expect(onDiscard).toHaveBeenCalledWith({ tenantId: 't', channelId: 'c1', reason: 'inactive', lines: [] });
+  });
+  it('a entrega sem nada a guardar diz isso; a que foi guardada não diz nada', async () => {
+    const empty = setup([]);
+    await empty.useCase.execute(empty.input);
+    expect(empty.onDiscard).toHaveBeenCalledWith(expect.objectContaining({ reason: 'nothing-to-record' }));
+    const kept = setup([event()]);
+    await kept.useCase.execute(kept.input);
+    expect(kept.onDiscard).not.toHaveBeenCalled();
   });
 });
 
@@ -84,8 +101,9 @@ describe('o processamento', () => {
     };
     const send = vi.fn(async () => ({ externalId: 'o' }));
     const notifyTeam = vi.fn(async () => undefined);
+    const markCredentialRefused = vi.fn(async () => undefined);
     const useCase = makeProcessConversationEventUseCase({
-      channels: { get: async () => channelOf('c1', '111'), secrets: async () => ({ accessToken: 't', appSecret: 's' }), touchReceived: async () => undefined } as unknown as IConversationChannelRepository,
+      channels: { get: async () => channelOf('c1', '111'), secrets: async () => ({ accessToken: 't', appSecret: 's' }), touchReceived: async () => undefined, markCredentialRefused } as unknown as IConversationChannelRepository,
       conversations: conversations as unknown as IConversationRepository,
       transport: { send, download } as unknown as IConversationTransport,
       media: { save: async () => ({ storagePath: 'p', contentType: 'image/png' }), remove: async () => undefined },
@@ -94,7 +112,7 @@ describe('o processamento', () => {
       notifyTeam, warn: () => undefined, now: () => NOW,
     });
     const run = (one: ConversationEvent, lastAttempt = false, receivedAt = NOW) => useCase.execute({ tenantId: 't', channelId: 'c1', event: one, receivedAt, lastAttempt });
-    return { conversations, send, notifyTeam, run };
+    return { conversations, send, notifyTeam, markCredentialRefused, run };
   };
 
   it('avisa a equipe só na mensagem que abre a contagem de não lidas', async () => {
@@ -124,11 +142,56 @@ describe('o processamento', () => {
     await run(image, true);
     expect(conversations.setMedia).toHaveBeenCalledWith('t', 'r1', { ...media, state: 'unavailable' });
   });
+  it('o token recusado fica marcado no canal; a instabilidade do provedor, não', async () => {
+    const image = event({ media: { kind: 'image', externalId: 'm', name: '', contentType: 'image/png' } });
+    const refused = setup({ download: vi.fn(async () => { throw new ConversationTransportError('401', true); }) });
+    refused.markCredentialRefused.mockRejectedValueOnce(new Error('banco fora'));
+    await expect(refused.run(image)).rejects.toThrow('401');
+    expect(refused.markCredentialRefused).toHaveBeenCalledWith('t', 'c1', 't', NOW);
+    const unstable = setup({ download: vi.fn(async () => { throw new ConversationTransportError('500'); }) });
+    await expect(unstable.run(image)).rejects.toThrow('500');
+    expect(unstable.markCredentialRefused).not.toHaveBeenCalled();
+  });
   it('o aviso de entrega que chega antes do envio é tentado de novo, mas não para sempre', async () => {
     const status: ConversationEvent = { kind: 'status', lineId: '111', externalId: 'o', status: 'read', sentAt: NOW, error: null };
     const { run } = setup();
     await expect(run(status)).rejects.toThrow('not recorded yet');
     await expect(run(status, false, NOW - 120_000)).resolves.toBeUndefined();
+  });
+});
+
+describe('o teste do canal', () => {
+  const setup = (verify: () => Promise<unknown>) => {
+    const markVerified = vi.fn(async () => undefined);
+    const markCredentialRefused = vi.fn(async () => undefined);
+    const useCase = makeManageConversationChannelsUseCase({
+      channels: {
+        get: async () => channelOf('c1', '111'), list: async () => [channelOf('c1', '111')],
+        secrets: async () => ({ accessToken: 'tok', appSecret: 's' }), markVerified, markCredentialRefused,
+      } as unknown as IConversationChannelRepository,
+      transport: { verify } as unknown as IConversationTransport,
+      webhookUrl: () => 'url', audit: async () => undefined, warn: () => undefined, now: () => NOW,
+    });
+    return { useCase, markVerified, markCredentialRefused };
+  };
+
+  it('guarda o vencimento e devolve a situação da ligação com o aplicativo', async () => {
+    const { useCase, markVerified } = setup(async () => ({ displayPhone: '+1', accessTokenExpiresAt: 5, link: 'created' }));
+    expect(await useCase.test('t', 'c1')).toEqual({ ok: true, displayPhone: '+1', error: null, link: 'created' });
+    expect(markVerified).toHaveBeenCalledWith('t', 'c1', { displayPhone: '+1', accessTokenExpiresAt: 5 });
+  });
+  it('a credencial recusada reprova o teste e fica marcada', async () => {
+    const { useCase, markVerified, markCredentialRefused } = setup(async () => { throw new ConversationTransportError('190: expired', true); });
+    expect(await useCase.test('t', 'c1')).toEqual({ ok: false, displayPhone: null, error: '190: expired', link: null });
+    expect(markCredentialRefused).toHaveBeenCalledWith('t', 'c1', 'tok', NOW);
+    expect(markVerified).not.toHaveBeenCalled();
+  });
+  it('a lista não leva o escritório nem segredo nenhum', async () => {
+    const [view] = await setup(async () => ({})).useCase.list('t');
+    expect(Object.keys(view).sort()).toEqual([
+      'accessTokenExpiresAt', 'credentialRefusedAt', 'displayPhone', 'enabled', 'hasAccessToken', 'hasAppSecret', 'id',
+      'lastReceivedAt', 'name', 'phoneNumberId', 'transport', 'verifyToken', 'webhookUrl',
+    ]);
   });
 });
 

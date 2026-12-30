@@ -15985,12 +15985,25 @@ e outros transportes (#182) vêm depois.
    CRU, separa os eventos, grava cada um em `conversationEvents` e responde 200. Não baixa mídia nem decide nada: o
    provedor reentrega o que demora. Assinatura errada e canal inexistente têm a mesma resposta. O `GET` é a validação
    do endereço, com o token de verificação do canal. Suspenso ou com a extensão desligada, responde 200 e descarta.
+   Todo descarte vai para o log com o motivo e a linha (`DiscardedConversationDelivery`), nunca com o conteúdo: o
+   provedor recebe 200 de qualquer jeito, e sem isso "não chegou" e "chegou e foi descartado" são indistinguíveis.
 2. `onConversationEvent` processa um evento por vez, reentregue em falha. **Tudo se repete sem efeito dobrado**: a
    gravação tem marca, o aviso tem `dedupKey`, a mensagem automática tem id fixo. O download da mídia é o último passo,
    porque é o que mais falha. O evento sai da fila só no fim; o que esgotou as tentativas fica 7 dias.
 3. `conversationMessageRefs/{hash do canal + id no provedor}` é a trava contra a repetição, criada na MESMA transação
    da mensagem, e também o endereço dela: o aviso de entrega e a mídia a acham pela marca, mesmo depois de uma junção.
 4. A ordem é a hora do transporte (`sentAt`), não a de chegada.
+
+### O canal que parece certo e não funciona
+
+Duas coisas falham sem sintoma na Meta, e as duas têm resposta na tela de canais:
+
+- **A conta não manda os eventos ao aplicativo.** É uma ligação à parte do endereço (`subscribed_apps`). "Testar
+  conexão" (`WhatsAppCloudTransport.verify`) acha a conta pelas que o token alcança (`debug_token`), confere a
+  ligação e a cria se faltar. Sem permissão para conferir, o teste passa e diz que não conferiu.
+- **O token venceu.** O vencimento vem do mesmo `debug_token` e é avisado com 7 dias. A recusa em uso — envio ou
+  arquivo — é marcada no canal por `watchCredential`, só se o token recusado ainda for o gravado; gravar outro token
+  ou um teste que passa a apagam. O arquivo que parou por isso entra sozinho na reentrega.
 
 ### De que conversa é a mensagem
 

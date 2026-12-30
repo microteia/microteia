@@ -2,6 +2,7 @@ import type { IConversationChannelRepository, IConversationRepository, DecideThr
 import type { IConversationTransport } from '../repositories/IConversationTransport';
 import type { ConversationThread } from '../schema/conversation/conversation';
 import { isOpenThread, isServiceWindowOpen } from '../schema/conversation/conversation';
+import { watchCredential } from '../services/conversations/watchCredential';
 
 export interface DeskActor {
   id: string;
@@ -20,10 +21,11 @@ export class ConversationRefused extends Error {
 export type DeskAuditAction = 'claimed' | 'released' | 'transferred' | 'closed' | 'reopened' | 'erased';
 
 export interface ConversationDeskDeps {
-  channels: Pick<IConversationChannelRepository, 'get' | 'secrets'>;
+  channels: Pick<IConversationChannelRepository, 'get' | 'secrets' | 'markCredentialRefused'>;
   conversations: IConversationRepository;
   transport: Pick<IConversationTransport, 'send'>;
   audit: (tenantId: string, actor: DeskActor, action: DeskAuditAction, thread: ConversationThread, detail?: { member: string }) => Promise<void>;
+  warn: (message: string, detail?: unknown) => void;
   now: () => number;
 }
 
@@ -131,9 +133,8 @@ export const makeConversationDeskUseCase = (deps: ConversationDeskDeps): Convers
           deps.channels.secrets(tenantId, result.thread.channelId),
         ]);
         if (!channel?.settings.enabled || !secrets?.accessToken) throw new ConversationRefused('no-credential');
-        const sent = await deps.transport.send(
-          { lineId: channel.settings.phoneNumberId, accessToken: secrets.accessToken }, result.contact.address, { text },
-        );
+        const credential = { lineId: channel.settings.phoneNumberId, accessToken: secrets.accessToken };
+        const sent = await watchCredential(deps, channel, credential, () => deps.transport.send(credential, result.contact.address, { text }));
         await settle(sent);
         return { sent: true };
       } catch (error) {

@@ -1,4 +1,4 @@
-import type { ConversationDeliveryStatus, ConversationMediaKind } from '../schema/conversation/conversation';
+import type { ConversationChannelLink, ConversationDeliveryStatus, ConversationMediaKind } from '../schema/conversation/conversation';
 
 /** Quem escreveu, como o transporte o identifica. O telefone pode não vir: quem usa nome de usuário o esconde. */
 export interface ConversationAddress {
@@ -51,10 +51,17 @@ export type DownloadedConversationMedia =
 
 /** A recusa do provedor, com a frase dele — é o que a tela mostra ao lado da mensagem que não saiu. */
 export class ConversationTransportError extends Error {
-  constructor(message: string) {
+  /** `isCredentialRefused`: o token não vale mais, e nada passa até alguém gravar outro. */
+  constructor(message: string, readonly isCredentialRefused = false) {
     super(message);
     this.name = 'ConversationTransportError';
   }
+}
+
+export interface VerifiedConversationLine {
+  displayPhone: string | null;
+  accessTokenExpiresAt: number | null;
+  link: ConversationChannelLink;
 }
 
 export interface IConversationTransport {
@@ -63,6 +70,6 @@ export interface IConversationTransport {
   send(credential: ConversationCredential, to: ConversationAddress, content: OutboundConversationContent): Promise<{ externalId: string }>;
   /** Lança só quando vale tentar de novo. */
   download(credential: ConversationCredential, mediaId: string, maxBytes: number): Promise<DownloadedConversationMedia>;
-  /** Confere a credencial SEM mandar mensagem a ninguém. */
-  verify(credential: ConversationCredential): Promise<{ displayPhone: string | null }>;
+  /** Confere a credencial SEM mandar mensagem a ninguém, e liga a conta ao aplicativo quando falta. */
+  verify(credential: ConversationCredential): Promise<VerifiedConversationLine>;
 }

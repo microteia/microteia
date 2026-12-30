@@ -9,6 +9,7 @@ import type { ConversationCredential, ConversationEvent, IConversationTransport,
 import type { ConversationPolicy, ConversationThread } from '../schema/conversation/conversation';
 import { CONVERSATION_MEDIA_MAX_BYTES } from '../schema/conversation/conversation';
 import { conversationChoiceId } from '../services/conversations/conversationRouting';
+import { watchCredential } from '../services/conversations/watchCredential';
 
 export interface ConversationTexts {
   question: string;
@@ -59,8 +60,9 @@ export const makeProcessConversationEventUseCase = (deps: ProcessConversationEve
     );
     if (!appended.ok || !appended.created) return;
     // Uma tentativa só: a resposta perdida no caminho pode ter chegado, e perguntar duas vezes é pior que não perguntar.
-    const result = await deps.transport.send(credential, record.contact.address, { text, ...(buttons ? { buttons } : {}) })
-      .catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    const result = await watchCredential(deps, channel, credential, () => (
+      deps.transport.send(credential, record.contact.address, { text, ...(buttons ? { buttons } : {}) })
+    )).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
     await deps.conversations.settleOutgoing(channel.tenantId, appended.thread, id, result);
   };
 
@@ -72,7 +74,9 @@ export const makeProcessConversationEventUseCase = (deps: ProcessConversationEve
     if (pending?.state !== 'pending') return;
     try {
       if (!credential) throw new Error('channel without credential');
-      const file = await deps.transport.download(credential, source.externalId, CONVERSATION_MEDIA_MAX_BYTES);
+      const file = await watchCredential(deps, channel, credential, () => (
+        deps.transport.download(credential, source.externalId, CONVERSATION_MEDIA_MAX_BYTES)
+      ));
       if (file.state !== 'stored') {
         await deps.conversations.setMedia(channel.tenantId, record.ref, { ...pending, state: file.state });
         return;

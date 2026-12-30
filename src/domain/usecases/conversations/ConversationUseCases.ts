@@ -1,5 +1,5 @@
 import type { ConversationListQuery, ConversationMove, IConversationService, SaveConversationChannelInput } from '../../repositories/IConversationService';
-import type { ConversationAgent, ConversationChannelView, ConversationMessage, ConversationThread } from '../../schema/conversation/conversation';
+import type { ConversationAgent, ConversationChannelTestResult, ConversationChannelView, ConversationMessage, ConversationThread } from '../../schema/conversation/conversation';
 import { conversationChannelIssue } from '../../schema/conversation/conversation';
 import { LocalizedError } from '../../errors/LocalizedError';
 
@@ -32,7 +32,7 @@ export const makeConversationInboxUseCase = (service: IConversationService): Con
 export type ManageConversationChannelsUseCase = {
   list: (tenantId: string) => Promise<ConversationChannelView[]>;
   save: (tenantId: string, input: SaveConversationChannelInput) => Promise<string>;
-  test: (tenantId: string, id: string) => Promise<{ ok: boolean; displayPhone: string | null; error: string | null }>;
+  test: (tenantId: string, id: string) => Promise<ConversationChannelTestResult>;
   remove: (tenantId: string, id: string) => Promise<void>;
 };
 

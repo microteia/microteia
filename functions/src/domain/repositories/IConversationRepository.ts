@@ -17,6 +17,8 @@ export interface StoredConversationChannel {
   hasAccessToken: boolean;
   hasAppSecret: boolean;
   lastReceivedAt: number | null;
+  accessTokenExpiresAt: number | null;
+  credentialRefusedAt: number | null;
 }
 
 export interface ConversationChannelSecrets {
@@ -38,7 +40,10 @@ export interface IConversationChannelRepository {
     actorId: string;
     now: number;
   }): Promise<string>;
-  setDisplayPhone(tenantId: string, id: string, displayPhone: string | null): Promise<void>;
+  /** O provedor aceitou a credencial: o que ele disse dela, e a recusa anterior deixa de valer. */
+  markVerified(tenantId: string, id: string, line: { displayPhone: string | null; accessTokenExpiresAt: number | null }): Promise<void>;
+  /** Só marca se o token recusado ainda é o gravado: a resposta atrasada não acusa o que acabou de entrar. */
+  markCredentialRefused(tenantId: string, id: string, accessToken: string, now: number): Promise<void>;
   touchReceived(tenantId: string, id: string, now: number): Promise<void>;
   /** Apaga a credencial e tira o canal da lista. O documento fica: é por ele que a varredura acha o escritório. */
   remove(tenantId: string, id: string): Promise<void>;

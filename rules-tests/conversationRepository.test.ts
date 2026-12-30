@@ -32,8 +32,8 @@ const texts = async (threadId: string) =>
   (await at(`conversationThreads/${threadId}/messages`).orderBy('sentAt').get()).docs.map((one) => one.get('text'));
 const close = (id: string, closedAt = NOW) => repository().transition(TENANT, id, () => ({ ok: true, patch: { status: 'closed', closedAt } }));
 const desk = (send = async () => ({ externalId: 'out-1' })) => makeConversationDeskUseCase({
-  channels: { get: async () => channel, secrets: async () => ({ accessToken: 't', appSecret: 's' }) },
-  conversations: repository(), transport: { send }, audit: async () => undefined, now: () => NOW,
+  channels: { get: async () => channel, secrets: async () => ({ accessToken: 't', appSecret: 's' }), markCredentialRefused: async () => undefined },
+  conversations: repository(), transport: { send }, audit: async () => undefined, warn: () => undefined, now: () => NOW,
 });
 const actor = (id: string, canManage = false) => ({ id, name: `nome de ${id}`, canManage });
 
@@ -127,6 +127,31 @@ describe('o atendimento', () => {
     await expect(service.reply(TENANT, thread.id, actor('u1'), 'pedido-0000000002', 'olá')).rejects.toMatchObject({ reason: 'window-closed' });
     expect(sent).toBe(0);
     expect(await texts(thread.id)).toEqual(['a']);
+  });
+});
+
+describe('a credencial do canal', () => {
+  it('a recusa só acusa o token gravado, e gravar outro — ou um teste que passa — a apaga', async () => {
+    const channels = new FirestoreConversationChannelRepository(db);
+    const save = (id: string | null, accessToken: string | null) => channels.save({
+      tenantId: TENANT, id, settings: channel.settings, accessToken, appSecret: 's', actorId: 'u1', now: NOW,
+    });
+    const id = await save(null, 'velho');
+    const state = async () => { const one = await channels.get(TENANT, id); return [one?.credentialRefusedAt, one?.accessTokenExpiresAt]; };
+
+    await channels.markVerified(TENANT, id, { displayPhone: '+1', accessTokenExpiresAt: 7 });
+    await channels.markCredentialRefused(TENANT, id, 'velho', NOW);
+    await channels.markCredentialRefused(TENANT, id, 'velho', NOW + 1);
+    expect(await state()).toEqual([NOW, 7]);
+    await save(id, null);
+    expect(await state()).toEqual([NOW, 7]);
+    await save(id, 'novo');
+    expect(await state()).toEqual([null, null]);
+    await channels.markCredentialRefused(TENANT, id, 'velho', NOW);
+    expect(await state()).toEqual([null, null]);
+    await channels.markCredentialRefused(TENANT, id, 'novo', NOW);
+    await channels.markVerified(TENANT, id, { displayPhone: '+1', accessTokenExpiresAt: null });
+    expect(await state()).toEqual([null, null]);
   });
 });
 

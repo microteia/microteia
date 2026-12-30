@@ -5,6 +5,7 @@ import { db, functions, storage } from '../../infrastructure/firebase/config';
 import type { ConversationListQuery, ConversationMove, IConversationService, SaveConversationChannelInput } from '../../domain/repositories/IConversationService';
 import type {
   ConversationAgent,
+  ConversationChannelTestResult,
   ConversationChannelView,
   ConversationMessage,
   ConversationRequest,
@@ -99,7 +100,7 @@ export class FirebaseConversationService implements IConversationService {
     })).id;
   }
 
-  testChannel(tenantId: string, id: string): Promise<{ ok: boolean; displayPhone: string | null; error: string | null }> {
+  testChannel(tenantId: string, id: string): Promise<ConversationChannelTestResult> {
     return call({ tenantId, op: 'testChannel', id });
   }
 

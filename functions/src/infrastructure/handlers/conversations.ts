@@ -5,6 +5,7 @@ import { grants } from '../../domain/schema/access';
 import type {
   ConversationAgent,
   ConversationChannelSettings,
+  ConversationChannelTestResult,
   ConversationChannelView,
   ConversationRequest,
 } from '../../domain/schema/conversation/conversation';
@@ -138,7 +139,7 @@ type ManageConversationsResult =
   | { channels: ConversationChannelView[] }
   | { agents: ConversationAgent[] }
   | { id: string }
-  | { ok: boolean; displayPhone: string | null; error: string | null }
+  | ConversationChannelTestResult
   | { sent: boolean }
   | { threads: number }
   | { done: true };

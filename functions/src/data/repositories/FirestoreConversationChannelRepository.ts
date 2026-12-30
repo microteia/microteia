@@ -9,6 +9,7 @@ import { CONVERSATION_CHANNELS_COLLECTION, CONVERSATION_TRANSPORTS } from '../..
 
 const SECRET_DOC = 'current';
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const time = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
 export class FirestoreConversationChannelRepository implements IConversationChannelRepository {
   constructor(private readonly db: Firestore) {}
@@ -33,7 +34,9 @@ export class FirestoreConversationChannelRepository implements IConversationChan
       verifyToken: text(data.verifyToken),
       hasAccessToken: data.hasAccessToken === true,
       hasAppSecret: data.hasAppSecret === true,
-      lastReceivedAt: typeof data.lastReceivedAt === 'number' ? data.lastReceivedAt : null,
+      lastReceivedAt: time(data.lastReceivedAt),
+      accessTokenExpiresAt: time(data.accessTokenExpiresAt),
+      credentialRefusedAt: time(data.credentialRefusedAt),
     };
   }
 
@@ -57,7 +60,7 @@ export class FirestoreConversationChannelRepository implements IConversationChan
     batch.set(ref, {
       ...input.settings,
       ...(input.id ? {} : { verifyToken: randomBytes(24).toString('hex'), createdAt: input.now }),
-      ...(input.accessToken !== null ? { hasAccessToken: true } : {}),
+      ...(input.accessToken !== null ? { hasAccessToken: true, accessTokenExpiresAt: null, credentialRefusedAt: null } : {}),
       ...(input.appSecret !== null ? { hasAppSecret: true } : {}),
       updatedAt: input.now,
       updatedBy: input.actorId,
@@ -72,8 +75,17 @@ export class FirestoreConversationChannelRepository implements IConversationChan
     return ref.id;
   }
 
-  async setDisplayPhone(tenantId: string, id: string, displayPhone: string | null): Promise<void> {
-    await this.channels(tenantId).doc(id).update({ displayPhone });
+  async markVerified(tenantId: string, id: string, line: { displayPhone: string | null; accessTokenExpiresAt: number | null }): Promise<void> {
+    await this.channels(tenantId).doc(id).update({ ...line, credentialRefusedAt: null });
+  }
+
+  async markCredentialRefused(tenantId: string, id: string, accessToken: string, now: number): Promise<void> {
+    const ref = this.channels(tenantId).doc(id);
+    await this.db.runTransaction(async (transaction) => {
+      const [channel, secret] = await transaction.getAll(ref, ref.collection('secrets').doc(SECRET_DOC));
+      if (time(channel.data()?.credentialRefusedAt) !== null || text(secret.data()?.accessToken) !== accessToken) return;
+      transaction.update(ref, { credentialRefusedAt: now });
+    });
   }
 
   async touchReceived(tenantId: string, id: string, now: number): Promise<void> {

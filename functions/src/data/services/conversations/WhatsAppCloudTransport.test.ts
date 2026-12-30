@@ -67,6 +67,51 @@ describe('send', () => {
   });
 });
 
+describe('verify', () => {
+  const graph = (answers: Record<string, unknown>) => {
+    const calls: string[] = [];
+    const transport = new WhatsAppCloudTransport(async (url, init) => {
+      const path = url.replace('https://graph.facebook.com/v27.0/', '').split('?')[0];
+      calls.push(`${init.method} ${path}`);
+      const answer = answers[`${init.method} ${path}`];
+      return answer === undefined ? json({ error: { code: 200, message: 'no permission' } }, 403) : json(answer);
+    });
+    return { transport, calls };
+  };
+  const base = {
+    'GET 111': { display_phone_number: '+1 555' },
+    'GET debug_token': { data: { app_id: 'app', expires_at: 1_800_000_000, granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['70', '71'] }] } },
+    'GET 70/phone_numbers': { data: [{ id: '999' }] },
+    'GET 71/phone_numbers': { data: [{ id: '111' }] },
+  };
+  const subscribed = (...ids: string[]) => ({ data: ids.map((id) => ({ whatsapp_business_api_data: { id } })) });
+
+  it('a conta que já manda os eventos ao aplicativo não é tocada', async () => {
+    const { transport, calls } = graph({ ...base, 'GET 71/subscribed_apps': subscribed('outro', 'app') });
+    expect(await transport.verify(credential)).toEqual({ displayPhone: '+1 555', accessTokenExpiresAt: 1_800_000_000_000, link: 'linked' });
+    expect(calls.filter((call) => call.startsWith('POST'))).toEqual([]);
+  });
+  it('a ligação que falta é criada, só na conta dona da linha', async () => {
+    const { transport, calls } = graph({ ...base, 'GET 71/subscribed_apps': subscribed('outro'), 'POST 71/subscribed_apps': { success: true } });
+    expect((await transport.verify(credential)).link).toBe('created');
+    expect(calls.filter((call) => call.startsWith('POST'))).toEqual(['POST 71/subscribed_apps']);
+  });
+  it('sem permissão para conferir, a linha continua valendo e o teste diz que não conferiu', async () => {
+    expect(await graph({ 'GET 111': base['GET 111'] }).transport.verify(credential)).toEqual({ displayPhone: '+1 555', accessTokenExpiresAt: null, link: 'unchecked' });
+    expect(await graph(base).transport.verify(credential)).toMatchObject({ accessTokenExpiresAt: 1_800_000_000_000, link: 'unchecked' });
+  });
+  it('zero é o token que não vence', async () => {
+    const { transport } = graph({ ...base, 'GET debug_token': { data: { app_id: 'app', expires_at: 0 } } });
+    expect((await transport.verify(credential)).accessTokenExpiresAt).toBeNull();
+  });
+  it('distingue o token recusado de qualquer outra recusa', async () => {
+    const refusal = (status: number, code: number) => new WhatsAppCloudTransport(async () => json({ error: { code, message: 'x' } }, status)).verify(credential);
+    await expect(refusal(400, 190)).rejects.toMatchObject({ isCredentialRefused: true });
+    await expect(refusal(400, 100)).rejects.toMatchObject({ isCredentialRefused: false });
+    await expect(new WhatsAppCloudTransport(async () => json({}, 401)).download(credential, 'm', 10)).rejects.toMatchObject({ isCredentialRefused: true });
+  });
+});
+
 describe('download', () => {
   it('o token só vai para endereço da Meta', async () => {
     const fetcher = vi.fn(async () => json({ url: 'https://evil.example/fbsbx.com', file_size: 3 }));
