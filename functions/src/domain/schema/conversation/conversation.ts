@@ -122,6 +122,8 @@ export interface ConversationChannelSettings {
   name: string;
   transport: ConversationTransportKind;
   phoneNumberId: string;
+  /** A conta do provedor dona da linha. Opcional: só o teste a usa, quando o token não diz quais contas alcança. */
+  accountId: string;
   enabled: boolean;
 }
 
@@ -146,8 +148,9 @@ export interface ConversationChannelView extends ConversationChannelSettings {
 /**
  * A conta do provedor precisa mandar os eventos ao aplicativo, e essa ligação é separada do endereço: sem ela
  * tudo parece certo e nada chega. `created`: faltava, e o teste a criou. `unchecked`: não deu para conferir.
+ * `account-needed`: o token não diz quais contas alcança, e o canal também não — é o caso do usuário do sistema.
  */
-export type ConversationChannelLink = 'linked' | 'created' | 'unchecked';
+export type ConversationChannelLink = 'linked' | 'created' | 'unchecked' | 'account-needed';
 
 export interface ConversationChannelTestResult {
   ok: boolean;
@@ -177,6 +180,7 @@ export const EMPTY_CONVERSATION_CHANNEL: ConversationChannelSettings = {
   name: '',
   transport: 'whatsapp-cloud',
   phoneNumberId: '',
+  accountId: '',
   enabled: true,
 };
 
@@ -184,6 +188,7 @@ export const EMPTY_CONVERSATION_CHANNEL: ConversationChannelSettings = {
 export const conversationChannelIssue = (settings: ConversationChannelSettings): string | null => {
   if (!settings.name.trim()) return '@core.conversations/channel.issue.name';
   if (!/^\d{5,30}$/.test(settings.phoneNumberId)) return '@core.conversations/channel.issue.phone-number-id';
+  if (settings.accountId && !/^\d{5,30}$/.test(settings.accountId)) return '@core.conversations/channel.issue.account-id';
   return null;
 };
 

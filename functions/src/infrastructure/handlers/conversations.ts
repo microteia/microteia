@@ -114,7 +114,13 @@ const settingsOf = (raw: unknown): ConversationChannelSettings => {
   const value = (raw ?? {}) as Record<string, unknown>;
   const transport = CONVERSATION_TRANSPORTS.find((one) => one === value.transport);
   if (!transport) throw invalid();
-  return { name: text(value.name).trim().slice(0, 100), transport, phoneNumberId: text(value.phoneNumberId).trim(), enabled: value.enabled !== false };
+  return {
+    name: text(value.name).trim().slice(0, 100),
+    transport,
+    phoneNumberId: text(value.phoneNumberId).trim(),
+    accountId: text(value.accountId).trim(),
+    enabled: value.enabled !== false,
+  };
 };
 
 const threadIdOf = (value: unknown): string => {

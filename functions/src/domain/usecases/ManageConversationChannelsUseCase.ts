@@ -66,7 +66,7 @@ export const makeManageConversationChannelsUseCase = (deps: ManageConversationCh
       if (!secrets?.accessToken) throw new ConversationChannelRefused('@core.conversations/channel.issue.credentials');
       try {
         const credential = { lineId: channel.settings.phoneNumberId, accessToken: secrets.accessToken };
-        const { link, ...line } = await watchCredential(deps, channel, credential, () => deps.transport.verify(credential));
+        const { link, ...line } = await watchCredential(deps, channel, credential, () => deps.transport.verify(credential, channel.settings.accountId));
         await deps.channels.markVerified(tenantId, id, line);
         return { ok: true, displayPhone: line.displayPhone, error: null, link };
       } catch (error) {

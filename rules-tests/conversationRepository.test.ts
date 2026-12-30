@@ -16,7 +16,7 @@ let removed: string[] = [];
 const HOUR = 3_600_000;
 const NOW = 1_800_000_000_000;
 
-const channel = { tenantId: TENANT, id: 'c1', settings: { name: 'Principal', transport: 'whatsapp-cloud', phoneNumberId: '111', enabled: true } } as StoredConversationChannel;
+const channel = { tenantId: TENANT, id: 'c1', settings: { name: 'Principal', transport: 'whatsapp-cloud', phoneNumberId: '111', accountId: '', enabled: true } } as StoredConversationChannel;
 const message = (externalId: string, sentAt: number, patch: Partial<InboundConversationMessage> = {}): InboundConversationMessage => ({
   kind: 'message', lineId: '111', externalId, address: { userId: 'BR.1', phone: '+5571' }, contactName: 'Ana', sentAt, text: externalId,
   media: null, replyToExternalId: null, choice: null, unsupported: null, ...patch,

@@ -11,7 +11,7 @@ import { makeSweepConversationsUseCase } from './SweepConversationsUseCase';
 
 const NOW = 1_800_000_000_000;
 const channelOf = (id: string, phoneNumberId: string, enabled = true): StoredConversationChannel => ({
-  tenantId: 't', id, settings: { name: id, transport: 'whatsapp-cloud', phoneNumberId, enabled }, displayPhone: null,
+  tenantId: 't', id, settings: { name: id, transport: 'whatsapp-cloud', phoneNumberId, accountId: '71', enabled }, displayPhone: null,
   verifyToken: 'senha', hasAccessToken: true, hasAppSecret: true, lastReceivedAt: null, accessTokenExpiresAt: null, credentialRefusedAt: null,
 });
 const event = (patch: Partial<InboundConversationMessage> = {}): InboundConversationMessage => ({
@@ -189,7 +189,7 @@ describe('o teste do canal', () => {
   it('a lista não leva o escritório nem segredo nenhum', async () => {
     const [view] = await setup(async () => ({})).useCase.list('t');
     expect(Object.keys(view).sort()).toEqual([
-      'accessTokenExpiresAt', 'credentialRefusedAt', 'displayPhone', 'enabled', 'hasAccessToken', 'hasAppSecret', 'id',
+      'accessTokenExpiresAt', 'accountId', 'credentialRefusedAt', 'displayPhone', 'enabled', 'hasAccessToken', 'hasAppSecret', 'id',
       'lastReceivedAt', 'name', 'phoneNumberId', 'transport', 'verifyToken', 'webhookUrl',
     ]);
   });

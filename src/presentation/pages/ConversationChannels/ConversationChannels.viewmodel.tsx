@@ -13,7 +13,7 @@ export interface ConversationChannelForm extends ConversationChannelSettings {
   appSecret: string;
 }
 
-export type ConversationChannelTextField = 'name' | 'phoneNumberId' | 'accessToken' | 'appSecret';
+export type ConversationChannelTextField = 'name' | 'phoneNumberId' | 'accountId' | 'accessToken' | 'appSecret';
 
 export interface ConversationChannelCard {
   channel: ConversationChannelView;
@@ -49,6 +49,7 @@ const TESTED: Record<ConversationChannelLink, { key: string; variant: 'success' 
   linked: { key: 'channel.test.ok', variant: 'success' },
   created: { key: 'channel.test.link-created', variant: 'success' },
   unchecked: { key: 'channel.test.link-unchecked', variant: 'warning' },
+  'account-needed': { key: 'channel.test.account-needed', variant: 'warning' },
 };
 
 const EMPTY_FORM: ConversationChannelForm = { ...EMPTY_CONVERSATION_CHANNEL, accessToken: '', appSecret: '' };
@@ -110,7 +111,8 @@ export const useConversationChannelsViewModel = (): ConversationChannelsViewMode
   })), [channels, warningOf, t, formatDateTime]);
 
   const settings = useMemo<ConversationChannelSettings>(() => ({
-    name: form.name.trim(), transport: form.transport, phoneNumberId: form.phoneNumberId.trim(), enabled: form.enabled,
+    name: form.name.trim(), transport: form.transport, phoneNumberId: form.phoneNumberId.trim(), accountId: form.accountId.trim(),
+    enabled: form.enabled,
   }), [form]);
   const found = conversationChannelIssue(settings)
     ?? (!editing && (!form.accessToken.trim() || !form.appSecret.trim()) ? '@core.conversations/channel.issue.credentials' : null);
@@ -123,7 +125,8 @@ export const useConversationChannelsViewModel = (): ConversationChannelsViewMode
   const openEdit = useCallback((channel: ConversationChannelView) => {
     setEditing(channel);
     setForm({
-      name: channel.name, transport: channel.transport, phoneNumberId: channel.phoneNumberId, enabled: channel.enabled, accessToken: '', appSecret: '',
+      name: channel.name, transport: channel.transport, phoneNumberId: channel.phoneNumberId, accountId: channel.accountId,
+      enabled: channel.enabled, accessToken: '', appSecret: '',
     });
     setModalOpen(true);
   }, []);

@@ -71,5 +71,5 @@ export interface IConversationTransport {
   /** Lança só quando vale tentar de novo. */
   download(credential: ConversationCredential, mediaId: string, maxBytes: number): Promise<DownloadedConversationMedia>;
   /** Confere a credencial SEM mandar mensagem a ninguém, e liga a conta ao aplicativo quando falta. */
-  verify(credential: ConversationCredential): Promise<VerifiedConversationLine>;
+  verify(credential: ConversationCredential, accountId: string): Promise<VerifiedConversationLine>;
 }

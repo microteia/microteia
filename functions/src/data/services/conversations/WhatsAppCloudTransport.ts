@@ -141,7 +141,7 @@ export class WhatsAppCloudTransport implements IConversationTransport {
     return { externalId };
   }
 
-  async verify(credential: ConversationCredential): Promise<VerifiedConversationLine> {
+  async verify(credential: ConversationCredential, accountId: string): Promise<VerifiedConversationLine> {
     const line = await this.call(credential, credential.lineId);
     const displayPhone = orNull(line.display_phone_number);
     let accessTokenExpiresAt: number | null = null;
@@ -149,7 +149,7 @@ export class WhatsAppCloudTransport implements IConversationTransport {
       const token = object((await this.call(credential, `debug_token?input_token=${encodeURIComponent(credential.accessToken)}`)).data);
       const seconds = Number(token.expires_at);
       accessTokenExpiresAt = seconds > 0 ? seconds * 1000 : null;
-      return { displayPhone, accessTokenExpiresAt, link: await this.linkAccount(credential, token) };
+      return { displayPhone, accessTokenExpiresAt, link: await this.linkAccount(credential, token, accountId) };
     } catch (error) {
       // A linha respondeu, então a credencial serve para atender: não poder conferir o resto não a reprova.
       if (error instanceof ConversationTransportError) return { displayPhone, accessTokenExpiresAt, link: 'unchecked' };
@@ -157,12 +157,16 @@ export class WhatsAppCloudTransport implements IConversationTransport {
     }
   }
 
-  /** A conta da linha não é um campo dela na Cloud API: vem das que o token alcança. */
-  private async linkAccount(credential: ConversationCredential, token: Json): Promise<ConversationChannelLink> {
+  /**
+   * A conta da linha não é um campo dela na Cloud API: vem do canal ou das que o token alcança. O token de usuário
+   * do sistema com acesso a todas as contas dele volta SEM `target_ids`, e aí só o canal sabe dizer.
+   */
+  private async linkAccount(credential: ConversationCredential, token: Json, accountId: string): Promise<ConversationChannelLink> {
     const appId = text(token.app_id);
     const reach = list(token.granular_scopes).find((one) => one.scope === ACCOUNT_SCOPE)?.target_ids;
-    const accounts = (Array.isArray(reach) ? reach : []).map(String).filter((id) => /^\d+$/.test(id)).slice(0, 20);
+    const accounts = (accountId ? [accountId] : Array.isArray(reach) ? reach : []).map(String).filter((id) => /^\d+$/.test(id)).slice(0, 20);
     if (!appId) return 'unchecked';
+    if (accounts.length === 0) return 'account-needed';
     for (const account of accounts) {
       const lines = list((await this.call(credential, `${account}/phone_numbers?fields=id&limit=100`)).data);
       if (!lines.some((one) => one.id === credential.lineId)) continue;

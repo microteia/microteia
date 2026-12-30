@@ -28,6 +28,7 @@ export class FirestoreConversationChannelRepository implements IConversationChan
         name: text(data.name),
         transport: CONVERSATION_TRANSPORTS.find((one) => one === data.transport) ?? CONVERSATION_TRANSPORTS[0],
         phoneNumberId: text(data.phoneNumberId),
+        accountId: text(data.accountId),
         enabled: data.enabled !== false,
       },
       displayPhone: text(data.displayPhone) || null,

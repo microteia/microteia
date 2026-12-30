@@ -88,24 +88,36 @@ describe('verify', () => {
 
   it('a conta que já manda os eventos ao aplicativo não é tocada', async () => {
     const { transport, calls } = graph({ ...base, 'GET 71/subscribed_apps': subscribed('outro', 'app') });
-    expect(await transport.verify(credential)).toEqual({ displayPhone: '+1 555', accessTokenExpiresAt: 1_800_000_000_000, link: 'linked' });
+    expect(await transport.verify(credential, '')).toEqual({ displayPhone: '+1 555', accessTokenExpiresAt: 1_800_000_000_000, link: 'linked' });
     expect(calls.filter((call) => call.startsWith('POST'))).toEqual([]);
   });
   it('a ligação que falta é criada, só na conta dona da linha', async () => {
     const { transport, calls } = graph({ ...base, 'GET 71/subscribed_apps': subscribed('outro'), 'POST 71/subscribed_apps': { success: true } });
-    expect((await transport.verify(credential)).link).toBe('created');
+    expect((await transport.verify(credential, '')).link).toBe('created');
     expect(calls.filter((call) => call.startsWith('POST'))).toEqual(['POST 71/subscribed_apps']);
   });
   it('sem permissão para conferir, a linha continua valendo e o teste diz que não conferiu', async () => {
-    expect(await graph({ 'GET 111': base['GET 111'] }).transport.verify(credential)).toEqual({ displayPhone: '+1 555', accessTokenExpiresAt: null, link: 'unchecked' });
-    expect(await graph(base).transport.verify(credential)).toMatchObject({ accessTokenExpiresAt: 1_800_000_000_000, link: 'unchecked' });
+    expect(await graph({ 'GET 111': base['GET 111'] }).transport.verify(credential, '')).toEqual({ displayPhone: '+1 555', accessTokenExpiresAt: null, link: 'unchecked' });
+    expect(await graph(base).transport.verify(credential, '')).toMatchObject({ accessTokenExpiresAt: 1_800_000_000_000, link: 'unchecked' });
+  });
+  it('o token de usuário do sistema não diz as contas: vale a do canal, e sem ela o teste a pede', async () => {
+    const systemUser = { ...base, 'GET debug_token': { data: { app_id: 'app', expires_at: 0, granular_scopes: [{ scope: 'whatsapp_business_management' }] } } };
+    expect((await graph(systemUser).transport.verify(credential, '')).link).toBe('account-needed');
+    const { transport, calls } = graph({ ...systemUser, 'GET 71/subscribed_apps': subscribed(), 'POST 71/subscribed_apps': { success: true } });
+    expect((await transport.verify(credential, '71')).link).toBe('created');
+    expect(calls.filter((call) => call.startsWith('POST'))).toEqual(['POST 71/subscribed_apps']);
+  });
+  it('a conta informada que não é a da linha não é ligada', async () => {
+    const { transport, calls } = graph({ ...base, 'GET 71/subscribed_apps': subscribed('app') });
+    expect((await transport.verify(credential, '70')).link).toBe('unchecked');
+    expect(calls.filter((call) => call.includes('subscribed_apps'))).toEqual([]);
   });
   it('zero é o token que não vence', async () => {
     const { transport } = graph({ ...base, 'GET debug_token': { data: { app_id: 'app', expires_at: 0 } } });
-    expect((await transport.verify(credential)).accessTokenExpiresAt).toBeNull();
+    expect((await transport.verify(credential, '')).accessTokenExpiresAt).toBeNull();
   });
   it('distingue o token recusado de qualquer outra recusa', async () => {
-    const refusal = (status: number, code: number) => new WhatsAppCloudTransport(async () => json({ error: { code, message: 'x' } }, status)).verify(credential);
+    const refusal = (status: number, code: number) => new WhatsAppCloudTransport(async () => json({ error: { code, message: 'x' } }, status)).verify(credential, '');
     await expect(refusal(400, 190)).rejects.toMatchObject({ isCredentialRefused: true });
     await expect(refusal(400, 100)).rejects.toMatchObject({ isCredentialRefused: false });
     await expect(new WhatsAppCloudTransport(async () => json({}, 401)).download(credential, 'm', 10)).rejects.toMatchObject({ isCredentialRefused: true });

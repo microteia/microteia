@@ -82,6 +82,16 @@ export const ConversationChannelsView: React.FC = () => {
               <S.Meta>{t('channel.field.phone-number-id.hint')}</S.Meta>
             </S.Field>
             <S.Field>
+              <S.Label htmlFor="channel-account-id">{t('channel.field.account-id')}</S.Label>
+              <Input
+                id="channel-account-id"
+                inputMode="numeric"
+                value={vm.form.accountId}
+                onChange={(event) => vm.setText('accountId', event.target.value)}
+              />
+              <S.Meta>{t('channel.field.account-id.hint')}</S.Meta>
+            </S.Field>
+            <S.Field>
               <S.Label htmlFor="channel-access-token">{t('channel.field.access-token')}</S.Label>
               <Input
                 id="channel-access-token"

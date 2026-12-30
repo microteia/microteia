@@ -16001,6 +16001,9 @@ Duas coisas falham sem sintoma na Meta, e as duas têm resposta na tela de canai
 - **A conta não manda os eventos ao aplicativo.** É uma ligação à parte do endereço (`subscribed_apps`). "Testar
   conexão" (`WhatsAppCloudTransport.verify`) acha a conta pelas que o token alcança (`debug_token`), confere a
   ligação e a cria se faltar. Sem permissão para conferir, o teste passa e diz que não conferiu.
+  O token de um usuário do sistema volta do `debug_token` SEM a lista de contas, e nenhum campo da linha diz a
+  dela: por isso o canal aceita `accountId` (opcional), que vale antes da lista, e o teste o pede quando nenhum
+  dos dois existe (`account-needed`). A conta informada só é ligada se a linha for dela.
 - **O token venceu.** O vencimento vem do mesmo `debug_token` e é avisado com 7 dias. A recusa em uso — envio ou
   arquivo — é marcada no canal por `watchCredential`, só se o token recusado ainda for o gravado; gravar outro token
   ou um teste que passa a apagam. O arquivo que parou por isso entra sozinho na reentrega.
