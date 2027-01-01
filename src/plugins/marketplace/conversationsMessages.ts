@@ -12,6 +12,7 @@ export const CONVERSATIONS_MESSAGES: Record<string, string> = {
   'package.category': 'Productivity',
   'package.description': 'An inbox for the WhatsApp messages people send to this organization, answered by the team from the workspace.',
   'package.summary': 'People write to the WhatsApp number of the organization and the team answers from here: each contact in one conversation, with a queue, tags, someone responsible for each one, internal notes and a retention period.',
+  'nav.group.communication': 'Communication',
   'nav.inbox': 'Conversations',
   'nav.channels': 'Conversation channels',
   'tags.list': 'Conversation tags',

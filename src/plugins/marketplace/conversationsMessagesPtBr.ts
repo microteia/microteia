@@ -8,6 +8,7 @@ const CONVERSATIONS_PT_BR: Record<string, string> = {
   'package.category': 'Produtividade',
   'package.description': 'Uma caixa de entrada para as mensagens de WhatsApp enviadas a este escritório, respondidas pela equipe do espaço de trabalho.',
   'package.summary': 'As pessoas escrevem para o WhatsApp do escritório e a equipe responde daqui: cada contato numa conversa, com fila, etiquetas, um responsável por conversa, notas internas e prazo de retenção.',
+  'nav.group.communication': 'Comunicação',
   'nav.inbox': 'Conversas',
   'nav.channels': 'Canais de conversa',
   'tags.list': 'Etiquetas das conversas',

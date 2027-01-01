@@ -1,5 +1,5 @@
 import type { MarketplacePlugin } from '../../domain/entities/MarketplacePlugin';
-import { nav, settingsSection } from '../contributionBuilders';
+import { nav, navGroup, settingsSection } from '../contributionBuilders';
 import { accessPermissionContribution } from '../../domain/schema/access';
 import { conversationsMessagesContribution } from './conversationsMessages';
 import { conversationsPtBrContribution } from './conversationsMessagesPtBr';
@@ -18,7 +18,7 @@ const message = (key: string): string => `@com.microteia.conversations/${key}`;
 export const conversationsPlugin: MarketplacePlugin = {
   manifest: {
     id: 'com.microteia.conversations',
-    version: '1.1.0',
+    version: '1.1.1',
     kernel: '^2.0.0',
     name: message('package.name'),
     description: message('package.description'),
@@ -44,11 +44,13 @@ export const conversationsPlugin: MarketplacePlugin = {
         description: message('permission.manage.description'),
         requires: ['conversation-inbox.reply'],
       }),
+      navGroup({ key: 'communication', label: message('nav.group.communication'), order: 6 }),
       nav({
         key: 'conversation-inbox',
         label: message('nav.inbox'),
         icon: 'chat3',
         order: 6,
+        group: 'communication',
         requiredPermissions: ['conversation-inbox.read'],
       }),
       nav({
@@ -56,6 +58,7 @@ export const conversationsPlugin: MarketplacePlugin = {
         label: message('nav.channels'),
         icon: 'smartphone',
         order: 7,
+        group: 'communication',
         requiredPermissions: ['conversation-inbox.manage'],
       }),
       settingsSection({

@@ -1,7 +1,7 @@
 {
   "manifest": {
     "id": "com.microteia.conversations",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "kernel": "^2.0.0",
     "name": "@com.microteia.conversations/package.name",
     "description": "@com.microteia.conversations/package.description",
@@ -22,6 +22,7 @@
             "package.category": "Productivity",
             "package.description": "An inbox for the WhatsApp messages people send to this organization, answered by the team from the workspace.",
             "package.summary": "People write to the WhatsApp number of the organization and the team answers from here: each contact in one conversation, with a queue, tags, someone responsible for each one, internal notes and a retention period.",
+            "nav.group.communication": "Communication",
             "nav.inbox": "Conversations",
             "nav.channels": "Conversation channels",
             "tags.list": "Conversation tags",
@@ -59,6 +60,7 @@
             "package.category": "Produtividade",
             "package.description": "Uma caixa de entrada para as mensagens de WhatsApp enviadas a este escritório, respondidas pela equipe do espaço de trabalho.",
             "package.summary": "As pessoas escrevem para o WhatsApp do escritório e a equipe responde daqui: cada contato numa conversa, com fila, etiquetas, um responsável por conversa, notas internas e prazo de retenção.",
+            "nav.group.communication": "Comunicação",
             "nav.inbox": "Conversas",
             "nav.channels": "Canais de conversa",
             "tags.list": "Etiquetas das conversas",
@@ -121,6 +123,16 @@
         }
       },
       {
+        "point": "ui.nav.group",
+        "id": "communication",
+        "apiVersion": "1.0.0",
+        "metadata": {
+          "key": "communication",
+          "label": "@com.microteia.conversations/nav.group.communication",
+          "order": 6
+        }
+      },
+      {
         "point": "ui.nav",
         "id": "conversation-inbox",
         "apiVersion": "1.0.0",
@@ -129,6 +141,7 @@
           "label": "@com.microteia.conversations/nav.inbox",
           "icon": "chat3",
           "order": 6,
+          "group": "communication",
           "requiredPermissions": [
             "conversation-inbox.read"
           ]
@@ -143,6 +156,7 @@
           "label": "@com.microteia.conversations/nav.channels",
           "icon": "smartphone",
           "order": 7,
+          "group": "communication",
           "requiredPermissions": [
             "conversation-inbox.manage"
           ]
