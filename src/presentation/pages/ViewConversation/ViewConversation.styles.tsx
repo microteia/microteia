@@ -44,6 +44,7 @@ export const S = {
 
   Badges: styled.div`
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: ${({ theme }) => theme.spacing.xs};
   `,

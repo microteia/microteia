@@ -19,6 +19,7 @@ export const ENTITY_KEYS: Record<string, string> = {
   ScreenDefinition: 'audit.entity.screen-definition',
   ConversationThread: 'audit.entity.conversation-thread',
   ConversationChannel: 'audit.entity.conversation-channel',
+  ConversationContact: 'audit.entity.conversation-contact',
   AgentSkill: 'audit.entity.agent-skill',
   AgentSkillSwitch: 'audit.entity.agent-skill-switch',
   PortalText: 'audit.entity.portal-text',

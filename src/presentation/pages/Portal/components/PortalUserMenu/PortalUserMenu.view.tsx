@@ -1,12 +1,14 @@
 import React from 'react';
-import { RiCheckLine, RiLogoutBoxRLine, RiSwapLine } from 'react-icons/ri';
+import { RiChat3Line, RiCheckLine, RiLogoutBoxRLine, RiSwapLine } from 'react-icons/ri';
 import { S } from './PortalUserMenu.styles';
 import type { PortalShellViewModel } from '../PortalShell/PortalShell.viewmodel';
+import { usePortalUserMenuViewModel } from './PortalUserMenu.viewmodel';
 import { useT } from '../../../../shared/i18n/useT';
 
 /** O canto do usuário: quem está conectado, o tema, a troca de escritório e a saída. */
 export const PortalUserMenu: React.FC<{ shell: PortalShellViewModel }> = ({ shell: { attachUserMenu, ...shell } }) => {
   const t = useT('core.tenant');
+  const conversations = usePortalUserMenuViewModel(shell.toggleUserMenu);
   const avatar = (
     <S.Avatar>
       {shell.user.photoURL ? <S.AvatarImg src={shell.user.photoURL} alt="" referrerPolicy="no-referrer" /> : shell.user.initials}
@@ -44,6 +46,12 @@ export const PortalUserMenu: React.FC<{ shell: PortalShellViewModel }> = ({ shel
             </S.Item>
           ))}
           <S.Divider />
+          {conversations.offersConversations && (
+            <S.Item type="button" role="menuitem" onClick={conversations.openConversations}>
+              <RiChat3Line size={16} />
+              {t('portal.conversations')}
+            </S.Item>
+          )}
           {shell.canSwitchOrganization && (
             <S.Item type="button" role="menuitem" onClick={shell.switchOrganization}>
               <RiSwapLine size={16} />

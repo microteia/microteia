@@ -79,6 +79,8 @@ export interface PortalUserRecord {
    * campo à parte só serve para a recusa dizer o motivo certo.
    */
   organizationSuspended?: boolean;
+  /** Desde quando é convidado, em ms. Quem foi revogado e convidado de novo recomeça daqui. */
+  addedAt?: number;
 }
 
 export interface PortalUserGrant {

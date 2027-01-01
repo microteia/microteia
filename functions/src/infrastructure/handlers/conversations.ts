@@ -1,16 +1,21 @@
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { grants } from '../../domain/schema/access';
+import { grants, PERMISSION_PORTAL_MANAGE } from '../../domain/schema/access';
+import { isPortalIdentityAccount } from '../../domain/schema/portalIdentity';
 import type {
   ConversationAgent,
   ConversationChannelSettings,
   ConversationChannelTestResult,
   ConversationChannelView,
+  ConversationIdentityLinkView,
+  ConversationIdentityView,
+  ConversationLinkPreview,
   ConversationRequest,
 } from '../../domain/schema/conversation/conversation';
 import {
   CONVERSATION_EVENTS_COLLECTION,
+  CONVERSATION_GUEST_OPS,
   CONVERSATION_NOTE_MAX_LENGTH,
   CONVERSATION_MAX_TAGS,
   CONVERSATION_TEXT_MAX_LENGTH,
@@ -23,6 +28,7 @@ import { CONVERSATION_MANAGE_FUNCTION } from '../../domain/schema/conversation/c
 import type { ConversationEvent } from '../../domain/repositories/IConversationTransport';
 import type { DeskActor } from '../../domain/usecases/ConversationDeskUseCase';
 import { ConversationRefused } from '../../domain/usecases/ConversationDeskUseCase';
+import { ConversationIdentityRefused } from '../../domain/usecases/ConversationIdentityUseCase';
 import { ConversationChannelRefused } from '../../domain/usecases/ManageConversationChannelsUseCase';
 import { getDI } from '../di/container';
 import { isOrganizationSuspended } from '../organization/organizationSuspension';
@@ -144,6 +150,7 @@ const refusalOf = (error: unknown): unknown => {
   if (error instanceof ConversationRefused) {
     return new HttpsError('failed-precondition', `@core.conversations/refused.${error.reason}`, { name: error.assigneeName });
   }
+  if (error instanceof ConversationIdentityRefused) return new HttpsError('failed-precondition', `@core.tenant/portal.conversations.refused.${error.reason}`);
   return error instanceof ConversationChannelRefused ? new HttpsError('failed-precondition', error.message) : error;
 };
 
@@ -154,7 +161,45 @@ type ManageConversationsResult =
   | ConversationChannelTestResult
   | { sent: boolean }
   | { threads: number }
+  | ConversationIdentityView
+  | ConversationLinkPreview
+  | { links: ConversationIdentityLinkView[] }
   | { done: true };
+
+const requestIdOf = (value: unknown): string => {
+  if (!isConversationRequestId(value)) throw invalid();
+  return value;
+};
+
+const PORTAL_OPS: readonly ConversationRequest['op'][] = ['identityLinks', 'removeIdentityLink'];
+const MANAGEMENT_OPS: readonly ConversationRequest['op'][] = ['channels', 'saveChannel', 'testChannel', 'removeChannel', 'erase'];
+
+/**
+ * O que o CONVIDADO pede sobre ele mesmo. Não há permissão a cobrar: quem decide é o convite vivo, lido pelo caso de
+ * uso, e a conta com o e-mail confirmado — ou aberta por um provedor de identidade, que não tem e-mail a confirmar.
+ */
+const guestRequest = async (
+  tenantId: string, input: ConversationRequest, auth: { uid: string; token: { email_verified?: boolean; name?: string; email?: string } },
+): Promise<ManageConversationsResult> => {
+  if (auth.token.email_verified !== true && !isPortalIdentityAccount(auth.uid)) {
+    throw new HttpsError('permission-denied', '@core.tenant/portal.conversations.refused.not-guest');
+  }
+  const identity = getDI().getConversationIdentityUseCase();
+  switch (input.op) {
+    case 'previewLink':
+      return identity.preview(tenantId, auth.uid, text(input.token));
+    case 'confirmLink':
+      await identity.confirm(tenantId, auth.uid, text(input.token));
+      return { done: true };
+    case 'myIdentityLinks':
+      return { links: await identity.links(tenantId, auth.uid) };
+    case 'removeMyIdentityLink':
+      await identity.remove(tenantId, threadIdOf(input.contactId), { id: auth.uid, name: auth.token.name ?? auth.token.email ?? '' }, auth.uid);
+      return { done: true };
+    default:
+      throw invalid();
+  }
+};
 
 /** Tudo o que a tela muda. As conversas são LIDAS direto do Firestore, sob as regras; nada é gravado por lá. */
 export const manageConversations = onCall(
@@ -164,14 +209,22 @@ export const manageConversations = onCall(
     const input = (request.data ?? {}) as ConversationRequest;
     const tenantId = text(input.tenantId);
     if (!isDocumentId(tenantId)) throw invalid();
-    const isManagement = ['channels', 'saveChannel', 'testChannel', 'removeChannel', 'erase'].includes(input.op);
-    const permissions = await requirePermission(
-      tenantId, request.auth, isManagement ? PERMISSION_CONVERSATIONS_MANAGE : PERMISSION_CONVERSATIONS_REPLY,
-    );
+    const isGuest = CONVERSATION_GUEST_OPS.includes(input.op);
+    const required = PORTAL_OPS.includes(input.op) ? PERMISSION_PORTAL_MANAGE
+      : MANAGEMENT_OPS.includes(input.op) ? PERMISSION_CONVERSATIONS_MANAGE : PERMISSION_CONVERSATIONS_REPLY;
+    const permissions = isGuest ? [] : await requirePermission(tenantId, request.auth, required);
     const di = getDI();
     if (!(await di.getInstalledExtensionCache().claimsFunction(tenantId, CONVERSATION_MANAGE_FUNCTION))) {
       throw new HttpsError('failed-precondition', '@core.conversations/error.not-enabled');
     }
+    if (isGuest) {
+      try {
+        return await guestRequest(tenantId, input, request.auth);
+      } catch (error) {
+        throw refusalOf(error);
+      }
+    }
+    const identity = di.getConversationIdentityUseCase();
     const channels = di.getManageConversationChannelsUseCase();
     const desk = di.getConversationDeskUseCase();
     const { uid } = request.auth;
@@ -217,6 +270,17 @@ export const manageConversations = onCall(
         }
         case 'erase':
           return await desk.erase(tenantId, threadIdOf(input.threadId), await actorOf());
+        case 'identity':
+          return await identity.view(tenantId, threadIdOf(input.threadId));
+        case 'requestLink':
+          return await identity.requestLink(tenantId, threadIdOf(input.threadId), await actorOf(), requestIdOf(input.requestId), text(input.origin));
+        case 'requestCode':
+          return await identity.requestCode(tenantId, threadIdOf(input.threadId), await actorOf(), requestIdOf(input.requestId));
+        case 'identityLinks':
+          return { links: await identity.links(tenantId) };
+        case 'removeIdentityLink':
+          await identity.remove(tenantId, threadIdOf(input.contactId), await actorOf());
+          return { done: true };
         case 'claim':
         case 'release':
         case 'close':

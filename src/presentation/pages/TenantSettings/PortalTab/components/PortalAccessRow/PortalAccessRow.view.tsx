@@ -16,7 +16,7 @@ interface PortalAccessRowProps {
   suspended?: string | null;
   meta: string | null;
   subjects: PortalSubjectChip[];
-  onRemoveSubject: (subjectKey: string) => void;
+  onRemoveSubject?: (subjectKey: string) => void;
   actions: React.ReactNode;
 }
 
@@ -39,7 +39,7 @@ export const PortalAccessRow: React.FC<PortalAccessRowProps> = ({
           {subjects.map((subject) => (
             <S.Subject key={subject.key}>
               {subject.label}
-              <S.SubjectRemove type="button" onClick={() => onRemoveSubject(subject.key)} title={t('portal.subject.remove')}>
+              <S.SubjectRemove type="button" onClick={() => onRemoveSubject?.(subject.key)} title={t('portal.subject.remove')}>
                 <RiCloseLine size={12} />
               </S.SubjectRemove>
             </S.Subject>

@@ -1,5 +1,15 @@
 import type { ConversationListQuery, ConversationMove, IConversationService, SaveConversationChannelInput } from '../../repositories/IConversationService';
-import type { ConversationAgent, ConversationChannelTestResult, ConversationChannelView, ConversationMessage, ConversationThread } from '../../schema/conversation/conversation';
+import type {
+  ConversationAgent,
+  ConversationChannelTestResult,
+  ConversationChannelView,
+  ConversationIdentityLinkView,
+  ConversationIdentityMethod,
+  ConversationIdentityView,
+  ConversationLinkPreview,
+  ConversationMessage,
+  ConversationThread,
+} from '../../schema/conversation/conversation';
 import { conversationChannelIssue } from '../../schema/conversation/conversation';
 import { LocalizedError } from '../../errors/LocalizedError';
 
@@ -48,4 +58,39 @@ export const makeManageConversationChannelsUseCase = (service: IConversationServ
   },
   test: (tenantId, id) => service.testChannel(tenantId, id),
   remove: (tenantId, id) => service.removeChannel(tenantId, id),
+});
+
+/** O pedido de prova, feito por quem atende. */
+export type AskConversationIdentityUseCase = {
+  view: (tenantId: string, threadId: string) => Promise<ConversationIdentityView>;
+  ask: (tenantId: string, threadId: string, requestId: string, method: ConversationIdentityMethod) => Promise<boolean>;
+};
+
+export const makeAskConversationIdentityUseCase = (service: IConversationService): AskConversationIdentityUseCase => ({
+  view: (...args) => service.identity(...args),
+  ask: (...args) => service.askIdentity(...args),
+});
+
+/** Os vínculos confirmados, vistos por quem administra o portal. */
+export type ManageConversationLinksUseCase = {
+  list: (tenantId: string) => Promise<ConversationIdentityLinkView[]>;
+  remove: (tenantId: string, contactId: string) => Promise<void>;
+};
+
+export const makeManageConversationLinksUseCase = (service: IConversationService): ManageConversationLinksUseCase => ({
+  list: (tenantId) => service.identityLinks(tenantId),
+  remove: (...args) => service.removeIdentityLink(...args),
+});
+
+/** Os do próprio convidado, e a confirmação de um novo. */
+export type MyConversationLinksUseCase = ManageConversationLinksUseCase & {
+  preview: (tenantId: string, token: string) => Promise<ConversationLinkPreview>;
+  confirm: (tenantId: string, token: string) => Promise<void>;
+};
+
+export const makeMyConversationLinksUseCase = (service: IConversationService): MyConversationLinksUseCase => ({
+  list: (tenantId) => service.myIdentityLinks(tenantId),
+  remove: (...args) => service.removeMyIdentityLink(...args),
+  preview: (...args) => service.previewLink(...args),
+  confirm: (...args) => service.confirmLink(...args),
 });

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DocumentData, DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import type {
   AppendResult,
+  ContactIdentityPatch,
   ConversationContact,
   DecideThread,
   IConversationMediaStore,
@@ -188,6 +189,8 @@ export class FirestoreConversationRepository implements IConversationRepository 
         continuationOf: route.kind === 'new' ? route.continuationOf : settled || reopened ? null : target?.continuationOf ?? null,
       };
       const contact: ConversationContact = {
+        // O vínculo e os pedidos de confirmação são do contato, e a mensagem nova não os apaga.
+        ...known,
         id: contactId,
         address: { userId: event.address.userId, phone },
         name,
@@ -333,6 +336,52 @@ export class FirestoreConversationRepository implements IConversationRepository 
       tx.update(messageRef, { status: furthestDelivery(messageOf(snap.id, snap.data() ?? {}).status, 'sent'), ref });
       tx.set(this.ref(tenantId, ref), { threadId: thread.id, messageId });
     });
+  }
+
+  contactIdOf(channelId: string, address: ConversationAddress): string {
+    return contactIdOf(channelId, address);
+  }
+
+  inboundRef(channelId: string, externalId: string): string {
+    return digest(channelId, externalId);
+  }
+
+  async getContact(tenantId: string, contactId: string): Promise<ConversationContact | null> {
+    const snap = await this.contact(tenantId, contactId).get();
+    return snap.exists ? contactOf(snap.id, snap.data() ?? {}) : null;
+  }
+
+  async getThread(tenantId: string, threadId: string): Promise<ConversationThread | null> {
+    const snap = await this.thread(tenantId, threadId).get();
+    return snap.exists ? threadOf(snap.id, snap.data() ?? {}) : null;
+  }
+
+  async changeContact<T>(
+    tenantId: string,
+    contactId: string,
+    decide: (contact: ConversationContact | null) => { patch: ContactIdentityPatch | null; result: T },
+  ): Promise<T> {
+    return this.db.runTransaction(async (tx) => {
+      const { patch, result } = decide(await this.contactIn(tx, tenantId, contactId));
+      if (patch) tx.update(this.contact(tenantId, contactId), patch);
+      return result;
+    });
+  }
+
+  async linkedContacts(tenantId: string, { userId, now, max }: { userId?: string; now: number; max: number }): Promise<ConversationContact[]> {
+    const contacts = this.collection(tenantId, CONVERSATION_CONTACTS_COLLECTION);
+    // Uma condição só por consulta: as duas juntas pediriam um índice, e os vínculos de uma pessoa são poucos.
+    const snap = await (userId
+      ? contacts.where('identity.userId', '==', userId).limit(max)
+      : contacts.where('identity.expiresAt', '>', now).orderBy('identity.expiresAt', 'desc').limit(max)).get();
+    return snap.docs.map((doc) => contactOf(doc.id, doc.data())).filter((contact) => (contact.identity?.expiresAt ?? 0) > now);
+  }
+
+  async codesSentTo(tenantId: string, userId: string, since: number): Promise<number> {
+    const snap = await this.collection(tenantId, CONVERSATION_CONTACTS_COLLECTION).where('codeRequest.userId', '==', userId).get();
+    return snap.docs.reduce((total, doc) => (
+      total + (contactOf(doc.id, doc.data()).codeRequestedAt ?? []).filter((at) => at > since).length
+    ), 0);
   }
 
   /** Arquivos e marcas ANTES da conversa: apagada ela, ninguém mais saberia quais eram. */

@@ -233,6 +233,12 @@ export const conversationMediaPath = (tenantId: string, threadId: string, messag
 export const CONVERSATION_CONTINUE_SETTING = 'conversations.continueWithinHours';
 export const CONVERSATION_RETENTION_SETTING = 'conversations.retentionDays';
 export const CONVERSATION_NOTICE_SETTING = 'conversations.firstContactNotice';
+/** Um ajuste por método: `false` desliga aquele. */
+export const CONVERSATION_IDENTITY_METHOD_SETTINGS: Record<ConversationIdentityMethod, string> = {
+  'portal-link': 'conversations.identityPortalLink',
+  code: 'conversations.identityCode',
+};
+export const CONVERSATION_IDENTITY_DAYS_SETTING = 'conversations.identityValidForDays';
 /** O limite do título de um botão no transporte mais estreito. */
 export const CONVERSATION_BUTTON_MAX_LENGTH = 20;
 
@@ -245,10 +251,12 @@ export interface ConversationPolicy {
   retentionMs: number;
   /** Texto do escritório, enviado uma vez a quem escreve pela primeira vez. Vazio = nada. */
   firstContactNotice: string;
+  identity: ConversationIdentityPolicy;
 }
 
 export const CONVERSATION_CONTINUE_DEFAULT_HOURS = 72;
 export const CONVERSATION_RETENTION_DEFAULT_DAYS = 365;
+export const CONVERSATION_IDENTITY_DEFAULT_DAYS = 90;
 
 const boundedNumber = (value: unknown, fallback: number, min: number, max: number): number =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback;
@@ -258,7 +266,61 @@ export const conversationPolicyOf = (values: Record<string, unknown>): Conversat
   continueWithinMs: boundedNumber(values[CONVERSATION_CONTINUE_SETTING], CONVERSATION_CONTINUE_DEFAULT_HOURS, 0, 720) * HOUR_MS,
   retentionMs: boundedNumber(values[CONVERSATION_RETENTION_SETTING], CONVERSATION_RETENTION_DEFAULT_DAYS, 1, 3650) * DAY_MS,
   firstContactNotice: settingText(values[CONVERSATION_NOTICE_SETTING], 1000),
+  identity: {
+    validForMs: boundedNumber(values[CONVERSATION_IDENTITY_DAYS_SETTING], CONVERSATION_IDENTITY_DEFAULT_DAYS, 1, 365) * DAY_MS,
+    methods: CONVERSATION_IDENTITY_METHODS.filter((method) => values[CONVERSATION_IDENTITY_METHOD_SETTINGS[method]] !== false),
+  },
 });
+
+/**
+ * A IDENTIDADE de quem escreve (#179). O número diz de que conta do provedor a mensagem saiu, e não quem é a
+ * pessoa: só um vínculo confirmado com um convidado do portal diz isso, e ele não é o acesso — toda leitura
+ * confere de novo o convite vivo.
+ */
+export const CONVERSATION_IDENTITY_METHODS = ['portal-link', 'code'] as const;
+export type ConversationIdentityMethod = (typeof CONVERSATION_IDENTITY_METHODS)[number];
+
+export interface ConversationIdentityPolicy {
+  validForMs: number;
+  methods: ConversationIdentityMethod[];
+}
+
+/** O que a equipe vê. Não há "reconhecido" aqui: dizê-lo contaria que existe um cadastro com aquele número. */
+export interface ConversationIdentityView {
+  verified: { name: string; method: ConversationIdentityMethod; expiresAt: number } | null;
+  methods: ConversationIdentityMethod[];
+}
+
+/** Um vínculo, como o escritório o lista e como o convidado vê os dele. O telefone vai mascarado. */
+export interface ConversationIdentityLinkView {
+  contactId: string;
+  contactName: string;
+  contactPhone: string;
+  channelName: string;
+  guestName: string;
+  guestEmail: string;
+  method: ConversationIdentityMethod;
+  linkedAt: number;
+  expiresAt: number;
+}
+
+/** O que a página do link mostra ANTES de confirmar: é por aqui que a pessoa percebe um link que não é dela. */
+export interface ConversationLinkPreview {
+  contactName: string;
+  contactPhone: string;
+  channelName: string;
+}
+
+/** A página do portal que confirma o vínculo e, sem `token`, lista os que a pessoa tem. */
+export const CONVERSATION_LINK_PAGE = 'conversation-link';
+export const conversationLinkPath = (tenantId: string, token = ''): string =>
+  `/portal/${encodeURIComponent(tenantId)}/${CONVERSATION_LINK_PAGE}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+
+/** Só os extremos: bastam para a pessoa reconhecer o próprio número, e não entregam o de ninguém a quem recebeu o link por engano. */
+export const maskConversationPhone = (phone: string | null): string => {
+  const digits = (phone ?? '').replace(/\D+/g, '');
+  return digits.length < 7 ? '' : `+${digits.slice(0, 2)}${'*'.repeat(digits.length - 6)}${digits.slice(-4)}`;
+};
 
 /** O que a tela pede à callable `manageConversations`. */
 export type ConversationRequest = { tenantId: string } & (
@@ -278,7 +340,20 @@ export type ConversationRequest = { tenantId: string } & (
   /** `requestId` nasce na tela: o clique repetido, ou a chamada refeita, não manda duas mensagens. */
   | { op: 'reply' | 'note'; threadId: string; requestId: string; text: string }
   | { op: 'agents' }
+  | { op: 'identity'; threadId: string }
+  /** `origin`: o endereço da aplicação em que quem atende está, que é onde o portal também mora. */
+  | { op: 'requestLink'; threadId: string; requestId: string; origin: string }
+  | { op: 'requestCode'; threadId: string; requestId: string }
+  /** Do escritório, com `portal.manage`. */
+  | { op: 'identityLinks' }
+  | { op: 'removeIdentityLink'; contactId: string }
+  /** Do CONVIDADO, sobre ele mesmo: a permissão é o convite vivo. */
+  | { op: 'previewLink' | 'confirmLink'; token: string }
+  | { op: 'myIdentityLinks' }
+  | { op: 'removeMyIdentityLink'; contactId: string }
 );
+
+export const CONVERSATION_GUEST_OPS: readonly ConversationRequest['op'][] = ['previewLink', 'confirmLink', 'myIdentityLinks', 'removeMyIdentityLink'];
 
 export interface ConversationAgent {
   id: string;

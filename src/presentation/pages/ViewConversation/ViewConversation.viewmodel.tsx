@@ -30,6 +30,7 @@ import type { SearchSelectOption } from '../../components/ui/SearchSelect';
 import type { BaseTag, TagStoreAdapter } from '../../components/ui/TagManager/TagManager.viewmodel';
 import { useTagAdapter } from '../../shared/entityScreen/useTagAdapter';
 import { useLabel, useLocaleFormat, useT } from '../../shared/i18n/useT';
+import type { ConversationIdentityProps } from './ConversationIdentity';
 
 export type ComposeMode = 'reply' | 'note';
 
@@ -57,6 +58,8 @@ export interface ViewConversationViewModel {
   threadId: string;
   tagAdapter: TagStoreAdapter;
   continuing: boolean;
+  /** Quem só lê não pergunta quem é a pessoa: a resposta é de quem atende. */
+  identity: ConversationIdentityProps | null;
   /** Da mais nova para a mais antiga: a lista é desenhada de baixo para cima. */
   messages: ConversationMessageRow[];
   hasOlder: boolean;
@@ -299,6 +302,7 @@ export const useViewConversationViewModel = (tabKey: string): ViewConversationVi
     threadId,
     tagAdapter,
     continuing: open && thread.continuationOf !== null,
+    identity: canReply ? { threadId, revision: messages[0]?.id ?? '', canAsk: open && mine && windowOpen } : null,
     messages: rows,
     hasOlder: messages.length >= max,
     showOlder: useCallback(() => setMax((value) => value + PAGE_SIZE), []),

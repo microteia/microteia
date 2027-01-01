@@ -3,6 +3,10 @@ import type {
   ConversationChannelSettings,
   ConversationChannelTestResult,
   ConversationChannelView,
+  ConversationIdentityLinkView,
+  ConversationIdentityMethod,
+  ConversationIdentityView,
+  ConversationLinkPreview,
   ConversationMessage,
   ConversationThread,
   ConversationThreadStatus,
@@ -48,6 +52,17 @@ export interface IConversationService {
   reply(tenantId: string, threadId: string, requestId: string, text: string): Promise<boolean>;
   note(tenantId: string, threadId: string, requestId: string, text: string): Promise<void>;
   eraseContact(tenantId: string, threadId: string): Promise<void>;
+
+  identity(tenantId: string, threadId: string): Promise<ConversationIdentityView>;
+  /** `false`: o provedor recusou, e o motivo está na mensagem. */
+  askIdentity(tenantId: string, threadId: string, requestId: string, method: ConversationIdentityMethod): Promise<boolean>;
+  identityLinks(tenantId: string): Promise<ConversationIdentityLinkView[]>;
+  removeIdentityLink(tenantId: string, contactId: string): Promise<void>;
+  /** Do convidado, sobre ele mesmo. */
+  previewLink(tenantId: string, token: string): Promise<ConversationLinkPreview>;
+  confirmLink(tenantId: string, token: string): Promise<void>;
+  myIdentityLinks(tenantId: string): Promise<ConversationIdentityLinkView[]>;
+  removeMyIdentityLink(tenantId: string, contactId: string): Promise<void>;
 
   channels(tenantId: string): Promise<ConversationChannelView[]>;
   saveChannel(tenantId: string, input: SaveConversationChannelInput): Promise<string>;

@@ -12,7 +12,7 @@ const CONVERSATIONS_PT_BR: Record<string, string> = {
   'nav.inbox': 'Conversas',
   'nav.channels': 'Canais de conversa',
   'tags.list': 'Etiquetas das conversas',
-  'overview.body': '**Conversas** traz para o espaço de trabalho as mensagens de WhatsApp enviadas ao escritório.\n\n- Quem escreve pela primeira vez entra na **fila**, e só uma pessoa assume cada conversa.\n- Quem volta a escrever dentro do prazo que você escolher responde se é o **mesmo assunto**.\n- As **notas internas** ficam com a equipe; o contato nunca as vê.\n- Mensagens e arquivos são apagados no fim do **prazo de retenção**, ou na hora, a pedido do contato.\n- O número e a conta na Meta são **seus**: a Meta cobra diretamente de você.',
+  'overview.body': '**Conversas** traz para o espaço de trabalho as mensagens de WhatsApp enviadas ao escritório.\n\n- Quem escreve pela primeira vez entra na **fila**, e só uma pessoa assume cada conversa.\n- Quem volta a escrever dentro do prazo que você escolher responde se é o **mesmo assunto**.\n- A equipe pode pedir ao contato que **confirme quem é**, pelo portal ou por um código enviado por e-mail.\n- As **notas internas** ficam com a equipe; o contato nunca as vê.\n- Mensagens e arquivos são apagados no fim do **prazo de retenção**, ou na hora, a pedido do contato.\n- O número e a conta na Meta são **seus**: a Meta cobra diretamente de você.',
   'overview.needs': 'O que é preciso',
   'overview.needs.value': 'Um aplicativo na Meta com a API do WhatsApp na nuvem e um número que não esteja em uso no aplicativo do WhatsApp',
   'overview.limit': 'Prazo para responder',
@@ -31,6 +31,12 @@ const CONVERSATIONS_PT_BR: Record<string, string> = {
   'settings.retention.description': 'Contados da última mensagem. Depois disso a conversa, as mensagens e os arquivos são apagados.',
   'settings.notice': 'Aviso no primeiro contato',
   'settings.notice.description': 'Enviado uma vez a cada contato novo, por exemplo com o link do aviso de privacidade. Vazio não envia nada.',
+  'settings.identityLink': 'Confirmar identidade pelo link do portal',
+  'settings.identityLink.description': 'A pessoa entra no portal e confirma que o número é dela.',
+  'settings.identityCode': 'Confirmar identidade por código enviado por e-mail',
+  'settings.identityCode.description': 'O código vai para o convidado do portal cadastrado com aquele número. Exige a entrada por link de e-mail ligada no portal, e uma conta de e-mail para avisos.',
+  'settings.identityDays': 'A identidade confirmada vale por (dias)',
+  'settings.identityDays.description': 'Depois disso a pessoa precisa confirmar de novo. Perder o acesso ao portal encerra na hora.',
 };
 
 export const conversationsPtBrContribution = (): Contribution =>

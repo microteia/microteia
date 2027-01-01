@@ -15975,9 +15975,8 @@ mensagem anda) é separado da **conversa** (o atendimento): só `IConversationTr
 primeiro é a Cloud API da Meta (`WhatsAppCloudTransport`). Cada escritório usa a PRÓPRIA conta na Meta — a
 Microteia não intermedeia mensagem nem cobrança.
 
-Esta é a fase 1 (#178): canal e caixa de entrada. **Ninguém é identificado e nenhum registro é lido**; o número de
-telefone não prova quem escreve. Identificação (#179), assistente (#180), mensagens iniciadas pelo escritório (#181)
-e outros transportes (#182) vêm depois.
+Estão prontas a caixa de entrada (#178) e a identificação de quem escreve (#179). **Nenhum registro é lido ainda**:
+assistente (#180), mensagens iniciadas pelo escritório (#181) e outros transportes (#182) vêm depois.
 
 ### O caminho de uma mensagem
 
@@ -16031,6 +16030,41 @@ repetido não manda duas —, e a recusa do provedor fica nela, com o motivo. A 
 
 A Auditoria registra assumir, devolver, transferir, encerrar, reabrir e apagar, e o canal salvo ou removido —
 **sem o texto das mensagens**. O aviso à equipe também não o leva: ele sai por e-mail e push.
+
+### Quem está do outro lado (#179)
+
+O número diz de que conta a mensagem saiu, e não quem é a pessoa: linha muda de dono, aparelho é emprestado. Quem prova é
+um **convidado do portal**, porque é nele que já estão o acesso, os registros que a pessoa pode ver e a revogação. Quem
+atende escolhe como pedir (`ConversationIdentityUseCase`), nas mesmas condições de uma resposta — com a conversa e dentro
+das 24 horas:
+
+- **link do portal** (`portal-link`): a pessoa entra no portal e confirma que o número é dela. A página mostra o nome e o
+  telefone mascarado ANTES do botão, porque o ataque possível é encaminhar o link a um cliente de verdade. Vale 30
+  minutos e uma vez; só o hash fica no banco, e a mensagem gravada na conversa não leva o token;
+- **código por e-mail** (`code`): seis dígitos, 10 minutos, cinco tentativas, três por hora e seis por dia — por contato e
+  por destino. Vai só para o e-mail do convidado, nunca para a conversa. Só serve a quem entra no portal por link de
+  e-mail: ele prova a mesma coisa, e quem precisa de provedor de identidade (`identity`) não entra por um fator menor.
+
+**O vínculo não é o acesso.** `verifiedGuest` confere a cada leitura o prazo (`conversations.identityValidForDays`), o
+convite vivo, se ele não foi refeito depois do vínculo (`addedAt`) e se o método ainda vale. Toda leitura de dado em nome
+de quem escreve passa por ele — nunca pelo `identity` gravado no contato.
+
+**Nada diz a quem escreve, nem a quem atende, que existe um cadastro com aquele número.** O convidado é procurado pelos
+campos `contact: 'phone'` e pesquisáveis das telas que recebem convidados (`RecognizeConversationGuestUseCase`), e só um
+achado único serve. Quando não há, o pedido vira **isca** (`userId: null`): mesma mensagem, mesmas tentativas, mesmo
+limite. O que difere vai para o log. Não acrescente um aviso "ninguém encontrado" na tela: ele responderia a pergunta.
+
+O código respondido é lido ANTES de a mensagem ser gravada (`readInbound`), e sai mascarado dela; a resposta a cada
+mensagem fica guardada no pedido, para a reentrega não gastar outra tentativa. Só a mensagem que é praticamente o código
+conta — vários números num texto seriam tentativas de graça.
+
+Vínculo e pedidos moram no próprio contato, fechado a todo cliente: apagar os dados do contato os leva junto. O contato é
+`userId ?? telefone`, e por isso quem muda de conta no provedor confirma de novo. As formas em que um número pode estar
+escrito são do transporte (`phoneForms`): o do WhatsApp conhece o nono dígito do Brasil.
+
+Remover é do convidado, na página `conversation-link` do portal, e de quem tem `portal.manage`, em Configurações ›
+Portal. As operações do convidado (`CONVERSATION_GUEST_OPS`) não cobram permissão: cobram o convite vivo e a conta com
+e-mail confirmado. A Auditoria registra vínculo, recusa e remoção, nunca o código nem o que foi digitado no lugar dele.
 
 ### A tela: a lista e a conversa na aba dela
 

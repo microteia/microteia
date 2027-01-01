@@ -2,6 +2,7 @@ import type {
   ConversationAuthor,
   ConversationChannelSettings,
   ConversationDeliveryStatus,
+  ConversationIdentityMethod,
   ConversationMedia,
   ConversationMessage,
   ConversationThread,
@@ -65,7 +66,49 @@ export interface ConversationContact {
   lastThreadId: string | null;
   lastInboundAt: number;
   firstRef: string;
+  identity?: ConversationIdentityLink | null;
+  linkRequest?: ConversationLinkRequest | null;
+  codeRequest?: ConversationCodeRequest | null;
+  /** Quando um código foi pedido para este contato, para o limite. */
+  codeRequestedAt?: number[];
 }
+
+/** O contato FOI confirmado como este convidado. Não é o acesso: o convite é conferido a cada leitura. */
+export interface ConversationIdentityLink {
+  userId: string;
+  guestName: string;
+  guestEmail: string;
+  method: ConversationIdentityMethod;
+  linkedAt: number;
+  expiresAt: number;
+  /** Os nomes de quando foi confirmado: a lista os mostra sem ler o canal. */
+  channelName: string;
+}
+
+export interface ConversationLinkRequest {
+  hash: string;
+  expiresAt: number;
+}
+
+/**
+ * O código pedido. `userId` nulo é a ISCA: quem não tem cadastro passa pelas mesmas respostas, pelas mesmas
+ * tentativas e pelo mesmo limite, ou a diferença diria quem é cliente.
+ */
+export interface ConversationCodeRequest {
+  hash: string;
+  salt: string;
+  userId: string | null;
+  sentAt: number;
+  expiresAt: number;
+  attemptsLeft: number;
+  used: boolean;
+  /** A resposta já dada a cada mensagem: o gatilho reentregue não gasta outra tentativa. */
+  answers: Record<string, ConversationCodeOutcome>;
+}
+
+export type ConversationCodeOutcome = 'confirmed' | 'wrong' | 'expired';
+
+export type ContactIdentityPatch = Partial<Pick<ConversationContact, 'identity' | 'linkRequest' | 'codeRequest' | 'codeRequestedAt'>>;
 
 export interface InboundRecord {
   outcome: 'created' | 'duplicate';
@@ -121,6 +164,23 @@ export interface IConversationRepository {
     messageId: string,
     result: { externalId: string } | { error: string },
   ): Promise<void>;
+
+  /** O contato de quem escreveu, antes de a mensagem ser gravada. */
+  contactIdOf(channelId: string, address: ConversationAddress): string;
+  /** A referência da mensagem recebida: a mesma na reentrega. */
+  inboundRef(channelId: string, externalId: string): string;
+  getContact(tenantId: string, contactId: string): Promise<ConversationContact | null>;
+  getThread(tenantId: string, threadId: string): Promise<ConversationThread | null>;
+  /** Lê, decide e grava numa transação. `patch` nulo não grava nada. */
+  changeContact<T>(
+    tenantId: string,
+    contactId: string,
+    decide: (contact: ConversationContact | null) => { patch: ContactIdentityPatch | null; result: T },
+  ): Promise<T>;
+  /** Os contatos vinculados, do vínculo que vence por último ao primeiro. Com `userId`, só os daquele convidado. */
+  linkedContacts(tenantId: string, filter: { userId?: string; now: number; max: number }): Promise<ConversationContact[]>;
+  /** Quantos códigos foram mandados a este convidado desde `since`, por qualquer contato. */
+  codesSentTo(tenantId: string, userId: string, since: number): Promise<number>;
 
   /** Tudo o que existe daquele contato: conversas, mensagens, marcas, arquivos e o que ainda está na fila. */
   eraseContact(tenantId: string, contactId: string): Promise<{ threads: number }>;

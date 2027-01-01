@@ -7,6 +7,10 @@ import type {
   ConversationAgent,
   ConversationChannelTestResult,
   ConversationChannelView,
+  ConversationIdentityLinkView,
+  ConversationIdentityMethod,
+  ConversationIdentityView,
+  ConversationLinkPreview,
   ConversationMessage,
   ConversationRequest,
   ConversationThread,
@@ -88,6 +92,40 @@ export class FirebaseConversationService implements IConversationService {
 
   async eraseContact(tenantId: string, threadId: string): Promise<void> {
     await call({ tenantId, op: 'erase', threadId });
+  }
+
+  identity(tenantId: string, threadId: string): Promise<ConversationIdentityView> {
+    return call({ tenantId, op: 'identity', threadId });
+  }
+
+  async askIdentity(tenantId: string, threadId: string, requestId: string, method: ConversationIdentityMethod): Promise<boolean> {
+    return (await call<{ sent: boolean }>(method === 'code'
+      ? { tenantId, op: 'requestCode', threadId, requestId }
+      : { tenantId, op: 'requestLink', threadId, requestId, origin: window.location.origin })).sent;
+  }
+
+  async identityLinks(tenantId: string): Promise<ConversationIdentityLinkView[]> {
+    return (await call<{ links: ConversationIdentityLinkView[] }>({ tenantId, op: 'identityLinks' })).links;
+  }
+
+  async removeIdentityLink(tenantId: string, contactId: string): Promise<void> {
+    await call({ tenantId, op: 'removeIdentityLink', contactId });
+  }
+
+  previewLink(tenantId: string, token: string): Promise<ConversationLinkPreview> {
+    return call({ tenantId, op: 'previewLink', token });
+  }
+
+  async confirmLink(tenantId: string, token: string): Promise<void> {
+    await call({ tenantId, op: 'confirmLink', token });
+  }
+
+  async myIdentityLinks(tenantId: string): Promise<ConversationIdentityLinkView[]> {
+    return (await call<{ links: ConversationIdentityLinkView[] }>({ tenantId, op: 'myIdentityLinks' })).links;
+  }
+
+  async removeMyIdentityLink(tenantId: string, contactId: string): Promise<void> {
+    await call({ tenantId, op: 'removeMyIdentityLink', contactId });
   }
 
   async channels(tenantId: string): Promise<ConversationChannelView[]> {

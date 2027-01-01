@@ -1,4 +1,4 @@
-import { FieldPath, FieldValue } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { FieldSurface } from '../../domain/entities/entitySchemas';
 import type { DocumentData, Firestore, Query } from 'firebase-admin/firestore';
 import type { Auth } from 'firebase-admin/auth';
@@ -439,6 +439,7 @@ export class FirebasePortalRepository implements IPortalRepository {
       ...(identity ? { identity } : {}),
       ...(data.suspended === true || data.organizationSuspended === true ? { suspended: true } : {}),
       ...(data.organizationSuspended === true ? { organizationSuspended: true } : {}),
+      ...(data.addedAt instanceof Timestamp ? { addedAt: data.addedAt.toMillis() } : {}),
     };
   }
 

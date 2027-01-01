@@ -11,5 +11,10 @@ export const conversationTexts = (
     question: resolve('@core.conversations/auto.question', {}),
     continueLabel: resolve('@core.conversations/auto.continue', {}),
     newLabel: resolve('@core.conversations/auto.new', {}),
+    code: {
+      confirmed: resolve('@core.conversations/auto.identity.confirmed', {}),
+      wrong: resolve('@core.conversations/auto.identity.wrong', {}),
+      expired: resolve('@core.conversations/auto.identity.expired', {}),
+    },
   };
 };

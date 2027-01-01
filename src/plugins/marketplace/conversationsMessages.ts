@@ -16,7 +16,7 @@ export const CONVERSATIONS_MESSAGES: Record<string, string> = {
   'nav.inbox': 'Conversations',
   'nav.channels': 'Conversation channels',
   'tags.list': 'Conversation tags',
-  'overview.body': '**Conversations** brings the WhatsApp messages people send to the organization into the workspace.\n\n- A new contact enters the **queue**, and only one person takes each conversation.\n- Whoever writes again within the period you choose is asked whether it is the **same subject**.\n- **Internal notes** stay with the team; the contact never sees them.\n- Messages and files are erased after the **retention period**, or at once when the contact asks.\n- The number and the account at Meta are **yours**: Meta charges you directly.',
+  'overview.body': '**Conversations** brings the WhatsApp messages people send to the organization into the workspace.\n\n- A new contact enters the **queue**, and only one person takes each conversation.\n- Whoever writes again within the period you choose is asked whether it is the **same subject**.\n- The team can ask the contact to **confirm who they are**, by the portal or by a code sent by email.\n- **Internal notes** stay with the team; the contact never sees them.\n- Messages and files are erased after the **retention period**, or at once when the contact asks.\n- The number and the account at Meta are **yours**: Meta charges you directly.',
   'overview.needs': 'What you need',
   'overview.needs.value': 'A Meta app with the WhatsApp Cloud API and a number that is not in use in the WhatsApp app',
   'overview.limit': 'Reply window',
@@ -35,6 +35,12 @@ export const CONVERSATIONS_MESSAGES: Record<string, string> = {
   'settings.retention.description': 'Counted from the last message. After that the conversation, its messages and its files are erased.',
   'settings.notice': 'First message notice',
   'settings.notice.description': 'Sent once to each new contact, for example with a link to the privacy notice. Empty sends nothing.',
+  'settings.identityLink': 'Confirm identity by the portal link',
+  'settings.identityLink.description': 'The person signs in to the portal and confirms that the number is theirs.',
+  'settings.identityCode': 'Confirm identity by a code sent by email',
+  'settings.identityCode.description': 'The code goes to the portal guest registered with that number. It needs the sign-in link by email turned on in the portal, and an email account for notifications.',
+  'settings.identityDays': 'A confirmed identity is valid for (days)',
+  'settings.identityDays.description': 'After that the person has to confirm again. Losing access to the portal ends it at once.',
 };
 
 export const conversationsMessagesContribution = (): Contribution =>

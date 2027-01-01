@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { isPortalReturnPath } from '../portalIdentity';
 import { conversationsPlugin } from '../../../plugins/marketplace/conversations';
 import {
   CONVERSATION_CONTINUE_DEFAULT_HOURS,
   CONVERSATION_CONTINUE_SETTING,
+  CONVERSATION_IDENTITY_DAYS_SETTING,
+  CONVERSATION_IDENTITY_DEFAULT_DAYS,
+  CONVERSATION_IDENTITY_METHOD_SETTINGS,
   CONVERSATION_NOTICE_SETTING,
   CONVERSATION_RETENTION_DEFAULT_DAYS,
   CONVERSATION_RETENTION_SETTING,
@@ -12,8 +16,10 @@ import {
   conversationCredentialWarning,
   conversationPolicyOf,
   conversationPreview,
+  conversationLinkPath,
   furthestDelivery,
   isServiceWindowOpen,
+  maskConversationPhone,
 } from './conversation';
 
 const HOUR = 3_600_000;
@@ -26,6 +32,8 @@ describe('os ajustes das conversas', () => {
       [CONVERSATION_CONTINUE_SETTING]: CONVERSATION_CONTINUE_DEFAULT_HOURS,
       [CONVERSATION_RETENTION_SETTING]: CONVERSATION_RETENTION_DEFAULT_DAYS,
       [CONVERSATION_NOTICE_SETTING]: '',
+      [CONVERSATION_IDENTITY_DAYS_SETTING]: CONVERSATION_IDENTITY_DEFAULT_DAYS,
+      ...Object.fromEntries(Object.values(CONVERSATION_IDENTITY_METHOD_SETTINGS).map((key) => [key, true])),
     });
   });
 
@@ -38,6 +46,11 @@ describe('os ajustes das conversas', () => {
     expect(conversationPolicyOf({ [CONVERSATION_RETENTION_SETTING]: 0 }).retentionMs).toBe(365 * 24 * HOUR);
     expect(conversationPolicyOf({ [CONVERSATION_CONTINUE_SETTING]: 0 }).continueWithinMs).toBe(0);
     expect(conversationPolicyOf({ [CONVERSATION_NOTICE_SETTING]: '  oi ' }).firstContactNotice).toBe('oi');
+  });
+
+  it('os métodos de confirmação valem ligados, e cada um se desliga sozinho', () => {
+    expect(conversationPolicyOf({}).identity).toEqual({ validForMs: 90 * 24 * HOUR, methods: ['portal-link', 'code'] });
+    expect(conversationPolicyOf({ [CONVERSATION_IDENTITY_METHOD_SETTINGS.code]: false }).identity.methods).toEqual(['portal-link']);
   });
 });
 
@@ -76,4 +89,15 @@ describe('o aviso da credencial', () => {
     expect(warn(null, null)).toBeNull();
     expect(warn(160 * DAY, null)).toBeNull();
   });
+});
+
+it('o endereço da confirmação serve de volta do acesso ao portal', () => {
+  expect(isPortalReturnPath(conversationLinkPath('t 1', 'a.b-c'))).toBe(true);
+  expect(conversationLinkPath('t')).toBe('/portal/t/conversation-link');
+});
+
+it('o telefone mascarado deixa reconhecer o próprio número, e só', () => {
+  expect(maskConversationPhone('5571991234567')).toBe('+55*******4567');
+  expect(maskConversationPhone('1234')).toBe('');
+  expect(maskConversationPhone(null)).toBe('');
 });

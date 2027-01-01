@@ -1,4 +1,5 @@
 import type {
+  ConversationCodeOutcome,
   IConversationChannelRepository,
   IConversationMediaStore,
   IConversationRepository,
@@ -9,12 +10,16 @@ import type { ConversationCredential, ConversationEvent, IConversationTransport,
 import type { ConversationPolicy, ConversationThread } from '../schema/conversation/conversation';
 import { CONVERSATION_MEDIA_MAX_BYTES } from '../schema/conversation/conversation';
 import { conversationChoiceId } from '../services/conversations/conversationRouting';
+import { sendAutomaticMessage } from '../services/conversations/automaticMessage';
 import { watchCredential } from '../services/conversations/watchCredential';
+import type { ConversationIdentityUseCase } from './ConversationIdentityUseCase';
 
 export interface ConversationTexts {
   question: string;
   continueLabel: string;
   newLabel: string;
+  /** A resposta a um código de confirmação, igual para quem tem cadastro e para quem não tem. */
+  code: Record<ConversationCodeOutcome, string>;
 }
 
 export interface ProcessConversationEventDeps {
@@ -22,6 +27,7 @@ export interface ProcessConversationEventDeps {
   conversations: IConversationRepository;
   transport: IConversationTransport;
   media: IConversationMediaStore;
+  identity: Pick<ConversationIdentityUseCase, 'readInbound'>;
   policy: (tenantId: string) => Promise<ConversationPolicy>;
   /** Os textos automáticos, no idioma do escritório. */
   texts: (tenantId: string) => Promise<ConversationTexts>;
@@ -41,30 +47,18 @@ export type ProcessConversationEventUseCase = {
   execute: (input: { tenantId: string; channelId: string; event: ConversationEvent; receivedAt: number; lastAttempt: boolean }) => Promise<void>;
 };
 
-const SYSTEM_AUTHOR = { kind: 'system', id: 'system', name: '' } as const;
-
 /**
  * Uma mensagem, ou um aviso de entrega, do começo ao fim. Tudo se repete sem efeito dobrado: a gravação tem
  * a marca, o aviso à equipe tem chave, a mensagem automática tem id fixo — porque o gatilho é reentregue
  * inteiro quando só o download da mídia falhou.
  */
 export const makeProcessConversationEventUseCase = (deps: ProcessConversationEventDeps): ProcessConversationEventUseCase => {
-  const sendAutomatic = async (
+  const sendAutomatic = (
     channel: StoredConversationChannel, credential: ConversationCredential, record: InboundRecord,
     id: string, text: string, buttons?: { id: string; label: string }[],
-  ): Promise<void> => {
-    const appended = await deps.conversations.appendOutgoing(
-      channel.tenantId, record.thread.id,
-      { id, direction: 'out', author: SYSTEM_AUTHOR, text, sentAt: deps.now() },
-      () => ({ ok: true, patch: {} }),
-    );
-    if (!appended.ok || !appended.created) return;
-    // Uma tentativa só: a resposta perdida no caminho pode ter chegado, e perguntar duas vezes é pior que não perguntar.
-    const result = await watchCredential(deps, channel, credential, () => (
-      deps.transport.send(credential, record.contact.address, { text, ...(buttons ? { buttons } : {}) })
-    )).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
-    await deps.conversations.settleOutgoing(channel.tenantId, appended.thread, id, result);
-  };
+  ): Promise<void> => sendAutomaticMessage(
+    deps, channel, credential, { threadId: record.thread.id, address: record.contact.address }, { id, text, ...(buttons ? { buttons } : {}) },
+  );
 
   const storeMedia = async (
     channel: StoredConversationChannel, credential: ConversationCredential | null, record: InboundRecord,
@@ -93,10 +87,12 @@ export const makeProcessConversationEventUseCase = (deps: ProcessConversationEve
   };
 
   const processMessage = async (
-    channel: StoredConversationChannel, event: InboundConversationMessage, lastAttempt: boolean,
+    channel: StoredConversationChannel, received: InboundConversationMessage, lastAttempt: boolean,
   ): Promise<void> => {
     const { tenantId } = channel;
     const policy = await deps.policy(tenantId);
+    // Antes de gravar: o código não fica no histórico, nem chega a quem lê a conversa.
+    const { event, outcome } = await deps.identity.readInbound(tenantId, channel.id, received);
     const record = await deps.conversations.recordInbound(tenantId, channel, event, {
       now: deps.now(), continueWithinMs: policy.continueWithinMs,
     });
@@ -117,6 +113,9 @@ export const makeProcessConversationEventUseCase = (deps: ProcessConversationEve
         { id: conversationChoiceId({ action: 'continue', threadId: thread.id }), label: texts.continueLabel },
         { id: conversationChoiceId({ action: 'new', threadId: thread.id }), label: texts.newLabel },
       ]);
+    }
+    if (credential && outcome) {
+      await sendAutomatic(channel, credential, record, `code-${ref}`, (await deps.texts(tenantId)).code[outcome]);
     }
     if (event.media) await storeMedia(channel, credential, record, event.media, lastAttempt);
   };

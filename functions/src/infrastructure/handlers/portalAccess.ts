@@ -145,7 +145,7 @@ export const getPortalContext = onCall({ region: REGION, cors: true }, async (re
     const extensions = di.getInstalledExtensionCache();
     const bundles = await extensions.messageBundles(tenantId);
     const catalog = agentCatalog(bundles, guestLocale);
-    return await di.getPortalContextUseCase().execute({
+    const context = await di.getPortalContextUseCase().execute({
       tenantId,
       userId,
       tenant: { name: tenant.name, logoURL: tenant.logoURL ?? null },
@@ -158,6 +158,8 @@ export const getPortalContext = onCall({ region: REGION, cors: true }, async (re
       documentTypes: await declaredDocumentTypes(tenantId),
       fieldInputs: await extensions.fieldInputCatalogs(tenantId),
     });
+    // O menu do convidado só oferece as conversas vinculadas onde há conversas.
+    return { ...context, conversations: await di.isConversationInboxOn(tenantId) };
   } catch (error) {
     throw asHttpsError(error, 'getPortalContext');
   }

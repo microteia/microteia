@@ -10,6 +10,7 @@ import { PortalHomeSettings } from './components/PortalHomeSettings';
 import { PortalSignInSettings } from './components/PortalSignInSettings';
 import { PortalGuestList } from './components/PortalGuestList';
 import { PortalIdentityInviteList } from './components/PortalIdentityInviteList';
+import { PortalConversationLinkList } from './components/PortalConversationLinkList';
 import { PortalReprojectionStatus } from '../../../components/ui/PortalReprojectionStatus';
 
 export const PortalTabView: React.FC = () => {
@@ -101,6 +102,7 @@ export const PortalTabView: React.FC = () => {
         identityRequired={vm.identityRequired}
       />
       <PortalIdentityInviteList describeSubject={vm.describeSubject} />
+      <PortalConversationLinkList />
 
       {vm.hasSubjectScreens && <PortalSignInSettings onSaved={vm.reloadSignIn} />}
       {vm.hasSubjectScreens && <PortalHomeSettings />}

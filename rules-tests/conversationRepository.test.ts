@@ -213,3 +213,50 @@ describe('a fila e o canal', () => {
     expect(await channels.tenantIds()).toEqual([TENANT]);
   });
 });
+
+describe('a identidade do contato', () => {
+  const identity = (userId: string, expiresAt: number) => ({
+    userId, guestName: userId, guestEmail: `${userId}@x.com`, method: 'code' as const, linkedAt: NOW, expiresAt, channelName: 'Principal',
+  });
+  const contactOf = (userId: string) => repository().contactIdOf('c1', { userId, phone: null });
+  const link = (userId: string, patch: object) =>
+    repository().changeContact(TENANT, contactOf(userId), () => ({ patch, result: null }));
+
+  it('a mensagem nova não apaga o vínculo nem o pedido em aberto', async () => {
+    await receive(message('a', NOW));
+    await link('BR.1', { identity: identity('g1', NOW + HOUR), linkRequest: { hash: 'h', expiresAt: NOW + HOUR } });
+    await receive(message('b', NOW + 1));
+    expect(await repository().getContact(TENANT, contactOf('BR.1'))).toMatchObject({
+      identity: { userId: 'g1' }, linkRequest: { hash: 'h' }, lastInboundAt: NOW + 1,
+    });
+  });
+
+  it('duas confirmações simultâneas do mesmo pedido: uma só o gasta', async () => {
+    await receive(message('a', NOW));
+    await link('BR.1', { linkRequest: { hash: 'h', expiresAt: NOW + HOUR } });
+    const spend = () => repository().changeContact(TENANT, contactOf('BR.1'), (contact) => (
+      contact?.linkRequest ? { patch: { linkRequest: null }, result: true } : { patch: null, result: false }
+    ));
+    expect((await Promise.all([spend(), spend(), spend()])).filter(Boolean)).toHaveLength(1);
+  });
+
+  it('a lista traz os que valem, de todos ou de um convidado; e conta os códigos do destino', async () => {
+    for (const [user, guest, expiresAt] of [['BR.1', 'g1', NOW + HOUR], ['BR.2', 'g1', NOW - 1], ['BR.3', 'g2', NOW + 2 * HOUR]] as const) {
+      await receive(message(user, NOW, { address: { userId: user, phone: null } }));
+      await link(user, { identity: identity(guest, expiresAt), codeRequestedAt: [NOW - HOUR, NOW], codeRequest: { userId: guest } });
+    }
+    const users = async (userId?: string) => (await repository().linkedContacts(TENANT, { ...(userId ? { userId } : {}), now: NOW, max: 10 }))
+      .map((one) => one.address.userId);
+    expect(await users()).toEqual(['BR.3', 'BR.1']);
+    expect(await users('g1')).toEqual(['BR.1']);
+    expect(await repository().codesSentTo(TENANT, 'g1', NOW - 1)).toBe(2);
+    expect(await repository().codesSentTo(TENANT, 'ninguem', 0)).toBe(0);
+  });
+
+  it('apagar os dados do contato leva o vínculo junto', async () => {
+    await receive(message('a', NOW));
+    await link('BR.1', { identity: identity('g1', NOW + HOUR) });
+    await repository().eraseContact(TENANT, contactOf('BR.1'));
+    expect(await repository().linkedContacts(TENANT, { now: NOW, max: 10 })).toEqual([]);
+  });
+});

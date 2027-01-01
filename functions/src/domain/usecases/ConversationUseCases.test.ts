@@ -4,6 +4,7 @@ import type { IConversationChannelRepository, IConversationRepository, InboundRe
 import type { ConversationEvent, IConversationTransport, InboundConversationMessage } from '../repositories/IConversationTransport';
 import { ConversationTransportError } from '../repositories/IConversationTransport';
 import type { ConversationMedia, ConversationThread } from '../schema/conversation/conversation';
+import type { ConversationIdentityUseCase } from './ConversationIdentityUseCase';
 import { makeManageConversationChannelsUseCase } from './ManageConversationChannelsUseCase';
 import { makeProcessConversationEventUseCase } from './ProcessConversationEventUseCase';
 import { makeReceiveConversationEventsUseCase } from './ReceiveConversationEventsUseCase';
@@ -102,17 +103,19 @@ describe('o processamento', () => {
     const send = vi.fn(async () => ({ externalId: 'o' }));
     const notifyTeam = vi.fn(async () => undefined);
     const markCredentialRefused = vi.fn(async () => undefined);
+    const readInbound = vi.fn<ConversationIdentityUseCase['readInbound']>(async (_tenant, _channel, received) => ({ event: received, outcome: null }));
     const useCase = makeProcessConversationEventUseCase({
       channels: { get: async () => channelOf('c1', '111'), secrets: async () => ({ accessToken: 't', appSecret: 's' }), touchReceived: async () => undefined, markCredentialRefused } as unknown as IConversationChannelRepository,
       conversations: conversations as unknown as IConversationRepository,
       transport: { send, download } as unknown as IConversationTransport,
       media: { save: async () => ({ storagePath: 'p', contentType: 'image/png' }), remove: async () => undefined },
-      policy: async () => ({ continueWithinMs: 1, retentionMs: 1, firstContactNotice: notice }),
-      texts: async () => ({ question: 'mesmo?', continueLabel: 'sim', newLabel: 'não' }),
+      policy: async () => ({ continueWithinMs: 1, retentionMs: 1, firstContactNotice: notice, identity: { validForMs: 1, methods: [] } }),
+      identity: { readInbound },
+      texts: async () => ({ question: 'mesmo?', continueLabel: 'sim', newLabel: 'não', code: { confirmed: 'ok', wrong: 'não confere', expired: 'venceu' } }),
       notifyTeam, warn: () => undefined, now: () => NOW,
     });
     const run = (one: ConversationEvent, lastAttempt = false, receivedAt = NOW) => useCase.execute({ tenantId: 't', channelId: 'c1', event: one, receivedAt, lastAttempt });
-    return { conversations, send, notifyTeam, markCredentialRefused, run };
+    return { conversations, send, notifyTeam, markCredentialRefused, readInbound, run };
   };
 
   it('avisa a equipe só na mensagem que abre a contagem de não lidas', async () => {
@@ -132,6 +135,15 @@ describe('o processamento', () => {
     expect(send).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       text: 'mesmo?', buttons: [{ id: 'thread:continue:th', label: 'sim' }, { id: 'thread:new:th', label: 'não' }],
     });
+  });
+  it('o código é gravado já mascarado, e a resposta a ele sai uma vez', async () => {
+    const { run, send, conversations, readInbound } = setup();
+    readInbound.mockImplementation(async (_tenant, _channel, received) => ({ event: { ...received, text: '••••••' }, outcome: 'wrong' }));
+    await run(event({ text: '123456' }));
+    await run(event({ text: '123456' }));
+    expect(conversations.recordInbound).toHaveBeenCalledWith('t', expect.anything(), expect.objectContaining({ text: '••••••' }), expect.anything());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.anything(), expect.anything(), { text: 'não confere' });
   });
   it('o download que falha pede reentrega, e na última tentativa é dado por perdido', async () => {
     const download = vi.fn(async () => { throw new Error('500'); });
@@ -201,7 +213,7 @@ describe('a retenção', () => {
     await makeSweepConversationsUseCase({
       channels: { tenantIds: async () => ['excluido', 'quebrado', 'bom'] },
       conversations: { purgeThreadsBefore: purge, purgeEventsBefore: async () => 0 },
-      policy: async () => ({ continueWithinMs: 0, retentionMs: 1000, firstContactNotice: '' }),
+      policy: async () => ({ continueWithinMs: 0, retentionMs: 1000, firstContactNotice: '', identity: { validForMs: 1, methods: [] } }),
       isGone: async (tenant) => tenant === 'excluido', warn: () => undefined, now: () => NOW,
     }).execute(60_000);
     expect(purge.mock.calls.map(([tenant]) => tenant)).toEqual(['quebrado', 'bom']);

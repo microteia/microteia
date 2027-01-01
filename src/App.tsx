@@ -54,6 +54,8 @@ import { OAUTH_CONSENT_PATH } from './domain/schema/agent/agentOAuth';
 import { PortalStoreProvider } from './stores/PortalStore';
 import { PortalNavigationProvider } from './stores/PortalNavigationContext';
 import { PortalView } from './presentation/pages/Portal';
+import { PortalConversationLinkView } from './presentation/pages/PortalConversationLink';
+import { CONVERSATION_LINK_PAGE } from './domain/schema/conversation/conversation';
 import { PortalSignInView } from './presentation/pages/PortalSignIn';
 import { PortalSignInCallbackView } from './presentation/pages/PortalSignInCallback';
 import { PORTAL_PATH, PORTAL_SIGN_IN_CALLBACK_PATH, PORTAL_SIGN_IN_PATH } from './presentation/pages/Portal/portalPaths';
@@ -112,6 +114,7 @@ const App: React.FC = () => {
               >
                 <Route index element={<PortalView />} />
                 <Route path=":tenantId" element={<PortalView />} />
+                <Route path={`:tenantId/${CONVERSATION_LINK_PAGE}`} element={<PortalConversationLinkView />} />
                 <Route path=":tenantId/:entryId" element={<PortalView />} />
               </Route>
               <Route

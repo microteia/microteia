@@ -11,6 +11,7 @@ import { TagManager } from '../../components/ui/TagManager';
 import { UserAvatar } from '../../components/ui/UserAvatar';
 import { ConversationBadgesView } from '../../shared/conversations/ConversationBadges';
 import { useT } from '../../shared/i18n/useT';
+import { ConversationIdentityView } from './ConversationIdentity';
 import { ConversationMessageItemView } from './ConversationMessageItem';
 import { useViewConversationViewModel } from './ViewConversation.viewmodel';
 import { S } from './ViewConversation.styles';
@@ -38,6 +39,7 @@ export const ViewConversationView: React.FC<{ tabKey: string }> = ({ tabKey }) =
           <S.Subtitle>{vm.subtitle}</S.Subtitle>
           <S.Badges>
             <ConversationBadgesView status={vm.status} tone={vm.situation} tags={vm.tags} />
+            {vm.identity && <ConversationIdentityView {...vm.identity} />}
             {vm.canTag && <TagIconButton onClick={vm.openTags} />}
           </S.Badges>
         </S.Heading>

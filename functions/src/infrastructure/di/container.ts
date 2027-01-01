@@ -17,6 +17,10 @@ import { makeReceiveConversationEventsUseCase } from '../../domain/usecases/Rece
 import type { ReceiveConversationEventsUseCase } from '../../domain/usecases/ReceiveConversationEventsUseCase';
 import { makeSweepConversationsUseCase } from '../../domain/usecases/SweepConversationsUseCase';
 import type { SweepConversationsUseCase } from '../../domain/usecases/SweepConversationsUseCase';
+import { makeConversationIdentityUseCase } from '../../domain/usecases/ConversationIdentityUseCase';
+import type { ConversationIdentityUseCase } from '../../domain/usecases/ConversationIdentityUseCase';
+import { makeRecognizeConversationGuestUseCase } from '../../domain/usecases/RecognizeConversationGuestUseCase';
+import { conversationCodeMailer } from '../conversations/conversationCodeMailer';
 import { conversationTexts } from '../conversations/conversationTexts';
 import { conversationTeamNotifier } from '../conversations/conversationTeamNotifier';
 import { isOrganizationGone, isOrganizationSuspended } from '../organization/organizationSuspension';
@@ -1511,6 +1515,7 @@ class DIContainer {
       conversations: this.getConversationRepository(),
       transport: this.getConversationTransport(),
       media: this.getConversationMediaStore(),
+      identity: this.getConversationIdentityUseCase(),
       policy: this.conversationPolicy,
       texts: conversationTexts(
         makeNotificationTextCatalog(this.getInstalledExtensionCache()),
@@ -1541,6 +1546,53 @@ class DIContainer {
         text: `@core.conversations/audit.${action}.text`,
         // O apagado a pedido da pessoa não pode sobreviver no registro de que foi apagado.
         textParams: { contact: action === 'erased' ? '' : thread.contactName, member: detail?.member ?? '' },
+      }),
+      warn: (message, detail) => console.warn(message, detail),
+      now: Date.now,
+    });
+  }
+
+  getConversationIdentityUseCase(): ConversationIdentityUseCase {
+    const catalog = makeNotificationTextCatalog(this.getInstalledExtensionCache());
+    const officeLocale = (tenantId: string) => new FirestoreNotificationDirectory(getDb()).officeLocale(tenantId);
+    return makeConversationIdentityUseCase({
+      channels: this.getConversationChannelRepository(),
+      conversations: this.getConversationRepository(),
+      transport: this.getConversationTransport(),
+      portal: this.getPortalRepository(),
+      recognize: makeRecognizeConversationGuestUseCase({
+        portal: this.getPortalRepository(),
+        screens: async (tenantId) => [...(await this.getScreenDefinitionCache().getSchemaContext(tenantId)).screens.values()],
+        search: new FirebaseRecordSearchRepository(getDb()),
+      }).execute,
+      policy: this.conversationPolicy,
+      // Quem lê é o contato, que não tem idioma aqui: vale o do escritório.
+      text: async (tenantId, key, params = {}) => (
+        (await catalog.resolverFor(tenantId, await officeLocale(tenantId)))(`@core.conversations/auto.identity.${key}`, params)
+      ),
+      acceptsEmailProof: async (tenantId) => (await this.getPortalSignInOptionsUseCase().execute(tenantId)).emailLink,
+      canSendEmail: async (tenantId) => (await this.getNotificationEmailConfigRepository().get(tenantId)) !== null,
+      sendCode: conversationCodeMailer({
+        credentials: this.getNotificationEmailConfigRepository(),
+        transport: new SmtpEmailTransport(),
+        appearance: new FirestoreNotificationAppearance(getDb()),
+        catalog,
+        officeLocale,
+        tenantName: async (tenantId) => (await this.getTenantRepository().getById(tenantId))?.name ?? '',
+      }),
+      // Nunca o código, nem o que foi digitado no lugar dele.
+      audit: (tenantId, { change, method, actor, contactId, contact, guest }) => this.getCreateAuditLogUseCase().execute({
+        tenantId,
+        title: `@core.conversations/audit.identity.${change}`,
+        userId: actor.id,
+        userName: actor.name,
+        photoURL: '',
+        action: change === 'linked' ? 'CREATE' : change === 'removed' ? 'DELETE' : 'SYSTEM',
+        severity: change === 'refused' ? 'HIGH' : 'LOW',
+        entity: 'ConversationContact',
+        entityId: contactId,
+        text: `@core.conversations/audit.identity.${change}.${method}`,
+        textParams: { contact, guest },
       }),
       warn: (message, detail) => console.warn(message, detail),
       now: Date.now,

@@ -118,6 +118,13 @@ export class WhatsAppCloudTransport implements IConversationTransport {
       .filter((event): event is ConversationEvent => event !== null);
   }
 
+  /** No Brasil o `wa_id` de muita linha vem sem o nono dígito, e o cadastro tem o número como se disca. */
+  phoneForms(phone: string): string[] {
+    const digits = phone.replace(/\D+/g, '');
+    const brazil = /^(55\d{2})(9?)([6-9]\d{7})$/.exec(digits);
+    return brazil ? [`${brazil[1]}${brazil[3]}`, `${brazil[1]}9${brazil[3]}`] : [digits];
+  }
+
   async send(credential: ConversationCredential, to: ConversationAddress, content: OutboundConversationContent): Promise<{ externalId: string }> {
     const buttons = content.buttons ?? [];
     const response = await this.call(credential, `${credential.lineId}/messages`, {

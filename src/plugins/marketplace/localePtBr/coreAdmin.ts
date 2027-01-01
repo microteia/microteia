@@ -17,6 +17,7 @@ export const CORE_ADMIN: Record<string, string> = {
   'audit.entity.screen-definition': 'Tela Personalizada',
   'audit.entity.conversation-thread': 'Conversa',
   'audit.entity.conversation-channel': 'Canal de conversa',
+  'audit.entity.conversation-contact': 'Contato de conversa',
   'audit.entity.agent-skill': 'Skill',
   'audit.entity.agent-skill-switch': 'Skills de extensões',
   'audit.entity.portal-text': 'Texto do portal',

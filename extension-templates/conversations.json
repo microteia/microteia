@@ -1,7 +1,7 @@
 {
   "manifest": {
     "id": "com.microteia.conversations",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "kernel": "^2.0.0",
     "name": "@com.microteia.conversations/package.name",
     "description": "@com.microteia.conversations/package.description",
@@ -26,7 +26,7 @@
             "nav.inbox": "Conversations",
             "nav.channels": "Conversation channels",
             "tags.list": "Conversation tags",
-            "overview.body": "**Conversations** brings the WhatsApp messages people send to the organization into the workspace.\n\n- A new contact enters the **queue**, and only one person takes each conversation.\n- Whoever writes again within the period you choose is asked whether it is the **same subject**.\n- **Internal notes** stay with the team; the contact never sees them.\n- Messages and files are erased after the **retention period**, or at once when the contact asks.\n- The number and the account at Meta are **yours**: Meta charges you directly.",
+            "overview.body": "**Conversations** brings the WhatsApp messages people send to the organization into the workspace.\n\n- A new contact enters the **queue**, and only one person takes each conversation.\n- Whoever writes again within the period you choose is asked whether it is the **same subject**.\n- The team can ask the contact to **confirm who they are**, by the portal or by a code sent by email.\n- **Internal notes** stay with the team; the contact never sees them.\n- Messages and files are erased after the **retention period**, or at once when the contact asks.\n- The number and the account at Meta are **yours**: Meta charges you directly.",
             "overview.needs": "What you need",
             "overview.needs.value": "A Meta app with the WhatsApp Cloud API and a number that is not in use in the WhatsApp app",
             "overview.limit": "Reply window",
@@ -44,7 +44,13 @@
             "settings.retention": "Keep conversations for (days)",
             "settings.retention.description": "Counted from the last message. After that the conversation, its messages and its files are erased.",
             "settings.notice": "First message notice",
-            "settings.notice.description": "Sent once to each new contact, for example with a link to the privacy notice. Empty sends nothing."
+            "settings.notice.description": "Sent once to each new contact, for example with a link to the privacy notice. Empty sends nothing.",
+            "settings.identityLink": "Confirm identity by the portal link",
+            "settings.identityLink.description": "The person signs in to the portal and confirms that the number is theirs.",
+            "settings.identityCode": "Confirm identity by a code sent by email",
+            "settings.identityCode.description": "The code goes to the portal guest registered with that number. It needs the sign-in link by email turned on in the portal, and an email account for notifications.",
+            "settings.identityDays": "A confirmed identity is valid for (days)",
+            "settings.identityDays.description": "After that the person has to confirm again. Losing access to the portal ends it at once."
           }
         }
       },
@@ -64,7 +70,7 @@
             "nav.inbox": "Conversas",
             "nav.channels": "Canais de conversa",
             "tags.list": "Etiquetas das conversas",
-            "overview.body": "**Conversas** traz para o espaço de trabalho as mensagens de WhatsApp enviadas ao escritório.\n\n- Quem escreve pela primeira vez entra na **fila**, e só uma pessoa assume cada conversa.\n- Quem volta a escrever dentro do prazo que você escolher responde se é o **mesmo assunto**.\n- As **notas internas** ficam com a equipe; o contato nunca as vê.\n- Mensagens e arquivos são apagados no fim do **prazo de retenção**, ou na hora, a pedido do contato.\n- O número e a conta na Meta são **seus**: a Meta cobra diretamente de você.",
+            "overview.body": "**Conversas** traz para o espaço de trabalho as mensagens de WhatsApp enviadas ao escritório.\n\n- Quem escreve pela primeira vez entra na **fila**, e só uma pessoa assume cada conversa.\n- Quem volta a escrever dentro do prazo que você escolher responde se é o **mesmo assunto**.\n- A equipe pode pedir ao contato que **confirme quem é**, pelo portal ou por um código enviado por e-mail.\n- As **notas internas** ficam com a equipe; o contato nunca as vê.\n- Mensagens e arquivos são apagados no fim do **prazo de retenção**, ou na hora, a pedido do contato.\n- O número e a conta na Meta são **seus**: a Meta cobra diretamente de você.",
             "overview.needs": "O que é preciso",
             "overview.needs.value": "Um aplicativo na Meta com a API do WhatsApp na nuvem e um número que não esteja em uso no aplicativo do WhatsApp",
             "overview.limit": "Prazo para responder",
@@ -82,7 +88,13 @@
             "settings.retention": "Guardar conversas por (dias)",
             "settings.retention.description": "Contados da última mensagem. Depois disso a conversa, as mensagens e os arquivos são apagados.",
             "settings.notice": "Aviso no primeiro contato",
-            "settings.notice.description": "Enviado uma vez a cada contato novo, por exemplo com o link do aviso de privacidade. Vazio não envia nada."
+            "settings.notice.description": "Enviado uma vez a cada contato novo, por exemplo com o link do aviso de privacidade. Vazio não envia nada.",
+            "settings.identityLink": "Confirmar identidade pelo link do portal",
+            "settings.identityLink.description": "A pessoa entra no portal e confirma que o número é dela.",
+            "settings.identityCode": "Confirmar identidade por código enviado por e-mail",
+            "settings.identityCode.description": "O código vai para o convidado do portal cadastrado com aquele número. Exige a entrada por link de e-mail ligada no portal, e uma conta de e-mail para avisos.",
+            "settings.identityDays": "A identidade confirmada vale por (dias)",
+            "settings.identityDays.description": "Depois disso a pessoa precisa confirmar de novo. Perder o acesso ao portal encerra na hora."
           }
         }
       },
@@ -203,6 +215,38 @@
               "description": "@com.microteia.conversations/settings.notice.description",
               "type": "text",
               "default": "",
+              "scopes": [
+                "tenant"
+              ]
+            },
+            {
+              "key": "conversations.identityPortalLink",
+              "label": "@com.microteia.conversations/settings.identityLink",
+              "description": "@com.microteia.conversations/settings.identityLink.description",
+              "type": "boolean",
+              "default": true,
+              "scopes": [
+                "tenant"
+              ]
+            },
+            {
+              "key": "conversations.identityCode",
+              "label": "@com.microteia.conversations/settings.identityCode",
+              "description": "@com.microteia.conversations/settings.identityCode.description",
+              "type": "boolean",
+              "default": true,
+              "scopes": [
+                "tenant"
+              ]
+            },
+            {
+              "key": "conversations.identityValidForDays",
+              "label": "@com.microteia.conversations/settings.identityDays",
+              "description": "@com.microteia.conversations/settings.identityDays.description",
+              "type": "number",
+              "default": 90,
+              "min": 1,
+              "max": 365,
               "scopes": [
                 "tenant"
               ]

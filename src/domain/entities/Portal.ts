@@ -191,6 +191,8 @@ export interface PortalContext {
   home: PortalHome;
   /** O nome, já no idioma do convidado, dos tipos de documento declarados por extensão — chave → nome. */
   documentTypeLabels?: Record<string, string>;
+  /** O escritório atende por conversa: o convidado tem números vinculados a ver. */
+  conversations?: boolean;
 }
 
 /**

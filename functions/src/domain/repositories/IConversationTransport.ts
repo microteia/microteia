@@ -70,6 +70,11 @@ export interface IConversationTransport {
   send(credential: ConversationCredential, to: ConversationAddress, content: OutboundConversationContent): Promise<{ externalId: string }>;
   /** Lança só quando vale tentar de novo. */
   download(credential: ConversationCredential, mediaId: string, maxBytes: number): Promise<DownloadedConversationMedia>;
+  /**
+   * As formas em que o MESMO número pode estar num cadastro. Há país em que o provedor entrega o número sem um
+   * dígito que as pessoas escrevem, e só o transporte sabe disso.
+   */
+  phoneForms(phone: string): string[];
   /** Confere a credencial SEM mandar mensagem a ninguém, e liga a conta ao aplicativo quando falta. */
   verify(credential: ConversationCredential, accountId: string): Promise<VerifiedConversationLine>;
 }
