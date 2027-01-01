@@ -32,7 +32,7 @@ import type { DeskActor } from './ConversationDeskUseCase';
 import { ConversationRefused } from './ConversationDeskUseCase';
 import { activeGuest } from './PortalAccessUseCases';
 
-export type IdentityText = 'link' | 'code' | 'confirmed' | 'wrong' | 'expired';
+export type IdentityText = 'link' | 'private-link' | 'code' | 'confirmed' | 'wrong' | 'expired';
 export type IdentityRefusal = 'expired' | 'not-guest';
 
 export class ConversationIdentityRefused extends Error {
@@ -216,15 +216,15 @@ export const makeConversationIdentityUseCase = (deps: ConversationIdentityDeps):
     requestLink: (tenantId, threadId, actor, requestId, origin) => send(tenantId, threadId, actor, requestId, 'portal-link', async (contact) => {
       const base = safeOrigin(origin);
       if (!base) throw new ConversationRefused('identity-off');
-      const textFor = (token?: string): Promise<string> =>
-        deps.text(tenantId, 'link', { link: `${base}${conversationLinkPath(tenantId, token)}`, minutes: minutes(IDENTITY_LINK_TTL_MS) });
+      const textFor = (link: string): Promise<string> => deps.text(tenantId, 'link', { link, minutes: minutes(IDENTITY_LINK_TTL_MS) });
       return {
-        // Sem o token: a conversa é lida pela equipe, e o link é da pessoa.
-        stored: await textFor(),
+        // A conversa é lida pela equipe, e o link é da pessoa. Nem o endereço sem o token fica: ele parece o link
+        // inteiro, e quem o abria chegava a uma página que não pergunta nada.
+        stored: await textFor(await deps.text(tenantId, 'private-link')),
         commit: async () => {
           const { token, request } = newLinkRequest(contact.id, deps.now());
           await deps.conversations.changeContact(tenantId, contact.id, () => ({ patch: { linkRequest: request }, result: null }));
-          return { text: await textFor(token) };
+          return { text: await textFor(`${base}${conversationLinkPath(tenantId, token)}`) };
         },
       };
     }),

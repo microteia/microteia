@@ -82,7 +82,7 @@ const changes = () => one.audit.mock.calls.map(([, entry]) => entry.change);
 describe('o link do portal', () => {
   it('vincula o contato ao convidado que confirmou, uma vez só', async () => {
     const token = await one.askLink();
-    expect(one.stored[0].text).toBe('link https://app.exemplo.com/portal/t/conversation-link');
+    expect(one.stored[0].text).toBe('link private-link');
     expect(await one.useCase.preview('t', 'g1', token)).toEqual({ contactName: 'Ana W', contactPhone: '+55******4567', channelName: 'Principal' });
     expect(await one.useCase.verifiedGuest('t', CONTACT)).toBeNull();
     await one.useCase.confirm('t', 'g1', token);

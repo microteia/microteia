@@ -28,6 +28,7 @@ export const CORE_CONVERSATIONS_MESSAGES: Record<string, string> = {
   'auto.continue': 'Same subject',
   'auto.new': 'Another subject',
   'auto.identity.link': 'To confirm who you are, open this link and sign in to the portal: {link}\n\nIt works for {minutes} minutes. Do not forward it to anyone.',
+  'auto.identity.private-link': '(personal link, shown only to the contact)',
   'auto.identity.code': 'If this number is registered with us, a 6-digit code is on its way to the registered email. Write the code here within {minutes} minutes.',
   'auto.identity.confirmed': 'Thank you, your identity is confirmed.',
   'auto.identity.wrong': 'This code does not match. Check it and write it again.',

@@ -21,6 +21,7 @@ export const CORE_CONVERSATIONS: Record<string, string> = {
   'auto.continue': 'Mesmo assunto',
   'auto.new': 'Outro assunto',
   'auto.identity.link': 'Para confirmar quem você é, abra este link e entre no portal: {link}\n\nEle vale por {minutes} minutos. Não encaminhe a ninguém.',
+  'auto.identity.private-link': '(link pessoal, visível só para o contato)',
   'auto.identity.code': 'Se este número estiver no nosso cadastro, um código de 6 dígitos está a caminho do e-mail cadastrado. Escreva o código aqui em até {minutes} minutos.',
   'auto.identity.confirmed': 'Obrigado, sua identidade está confirmada.',
   'auto.identity.wrong': 'Este código não confere. Veja de novo e escreva outra vez.',

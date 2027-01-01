@@ -472,6 +472,7 @@ export const CORE_TENANT_MESSAGES: Record<string, string> = {
   'portal.conversations': 'Linked conversations',
   'portal.conversations.description': 'The WhatsApp numbers confirmed as yours. Remove the ones you do not recognize or no longer use.',
   'portal.conversations.empty': 'No number is linked to you.',
+  'portal.conversations.open-from-message': 'To confirm a number, open the link from the message you received on WhatsApp. The complete address is only there.',
   'portal.conversations.valid': '{channel} · valid until {when}',
   'portal.conversations.remove': 'Remove link',
   'portal.conversations.remove.title': 'Remove the link',

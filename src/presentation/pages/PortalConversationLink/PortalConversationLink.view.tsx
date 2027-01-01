@@ -39,6 +39,7 @@ export const PortalConversationLinkView: React.FC = () => {
 
         {!vm.pending && vm.rows && (
           <>
+            {!vm.notice && <InfoBanner variant="info" message={t('portal.conversations.open-from-message')} />}
             <S.Muted>{t(vm.rows.length > 0 ? 'portal.conversations.description' : 'portal.conversations.empty')}</S.Muted>
             {vm.rows.map((row) => (
               <S.Row key={row.id}>

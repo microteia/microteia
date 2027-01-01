@@ -16040,7 +16040,8 @@ das 24 horas:
 
 - **link do portal** (`portal-link`): a pessoa entra no portal e confirma que o número é dela. A página mostra o nome e o
   telefone mascarado ANTES do botão, porque o ataque possível é encaminhar o link a um cliente de verdade. Vale 30
-  minutos e uma vez; só o hash fica no banco, e a mensagem gravada na conversa não leva o token;
+  minutos e uma vez; só o hash fica no banco, e a mensagem gravada na conversa não leva o endereço: sem o
+  token ele pareceria o link inteiro, e abriria uma página que não pergunta nada;
 - **código por e-mail** (`code`): seis dígitos, 10 minutos, cinco tentativas, três por hora e seis por dia — por contato e
   por destino. Vai só para o e-mail do convidado, nunca para a conversa. Só serve a quem entra no portal por link de
   e-mail: ele prova a mesma coisa, e quem precisa de provedor de identidade (`identity`) não entra por um fator menor.

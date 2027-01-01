@@ -477,6 +477,7 @@ const CORE_TENANT_PT_BR: Record<string, string> = {
   'portal.conversations': 'Conversas vinculadas',
   'portal.conversations.description': 'Os números de WhatsApp confirmados como seus. Remova os que você não reconhece ou não usa mais.',
   'portal.conversations.empty': 'Nenhum número está vinculado a você.',
+  'portal.conversations.open-from-message': 'Para confirmar um número, abra o link pela mensagem que você recebeu no WhatsApp. O endereço completo só está lá.',
   'portal.conversations.valid': '{channel} · vale até {when}',
   'portal.conversations.remove': 'Remover vínculo',
   'portal.conversations.remove.title': 'Remover o vínculo',
