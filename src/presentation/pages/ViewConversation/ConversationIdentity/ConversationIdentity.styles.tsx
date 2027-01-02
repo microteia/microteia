@@ -44,6 +44,30 @@ export const S = {
     border-radius: ${({ theme }) => theme.borderRadius.md};
   `,
 
+  Heading: styled.h3`
+    margin: 0;
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    color: ${({ theme }) => theme.colors.text};
+  `,
+
+  Record: styled.div`
+    display: flex;
+    flex-direction: column;
+    gap: ${({ theme }) => theme.spacing.xs};
+
+    & + & {
+      padding-top: ${({ theme }) => theme.spacing.sm};
+      border-top: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+    }
+  `,
+
+  Name: styled.span`
+    font-size: ${({ theme }) => theme.fontSizes.sm};
+    font-weight: 600;
+    color: ${({ theme }) => theme.colors.text};
+    overflow-wrap: anywhere;
+  `,
+
   Text: styled.p`
     margin: 0;
     font-size: ${({ theme }) => theme.fontSizes.sm};

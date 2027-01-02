@@ -20,6 +20,8 @@ import type { SweepConversationsUseCase } from '../../domain/usecases/SweepConve
 import { makeConversationIdentityUseCase } from '../../domain/usecases/ConversationIdentityUseCase';
 import type { ConversationIdentityUseCase } from '../../domain/usecases/ConversationIdentityUseCase';
 import { makeRecognizeConversationGuestUseCase } from '../../domain/usecases/RecognizeConversationGuestUseCase';
+import { portalSubjectKey } from '../../domain/schema/portal';
+import { makeFindConversationRecordsUseCase } from '../../domain/usecases/FindConversationRecordsUseCase';
 import { conversationCodeMailer } from '../conversations/conversationCodeMailer';
 import { conversationTexts } from '../conversations/conversationTexts';
 import { conversationTeamNotifier } from '../conversations/conversationTeamNotifier';
@@ -1565,6 +1567,19 @@ class DIContainer {
         screens: async (tenantId) => [...(await this.getScreenDefinitionCache().getSchemaContext(tenantId)).screens.values()],
         search: new FirebaseRecordSearchRepository(getDb()),
       }).execute,
+      records: makeFindConversationRecordsUseCase({
+        portal: this.getPortalRepository(),
+        schemaContext: (tenantId) => this.getScreenDefinitionCache().getSchemaContext(tenantId),
+        search: new FirebaseRecordSearchRepository(getDb()),
+      }).execute,
+      invite: async (tenantId, record, actor) => {
+        const [tenant, locale] = await Promise.all([this.getTenantRepository().getById(tenantId), officeLocale(tenantId)]);
+        await this.getInvitePortalUserUseCase().execute({
+          tenantId, tenantName: tenant?.name ?? '', email: record.email, subjectKey: portalSubjectKey(record.collection, record.recordId),
+          actor: { userId: actor.id, userName: actor.name }, origin: 'conversation', displayName: record.title,
+          ...(locale ? { locale } : {}),
+        });
+      },
       policy: this.conversationPolicy,
       // Quem lê é o contato, que não tem idioma aqui: vale o do escritório.
       text: async (tenantId, key, params = {}) => (

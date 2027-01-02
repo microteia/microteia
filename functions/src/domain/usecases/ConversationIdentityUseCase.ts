@@ -12,8 +12,11 @@ import type {
   ConversationIdentityView,
   ConversationLinkPreview,
   ConversationPolicy,
+  ConversationRecord,
+  ConversationThread,
 } from '../schema/conversation/conversation';
 import { conversationLinkPath, isOpenThread, isServiceWindowOpen, maskConversationPhone } from '../schema/conversation/conversation';
+import type { RecordReader } from '../schema/memberVisibility';
 import { sendAutomaticMessage } from '../services/conversations/automaticMessage';
 import {
   IDENTITY_CODES_PER_DAY,
@@ -57,6 +60,10 @@ export interface ConversationIdentityDeps {
   transport: Pick<IConversationTransport, 'send' | 'phoneForms'>;
   portal: Pick<IPortalRepository, 'getPortalUser'>;
   recognize: (tenantId: string, phones: readonly string[]) => Promise<PortalUserRecord | null>;
+  /** Os cadastros com o número, que `reader` pode ver. */
+  records: (tenantId: string, phones: readonly string[], reader: RecordReader) => Promise<ConversationRecord[]>;
+  /** O convite de sempre, sem o e-mail de boas-vindas: a pessoa recebe um link só, o da conversa. */
+  invite: (tenantId: string, record: ConversationRecord & { email: string }, actor: { id: string; name: string }) => Promise<void>;
   policy: (tenantId: string) => Promise<ConversationPolicy>;
   text: (tenantId: string, key: IdentityText, params?: Record<string, string>) => Promise<string>;
   /** O link de e-mail vale no portal deste escritório: o código por e-mail prova a mesma coisa, e vale quando ele vale. */
@@ -83,6 +90,13 @@ export type ConversationIdentityUseCase = {
   /** `sent: false`: o provedor recusou, e o motivo está na mensagem. */
   requestLink: (tenantId: string, threadId: string, actor: DeskActor, requestId: string, origin: string) => Promise<{ sent: boolean }>;
   requestCode: (tenantId: string, threadId: string, actor: DeskActor, requestId: string) => Promise<{ sent: boolean }>;
+  /** `null`: este escritório não convida por aqui. */
+  records: (tenantId: string, threadId: string, reader: RecordReader) => Promise<ConversationRecord[] | null>;
+  /** Convida a pessoa do cadastro e manda o link, num gesto só (#183). */
+  inviteAndRequestLink: (
+    tenantId: string, threadId: string, actor: DeskActor, reader: RecordReader, requestId: string, origin: string,
+    target: { collection: string; recordId: string },
+  ) => Promise<{ sent: boolean }>;
   /** Antes de gravar a mensagem: devolve-a mascarada, e o que responder. */
   readInbound: (
     tenantId: string, channelId: string, event: InboundConversationMessage,
@@ -140,10 +154,20 @@ export const makeConversationIdentityUseCase = (deps: ConversationIdentityDeps):
     linkedAt: deps.now(), expiresAt: deps.now() + validForMs, channelName,
   });
 
+  const recordsOf = async (tenantId: string, contact: ConversationContact, reader: RecordReader): Promise<ConversationRecord[]> => (
+    contact.address.phone ? deps.records(tenantId, deps.transport.phoneForms(contact.address.phone), reader) : []
+  );
+
+  const refusalToSend = (thread: ConversationThread, contact: ConversationContact, actor: DeskActor) => {
+    if (!isOpenThread(thread.status)) return 'closed' as const;
+    if (thread.assigneeId !== actor.id) return 'not-assignee' as const;
+    return isServiceWindowOpen(contact.lastInboundAt, deps.now()) ? null : 'window-closed' as const;
+  };
+
   /** O pedido de quem atende: as condições de uma resposta comum, e o texto gravado sem o segredo. */
   const send = async (
     tenantId: string, threadId: string, actor: DeskActor, requestId: string, method: ConversationIdentityMethod,
-    prepare: (contact: ConversationContact) => Promise<{ stored: string; commit: () => Promise<{ text: string; after?: () => Promise<void> } | null> }>,
+    prepare: (contact: ConversationContact, thread: ConversationThread) => Promise<{ stored: string; commit: () => Promise<{ text: string; after?: () => Promise<void> } | null> }>,
   ): Promise<{ sent: boolean }> => {
     const now = deps.now();
     if (!(await deps.policy(tenantId)).identity.methods.includes(method)) throw new ConversationRefused('identity-off');
@@ -155,14 +179,13 @@ export const makeConversationIdentityUseCase = (deps: ConversationIdentityDeps):
     ]);
     if (!channel?.settings.enabled || !secrets?.accessToken) throw new ConversationRefused('no-credential');
 
-    const { stored, commit } = await prepare(known);
+    const { stored, commit } = await prepare(known, thread);
     const appended = await deps.conversations.appendOutgoing(
       tenantId, threadId,
       { id: requestId, direction: 'out', author: { kind: 'member', id: actor.id, name: actor.name }, text: stored, sentAt: now },
       (current, contact) => {
-        if (!isOpenThread(current.status)) return { ok: false, reason: 'closed' };
-        if (current.assigneeId !== actor.id) return { ok: false, reason: 'not-assignee' };
-        return isServiceWindowOpen(contact.lastInboundAt, now) ? { ok: true, patch: {} } : { ok: false, reason: 'window-closed' };
+        const reason = refusalToSend(current, contact, actor);
+        return reason ? { ok: false, reason } : { ok: true, patch: {} };
       },
     );
     if (!appended.ok) throw new ConversationRefused(appended.reason);
@@ -202,6 +225,22 @@ export const makeConversationIdentityUseCase = (deps: ConversationIdentityDeps):
     return { contact, guest, thread, policy };
   };
 
+  const linkMessage = (tenantId: string, origin: string) => {
+    const base = safeOrigin(origin);
+    if (!base) throw new ConversationRefused('identity-off');
+    const textFor = (link: string): Promise<string> => deps.text(tenantId, 'link', { link, minutes: minutes(IDENTITY_LINK_TTL_MS) });
+    return async (contact: ConversationContact) => ({
+      // A conversa é lida pela equipe, e o link é da pessoa. Nem o endereço sem o token fica: ele parece o link
+      // inteiro, e quem o abria chegava a uma página que não pergunta nada.
+      stored: await textFor(await deps.text(tenantId, 'private-link')),
+      commit: async () => {
+        const { token, request } = newLinkRequest(contact.id, deps.now());
+        await deps.conversations.changeContact(tenantId, contact.id, () => ({ patch: { linkRequest: request }, result: null }));
+        return { text: await textFor(`${base}${conversationLinkPath(tenantId, token)}`) };
+      },
+    });
+  };
+
   return {
     verifiedGuest: async (tenantId, contactId) => verified(tenantId, await deps.conversations.getContact(tenantId, contactId)),
     view: async (tenantId, threadId) => {
@@ -213,21 +252,31 @@ export const makeConversationIdentityUseCase = (deps: ConversationIdentityDeps):
         methods: policy.identity.methods,
       };
     },
-    requestLink: (tenantId, threadId, actor, requestId, origin) => send(tenantId, threadId, actor, requestId, 'portal-link', async (contact) => {
-      const base = safeOrigin(origin);
-      if (!base) throw new ConversationRefused('identity-off');
-      const textFor = (link: string): Promise<string> => deps.text(tenantId, 'link', { link, minutes: minutes(IDENTITY_LINK_TTL_MS) });
-      return {
-        // A conversa é lida pela equipe, e o link é da pessoa. Nem o endereço sem o token fica: ele parece o link
-        // inteiro, e quem o abria chegava a uma página que não pergunta nada.
-        stored: await textFor(await deps.text(tenantId, 'private-link')),
-        commit: async () => {
-          const { token, request } = newLinkRequest(contact.id, deps.now());
-          await deps.conversations.changeContact(tenantId, contact.id, () => ({ patch: { linkRequest: request }, result: null }));
-          return { text: await textFor(`${base}${conversationLinkPath(tenantId, token)}`) };
-        },
-      };
-    }),
+    requestLink: async (tenantId, threadId, actor, requestId, origin) => (
+      send(tenantId, threadId, actor, requestId, 'portal-link', linkMessage(tenantId, origin))
+    ),
+    records: async (tenantId, threadId, reader) => {
+      const [thread, policy, acceptsEmail] = await Promise.all([
+        deps.conversations.getThread(tenantId, threadId), deps.policy(tenantId), deps.acceptsEmailProof(tenantId),
+      ]);
+      const contact = thread && await deps.conversations.getContact(tenantId, thread.contactId);
+      if (!contact) throw new ConversationRefused('not-found');
+      return acceptsEmail && policy.identity.methods.includes('portal-link') ? recordsOf(tenantId, contact, reader) : null;
+    },
+    inviteAndRequestLink: async (tenantId, threadId, actor, reader, requestId, origin, target) => {
+      const prepareLink = linkMessage(tenantId, origin);
+      return send(tenantId, threadId, actor, requestId, 'portal-link', async (contact, thread) => {
+        // Antes do convite, e de novo ao gravar a mensagem: ninguém ganha acesso por um link que não sairia.
+        const refusal = refusalToSend(thread, contact, actor);
+        if (refusal) throw new ConversationRefused(refusal);
+        const record = (await recordsOf(tenantId, contact, reader))
+          .find((one) => one.collection === target.collection && one.recordId === target.recordId);
+        if (!record?.email) throw new ConversationRefused('not-invitable');
+        // Quem já entra no portal só recebe o link: é o que o clique repetido encontra.
+        if (record.access === 'invitable') await deps.invite(tenantId, { ...record, email: record.email }, actor);
+        return prepareLink(contact);
+      });
+    },
     requestCode: (tenantId, threadId, actor, requestId) => send(tenantId, threadId, actor, requestId, 'code', async (contact) => {
       if (!(await deps.canSendEmail(tenantId))) throw new ConversationRefused('no-email');
       if (!reserveCodeRequest(contact.codeRequestedAt, deps.now())) throw new ConversationRefused('identity-limit');

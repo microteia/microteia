@@ -237,6 +237,7 @@ const CORE_TENANT_PT_BR: Record<string, string> = {
   'portal.audit.revoked': 'Acesso ao portal retirado de {email}',
   'portal.audit.origin.settings': 'Em Configurações › Portal.',
   'portal.audit.origin.automation': 'Por uma automação.',
+  'portal.audit.origin.conversation': 'Em uma conversa.',
   'portal.user.required': 'Escolha o convidado.',
   'portal.not-invited': 'Você não tem acesso a este portal, ou o seu acesso foi revogado.',
   'portal.no-access': 'Sua conta não tem acesso a nenhum portal. Se você foi convidado, use o link enviado ao seu e-mail.',

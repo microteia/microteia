@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationContact, IConversationRepository, StoredConversationChannel } from '../repositories/IConversationRepository';
 import type { PortalUserRecord } from '../repositories/IPortalRepository';
-import type { ConversationThread } from '../schema/conversation/conversation';
+import type { ConversationRecord, ConversationThread } from '../schema/conversation/conversation';
 import { conversationPolicyOf } from '../schema/conversation/conversation';
 import { makeConversationIdentityUseCase } from './ConversationIdentityUseCase';
+import { DomainError } from '../errors/DomainError';
+import { makeFindConversationRecordsUseCase } from './FindConversationRecordsUseCase';
 import { makeRecognizeConversationGuestUseCase } from './RecognizeConversationGuestUseCase';
 
 const HOUR = 3_600_000;
@@ -17,6 +19,7 @@ const setup = () => {
     guests: new Map<string, PortalUserRecord>([['g1', { userId: 'g1', email: 'ana@x.com', displayName: 'Ana', subjectKeys: [], addedAt: now - HOUR }]]),
     recognized: 'g1' as string | null,
     settings: {} as Record<string, unknown>,
+    records: [] as ConversationRecord[],
     emailProof: true, credential: true, sentToGuest: 0,
     thread: { id: 'th', contactId: CONTACT, channelId: 'c1', channelName: 'Principal', status: 'human', assigneeId: 'eu' } as ConversationThread,
     contact: {
@@ -48,6 +51,7 @@ const setup = () => {
   const send = vi.fn<(credential: unknown, to: unknown, content: { text: string }) => Promise<{ externalId: string }>>(async () => ({ externalId: 'o' }));
   const sendCode = vi.fn<(tenant: string, guest: PortalUserRecord, code: string, phone: string) => Promise<void>>(async () => undefined);
   const audit = vi.fn<(tenant: string, entry: { change: string }) => Promise<void>>(async () => undefined);
+  const invite = vi.fn<(tenant: string, record: { email: string; recordId: string }) => Promise<void>>(async () => undefined);
   const useCase = makeConversationIdentityUseCase({
     channels: {
       get: async () => ({ tenantId: 't', id: 'c1', settings: { name: 'Principal', enabled: true, phoneNumberId: '1' } } as StoredConversationChannel),
@@ -56,6 +60,7 @@ const setup = () => {
     conversations, transport: { send, phoneForms: (phone) => [phone] },
     portal: { getPortalUser: async (_t, id) => state.guests.get(id) ?? null },
     recognize: async () => (state.recognized ? state.guests.get(state.recognized) ?? null : null),
+    records: async () => state.records, invite,
     policy: async () => conversationPolicyOf(state.settings),
     text: async (_t, key, params = {}) => [key, params.link].filter(Boolean).join(' '),
     acceptsEmailProof: async () => state.emailProof, canSendEmail: async () => state.credential,
@@ -73,7 +78,7 @@ const setup = () => {
     await useCase.requestCode('t', 'th', actor, id);
     return sendCode.mock.calls.at(-1)?.[2] ?? '';
   };
-  return { state, stored, send, sendCode, audit, useCase, said, askLink, askCode, advance: (ms: number) => { now += ms; state.contact.lastInboundAt = now; } };
+  return { state, stored, send, sendCode, audit, invite, useCase, said, askLink, askCode, advance: (ms: number) => { now += ms; state.contact.lastInboundAt = now; } };
 };
 let one: ReturnType<typeof setup>;
 beforeEach(() => { one = setup(); });
@@ -119,6 +124,60 @@ describe('o link do portal', () => {
     one.send.mockRejectedValue(new Error('recusado'));
     expect(await one.useCase.requestCode('t', 'th', actor, 'p')).toEqual({ sent: false });
     expect(one.sendCode).not.toHaveBeenCalled();
+  });
+});
+
+describe('convidar e confirmar', () => {
+  const reader = { uid: 'eu', permissions: ['*'] };
+  const record: ConversationRecord = { collection: 'clientes', recordId: 'a', screen: 'Cliente', title: 'Ana', email: 'ana@x.com', access: 'invitable' };
+  const run = (id = 'p', target = { collection: 'clientes', recordId: 'a' }) => one.useCase.inviteAndRequestLink('t', 'th', actor, reader, id, 'https://app.exemplo.com', target);
+  beforeEach(() => { one.state.records = [record]; });
+
+  it('convida com o e-mail do cadastro e manda um link só, que confirma', async () => {
+    expect(await run()).toEqual({ sent: true });
+    expect(one.invite).toHaveBeenCalledWith('t', expect.objectContaining({ recordId: 'a', email: 'ana@x.com' }), actor);
+    expect(one.send).toHaveBeenCalledTimes(1);
+    expect(one.stored[0].text).toBe('link private-link');
+    await one.useCase.confirm('t', 'g1', new URL(one.send.mock.calls[0][2].text.split(' ')[1]).searchParams.get('token')!);
+    expect(await one.useCase.verifiedGuest('t', CONTACT)).not.toBeNull();
+  });
+  it('o clique repetido não convida nem manda outra vez', async () => {
+    await run();
+    one.state.records = [{ ...record, access: 'guest' }];
+    await run();
+    expect(one.invite).toHaveBeenCalledTimes(1);
+    expect(one.send).toHaveBeenCalledTimes(1);
+  });
+  it('ninguém é convidado quando o link não sairia', async () => {
+    const refused = async (reason: string) => { await expect(run()).rejects.toMatchObject({ reason }); };
+    one.state.settings['conversations.identityPortalLink'] = false;
+    await refused('identity-off');
+    one.state.settings = {};
+    one.state.thread = { ...one.state.thread, assigneeId: 'outra' };
+    await refused('not-assignee');
+    one.state.thread = { ...one.state.thread, assigneeId: 'eu' };
+    one.state.contact.lastInboundAt -= 25 * HOUR;
+    await refused('window-closed');
+    expect(one.invite).not.toHaveBeenCalled();
+  });
+  it('o registro que o número não acha, ou sem e-mail, é recusado', async () => {
+    await expect(run('p', { collection: 'clientes', recordId: 'outro' })).rejects.toMatchObject({ reason: 'not-invitable' });
+    one.state.records = [{ ...record, email: null, access: 'no-email' }];
+    await expect(run()).rejects.toMatchObject({ reason: 'not-invitable' });
+    expect(one.stored).toHaveLength(0);
+  });
+  it('o convite recusado não deixa mensagem na conversa', async () => {
+    one.invite.mockRejectedValueOnce(new DomainError('failed-precondition', 'x'));
+    await expect(run()).rejects.toBeInstanceOf(DomainError);
+    expect(one.stored).toHaveLength(0);
+  });
+  it('não se oferece onde o link, ou a entrada por e-mail, está desligado', async () => {
+    expect(await one.useCase.records('t', 'th', reader)).toEqual([record]);
+    one.state.emailProof = false;
+    expect(await one.useCase.records('t', 'th', reader)).toBeNull();
+    one.state.emailProof = true;
+    one.state.settings['conversations.identityPortalLink'] = false;
+    expect(await one.useCase.records('t', 'th', reader)).toBeNull();
   });
 });
 
@@ -230,5 +289,38 @@ describe('de quem pode ser o número', () => {
   });
   it('só vale o campo que a tela declarou como telefone', async () => {
     expect(await recognize({ a: { celular: '71991234567' } }, { 'clientes/a': ['g1'] }, [{ ...phone, contact: undefined }])).toBeNull();
+  });
+});
+
+describe('os cadastros com o número', () => {
+  const fields = [
+    { key: 'nome', type: 'text', label: '' }, { key: 'celular', type: 'text', label: '', contact: 'phone', searchable: true },
+    { key: 'email', type: 'text', label: '', contact: 'email' },
+  ];
+  const DATA: Record<string, Record<string, unknown>> = {
+    a: { nome: 'Ana', celular: '71991234567', email: 'inválido; Ana@X.com', donos: ['eu'] },
+    b: { nome: 'Bia', celular: '71991234567', email: 'bia@x.com', donos: ['outra'] },
+    c: { nome: 'Caio', celular: '71991234567', donos: ['eu'] },
+    d: { nome: 'Davi', celular: '71999990000', email: 'davi@x.com', donos: ['eu'] },
+  };
+  const find = (permissions: string[], visibility?: object) => makeFindConversationRecordsUseCase({
+    portal: {
+      getScreens: async () => [{ collection: 'clientes', fields: [], portal: { subject: 'self' } }] as never,
+      audienceFor: async (_t, keys) => (keys[0].endsWith('b') ? ['g2'] : []),
+      getPortalUser: async (_t, userId) => ({ userId, email: '', displayName: '', subjectKeys: [] }),
+    },
+    schemaContext: async () => ({ screens: new Map([['clientes', { id: 'clientes', titleSingular: 'Cliente', titleFieldKey: 'nome', fields, ...visibility }]]) }) as never,
+    search: { searchCandidates: async () => Object.entries(DATA).map(([id, data]) => ({ id, data })) as never, getRecords: async () => new Map() },
+  }).execute('t', ['5571991234567'], { uid: 'eu', permissions });
+
+  it('dizem quem já entra no portal, quem pode ser convidado e quem não tem e-mail', async () => {
+    expect((await find(['clientes.read'])).map(({ title, email, access }) => [title, email, access])).toEqual([
+      ['Ana', 'ana@x.com', 'invitable'], ['Bia', 'bia@x.com', 'guest'], ['Caio', null, 'no-email'],
+    ]);
+  });
+  it('não mostram a coleção nem o registro que a pessoa não vê', async () => {
+    expect(await find(['outra.read'])).toEqual([]);
+    const seen = await find(['clientes.read'], { memberVisibility: { userFields: ['donos'] } });
+    expect(seen.map((one) => one.title)).toEqual(['Ana', 'Caio']);
   });
 });

@@ -232,6 +232,7 @@ export const CORE_TENANT_MESSAGES: Record<string, string> = {
   'portal.audit.revoked': 'Portal access removed from {email}',
   'portal.audit.origin.settings': 'In Settings › Portal.',
   'portal.audit.origin.automation': 'By an automation.',
+  'portal.audit.origin.conversation': 'In a conversation.',
   'portal.user.required': 'Choose the guest.',
   'portal.not-invited': 'You do not have access to this portal, or your access was revoked.',
   'portal.no-access': 'Your account has no portal access. If you were invited, use the link sent to your e-mail.',

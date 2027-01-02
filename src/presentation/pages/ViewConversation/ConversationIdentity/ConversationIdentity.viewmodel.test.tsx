@@ -6,14 +6,18 @@ import { useConversationIdentityViewModel } from './ConversationIdentity.viewmod
 
 const service = vi.hoisted(() => ({
   identity: vi.fn<() => Promise<unknown>>(),
+  identityRecords: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
+  inviteAndAsk: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
   askIdentity: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
 }));
 const notify = vi.hoisted(() => vi.fn());
+const access = vi.hoisted(() => ({ can: true }));
 const stable = vi.hoisted(() => ({
   di: {} as object, tenant: { currentTenant: { id: 't1' } }, t: (key: string) => key, label: (value: string) => value, format: { formatDate: () => 'dia' },
 }));
 vi.mock('../../../../infrastructure/di/useDI', () => ({ useDI: () => Object.assign(stable.di, { conversationService: service }) }));
 vi.mock('../../../../stores/useTenant', () => ({ useTenant: () => stable.tenant }));
+vi.mock('../../../../stores/useAuthorization', () => ({ useAuthorization: () => ({ can: () => access.can }) }));
 vi.mock('../../../../stores/useNotification', () => ({ useNotification: () => ({ notify }) }));
 vi.mock('../../../shared/i18n/useT', () => ({ useT: () => stable.t, useLabel: () => stable.label, useLocaleFormat: () => stable.format }));
 
@@ -24,7 +28,7 @@ const open = async (canAsk = true) => {
   await act(async () => undefined);
   return hook;
 };
-beforeEach(() => { vi.clearAllMocks(); service.identity.mockResolvedValue(unverified); });
+beforeEach(() => { vi.clearAllMocks(); access.can = true; service.identityRecords.mockResolvedValue([]); service.identity.mockResolvedValue(unverified); });
 
 describe('a identidade na conversa', () => {
   it('a confirmação aparece na mensagem seguinte, e some o pedido', async () => {
@@ -62,5 +66,30 @@ describe('a identidade na conversa', () => {
     service.askIdentity.mockResolvedValueOnce(false);
     await act(async () => { result.current.ask('portal-link'); });
     expect(notify).toHaveBeenCalledWith('compose.not-delivered', 'error');
+  });
+  it('quem pode convidar vê os cadastros do número, e convida só quem dá', async () => {
+    const record = { collection: 'clientes', recordId: 'a', screen: 'Cliente', title: 'Ana', email: 'ana@x.com', access: 'invitable' };
+    service.identityRecords.mockResolvedValue([record, { ...record, recordId: 'b', access: 'guest' }]);
+    const { result } = await open();
+    expect(service.identityRecords).not.toHaveBeenCalled();
+    await act(async () => { result.current.openAsk(); });
+    expect(result.current.records?.items.map((one) => [one.title, one.hint, one.invite !== null])).toEqual([
+      ['Ana · Cliente', 'identity.records.invitable', true], ['Ana · Cliente', 'identity.records.guest', false],
+    ]);
+    await act(async () => { result.current.records?.items[0].invite?.(); });
+    expect(service.inviteAndAsk).toHaveBeenCalledWith('t1', 'th', expect.any(String), expect.objectContaining({ collection: 'clientes', recordId: 'a' }));
+    expect(notify).toHaveBeenCalledWith('identity.invite.sent', 'success');
+    expect(result.current.asking).toBe(false);
+  });
+  it('sem cadastro, a tela diz; sem a permissão, nem pergunta', async () => {
+    const { result } = await open();
+    await act(async () => { result.current.openAsk(); });
+    expect(result.current.records?.message).toBe('identity.records.none');
+    access.can = false;
+    service.identityRecords.mockClear();
+    const other = await open();
+    await act(async () => { other.result.current.openAsk(); });
+    expect(service.identityRecords).not.toHaveBeenCalled();
+    expect(other.result.current).toMatchObject({ asking: true, records: null });
   });
 });

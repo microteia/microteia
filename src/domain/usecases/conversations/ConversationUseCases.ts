@@ -7,6 +7,7 @@ import type {
   ConversationIdentityMethod,
   ConversationIdentityView,
   ConversationLinkPreview,
+  ConversationRecord,
   ConversationMessage,
   ConversationThread,
 } from '../../schema/conversation/conversation';
@@ -64,11 +65,17 @@ export const makeManageConversationChannelsUseCase = (service: IConversationServ
 export type AskConversationIdentityUseCase = {
   view: (tenantId: string, threadId: string) => Promise<ConversationIdentityView>;
   ask: (tenantId: string, threadId: string, requestId: string, method: ConversationIdentityMethod) => Promise<boolean>;
+  records: (tenantId: string, threadId: string) => Promise<ConversationRecord[] | null>;
+  inviteAndAsk: (
+    tenantId: string, threadId: string, requestId: string, record: Pick<ConversationRecord, 'collection' | 'recordId'>,
+  ) => Promise<boolean>;
 };
 
 export const makeAskConversationIdentityUseCase = (service: IConversationService): AskConversationIdentityUseCase => ({
   view: (...args) => service.identity(...args),
   ask: (...args) => service.askIdentity(...args),
+  records: (...args) => service.identityRecords(...args),
+  inviteAndAsk: (...args) => service.inviteAndAsk(...args),
 });
 
 /** Os vínculos confirmados, vistos por quem administra o portal. */

@@ -12,7 +12,7 @@ export interface DeskActor {
 }
 
 export class ConversationRefused extends Error {
-  constructor(readonly reason: ThreadRefusal | 'no-credential' | 'identity-off' | 'identity-limit' | 'no-email', readonly assigneeName = '') {
+  constructor(readonly reason: ThreadRefusal | 'no-credential' | 'identity-off' | 'identity-limit' | 'no-email' | 'not-invitable', readonly assigneeName = '') {
     super(reason);
     this.name = 'ConversationRefused';
   }

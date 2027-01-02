@@ -16046,6 +16046,15 @@ das 24 horas:
   por destino. Vai só para o e-mail do convidado, nunca para a conversa. Só serve a quem entra no portal por link de
   e-mail: ele prova a mesma coisa, e quem precisa de provedor de identidade (`identity`) não entra por um fator menor.
 
+**Convidar e confirmar (#183).** Confirmar diz quem é a pessoa; o convite do portal diz o que ela pode ver, e por isso
+ele continua exigido. O que não pode é ser um passo invisível: ao pedir a confirmação, quem tem `portal.manage` vê os
+cadastros com aquele número (`identityRecords`) — só das coleções que pode ler, e só os registros que a
+`memberVisibility` lhe mostra — e convida dali (`inviteAndRequestLink`). O servidor acha o registro DE NOVO pelo número e
+lê dele o e-mail: nem um nem outro é aceito de quem chama. As condições do envio são conferidas antes do convite, para
+ninguém ganhar acesso por um link que não sairia, e o e-mail de boas-vindas não vai: a pessoa recebe um link só. A tela
+acha o telefone e o e-mail pelo `contact` dos campos, e nada novo é declarado. O contato não fica sabendo de nada disso:
+o que ele recebe continua igual para quem tem e para quem não tem cadastro.
+
 **O vínculo não é o acesso.** `verifiedGuest` confere a cada leitura o prazo (`conversations.identityValidForDays`), o
 convite vivo, se ele não foi refeito depois do vínculo (`addedAt`) e se o método ainda vale. Toda leitura de dado em nome
 de quem escreve passa por ele — nunca pelo `identity` gravado no contato.

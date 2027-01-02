@@ -11,6 +11,7 @@ import type {
   ConversationIdentityLinkView,
   ConversationIdentityView,
   ConversationLinkPreview,
+  ConversationRecord,
   ConversationRequest,
 } from '../../domain/schema/conversation/conversation';
 import {
@@ -25,6 +26,7 @@ import {
   isConversationRequestId,
 } from '../../domain/schema/conversation/conversation';
 import { CONVERSATION_MANAGE_FUNCTION } from '../../domain/schema/conversation/conversationBackend';
+import { domainErrorCode } from '../../domain/errors/DomainError';
 import type { ConversationEvent } from '../../domain/repositories/IConversationTransport';
 import type { DeskActor } from '../../domain/usecases/ConversationDeskUseCase';
 import { ConversationRefused } from '../../domain/usecases/ConversationDeskUseCase';
@@ -33,7 +35,7 @@ import { ConversationChannelRefused } from '../../domain/usecases/ManageConversa
 import { getDI } from '../di/container';
 import { isOrganizationSuspended } from '../organization/organizationSuspension';
 import { EVENT_TRIGGER_CPU } from './shared/eventCpu';
-import { requirePermission } from './shared/requirePermission';
+import { requireAllPermissions, requirePermission } from './shared/requirePermission';
 import { RETRIED_EVENT_OPTIONS, runRetriedEvent } from './shared/retriedEvent';
 
 const REGION = 'southamerica-east1';
@@ -151,6 +153,9 @@ const refusalOf = (error: unknown): unknown => {
     return new HttpsError('failed-precondition', `@core.conversations/refused.${error.reason}`, { name: error.assigneeName });
   }
   if (error instanceof ConversationIdentityRefused) return new HttpsError('failed-precondition', `@core.tenant/portal.conversations.refused.${error.reason}`);
+  // A recusa do convite já vem com a frase dela.
+  const code = domainErrorCode(error);
+  if (code) return new HttpsError(code, (error as Error).message);
   return error instanceof ConversationChannelRefused ? new HttpsError('failed-precondition', error.message) : error;
 };
 
@@ -162,6 +167,7 @@ type ManageConversationsResult =
   | { sent: boolean }
   | { threads: number }
   | ConversationIdentityView
+  | { records: ConversationRecord[] | null }
   | ConversationLinkPreview
   | { links: ConversationIdentityLinkView[] }
   | { done: true };
@@ -212,7 +218,9 @@ export const manageConversations = onCall(
     const isGuest = CONVERSATION_GUEST_OPS.includes(input.op);
     const required = PORTAL_OPS.includes(input.op) ? PERMISSION_PORTAL_MANAGE
       : MANAGEMENT_OPS.includes(input.op) ? PERMISSION_CONVERSATIONS_MANAGE : PERMISSION_CONVERSATIONS_REPLY;
-    const permissions = isGuest ? [] : await requirePermission(tenantId, request.auth, required);
+    const permissions = isGuest ? []
+      : input.op === 'inviteAndRequestLink' ? await requireAllPermissions(tenantId, request.auth, [required, PERMISSION_PORTAL_MANAGE])
+        : await requirePermission(tenantId, request.auth, required);
     const di = getDI();
     if (!(await di.getInstalledExtensionCache().claimsFunction(tenantId, CONVERSATION_MANAGE_FUNCTION))) {
       throw new HttpsError('failed-precondition', '@core.conversations/error.not-enabled');
@@ -276,6 +284,16 @@ export const manageConversations = onCall(
           return await identity.requestLink(tenantId, threadIdOf(input.threadId), await actorOf(), requestIdOf(input.requestId), text(input.origin));
         case 'requestCode':
           return await identity.requestCode(tenantId, threadIdOf(input.threadId), await actorOf(), requestIdOf(input.requestId));
+        case 'identityRecords':
+          return {
+            records: grants(permissions, PERMISSION_PORTAL_MANAGE)
+              ? await identity.records(tenantId, threadIdOf(input.threadId), { uid, permissions }) : null,
+          };
+        case 'inviteAndRequestLink':
+          return await identity.inviteAndRequestLink(
+            tenantId, threadIdOf(input.threadId), await actorOf(), { uid, permissions }, requestIdOf(input.requestId), text(input.origin),
+            { collection: threadIdOf(input.collection), recordId: text(input.recordId) },
+          );
         case 'identityLinks':
           return { links: await identity.links(tenantId) };
         case 'removeIdentityLink':

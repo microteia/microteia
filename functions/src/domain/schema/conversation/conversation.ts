@@ -291,6 +291,23 @@ export interface ConversationIdentityView {
   methods: ConversationIdentityMethod[];
 }
 
+/** Mais que isto com o mesmo número não é escolha, é cadastro a corrigir. */
+export const CONVERSATION_MAX_RECORDS = 10;
+
+/**
+ * Um cadastro que tem o número de quem escreve (#183). Só chega a quem pode convidar e pode vê-lo: é o escritório
+ * lendo o próprio cadastro, e não a conversa contando que ele existe.
+ */
+export interface ConversationRecord {
+  collection: string;
+  recordId: string;
+  /** O nome da tela e o título do registro, para quem atende reconhecer a pessoa. */
+  screen: string;
+  title: string;
+  email: string | null;
+  access: 'guest' | 'invitable' | 'no-email';
+}
+
 /** Um vínculo, como o escritório o lista e como o convidado vê os dele. O telefone vai mascarado. */
 export interface ConversationIdentityLinkView {
   contactId: string;
@@ -344,6 +361,9 @@ export type ConversationRequest = { tenantId: string } & (
   /** `origin`: o endereço da aplicação em que quem atende está, que é onde o portal também mora. */
   | { op: 'requestLink'; threadId: string; requestId: string; origin: string }
   | { op: 'requestCode'; threadId: string; requestId: string }
+  | { op: 'identityRecords'; threadId: string }
+  /** O e-mail não viaja: o servidor o lê do registro, que ele mesmo acha de novo pelo número. */
+  | { op: 'inviteAndRequestLink'; threadId: string; requestId: string; origin: string; collection: string; recordId: string }
   /** Do escritório, com `portal.manage`. */
   | { op: 'identityLinks' }
   | { op: 'removeIdentityLink'; contactId: string }

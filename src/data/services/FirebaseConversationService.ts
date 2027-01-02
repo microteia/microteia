@@ -11,6 +11,7 @@ import type {
   ConversationIdentityMethod,
   ConversationIdentityView,
   ConversationLinkPreview,
+  ConversationRecord,
   ConversationMessage,
   ConversationRequest,
   ConversationThread,
@@ -102,6 +103,18 @@ export class FirebaseConversationService implements IConversationService {
     return (await call<{ sent: boolean }>(method === 'code'
       ? { tenantId, op: 'requestCode', threadId, requestId }
       : { tenantId, op: 'requestLink', threadId, requestId, origin: window.location.origin })).sent;
+  }
+
+  async identityRecords(tenantId: string, threadId: string): Promise<ConversationRecord[] | null> {
+    return (await call<{ records: ConversationRecord[] | null }>({ tenantId, op: 'identityRecords', threadId })).records;
+  }
+
+  async inviteAndAsk(
+    tenantId: string, threadId: string, requestId: string, { collection, recordId }: Pick<ConversationRecord, 'collection' | 'recordId'>,
+  ): Promise<boolean> {
+    return (await call<{ sent: boolean }>({
+      tenantId, op: 'inviteAndRequestLink', threadId, requestId, origin: window.location.origin, collection, recordId,
+    })).sent;
   }
 
   async identityLinks(tenantId: string): Promise<ConversationIdentityLinkView[]> {

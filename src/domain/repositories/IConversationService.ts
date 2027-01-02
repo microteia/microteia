@@ -7,6 +7,7 @@ import type {
   ConversationIdentityMethod,
   ConversationIdentityView,
   ConversationLinkPreview,
+  ConversationRecord,
   ConversationMessage,
   ConversationThread,
   ConversationThreadStatus,
@@ -56,6 +57,9 @@ export interface IConversationService {
   identity(tenantId: string, threadId: string): Promise<ConversationIdentityView>;
   /** `false`: o provedor recusou, e o motivo está na mensagem. */
   askIdentity(tenantId: string, threadId: string, requestId: string, method: ConversationIdentityMethod): Promise<boolean>;
+  /** `null`: quem atende não convida, ou o escritório não convida por aqui. */
+  identityRecords(tenantId: string, threadId: string): Promise<ConversationRecord[] | null>;
+  inviteAndAsk(tenantId: string, threadId: string, requestId: string, record: Pick<ConversationRecord, 'collection' | 'recordId'>): Promise<boolean>;
   identityLinks(tenantId: string): Promise<ConversationIdentityLinkView[]>;
   removeIdentityLink(tenantId: string, contactId: string): Promise<void>;
   /** Do convidado, sobre ele mesmo. */

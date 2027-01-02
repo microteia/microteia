@@ -145,11 +145,11 @@ const guestSeesPicked = async (
 };
 
 /**
- * De onde veio o convite ou a revogação: a tela de Configurações › Portal, ou um passo de automação.
- * É a ÚNICA diferença entre os dois caminhos — o convite gravado é o mesmo —, e é por isso que a
+ * De onde veio o convite ou a revogação: a tela de Configurações › Portal, um passo de automação, ou quem
+ * atende uma conversa (#183), que responde pelo gesto como na tela. É a ÚNICA diferença entre os dois caminhos — o convite gravado é o mesmo —, e é por isso que a
  * automação tem as conferências a mais: a declaração da tela e o limite por hora.
  */
-export type PortalAccessOrigin = 'settings' | 'automation';
+export type PortalAccessOrigin = 'settings' | 'automation' | 'conversation';
 
 /** Quem responde pelo gesto na Auditoria: a pessoa, ou o motor (`userName` é então uma referência). */
 export interface PortalAccessActor {
